@@ -296,6 +296,8 @@ object SdrRadio {
     @Volatile var onTpms: ((Tpms.Reading) -> Unit)? = null
     /** Tire-sensor messages decoded since the app started. */
     @Volatile var tpmsMessages = 0L; private set
+    /** Tire sensors decoded since the app started (keys only, never logged): shown in the status so a working decoder is visible. */
+    private val tpmsSensors = java.util.Collections.synchronizedSet(HashSet<String>())
     /** A call started on this talkgroup (the service alerts on watched ones). */
     @Volatile var onP25Call: ((Int) -> Unit)? = null
     /** Settings › RTL-SDR radio: after a call starts, briefly listen where its radio transmits (the site's input). */
@@ -1646,7 +1648,7 @@ object SdrRadio {
             if (!sdr.tune(hz - TPMS_OFFSET_HZ)) { unlocked++; Thread.sleep(200); continue }
             sdr.resetBuffer()
             val demod = Tpms.Demod(sdr.sampleRate, TPMS_OFFSET_HZ.toDouble()) { r ->
-                heard[band]++; tpmsMessages++; sensors += r.key
+                heard[band]++; tpmsMessages++; sensors += r.key; tpmsSensors += r.key
                 onTpms?.invoke(r)
             }
             val until = System.currentTimeMillis() + TPMS_DWELL_MS
@@ -1667,7 +1669,12 @@ object SdrRadio {
                 }
             }
             bursts[band] += demod.bursts; peak[band] = maxOf(peak[band], demod.peakDb)
-            if (!halted) status = "$deviceLabel · tire sensors · ${sensors.size} heard this turn" + turnNote()
+            // Every sensor heard shows here: alerts only come for one that follows you, so this is how to see it works.
+            if (!halted) status = "$deviceLabel · tire sensors · " + when {
+                tpmsSensors.isNotEmpty() -> "${tpmsSensors.size} heard since start, ${sensors.size} this turn"
+                bursts.sum() > 0 -> "none decoded yet, ${bursts.sum()} signals heard on 315 / 433 MHz"
+                else -> "nothing heard yet on 315 / 433 MHz"
+            } + turnNote()
         }
         // Counts and levels only: sensor IDs would trace the cars around you.
         val bands = Tpms.CHANNELS.indices.joinToString("; ") { b ->
