@@ -251,6 +251,16 @@ class SentinelLinkActivity : AppCompatActivity() {
             }
         }
         showInterval(interval.value.toInt())
+        val checkIn = SwitchMaterial(this).apply {
+            text = "Check in at every interval"
+            isChecked = LinkStore.meshCheckIn(this@SentinelLinkActivity)
+            setOnCheckedChangeListener { _, on -> LinkStore.setMeshCheckIn(this@SentinelLinkActivity, on) }
+        }
+        val checkInAbout = TextView(this).apply {
+            textSize = 13f; alpha = 0.75f
+            text = "Sends a small packet with your position at the interval above even when nothing new was seen, so the " +
+                "group hears each other regularly. Off: every 10 minutes. Uses more air time."
+        }
         fun slotLabel(s: Int) = if (s == 0) "Channel slot: automatic" else "Channel slot: $s"
         lateinit var slotButton: MaterialButton
         slotButton = button(slotLabel(LinkStore.meshSlot(this))) {
@@ -286,7 +296,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(header); addView(about); addView(meshSwitch); addView(alertSwitch(PhoneLink.Path.MESH)); addView(meshNodeText); addView(meshStatus)
-            addView(choose); addView(quiet); addView(quietAbout); addView(slotButton); addView(intervalLabel); addView(interval); addView(hopsLabel); addView(hops)
+            addView(choose); addView(quiet); addView(quietAbout); addView(slotButton); addView(intervalLabel); addView(interval); addView(checkIn); addView(checkInAbout); addView(hopsLabel); addView(hops)
             setPadding(0, 0, 0, pad(12))
         }
     }

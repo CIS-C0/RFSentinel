@@ -130,6 +130,9 @@ object LinkStore {
         .let { if (it == MESH_INTERVAL_AUTO) it else it.coerceIn(MESH_INTERVAL_MIN, MESH_INTERVAL_MAX) }
     const val MESH_INTERVAL_AUTO = 0
     fun setMeshIntervalSec(c: Context, s: Int) = sp(c).edit { putInt("mesh_interval", s) }
+    /** A small "still here" packet at every interval even with nothing new, so the group hears each other regularly. */
+    fun meshCheckIn(c: Context) = sp(c).getBoolean("mesh_check_in", false)
+    fun setMeshCheckIn(c: Context, on: Boolean) = sp(c).edit { putBoolean("mesh_check_in", on) }
     const val MESH_INTERVAL_MIN = 15
     const val MESH_INTERVAL_MAX = 300
 

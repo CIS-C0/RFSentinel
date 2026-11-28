@@ -1276,7 +1276,6 @@ class ScanForegroundService : Service() {
             val now = System.currentTimeMillis()
             val since = now - meshLastSend
             val urgent = box.urgent(now)
-            val presence = since >= MESH_PRESENCE_MS
             val interval = link.meshIntervalSec(ctx).let { s ->
                 if (s != link.MESH_INTERVAL_AUTO) s * 1000L
                 else com.rfsentinel.app.esp.LoRaStats.let { st ->
@@ -1285,6 +1284,8 @@ class ScanForegroundService : Service() {
                         com.rfsentinel.app.link.MeshNode.queueFree, box.waiting(now))
                 }
             }
+            // Checking in: the "still here" packet at the chosen pace instead of every 10 minutes.
+            val presence = since >= (if (link.meshCheckIn(ctx)) maxOf(interval, MESH_MIN_GAP_MS) else MESH_PRESENCE_MS)
             val loc = lastLocation?.takeIf { usableForPlacing(it) }
             val lat = loc?.latitude ?: Double.NaN
             val lon = loc?.longitude ?: Double.NaN
