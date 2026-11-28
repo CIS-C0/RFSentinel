@@ -1,0 +1,7 @@
+• Share your watchlist by QR code, link or code: encrypted on the phone, no account, works 7 days. The rules show before you add them.
+• Watchlist: Sort by last added.
+• Zebra: WiFi matches listed only; ZQ511/ZQ521 patrol printers found by Bluetooth name.
+• Runs on Android 7.0+.
+• Threat bubble size and reset; offline map line; OUI-SPY PIN pairing.
+• Mesh pace down to 6 s and Check in at every interval.
+• TPMS status shows sensors heard.
