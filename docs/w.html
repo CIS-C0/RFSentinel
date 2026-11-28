@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>RF Sentinel - shared watchlist</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  body { font-family: system-ui, sans-serif; background: #101418; color: #e6e9ec; margin: 0; padding: 2rem 1.25rem; text-align: center; }
+  main { max-width: 26rem; margin: 0 auto; }
+  h1 { font-size: 1.4rem; }
+  .code { font: 600 1.15rem ui-monospace, monospace; letter-spacing: .05em; background: #1c232a; padding: .75rem; border-radius: .5rem; word-break: break-all; }
+  a.btn { display: block; margin: 1.5rem 0 1rem; padding: 1rem; border-radius: .75rem; background: #3d8bfd; color: #fff; font-weight: 600; text-decoration: none; }
+  p { line-height: 1.5; color: #b8c0c8; }
+  a { color: #8cb8ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shared RF Sentinel watchlist</h1>
+  <div id="ok" hidden>
+    <a class="btn" id="open" href="#">Open in RF Sentinel</a>
+    <p>The app downloads the entries, decrypts them on your phone and asks before adding them.</p>
+    <p>Not opening? In RF Sentinel go to Watchlist &amp; rules › ⋮ › Import from code and enter:</p>
+    <div class="code" id="code"></div>
+    <p>No app yet? <a href="install.html">Install RF Sentinel</a>, then tap the link again.</p>
+  </div>
+  <p id="bad" hidden>This link has no share code. Ask for the link again.</p>
+  <p class="small">The code stays in your browser: the part after # is never sent to this website.</p>
+</main>
+<script>
+  var c = (location.hash || '').slice(1).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (c.length === 26) {
+    document.getElementById('code').textContent = c.match(/.{1,4}/g).join('-');
+    var fallback = encodeURIComponent(location.href.split('#')[0].replace(/w\.html$/, 'install.html'));
+    var link = 'intent://w/' + c + '#Intent;scheme=rfsentinel;package=com.rfsentinel.app;S.browser_fallback_url=' + fallback + ';end';
+    document.getElementById('open').href = /Android/i.test(navigator.userAgent) ? link : 'rfsentinel://w/' + c;
+    document.getElementById('ok').hidden = false;
+    if (/Android/i.test(navigator.userAgent)) location.href = link;
+  } else {
+    document.getElementById('bad').hidden = false;
+  }
+</script>
+</body>
+</html>

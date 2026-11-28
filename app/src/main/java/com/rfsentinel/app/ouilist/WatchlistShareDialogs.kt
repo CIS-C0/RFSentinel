@@ -1,0 +1,164 @@
+package com.rfsentinel.app.ouilist
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.rfsentinel.app.link.WatchlistShare
+import com.rfsentinel.app.oui.OuiWatchlist
+
+/** Watchlist › Share by code / Import from code: no account, no setup ([WatchlistShare]). */
+object WatchlistShareDialogs {
+
+    fun share(a: AppCompatActivity) {
+        val n = OuiWatchlist.allEntries().count { it.isCustom }
+        if (n == 0) { toast(a, "Add your own entries first: only those are shared"); return }
+        val secret = WatchlistShare.newSecret()
+        val sealed = WatchlistShare.seal(secret, OuiWatchlist.exportCustomJson(a), System.currentTimeMillis())
+        if (sealed.size > WatchlistShare.MAX_BYTES) { toast(a, "Too many entries to share by code: use Export as JSON"); return }
+        val wait = busy(a, "Encrypting and sharing $n entries…")
+        Thread {
+            val kept = WatchlistShare.upload(secret, sealed)
+            a.runOnUiThread {
+                runCatching { wait.dismiss() }
+                if (a.isFinishing || a.isDestroyed) return@runOnUiThread
+                if (kept == 0) message(a, "Couldn't share", "The share servers didn't answer. Check the internet connection and try again.")
+                else showCode(a, secret, n)
+            }
+        }.start()
+    }
+
+    private fun showCode(a: AppCompatActivity, secret: ByteArray, n: Int) {
+        val code = WatchlistShare.code(secret)
+        val link = WatchlistShare.link(secret)
+        val pad = dp(a, 20)
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, dp(a, 8), pad, 0)
+        }
+        // Sized from the screen so it fits small phones; white quiet zone so any camera reads it in dark mode too.
+        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.6).toInt()
+        box.addView(ImageView(a).apply { setImageBitmap(qr(link, side)); adjustViewBounds = true },
+            LinearLayout.LayoutParams(side, side))
+        box.addView(TextView(a).apply {
+            text = code
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextIsSelectable(true)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(a, 12), 0, dp(a, 8))
+        })
+        box.addView(TextView(a).apply {
+            text = "Your friend scans this with the phone camera or taps the link you send. Anyone with the code can " +
+                "read these $n entries. It works for 7 days."
+            gravity = Gravity.CENTER
+        })
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Watchlist shared")
+            .setView(box)
+            .setPositiveButton("Send link") { _, _ ->
+                a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "RF Sentinel watchlist ($n entries). Tap to add them: $link\nOr in RF Sentinel › Watchlist › Import from code: $code")
+                }, "Send the watchlist link"))
+            }
+            .setNeutralButton("Copy link") { _, _ ->
+                (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("RF Sentinel watchlist", link))
+                toast(a, "Copied")
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    /** Asks for a code, already filled in when the clipboard holds one (a copied link or message). */
+    fun askCode(a: AppCompatActivity, onCode: (String) -> Unit) {
+        val clip = runCatching {
+            (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(a)?.toString()
+        }.getOrNull()?.takeIf { WatchlistShare.secretOf(it) != null }
+        val input = EditText(a).apply {
+            hint = "ABCD-EFGH-JKMN-…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            clip?.let { setText(WatchlistShare.code(WatchlistShare.secretOf(it)!!)) }
+        }
+        val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Import from code")
+            .setMessage("The code or link someone shared from RF Sentinel.")
+            .setView(frame)
+            .setPositiveButton("Get entries") { _, _ -> onCode(input.text.toString()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Downloads, opens and, once you agree, adds a share. [done]: after the entries were added. */
+    fun fetch(a: AppCompatActivity, code: String, done: () -> Unit) {
+        val secret = WatchlistShare.secretOf(code)
+        if (secret == null) { message(a, "Not a share code", "A code has 26 letters and digits, like ABCD-EFGH-JKMN-…"); return }
+        val wait = busy(a, "Getting the shared entries…")
+        Thread {
+            val bytes = WatchlistShare.download(secret)
+            val opened = bytes?.let { WatchlistShare.open(secret, it) }
+            a.runOnUiThread {
+                runCatching { wait.dismiss() }
+                if (a.isFinishing || a.isDestroyed) return@runOnUiThread
+                val age = opened?.let { System.currentTimeMillis() - it.sharedAt }
+                when {
+                    bytes == null -> message(a, "Nothing found", "No share for this code: it may be mistyped or more than a few days old, or there's no internet.")
+                    opened == null -> message(a, "Can't open it", "This code doesn't open the share. Check it, or ask for the link again.")
+                    age!! > WatchlistShare.MAX_AGE_MS -> message(a, "Code expired", "This share is more than 7 days old. Ask for a new code.")
+                    else -> confirm(a, opened.json, done)
+                }
+            }
+        }.start()
+    }
+
+    private fun confirm(a: AppCompatActivity, json: String, done: () -> Unit) {
+        val n = runCatching { org.json.JSONArray(json).length() }.getOrDefault(0)
+        if (n == 0) { message(a, "Empty share", "This share has no entries."); return }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Add $n entries?")
+            .setMessage("They're added to your watchlist. Your own entries stay; one with the same rule is replaced.")
+            .setPositiveButton("Add") { _, _ ->
+                runCatching { OuiWatchlist.importCustomJson(a, json) }
+                    .onSuccess { toast(a, "Added $it entries"); done() }
+                    .onFailure { message(a, "Can't add them", "This share isn't a valid RF Sentinel watchlist.") }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun qr(text: String, side: Int): Bitmap {
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, side, side, mapOf(EncodeHintType.MARGIN to 2))
+        val px = IntArray(side * side) { if (m[it % side, it / side]) Color.BLACK else Color.WHITE }
+        return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun busy(a: AppCompatActivity, text: String): AlertDialog =
+        MaterialAlertDialogBuilder(a).setMessage(text).setCancelable(false).show()
+
+    private fun message(a: AppCompatActivity, title: String, text: String) {
+        MaterialAlertDialogBuilder(a).setTitle(title).setMessage(text).setPositiveButton("OK", null).show()
+    }
+
+    private fun toast(c: Context, text: String) = Toast.makeText(c, text, Toast.LENGTH_SHORT).show()
+
+    private fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
+}

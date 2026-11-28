@@ -1,5 +1,6 @@
 package com.rfsentinel.app.ouilist
 
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
 import android.view.Menu
@@ -97,6 +98,19 @@ class OuiListActivity : AppCompatActivity() {
         binding.comboButton.setOnClickListener { com.rfsentinel.app.ui.ComboRuleDialog.show(this) { refresh() } }
 
         refresh()
+        openShareLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openShareLink(intent)
+    }
+
+    /** A shared-watchlist link (rfsentinel://w/<code>) opened from a browser, the camera or a message. */
+    private fun openShareLink(i: Intent?) {
+        val data = i?.data?.toString() ?: return
+        i.data = null // once: not again on rotation
+        if (data.startsWith(com.rfsentinel.app.link.WatchlistShare.LINK)) fetchShare(data)
     }
 
     /** Shows [type] in the dropdown and sets the text box up for it. */
@@ -117,15 +131,21 @@ class OuiListActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Export my entries as JSON")
         menu.add(0, 2, 1, "Import entries from JSON")
+        menu.add(0, 3, 2, "Share by code (encrypted)")
+        menu.add(0, 4, 3, "Import from code")
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         1 -> { Exporter.showWatchlistExport(this); true }
         2 -> { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")); true }
+        3 -> { WatchlistShareDialogs.share(this); true }
+        4 -> { WatchlistShareDialogs.askCode(this) { fetchShare(it) }; true }
         android.R.id.home -> { finish(); true }
         else -> super.onOptionsItemSelected(item)
     }
+
+    private fun fetchShare(code: String) = WatchlistShareDialogs.fetch(this, code) { refresh() }
 
     private fun refresh() {
         OuiWatchlist.load(this)

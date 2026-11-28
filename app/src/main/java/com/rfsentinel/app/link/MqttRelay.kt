@@ -200,7 +200,7 @@ object MqttRelay {
             }), null)
         }.socketFactory
 
-    private fun open(b: Broker, checkCert: Boolean): Socket {
+    internal fun open(b: Broker, checkCert: Boolean): Socket {
         val plain = Socket().apply { connect(InetSocketAddress(b.host, b.port), CONNECT_TIMEOUT_MS) }
         if (!b.tls) return plain
         val factory = if (checkCert) SSLSocketFactory.getDefault() as SSLSocketFactory else anyCert
@@ -222,6 +222,7 @@ object MqttCodec {
     const val PUBLISH = 3
     private const val MAX_PACKET = 64 * 1024
     val PINGREQ = byteArrayOf(0xC0.toByte(), 0)
+    val DISCONNECT = byteArrayOf(0xE0.toByte(), 0)
 
     class Packet(val type: Int, val flags: Int, val body: ByteArray)
 
@@ -244,11 +245,12 @@ object MqttCodec {
         return packet(0x82, b.toByteArray())
     }
 
-    fun publish(topic: String, payload: ByteArray): ByteArray {
+    /** [retain]: the broker keeps it and hands it to whoever subscribes later. */
+    fun publish(topic: String, payload: ByteArray, retain: Boolean = false): ByteArray {
         val b = ByteArrayOutputStream()
         str(b, topic)
         b.write(payload)
-        return packet(0x30, b.toByteArray())
+        return packet(if (retain) 0x31 else 0x30, b.toByteArray())
     }
 
     /** A PUBLISH's topic and payload (its packet id skipped when the broker sent it above QoS 0). */

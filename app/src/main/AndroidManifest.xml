@@ -112,7 +112,15 @@
         </activity>
         <activity android:name=".settings.SettingsActivity" android:exported="false" />
         <activity android:name=".whitelist.WhitelistActivity" android:exported="false" />
-        <activity android:name=".ouilist.OuiListActivity" android:exported="false" />
+        <!-- Exported for shared-watchlist links (rfsentinel://w/<code>); importing always asks first. -->
+        <activity android:name=".ouilist.OuiListActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rfsentinel" android:host="w" />
+            </intent-filter>
+        </activity>
         <activity android:name=".probes.ProbeListActivity" android:exported="false" />
         <activity android:name=".ui.DetectionLogActivity" android:exported="false" />
         <activity android:name=".ui.DeviceHistoryActivity" android:exported="false" />
