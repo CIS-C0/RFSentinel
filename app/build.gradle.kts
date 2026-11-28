@@ -19,11 +19,13 @@ val keystoreProps = Properties().apply {
 
 // Mapbox public token (Settings > Map > Map provider) from local.properties (git-ignored), never the repo.
 // Without it the Mapbox choice is unavailable and the map stays on OpenFreeMap.
-val mapboxToken: String = Properties().run {
+val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
-    getProperty("MAPBOX_ACCESS_TOKEN", "").trim()
 }
+val mapboxToken: String = localProps.getProperty("MAPBOX_ACCESS_TOKEN", "").trim()
+// RadioReference developer key for the app, same handling: users then only type their own login. Full build only.
+val radioReferenceKey: String = localProps.getProperty("RADIOREFERENCE_APP_KEY", "").trim()
 
 // True for a FOSS-only build (see settings.gradle.kts): no full flavor, no Mapbox SDK, no Mapbox server.
 val fossOnly = (gradle as ExtensionAware).extra["fossOnly"] as Boolean
@@ -37,7 +39,7 @@ android {
 
     defaultConfig {
         applicationId = "com.rfsentinel.app"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
@@ -63,6 +65,7 @@ android {
         if (!fossOnly) create("full") {
             dimension = "maps"
             buildConfigField("String", "MAPBOX_TOKEN", "\"$mapboxToken\"")
+            buildConfigField("String", "RR_APP_KEY", "\"$radioReferenceKey\"")
             // Whisper call transcripts (src/full/cpp): ARM phones, and the x86_64 emulator for debug builds.
             externalNativeBuild { cmake {
                 // 16 KB-page alignment (Android 15+ devices with 16 KB pages; NDK r27 still links for 4 KB by default).
@@ -74,6 +77,7 @@ android {
         create("foss") {
             dimension = "maps"
             buildConfigField("String", "MAPBOX_TOKEN", "\"\"")
+            buildConfigField("String", "RR_APP_KEY", "\"\"")
         }
     }
 

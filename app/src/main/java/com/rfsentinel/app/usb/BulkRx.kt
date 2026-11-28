@@ -49,6 +49,8 @@ internal object BulkRx {
     fun run(tag: String, conn: UsbDeviceConnection, ep: UsbEndpoint, count: Int, size: Int,
             stopped: () -> Boolean, onData: (ByteArray, Int) -> Unit, syncTimeoutMs: Int = 200,
             onDeaf: ((Long) -> Unit)? = null, onTick: (Long) -> Unit): Long {
+        // Android 7: no requestWait timeout or ByteBuffer queue - synchronous transfers.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return runSync(tag, conn, ep, size, stopped, onData, onTick, syncTimeoutMs, onDeaf)
         val buffers = Array(count) { ByteBuffer.allocateDirect(size) }
         val reqs = ArrayList<UsbRequest>(count)
         var async = true
@@ -120,6 +122,7 @@ internal object BulkRx {
      * a loop counting timeouts then never ends. Seen when the car's power went: [reap] spun for 4 s once and ~29 min
      * another time, until something else on the thread happened to change errno, and the adapter couldn't start again.
      */
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
     private fun waitRequest(conn: UsbDeviceConnection, ms: Long): UsbRequest? {
         val t0 = System.nanoTime()
         val r = try { conn.requestWait(ms) } catch (_: TimeoutException) { return null }
@@ -128,6 +131,7 @@ internal object BulkRx {
         return r
     }
 
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
     private fun reap(tag: String, conn: UsbDeviceConnection, reqs: List<UsbRequest>) {
         reqs.forEach { runCatching { it.cancel() } }
         val left = HashSet<UsbRequest>(reqs)

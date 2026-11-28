@@ -28,7 +28,7 @@ object FirmwarePrompt {
     /** [chip]: what the adapter is called ("MT7921AU", "RTL8761BU Bluetooth"). */
     fun notify(context: Context, chip: String) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "USB adapter firmware", NotificationManager.IMPORTANCE_DEFAULT))
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) nm.createNotificationChannel(NotificationChannel(CHANNEL, "USB adapter firmware", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, NOTIFICATION_ID,
             Intent(context, com.rfsentinel.app.settings.SettingsActivity::class.java)
                 .putExtra(EXTRA, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

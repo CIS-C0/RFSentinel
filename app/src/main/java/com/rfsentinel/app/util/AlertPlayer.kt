@@ -3,7 +3,7 @@ package com.rfsentinel.app.util
 import com.rfsentinel.app.data.AlertKind
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
+import androidx.media.AudioFocusRequestCompat
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -62,7 +62,7 @@ object AlertPlayer {
         .build()
 
     private val main = Handler(Looper.getMainLooper())
-    private var focusRequest: AudioFocusRequest? = null
+    private var focusRequest: AudioFocusRequestCompat? = null
 
     /**
      * [off]: the ways this device's watchlist entry says not to alert ([AlertKind]). [voiceKey]: what the
@@ -184,7 +184,10 @@ object AlertPlayer {
             val attrs = toneAttributes(context, false)
             if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(60 to 0))
         }
-        if (how != Prefs.LocateFeedback.BEEPS) Beeper.vibeTap(rssi).let { (ms, amp) -> vibrator(context)?.vibrate(VibrationEffect.createOneShot(ms, amp)) }
+        if (how != Prefs.LocateFeedback.BEEPS) Beeper.vibeTap(rssi).let { (ms, amp) ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator(context)?.vibrate(VibrationEffect.createOneShot(ms, amp))
+            else @Suppress("DEPRECATION") vibrator(context)?.vibrate(ms)
+        }
     }
 
     /** Locate: the device was just heard stronger than ever on this hunt ("warmer"): a short rising chirp and a tap (a double tap when silent). */
@@ -263,16 +266,17 @@ object AlertPlayer {
     @Synchronized
     private fun duckOthers(context: Context, forMs: Long) {
         val am = context.getSystemService(AudioManager::class.java) ?: return
-        focusRequest?.let { am.abandonAudioFocusRequest(it) }
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(speechAttributes)
+        focusRequest?.let { androidx.media.AudioManagerCompat.abandonAudioFocusRequest(am, it) }
+        val req = AudioFocusRequestCompat.Builder(androidx.media.AudioManagerCompat.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(androidx.media.AudioAttributesCompat.wrap(speechAttributes)!!)
+            .setOnAudioFocusChangeListener { }
             .build()
         focusRequest = req
-        am.requestAudioFocus(req)
+        androidx.media.AudioManagerCompat.requestAudioFocus(am, req)
         main.postDelayed({
             synchronized(this) {
                 if (focusRequest === req) {
-                    am.abandonAudioFocusRequest(req)
+                    androidx.media.AudioManagerCompat.abandonAudioFocusRequest(am, req)
                     focusRequest = null
                 }
             }
@@ -280,7 +284,8 @@ object AlertPlayer {
     }
 
     fun vibrate(context: Context, pattern: LongArray) {
-        vibrator(context)?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator(context)?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        else @Suppress("DEPRECATION") vibrator(context)?.vibrate(pattern, -1)
     }
 
     /** The phone's vibrator, null when it has none. */

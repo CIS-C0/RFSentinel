@@ -175,7 +175,7 @@ class RadarView @JvmOverloads constructor(
         fixTime = fix.time
         lastFix = fix
         compass.setLocation(fix.latitude, fix.longitude, fix.altitude)
-        val course = fix.bearing.takeIf { fix.hasBearing() && (!fix.hasBearingAccuracy() || fix.bearingAccuracyDegrees <= 30f) }
+        val course = fix.bearing.takeIf { fix.hasBearing() && (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || !fix.hasBearingAccuracy() || fix.bearingAccuracyDegrees <= 30f) }
         fusion.fix(System.currentTimeMillis(), course, if (fix.hasSpeed()) fix.speed else 0f)
     }
 

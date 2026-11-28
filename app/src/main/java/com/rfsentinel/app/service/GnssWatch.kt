@@ -40,7 +40,7 @@ object GnssWatch {
                 GnssAnalyzer.Sat(
                     GnssAnalyzer.System.of(status.getConstellationType(i)), status.getSvid(i), status.getCn0DbHz(i),
                     status.getElevationDegrees(i), status.usedInFix(i),
-                    if (status.hasCarrierFrequencyHz(i)) status.getCarrierFrequencyHz(i) / 1e6f else null,
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && status.hasCarrierFrequencyHz(i)) status.getCarrierFrequencyHz(i) / 1e6f else null,
                     status.getAzimuthDegrees(i)
                 )
             }
@@ -57,7 +57,7 @@ object GnssWatch {
             if (Build.VERSION.SDK_INT >= 33) {
                 event.gnssAutomaticGainControls.filter { it.carrierFrequencyHz > 1_500_000_000L }.forEach { values += it.levelDb }
             }
-            if (values.isEmpty()) @Suppress("DEPRECATION") event.measurements.forEach { m ->
+            if (values.isEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) @Suppress("DEPRECATION") event.measurements.forEach { m ->
                 if (m.hasAutomaticGainControlLevelDb() && (!m.hasCarrierFrequencyHz() || m.carrierFrequencyHz > 1.5e9f))
                     values += m.automaticGainControlLevelDb
             }

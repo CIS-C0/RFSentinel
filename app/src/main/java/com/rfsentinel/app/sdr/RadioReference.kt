@@ -13,7 +13,7 @@ import java.net.URL
  * default): the FCC licences within a few km of you (fccGetProxCallsigns), then each licence's
  * frequencies (fccGetCallsign), so a hit within ± the tolerance gets the licensee's name.
  * Needs the user's own RadioReference Premium login and a RadioReference developer key (both
- * stored encrypted on the phone). What's sent: the login and your position rounded to ~1 km,
+ * stored encrypted on the phone; the full build carries the app's own key, used when none is typed). What's sent: the login and your position rounded to ~1 km,
  * only when you're somewhere not looked up in the last day. FCC licences cover the US.
  * P25 talkgroups › Talkgroup names: the P25 system's talkgroup names (getTrsBySysid, getTrsTalkgroups), when asked;
  * sends the system ID heard on the control channel (or the RadioReference system number typed in). Kept in a file.
@@ -41,9 +41,12 @@ object RadioReference {
     fun auth(context: Context): Auth? {
         val u = SecureStore.get(context, USER_KEY)?.takeIf { it.isNotBlank() } ?: return null
         val p = SecureStore.get(context, PASS_KEY)?.takeIf { it.isNotBlank() } ?: return null
-        val k = SecureStore.get(context, APPKEY_KEY)?.takeIf { it.isNotBlank() } ?: return null
+        val k = SecureStore.get(context, APPKEY_KEY)?.takeIf { it.isNotBlank() } ?: builtInKey.ifEmpty { return null }
         return Auth(u, p, k)
     }
+
+    /** The app's own developer key (full build, from local.properties), so a Premium login is enough. */
+    val builtInKey: String get() = com.rfsentinel.app.BuildConfig.RR_APP_KEY
 
     fun ready(context: Context) = Prefs.radioReferenceOn(context) && auth(context) != null
 
@@ -84,7 +87,7 @@ object RadioReference {
 
     /** Settings "Test login": one small query; returns a human answer. */
     suspend fun test(context: Context): String = withContext(Dispatchers.IO) {
-        val a = auth(context) ?: return@withContext "Enter the username, password and developer key first"
+        val a = auth(context) ?: return@withContext if (builtInKey.isEmpty()) "Enter the username, password and developer key first" else "Enter the username and password first"
         // Its own small call: sends nothing about where you are, and a proximity search can take too long to answer.
         runCatching {
             val until = parseExpiry(call("getUserData", "", a))

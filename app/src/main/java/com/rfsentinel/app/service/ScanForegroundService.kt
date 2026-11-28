@@ -402,7 +402,9 @@ class ScanForegroundService : Service() {
         NotificationHelper.createChannels(this)
         OuiWatchlist.load(this)
         serviceScope.launch {
-            val today = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val today = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
             runCatching {
                 val db = AppDatabase.getInstance(this@ScanForegroundService)
                 val macs = db.knownDeviceDao().familiarFixed(com.rfsentinel.app.detect.FixedRouter.MIN_SESSIONS, today)

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > Over other apps: the bubble's size and position. Included without an id: the settings binding is at
+     Java's 255-parameter limit, so these views are found by id instead. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView android:id="@+id/bubbleSizeText" style="@style/SettingsLabel" android:text="Bubble size" />
+
+    <com.google.android.material.slider.Slider
+        style="@style/SettingsControl"
+        android:id="@+id/bubbleSizeSlider"
+        android:contentDescription="Bubble size"
+        android:stepSize="4"
+        android:value="52"
+        android:valueFrom="36"
+        android:valueTo="100" />
+
+    <Button
+        android:id="@+id/bubbleResetButton"
+        style="@style/SettingsTextButton"
+        android:text="Reset bubble position" />
+</LinearLayout>

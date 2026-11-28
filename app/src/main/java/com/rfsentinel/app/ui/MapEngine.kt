@@ -134,6 +134,9 @@ internal interface MapEngine {
 
         private const val MAPBOX_TOKEN_KEY = "mapbox_token"
 
+        /** Disk kept for map tiles already seen, so areas driven before still show offline (the SDKs keep about 50 MB). */
+        const val TILE_CACHE_BYTES = 500L * 1024 * 1024
+
         /** Mapbox refused this run's map: OpenFreeMap until the app restarts or a new token is set. */
         @Volatile var mapboxRefused = false
 

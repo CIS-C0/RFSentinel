@@ -429,8 +429,8 @@ object Prefs {
     /** Seconds between two asks to the online ADS-B feeds. */
     fun aircraftPollSec(context: Context): Int = int(context, "aircraft_poll_sec", 60).coerceIn(AIRCRAFT_POLL_MIN, AIRCRAFT_POLL_MAX)
     fun setAircraftPollSec(context: Context, s: Int) = setInt(context, "aircraft_poll_sec", s.coerceIn(AIRCRAFT_POLL_MIN, AIRCRAFT_POLL_MAX))
-    // The feeds are free community services: 10 s keeps well under their rate limits.
-    const val AIRCRAFT_POLL_MIN = 10
+    // The feeds are free community services: 5 s keeps under their rate limits (adsb.fi: 1 request a second).
+    const val AIRCRAFT_POLL_MIN = 5
     const val AIRCRAFT_POLL_MAX = 120
 
     fun aircraftAlertKm(context: Context): Int = int(context, "aircraft_alert_km", 5).coerceIn(1, 20)
@@ -978,6 +978,9 @@ object Prefs {
 
     fun threatBubble(context: Context): Boolean = bool(context, "threat_bubble", false)
     fun setThreatBubble(context: Context, value: Boolean) = setBool(context, "threat_bubble", value)
+    const val BUBBLE_DP = 52
+    fun threatBubbleDp(context: Context): Int = int(context, "threat_bubble_dp", BUBBLE_DP).coerceIn(36, 100)
+    fun setThreatBubbleDp(context: Context, value: Int) = setInt(context, "threat_bubble_dp", value)
 
     fun autoRecordTrace(context: Context): Boolean = bool(context, "auto_record_trace", false)
     fun setAutoRecordTrace(context: Context, value: Boolean) = setBool(context, "auto_record_trace", value)

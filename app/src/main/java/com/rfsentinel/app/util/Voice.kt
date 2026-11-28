@@ -2,7 +2,7 @@ package com.rfsentinel.app.util
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
+import androidx.media.AudioFocusRequestCompat
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -35,7 +35,7 @@ object Voice {
     private val queue = VoiceQueue()
     private var speaking: VoiceQueue.Item? = null
     private var speakingAttrs: AudioAttributes? = null
-    private var focus: AudioFocusRequest? = null
+    private var focus: AudioFocusRequestCompat? = null
     /** Attributes for queued items (the latest caller's: car or phone). */
     private var nextAttrs: AudioAttributes? = null
     /** The latest settings an alert / a driving direction asked for: each is spoken with its own kind's, whoever called last. */
@@ -298,18 +298,19 @@ object Voice {
         if (focus != null) return
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         // Music dips under the voice, or pauses for it (Settings), and comes back afterwards.
-        val gain = if (Prefs.voicePausesMusic(ctx)) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-        val req = AudioFocusRequest.Builder(gain)
-            .setAudioAttributes(attrs)
+        val gain = if (Prefs.voicePausesMusic(ctx)) androidx.media.AudioManagerCompat.AUDIOFOCUS_GAIN_TRANSIENT else androidx.media.AudioManagerCompat.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        val req = AudioFocusRequestCompat.Builder(gain)
+            .setAudioAttributes(androidx.media.AudioAttributesCompat.wrap(attrs)!!)
+            .setOnAudioFocusChangeListener { }
             .build()
         focus = req
-        am.requestAudioFocus(req)
+        androidx.media.AudioManagerCompat.requestAudioFocus(am, req)
     }
 
     private fun releaseFocus() {
         val req = focus ?: return
         focus = null
-        app?.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(req)
+        app?.getSystemService(AudioManager::class.java)?.let { androidx.media.AudioManagerCompat.abandonAudioFocusRequest(it, req) }
     }
 
     /** Stops what's being said and drops what's queued (alerts muted); the engine stays ready. */

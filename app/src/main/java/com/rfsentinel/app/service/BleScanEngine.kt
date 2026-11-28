@@ -130,7 +130,7 @@ class BleScanEngine(
 
         // Extended advertising (BT5) carries Remote ID message packs on newer drones. Not where it crashed
         // the phone's Bluetooth before ([Prefs.bleLegacyOnly]).
-        extended = !noExtended && runCatching { adapter.isLeExtendedAdvertisingSupported }.getOrDefault(false) && !Prefs.bleLegacyOnly(context)
+        extended = !noExtended && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && runCatching { adapter.isLeExtendedAdvertisingSupported }.getOrDefault(false) && !Prefs.bleLegacyOnly(context)
         passive = !noPassive && passiveSupported() && Prefs.blePassive(context)
         fun tryStart(): Boolean = try {
             scanner?.startScan(null, settings(r), callback); true

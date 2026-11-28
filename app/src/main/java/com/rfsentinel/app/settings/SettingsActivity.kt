@@ -305,7 +305,7 @@ class SettingsActivity : AppCompatActivity() {
             hint = "One word per line, e.g. Rogers"
             minLines = 3; maxLines = 10; gravity = android.view.Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
         }
         val picked = Prefs.ignoredSsidPresets(this)
         val presets = Prefs.ISP_PRESETS.map { (region, words) ->
@@ -1452,7 +1452,7 @@ class SettingsActivity : AppCompatActivity() {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
             compoundDrawablePadding = (6 * dp).toInt()
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
         }
         val clear = android.widget.TextView(this).apply {
             text = "✕"
@@ -1805,7 +1805,7 @@ class SettingsActivity : AppCompatActivity() {
                 setText(value); this.hint = hint
                 minLines = 2; maxLines = 8; gravity = android.view.Gravity.TOP
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
                 doAfterTextChanged { save(it?.toString().orEmpty()) }
             }.also { box.addView(it) }
         }
@@ -2172,7 +2172,8 @@ class SettingsActivity : AppCompatActivity() {
 
         group("radioreference", "RadioReference")
         val rrSwitch = box.toggle("Name hits from RadioReference", Prefs.radioReferenceOn(this),
-            "Names a hit from RadioReference's database. Needs your own RadioReference Premium login and developer key, stored encrypted on this phone.") {
+            "Names a hit from RadioReference's database. Needs your own RadioReference Premium login" +
+                (if (com.rfsentinel.app.sdr.RadioReference.builtInKey.isEmpty()) " and developer key" else "") + ", stored encrypted on this phone.") {
             Prefs.setRadioReferenceOn(this, it)
         }
         fun secret(title: String, key: String, password: Boolean) {
@@ -2184,7 +2185,7 @@ class SettingsActivity : AppCompatActivity() {
                 isSingleLine = true
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or
                     (if (password) android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
                 setOnFocusChangeListener { v, has ->
                     if (!has) com.rfsentinel.app.util.SecureStore.put(this@SettingsActivity, key, (v as android.widget.EditText).text.toString().trim())
                 }
@@ -2193,7 +2194,8 @@ class SettingsActivity : AppCompatActivity() {
         }
         secret("Username, not your email", com.rfsentinel.app.sdr.RadioReference.USER_KEY, false)
         secret("Password", com.rfsentinel.app.sdr.RadioReference.PASS_KEY, true)
-        secret("Developer key", com.rfsentinel.app.sdr.RadioReference.APPKEY_KEY, true)
+        val builtInRrKey = com.rfsentinel.app.sdr.RadioReference.builtInKey.isNotEmpty()
+        secret(if (builtInRrKey) "Your own developer key, optional" else "Developer key", com.rfsentinel.app.sdr.RadioReference.APPKEY_KEY, true)
         val rrStatus = box.label(com.rfsentinel.app.sdr.RadioReference.status.ifEmpty { "Stored encrypted on this phone." }, small = true)
         box.addView(com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Test login"
@@ -2215,7 +2217,7 @@ class SettingsActivity : AppCompatActivity() {
             setText(Prefs.networkSdr(this@SettingsActivity)); hint = "192.168.4.1:1234"
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2261,7 +2263,7 @@ class SettingsActivity : AppCompatActivity() {
             isSingleLine = true
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,-")
             setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED)
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2651,7 +2653,7 @@ class SettingsActivity : AppCompatActivity() {
             hint = "pk.…"
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Your Mapbox token")
@@ -3053,7 +3055,7 @@ class SettingsActivity : AppCompatActivity() {
         wazeKeyInput = android.widget.EditText(this).apply {
             hint = "OpenWeb Ninja API key"
             isSingleLine = true
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(com.rfsentinel.app.util.SecureStore.get(this@SettingsActivity, com.rfsentinel.app.online.OnlineWatch.WAZE_KEY_NAME).orEmpty())
         }
@@ -3434,6 +3436,20 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         binding.bubbleSwitch.isChecked = Prefs.threatBubble(this) && Settings.canDrawOverlays(this)
+        val bubbleSizeText = findViewById<android.widget.TextView>(R.id.bubbleSizeText)
+        val bubbleSizeSlider = findViewById<com.google.android.material.slider.Slider>(R.id.bubbleSizeSlider)
+        fun showBubbleSize(dp: Int) { bubbleSizeText.text = "Bubble size: ${dp * 100 / Prefs.BUBBLE_DP}%" }
+        bubbleSizeSlider.value = Prefs.threatBubbleDp(this).toFloat(); showBubbleSize(Prefs.threatBubbleDp(this))
+        bubbleSizeSlider.setLabelFormatter { "${it.toInt() * 100 / Prefs.BUBBLE_DP}%" }
+        bubbleSizeSlider.addOnChangeListener { _, v, fromUser ->
+            if (!fromUser) return@addOnChangeListener
+            Prefs.setThreatBubbleDp(this, v.toInt()); showBubbleSize(v.toInt())
+            com.rfsentinel.app.ui.ThreatBubble.relayout(this)
+        }
+        findViewById<android.view.View>(R.id.bubbleResetButton).setOnClickListener {
+            com.rfsentinel.app.ui.ThreatBubble.resetPosition(this)
+            android.widget.Toast.makeText(this, "Bubble back at the top left", android.widget.Toast.LENGTH_SHORT).show()
+        }
         binding.bubbleSwitch.setOnCheckedChangeListener { sw, on ->
             if (on && !Settings.canDrawOverlays(this)) {
                 sw.isChecked = false

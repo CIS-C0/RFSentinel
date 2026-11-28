@@ -37,7 +37,9 @@ object AdvertFactory {
         val addressType = if (reported != AddressType.UNKNOWN) reported
             else AddressType.guess(mac, registered = VendorDb.macVendor(mac) != null, alwaysRandom = APPLE in mfg)
         val tx = rec?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }
-        val phy = when (r.primaryPhy) {
+        // Android 7: no PHY or connectable flag reported (BT 4 scanning only).
+        val o = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+        val phy = if (!o) null else when (r.primaryPhy) {
             1 -> if (r.secondaryPhy == 2) "LE 1M / 2M (extended)" else if (r.isLegacy) "LE 1M (legacy)" else "LE 1M (extended)"
             3 -> "LE Coded (long range)"
             else -> null
@@ -53,7 +55,7 @@ object AdvertFactory {
             rawBytes = rec?.bytes,
             txPower = tx,
             addressType = addressType,
-            connectable = r.isConnectable,
+            connectable = if (o) r.isConnectable else true,
             phy = phy,
             timestamp = heardAt(r.timestampNanos)
         )

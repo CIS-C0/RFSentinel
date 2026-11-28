@@ -30,6 +30,7 @@ import com.rfsentinel.app.detect.Advert
  * that vendor element and goes through the usual WiFi Remote ID decoding. Wi-Fi Aware gives no
  * address or signal strength: each peer gets a stable made-up local address, and a nominal signal.
  */
+@SuppressLint("NewApi") // only built when [supported] (Android 8+ with Wi-Fi Aware)
 class NanRemoteId(private val context: Context, private val onAdvert: (Advert) -> Unit) {
 
     private val handler = Handler(Looper.getMainLooper())

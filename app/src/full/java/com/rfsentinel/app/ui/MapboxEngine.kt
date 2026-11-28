@@ -80,6 +80,7 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
     init {
         MapboxOptions.accessToken = MapEngine.mapboxToken(context)
         telemetryOff() // before any map exists
+        runCatching { com.mapbox.common.TileStore.create().setOption(com.mapbox.common.TileStoreOptions.DISK_QUOTA, Value.valueOf(MapEngine.TILE_CACHE_BYTES)) }
     }
 
     // The screen forwards the lifecycle, as for MapLibre (no automatic lifecycle plugin).

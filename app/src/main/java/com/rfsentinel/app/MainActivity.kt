@@ -566,7 +566,7 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
                     ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
                 com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) }
+                meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::pairMeshNode) }
             )
             statusPanel.update(running, warning, hardware, if (locationOff) ::openLocationSettings else null,
                 gpsInTitleBar(if (running && !locationOff) com.rfsentinel.app.ui.GpsDot.text(this, demoMode) else null))
@@ -608,6 +608,15 @@ class MainActivity : AppCompatActivity() {
         }
         val gps = gpsInTitleBar(if (running && !locationOff) com.rfsentinel.app.ui.GpsDot.text(this, demoMode) else null)
         binding.statusText.text = if (gps != null) android.text.SpannableStringBuilder(gps).append(" · ").append(line) else line
+    }
+
+    /** Tapping the Meshtastic node's card ("not paired - tap here to pair"): Android's pairing PIN box, from the screen on top. */
+    private fun pairMeshNode() {
+        val addr = com.rfsentinel.app.link.LinkStore.meshNode(this)
+        if (addr != null && com.rfsentinel.app.link.MeshNode.pair(this, addr)) {
+            com.rfsentinel.app.util.NotificationHelper.cancelMeshPairing(this)
+            android.widget.Toast.makeText(this, "Android asks for a PIN: it's on the node's screen, or 123456", android.widget.Toast.LENGTH_LONG).show()
+        } else startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java))
     }
 
     /** The Meshtastic node's line, with when the group was last heard over the mesh once the node is ready. */

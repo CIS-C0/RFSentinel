@@ -23,6 +23,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.content.edit
+import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.MainActivity
 import kotlin.math.abs
 import kotlin.math.min
@@ -60,6 +61,47 @@ object ThreatBubble {
     }
 
     fun hide(context: Context) = main.post { removeNow(context.applicationContext) }
+
+    /** Settings › Bubble size changed: the bubble takes the new size where it is, kept on screen. */
+    fun relayout(context: Context) = main.post {
+        val app = context.applicationContext
+        val lp = params ?: return@post
+        val v = view ?: return@post
+        lp.width = sizePx(app); lp.height = lp.width
+        keepOnScreen(app, lp)
+        runCatching { (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+        live?.replace()
+    }
+
+    /** Settings › Reset bubble position: back where it starts (it can be dragged off screen or behind the system buttons). */
+    fun resetPosition(context: Context) = main.post {
+        val app = context.applicationContext
+        app.getSharedPreferences("threat_bubble", Context.MODE_PRIVATE).edit { remove("x"); remove("y") }
+        val lp = params ?: return@post
+        val v = view ?: return@post
+        val d = app.resources.displayMetrics.density
+        lp.x = (8 * d).toInt(); lp.y = (180 * d).toInt()
+        keepOnScreen(app, lp)
+        runCatching { (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+        live?.replace()
+    }
+
+    private fun sizePx(context: Context) = (Prefs.threatBubbleDp(context) * context.resources.displayMetrics.density).toInt()
+
+    /** Whole bubble inside the screen, clear of the status bar and the system buttons. */
+    private fun keepOnScreen(context: Context, lp: WindowManager.LayoutParams) {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        var w = context.resources.displayMetrics.widthPixels; var h = context.resources.displayMetrics.heightPixels
+        var top = 0; var left = 0
+        if (Build.VERSION.SDK_INT >= 30) {
+            val m = wm.currentWindowMetrics
+            val bars = m.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            left = bars.left; top = bars.top
+            w = m.bounds.width() - bars.right; h = m.bounds.height() - bars.bottom
+        }
+        lp.x = lp.x.coerceIn(left, (w - lp.width).coerceAtLeast(left))
+        lp.y = lp.y.coerceIn(top, (h - lp.height).coerceAtLeast(top))
+    }
 
     /**
      * Shows what was just detected in a small card beside the bubble (any thread);
@@ -134,7 +176,7 @@ object ThreatBubble {
     private fun add(context: Context): BubbleView? {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val d = context.resources.displayMetrics.density
-        val size = (52 * d).toInt()
+        val size = sizePx(context)
         val prefs = context.getSharedPreferences("threat_bubble", Context.MODE_PRIVATE)
         val lp = WindowManager.LayoutParams(
             size, size,
@@ -147,6 +189,7 @@ object ThreatBubble {
             x = prefs.getInt("x", (8 * d).toInt())
             y = prefs.getInt("y", (180 * d).toInt())
         }
+        keepOnScreen(context, lp)
         val v = BubbleView(context)
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
         v.setOnTouchListener { _, e ->
@@ -158,7 +201,11 @@ object ThreatBubble {
                     if (moved) { lp.x = startX + dx.toInt(); lp.y = startY + dy.toInt(); runCatching { wm.updateViewLayout(v, lp) }; live?.replace() }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) prefs.edit { putInt("x", lp.x); putInt("y", lp.y) }
+                    if (moved) {
+                        // Dropped half off screen or behind the system buttons: slid back in.
+                        keepOnScreen(context, lp); runCatching { wm.updateViewLayout(v, lp) }; live?.replace()
+                        prefs.edit { putInt("x", lp.x); putInt("y", lp.y) }
+                    }
                     else context.startActivity(Intent(context, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 }
@@ -208,7 +255,9 @@ object ThreatBubble {
             canvas.drawCircle(width / 2f, height / 2f, r, fill)
             canvas.drawCircle(width / 2f, height / 2f, r, ring)
             val label = if (count == 0) "✓" else if (count > 99) "99+" else count.toString()
-            text.textSize = if (label.length > 2) 14 * d else 20 * d
+            // Sized to the bubble (Settings › Bubble size): 20 sp / 14 sp at the 52 dp default.
+            val scale = width / (52 * d)
+            text.textSize = (if (label.length > 2) 14 * d else 20 * d) * scale
             canvas.drawText(label, width / 2f, height / 2f - (text.descent() + text.ascent()) / 2, text)
         }
     }

@@ -743,6 +743,8 @@
                 android:id="@+id/bubbleSwitch"
                 android:text="Floating threat bubble" />
 
+            <include layout="@layout/settings_bubble" />
+
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/floatingMapSwitch"

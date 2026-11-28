@@ -56,7 +56,8 @@ object UpdateInstaller {
 
     // ---- permission ----------------------------------------------------------------------------------
 
-    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    // Android 7: no per-app switch (the system-wide "Unknown sources" asks at install).
+    fun canInstall(context: Context): Boolean = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
 
     /** Android's "Install unknown apps" switch for this app. */
     fun allowInstallsIntent(context: Context): Intent =
@@ -223,7 +224,7 @@ object UpdateInstaller {
             runCatching { app.startActivity(card.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
         }
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) nm.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
         val tap = PendingIntent.getActivity(app, 0, card.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile_scan)

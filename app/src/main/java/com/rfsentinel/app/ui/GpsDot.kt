@@ -27,6 +27,17 @@ object GpsDot {
         else -> Level.GOOD
     }
 
+    /**
+     * "No internet: ..." while there's no position and no connection: without assisted GPS from the
+     * network the phone has to read the satellites' own almanac, which can take minutes (seen on a Galaxy A51).
+     */
+    fun offlineLine(context: Context): String? {
+        if (level(ScanForegroundService.gpsAt, ScanForegroundService.gpsAccuracyM, System.currentTimeMillis(), ScanForegroundService.gpsStaleMs) != Level.NONE) return null
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        val online = runCatching { cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }.getOrDefault(true)
+        return if (online) null else "No internet: first GPS fix can take a few minutes"
+    }
+
     /** "● GPS 8 m" (or "● GPS - no position") with the dot coloured, for a status line. */
     fun text(context: Context, demo: Boolean = false): CharSequence {
         val now = System.currentTimeMillis()

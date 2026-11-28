@@ -171,7 +171,8 @@ object OuiSpyBle {
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         if (!adapter.isEnabled) { setStatus("OUI-SPY: Bluetooth is off"); retry(); return }
         val device = runCatching { adapter.getRemoteDevice(addr) }.getOrNull() ?: return
-        // Newer firmware needs the link paired (Android pairs on the first encrypted write, Just Works); older firmware
+        // Newer firmware needs the link paired with its PIN (Android pairs on the first encrypted read or write and asks
+        // for the PIN the board was given: 123456 unless changed with "blepin" on USB); older firmware
         // keeps no pairing keys, so a phone-side pairing breaks every connection there. Either way, a pairing that only
         // one side still has fails before going live: after two of those in a row, say how to pair again.
         if (device.bondState == BluetoothDevice.BOND_BONDED && bondedFails >= 2) {
@@ -181,13 +182,14 @@ object OuiSpyBle {
             retry()
             return
         }
-        setStatus("OUI-SPY: connecting…")
+        setStatus(if (device.bondState == BluetoothDevice.BOND_BONDED) "OUI-SPY: connecting…"
+            else "OUI-SPY: connecting… if Android asks for a PIN, it's 123456 unless you changed it")
         Log.i(TAG, "connecting")
         reached = false
         com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: connecting, " + when (device.bondState) {
             BluetoothDevice.BOND_BONDED -> "paired in Android"
             BluetoothDevice.BOND_BONDING -> "pairing in Android"
-            else -> "not paired (newer firmware pairs now, within 2 minutes of power-on)"
+            else -> "not paired (newer firmware pairs now with its PIN, within 2 minutes of power-on)"
         })
         gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
     }
@@ -210,10 +212,27 @@ object OuiSpyBle {
         }
     }
 
+    /**
+     * Newer firmware changes its Bluetooth address every 5-15 minutes and gives its fixed one only to a paired phone:
+     * once paired, the board is remembered by the address Android lists it under, so the next connection still finds it.
+     */
+    @SuppressLint("MissingPermission")
+    private fun keepPairedAddress(g: BluetoothGatt) {
+        val ctx = appContext ?: return
+        val paired = runCatching { ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty() }.getOrDefault(emptySet())
+        if (paired.any { it.address == address }) return
+        val name = runCatching { g.device.name }.getOrNull() ?: return
+        val fixed = paired.singleOrNull { runCatching { it.name }.getOrNull() == name }?.address ?: return
+        address = fixed
+        com.rfsentinel.app.util.Prefs.setOuiSpyBoard(ctx, fixed)
+        com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: remembering the board by its paired address")
+    }
+
     @SuppressLint("MissingPermission")
     private fun writeNext(g: BluetoothGatt) {
         val next = pending.removeFirstOrNull() ?: run {
             bondedFails = 0
+            keepPairedAddress(g)
             setLive(true)
             Log.i(TAG, "live")
             val names = engines.mapNotNull { OuiSpyBleProtocol.ENGINE_NAMES[it] }

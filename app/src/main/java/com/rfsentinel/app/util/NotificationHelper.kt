@@ -27,6 +27,7 @@ object NotificationHelper {
     const val SERVICE_NOTIFICATION_ID = 1
 
     fun createChannels(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return // Android 7: no channels
         val nm = context.getSystemService(NotificationManager::class.java)
 
         val serviceChannel = NotificationChannel(

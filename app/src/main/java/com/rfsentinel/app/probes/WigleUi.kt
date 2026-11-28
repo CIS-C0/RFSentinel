@@ -54,7 +54,7 @@ object WigleUi {
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 (if (password) android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, android.view.View.IMPORTANT_FOR_AUTOFILL_NO)
         }
         val name = field("API name (starts with AID)", Wigle.NAME_KEY, false)
         val token = field("API token", Wigle.TOKEN_KEY, true)

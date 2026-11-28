@@ -267,7 +267,7 @@ object WazePolice {
                 id = o.str("alert_id") ?: return@mapNotNull null,
                 lat = o.num("latitude") ?: return@mapNotNull null,
                 lon = o.num("longitude") ?: return@mapNotNull null,
-                publishedMs = o.str("publish_datetime_utc")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
+                publishedMs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) o.str("publish_datetime_utc")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } else null,
                 street = o.str("street"),
                 city = o.str("city"),
                 thumbsUp = o.num("num_thumbs_up")?.toInt() ?: 0,

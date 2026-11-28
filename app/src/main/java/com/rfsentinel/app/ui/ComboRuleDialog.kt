@@ -30,7 +30,7 @@ object ComboRuleDialog {
         box.addView(TextView(activity).apply { text = "Tick the conditions. A device matches only when every ticked one holds." })
         val name = EditText(activity).apply {
             hint = "Label: what it is"; setSingleLine(true); setText(label.orEmpty())
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
         }
         box.addView(name)
 
@@ -40,7 +40,7 @@ object ComboRuleDialog {
                 this.hint = hint; setSingleLine(true); setText(value.orEmpty())
                 inputType = if (number) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
                     else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
                 visibility = if (ticked) View.VISIBLE else View.GONE
             }
             val check = CheckBox(activity).apply {

@@ -20,7 +20,7 @@ class StatusPanel(private val context: Context) {
 
     /** One line of hardware status ("USB WiFi (MT7612U) · live · …") with an optional per-second counter. */
     class Hardware(val status: String, val counter: (() -> Long)? = null, val unit: String = "/s", val onDismiss: (() -> Unit)? = null,
-                   val phase: (() -> Phase?)? = null)
+                   val phase: (() -> Phase?)? = null, val onTap: (() -> Unit)? = null)
 
     /** What the hardware is doing now (the SDR's scan): its graph is coloured by it; [counts] false = no messages to rate. */
     class Phase(val label: String, val color: Int, val counts: Boolean = true)
@@ -217,6 +217,8 @@ class StatusPanel(private val context: Context) {
             visibility = if (h.onDismiss != null) View.VISIBLE else View.GONE
             setOnClickListener { h.onDismiss?.invoke(); showHardware(last.filter { it !== h }) }
         }
+        card.setOnClickListener(h.onTap?.let { t -> View.OnClickListener { t() } })
+        card.isClickable = h.onTap != null
         val side = card.getChildAt(2) as LinearLayout
         side.visibility = if (rate != null) View.VISIBLE else View.GONE
         if (rate == null) return
