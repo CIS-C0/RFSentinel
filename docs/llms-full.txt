@@ -1211,17 +1211,17 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | Chip | WiFi | Bluetooth | Adapters |
 
-| RTL8811AU / RTL8821AU | 2.4 GHz, 5 GHz experimental | 8821AU | ALFA AWUS036ACS |
+| RTL8811AU / RTL8821AU | 2.4 GHz, 5 GHz experimental | 8821AU | ALFA AWUS036ACS, EDUP EP-AC1619 / AC1631 |
 
-| RTL8812AU | 2.4 + 5 GHz, experimental | - | ALFA AWUS036ACH, TP-Link Archer T4U, Netgear A6200v2 |
+| RTL8812AU | 2.4 + 5 GHz, experimental | - | ALFA AWUS036ACH, TP-Link Archer T4U, Netgear A6200v2, EDUP EP-AC1601 |
 
-| RTL8812BU / RTL8822BU | 2.4 + 5 GHz | 8822BU | TP-Link Archer T3U, ASUS USB-AC53 / AC58, Wise Tiger AC1200 |
+| RTL8812BU / RTL8822BU | 2.4 + 5 GHz | 8822BU | TP-Link Archer T3U, ASUS USB-AC53 / AC58, Wise Tiger AC1200, EDUP EP-AC1689 |
 
-| RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68 |
+| RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 
-| MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55 |
+| MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
 
-| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672, Comfast CF-952AX, Netgear A8000 |
+| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
 
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 
@@ -1285,7 +1285,11 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | ALFA AWUS036AXM: WiFi 6E + Bluetooth | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth | Amazon US | - |
+| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth, two antennas | Amazon US | Amazon Canada |
+
+| EDUP EP-AX1672 Mini (MT7921AU): WiFi 6E + Bluetooth | Amazon US | Amazon Canada |
+
+| EDUP EP-AX1673 (MT7921AU): WiFi 6E + Bluetooth | Amazon US | - |
 
 | Netgear Nighthawk A8000: WiFi 6E | Amazon US | Amazon Canada |
 
@@ -1297,9 +1301,13 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | ALFA AWUS1900: 2.4 + 5 GHz, four antennas | Amazon US | Amazon Canada |
 
+| EDUP EP-AC1621 (RTL8814AU): 2.4 + 5 GHz, four antennas | Amazon US | - |
+
 | TP-Link Archer T3U | Amazon US | Amazon Canada |
 
 | TP-Link AC1300 high-gain (Archer T3U Plus) | Amazon US | Amazon Canada |
+
+| EDUP EP-AC1689 (RTL8812BU): 2.4 + 5 GHz, mini | - | Amazon Canada |
 
 | ASUS USB-AC53 Nano | Amazon US | Amazon Canada |
 

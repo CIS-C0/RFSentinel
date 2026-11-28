@@ -20,6 +20,9 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# cache-bust: Pages lets browsers keep CSS ~10 min, so a changed stylesheet gets a new URL
+with open(os.path.join(ROOT, "docs", "assets", "style.css"), "rb") as _f:
+    CSS_V = __import__("hashlib").sha1(_f.read()).hexdigest()[:8]
 SRC = os.path.join(ROOT, "site", "pages")
 OUT = os.path.join(ROOT, "docs")
 BASE = "https://cis-c0.github.io/RFSentinel/"
@@ -380,6 +383,7 @@ def build():
             elif not os.path.exists(os.path.join(OUT, target)):
                 errors.append(f"{name}: broken link {href}")
 
+        page = page.replace('assets/style.css"', f'assets/style.css?v={CSS_V}"')
         open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n").write(page)
         if not noindex:
             prio = "1.0" if slug == "index" else ("0.9" if slug == "qa" else "0.8")
