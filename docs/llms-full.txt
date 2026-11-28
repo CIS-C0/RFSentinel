@@ -1277,79 +1277,79 @@ A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart
 
 Gear that works with RF Sentinel, picked by the developer. As an Amazon Associate, RF Sentinel earns from qualifying purchases: the price stays the same for you and it helps keep the app free.
 
-| Item | USA | Canada |
+| Item | Price (USD, approx.) | USA | Canada |
 
 | USB WiFi adapters |
 
-| ALFA AWUS036AXML: WiFi 6E + long-range Bluetooth | Amazon US | Amazon Canada |
+| ALFA AWUS036AXML: WiFi 6E + long-range Bluetooth | ~$70 | Amazon US | Amazon Canada |
 
-| ALFA AWUS036AXM: WiFi 6E + Bluetooth | Amazon US | Amazon Canada |
+| ALFA AWUS036AXM: WiFi 6E + Bluetooth | ~$55 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth, two antennas | Amazon US | Amazon Canada |
+| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth, two antennas | ~$35 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1672 Mini (MT7921AU): WiFi 6E + Bluetooth | Amazon US | Amazon Canada |
+| EDUP EP-AX1672 Mini (MT7921AU): WiFi 6E + Bluetooth | ~$25 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1673 (MT7921AU): WiFi 6E + Bluetooth | Amazon US | - |
+| EDUP EP-AX1673 (MT7921AU): WiFi 6E + Bluetooth | ~$30 | Amazon US | - |
 
-| Netgear Nighthawk A8000: WiFi 6E | Amazon US | Amazon Canada |
+| Netgear Nighthawk A8000: WiFi 6E | ~$80 | Amazon US | Amazon Canada |
 
-| ALFA AWUS036ACM: 2.4 + 5 GHz | Amazon US | Amazon Canada |
+| ALFA AWUS036ACM: 2.4 + 5 GHz | ~$40 | Amazon US | Amazon Canada |
 
-| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | Amazon US | Amazon Canada |
+| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | ~$30 | Amazon US | Amazon Canada |
 
-| ALFA AWUS036ACH: 2.4 + 5 GHz | Amazon US | - |
+| ALFA AWUS036ACH: 2.4 + 5 GHz | ~$50 | Amazon US | - |
 
-| ALFA AWUS1900: 2.4 + 5 GHz, four antennas | Amazon US | Amazon Canada |
+| ALFA AWUS1900: 2.4 + 5 GHz, four antennas | ~$70 | Amazon US | Amazon Canada |
 
-| EDUP EP-AC1621 (RTL8814AU): 2.4 + 5 GHz, four antennas | Amazon US | - |
+| EDUP EP-AC1621 (RTL8814AU): 2.4 + 5 GHz, four antennas | ~$40 | Amazon US | - |
 
-| TP-Link Archer T3U | Amazon US | Amazon Canada |
+| TP-Link Archer T3U | ~$20 | Amazon US | Amazon Canada |
 
-| TP-Link AC1300 high-gain (Archer T3U Plus) | Amazon US | Amazon Canada |
+| TP-Link AC1300 high-gain (Archer T3U Plus) | ~$25 | Amazon US | Amazon Canada |
 
-| EDUP EP-AC1689 (RTL8812BU): 2.4 + 5 GHz, mini | - | Amazon Canada |
+| EDUP EP-AC1689 (RTL8812BU): 2.4 + 5 GHz, mini | ~$20 | - | Amazon Canada |
 
-| ASUS USB-AC53 Nano | Amazon US | Amazon Canada |
+| ASUS USB-AC53 Nano | ~$20 | Amazon US | Amazon Canada |
 
 | USB Bluetooth |
 
-| TP-Link UB500 Plus Bluetooth | - | Amazon Canada |
+| TP-Link UB500 Plus Bluetooth | ~$15 | - | Amazon Canada |
 
 | RTL-SDR |
 
-| RTL-SDR Blog V3 kit | Amazon US | Amazon Canada |
+| RTL-SDR Blog V3 kit | ~$45 | Amazon US | Amazon Canada |
 
-| RTL-SDR Blog V4L | Amazon US | Amazon Canada |
+| RTL-SDR Blog V4L | ~$40 | Amazon US | Amazon Canada |
 
-| Nooelec NESDR SMArt RTL-SDR bundle | Amazon US | Amazon Canada |
+| Nooelec NESDR SMArt RTL-SDR bundle | ~$40 | Amazon US | Amazon Canada |
 
-| 2-way SMA splitter: two dongles on one antenna | Amazon US | - |
+| 2-way SMA splitter: two dongles on one antenna | ~$12 | Amazon US | - |
 
 | ESP32 and Flipper Zero |
 
-| Flipper Zero (US: starter bundle) | Amazon US | Amazon Canada |
+| Flipper Zero (US: starter bundle) | ~$250 | Amazon US | Amazon Canada |
 
-| LilyGo T-Dongle C5: dual-band ESP32-C5 | Amazon US | Amazon Canada |
+| LilyGo T-Dongle C5: dual-band ESP32-C5 | ~$20 | Amazon US | Amazon Canada |
 
-| ESP32-S3 DevKitC-1 N16R8: for OUI-Spy / GhostESP | Amazon US | Amazon Canada |
+| ESP32-S3 DevKitC-1 N16R8: for OUI-Spy / GhostESP | ~$15 | Amazon US | Amazon Canada |
 
 | Meshtastic (LoRa) |
 
-| Heltec WiFi LoRa 32 | Amazon US | Amazon Canada |
+| Heltec WiFi LoRa 32 | ~$25 | Amazon US | Amazon Canada |
 
-| LilyGO T-Beam | Amazon US | Amazon Canada |
+| LilyGO T-Beam | ~$45 | Amazon US | Amazon Canada |
 
-| Seeed XIAO ESP32S3 + Wio-SX1262 kit | Amazon US | Amazon Canada |
+| Seeed XIAO ESP32S3 + Wio-SX1262 kit | ~$15 | Amazon US | Amazon Canada |
 
 | Cables and power |
 
-| USB-C OTG adapter (Amazon Basics) | Amazon US | Amazon Canada |
+| USB-C OTG adapter (Amazon Basics) | ~$8 | Amazon US | Amazon Canada |
 
-| USB-C splitter: charge the phone with an adapter plugged in | Amazon US | Amazon Canada |
+| USB-C splitter: charge the phone with an adapter plugged in | ~$12 | Amazon US | Amazon Canada |
 
-| Powered USB-C hub: several dongles at once (US: Anker 332, Canada: UGREEN Revodok) | Amazon US | Amazon Canada |
+| Powered USB-C hub: several dongles at once (US: Anker 332, Canada: UGREEN Revodok) | ~$25 | Amazon US | Amazon Canada |
 
-| USB 3.0 extension cable: adapter on the dash or a window | Amazon US | Amazon Canada |
+| USB 3.0 extension cable: adapter on the dash or a window | ~$10 | Amazon US | Amazon Canada |
 
 ### Hardware logs
 
