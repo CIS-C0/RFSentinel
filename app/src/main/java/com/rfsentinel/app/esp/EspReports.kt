@@ -145,34 +145,39 @@ object OuiSpyReports {
 }
 
 /**
- * GhostESP's `list -a` network list: `[0] SSID: Name, BSSID: AA:BB:..., RSSI: -55, Company: X`
- * (channel / band fields when the firmware prints them).
+ * GhostESP's `list -a` network list. Older firmware puts a network on one line,
+ * `[0] SSID: Name, BSSID: AA:BB:..., RSSI: -55, Company: X`; 2.x spreads it over several
+ * (`[0] SSID: Name,` then `BSSID:`, `RSSI:`, `Channel:`, `Band:`... each on its own line).
  */
 object GhostEspReports {
 
     private val ANSI = Regex("""\u001B\[[0-9;]*m""")
-    private val ROW = Regex("""\[\d+]\s*SSID:\s*(.*?),\s*BSSID:\s*([0-9A-Fa-f:]{17})(.*)""")
+    private val ROW = Regex("""\[\d+]\s*SSID:\s*(.*?),\s*BSSID:\s*([0-9A-Fa-f:]{17})""")
     private val RSSI = Regex("""RSSI:\s*(-?\d+)""")
     private val CHANNEL = Regex("""Channel:\s*(\d+)""")
 
     fun recognises(text: String): Boolean = "ghost esp" in text.lowercase() || "ghostesp" in text.lowercase()
 
-    fun parseList(text: String): List<EspSighting> = text.lines().mapNotNull { raw ->
-        val m = ROW.find(ANSI.replace(raw, "")) ?: return@mapNotNull null
-        val ssid = m.groupValues[1].trim().takeUnless { it.isEmpty() || it.equals("(Hidden)", true) }
-        val rest = m.groupValues[3]
-        val ch = CHANNEL.find(rest)?.groupValues?.get(1)?.toIntOrNull()
-        EspSighting(
-            mac = m.groupValues[2].uppercase(),
-            rssi = RSSI.find(rest)?.groupValues?.get(1)?.toIntOrNull() ?: -90,
-            ble = false, name = ssid,
-            frequencyMhz = when {
-                ch == null -> 0
-                ch == 14 -> 2484
-                ch in 1..13 -> 2407 + ch * 5
-                else -> 5000 + ch * 5
-            }
-        )
+    fun parseList(text: String): List<EspSighting> {
+        val clean = ANSI.replace(text, "")
+        val rows = ROW.findAll(clean).toList()
+        return rows.mapIndexed { i, m ->
+            // A network's fields run until the next network.
+            val rest = clean.substring(m.range.last + 1, rows.getOrNull(i + 1)?.range?.first ?: clean.length)
+            val ssid = m.groupValues[1].trim().takeUnless { it.isEmpty() || it.equals("(Hidden)", true) }
+            val ch = CHANNEL.find(rest)?.groupValues?.get(1)?.toIntOrNull()
+            EspSighting(
+                mac = m.groupValues[2].uppercase(),
+                rssi = RSSI.find(rest)?.groupValues?.get(1)?.toIntOrNull() ?: -90,
+                ble = false, name = ssid,
+                frequencyMhz = when {
+                    ch == null -> 0
+                    ch == 14 -> 2484
+                    ch in 1..13 -> 2407 + ch * 5
+                    else -> 5000 + ch * 5
+                }
+            )
+        }
     }
 }
 

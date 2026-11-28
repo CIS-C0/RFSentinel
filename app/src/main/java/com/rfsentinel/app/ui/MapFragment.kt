@@ -1556,7 +1556,7 @@ class MapFragment : Fragment() {
             trip = t
             val points = dao.points(id).map { it.lat to it.lon }
             val devices = dao.devices(id)
-            val pings = dao.pings(id)
+            val pings = com.rfsentinel.app.data.TripDao.mapPings(dao, id)
             if (!alive) return@launch
             val r = rf
             r?.safe("trip") {

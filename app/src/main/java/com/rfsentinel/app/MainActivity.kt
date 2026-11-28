@@ -1338,6 +1338,7 @@ class MainActivity : AppCompatActivity() {
     private fun unhideAll() {
         if (hiddenRows.isEmpty()) return
         hiddenRows.forEach { (key, was) -> restoreMute(key, was) }
+        hiddenRows.keys.filter { it.startsWith(RADIO_ROW) }.forEach { k -> k.removePrefix(RADIO_ROW).toLongOrNull()?.let { com.rfsentinel.app.sdr.SdrRadio.unskip(it) } }
         hiddenRows.clear()
     }
 
@@ -1349,9 +1350,12 @@ class MainActivity : AppCompatActivity() {
         val until = System.currentTimeMillis() + mutes.TAP_MS
         if (was == null || was < until) mutes.mute(this, row.mac, until)
         hiddenRows[row.mac] = was
+        // A radio row swiped away: its transmission stops playing and the sweep goes on.
+        val radioHz = row.mac.takeIf { it.startsWith(RADIO_ROW) }?.removePrefix(RADIO_ROW)?.toLongOrNull()
+        radioHz?.let { com.rfsentinel.app.sdr.SdrRadio.skip(it, until) }
         com.rfsentinel.app.util.Undo.show(this, if (hidesWhole(row)) "${row.title} hidden" else "${row.title} no longer flagged") {
             // Not when the scan stop already put it back.
-            if (hiddenRows.containsKey(row.mac)) { hiddenRows.remove(row.mac); restoreMute(row.mac, was) }
+            if (hiddenRows.containsKey(row.mac)) { hiddenRows.remove(row.mac); restoreMute(row.mac, was); radioHz?.let { com.rfsentinel.app.sdr.SdrRadio.unskip(it) } }
             render()
         }
         render()

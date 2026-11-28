@@ -79,6 +79,23 @@ class EspReportsTest {
     }
 
     @Test
+    fun ghostEsp2NetworkListOverSeveralLines() {
+        // GhostESP 2.x (ESP32-C5): one field per line, CRLF line ends.
+        val text = "[0] SSID: Example Net,\r\n     BSSID: 34:53:D2:C4:5D:E6,\r\n     RSSI: -55,\r\n     Channel: 36,\r\n" +
+            "     Band: 5GHz,\r\n     Security: WPA2,\r\n     Vendor: Unknown\r\n" +
+            "[1] SSID: (Hidden),\r\n     BSSID: aa:bb:cc:dd:ee:ff,\r\n     RSSI: -80,\r\n     Channel: 6,\r\n> "
+        val list = GhostEspReports.parseList(text)
+        assertEquals(2, list.size)
+        assertEquals("Example Net", list[0].name)
+        assertEquals("34:53:D2:C4:5D:E6", list[0].mac)
+        assertEquals(-55, list[0].rssi)
+        assertEquals(5180, list[0].frequencyMhz)
+        assertNull(list[1].name)
+        assertEquals(-80, list[1].rssi)
+        assertEquals(2437, list[1].frequencyMhz)
+    }
+
+    @Test
     fun espChipsAreRecognised() {
         assertEquals(SerialPort.Chip.NATIVE_USB, SerialPort.chipOf(0x303A, 0x1001))
         assertEquals(SerialPort.Chip.CP210X, SerialPort.chipOf(0x10C4, 0xEA60))

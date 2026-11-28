@@ -284,7 +284,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
     }
 
     /** Every sighting of the drawn devices in a saved trace, in each device's colour (draw after [drawPins]). */
-    fun drawPings(pings: List<com.rfsentinel.app.data.TripPingEntity>) {
+    fun drawPings(pings: List<com.rfsentinel.app.data.TripPingSpot>) {
         if (!ready()) return
         set(PINGS, pings.mapNotNull { p ->
             pins[p.mac]?.let { GeoJson.feature(GeoJson.point(p.lat, p.lon), "mac" to p.mac, "color" to hex(it.color)) }

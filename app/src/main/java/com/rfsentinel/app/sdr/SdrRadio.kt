@@ -85,6 +85,12 @@ object SdrRadio {
     private const val PLAY_MAX_MS = 60_000L     // ...and at most this long, so a stuck carrier doesn't hold the sweep
     private const val STUCK_MS = 10 * 60_000L   // a channel played that long isn't played again for this long
 
+    /** Radio rows swiped away in the list (frequency to until when): not played, and stopped if playing now. */
+    private val skipUntil = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    fun skip(freqHz: Long, until: Long) { skipUntil[freqHz] = until }
+    fun unskip(freqHz: Long) { skipUntil.remove(freqHz) }
+    private fun skipped(freqHz: Long, now: Long) = (skipUntil[freqHz] ?: 0L) > now
+
     /** The hardware status line, the TETRA watch's dongles after it. */
     @Volatile var status: String = ""
         get() = tetraNote.let { t -> if (t.isEmpty()) field else if (field.isBlank()) t else "$field · $t" }
@@ -943,7 +949,7 @@ object SdrRadio {
         var hot: Pair<RadioWatch.Event, Long>? = null; var hotUntil = 0L; var hotChecked = 0L
         fun hotOn(): Boolean {
             val now = System.currentTimeMillis()
-            if (hot == null || now > hotUntil || !(sweepListen || sweepRecord) || SdrWaterfall.listening) return false
+            if (hot == null || now > hotUntil || skipped(hot!!.first.freqHz, now) || !(sweepListen || sweepRecord) || SdrWaterfall.listening) return false
             hotChecked = now
             return (measureInput(sdr, hot!!.second) ?: 0) >= RadioWatch.activeDb(cfg.minSnrDb)
         }
@@ -954,7 +960,7 @@ object SdrRadio {
             val now = System.currentTimeMillis()
             if (now - from >= PLAY_MAX_MS) stuck[e.freqHz] = now + STUCK_MS
             // Nothing heard, or a stuck carrier: no longer checked (it would hold the sweep).
-            if (ok && e.walkie && now - from < PLAY_MAX_MS) { hot = e to hz; hotUntil = now + HOT_MS }
+            if (ok && e.walkie && now - from < PLAY_MAX_MS && !skipped(e.freqHz, now)) { hot = e to hz; hotUntil = now + HOT_MS }
             else if (hot?.first?.freqHz == e.freqHz) hot = null
             sdr.setSampleRate(SAMPLE_RATE); sdr.setGain(GAIN_TENTHS_DB); sdr.resetBuffer()
         }
@@ -1005,7 +1011,7 @@ object SdrRadio {
                 val playing = (sweepListen || sweepRecord) && !SdrWaterfall.listening
                 watch.walkies = playing
                 val chunkAt = System.currentTimeMillis()
-                fun playable(e: RadioWatch.Event) = playing && toPlay == null && (stuck[e.freqHz] ?: 0L) <= chunkAt
+                fun playable(e: RadioWatch.Event) = playing && toPlay == null && (stuck[e.freqHz] ?: 0L) <= chunkAt && !skipped(e.freqHz, chunkAt)
                 for (found in watch.analyze(center, psd, sdr.sampleRate, chunkAt, bursts)) {
                     // Swept only for the open waterfall (radio sweep not ticked): nothing reported.
                     if (Mode.SWEEP !in active) continue
@@ -1160,7 +1166,7 @@ object SdrRadio {
         val ahead = ReadAhead(sdr, buf.size)
         try {
             while (!halted && !sdr.lost && (sweepListen || sweepRecord) && keeps(Mode.SWEEP) && !SdrWaterfall.listening &&
-                System.currentTimeMillis() - start < PLAY_MAX_MS) {
+                System.currentTimeMillis() - start < PLAY_MAX_MS && !skipped(e.freqHz, System.currentTimeMillis())) {
                 val n = ahead.read(buf)
                 if (n <= 0) { if (++fails >= STALL_CHUNKS) break; continue }
                 fails = 0

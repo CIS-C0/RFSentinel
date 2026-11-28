@@ -65,6 +65,9 @@ data class TripPingEntity(
     val lon: Double
 )
 
+/** Where a device was heard on a trip, rounded to a grid cell: what a trace's map draws. */
+data class TripPingSpot(val mac: String, val lat: Double, val lon: Double)
+
 /**
  * A device heard during a trip. Its position is where YOUR phone was when the
  * device's signal was strongest - an approximation of where it was, not a fix.
@@ -101,6 +104,22 @@ data class TripDeviceEntity(
 
 @Dao
 interface TripDao {
+    companion object {
+        /** Most sighting dots a trace's map draws. */
+        const val MAX_PING_DOTS = 20_000
+        /** Grid cells for the dots: about 11 m, 110 m, then 1.1 km. */
+        private val PING_SCALES = listOf(10_000.0, 1_000.0, 100.0)
+
+        /**
+         * A trace's sightings for its map: one dot per device per grid cell, the finest grid that fits [MAX_PING_DOTS].
+         * A long trace can log millions of sightings; one map feature each ran the app out of memory.
+         */
+        suspend fun mapPings(dao: TripDao, tripId: Long): List<TripPingSpot> {
+            val scale = PING_SCALES.firstOrNull { dao.pingSpotCount(tripId, it) <= MAX_PING_DOTS } ?: PING_SCALES.last()
+            return dao.pingSpots(tripId, scale, MAX_PING_DOTS)
+        }
+    }
+
     @Insert
     suspend fun insertTrip(trip: TripEntity): Long
 
@@ -134,6 +153,13 @@ interface TripDao {
 
     @Query("SELECT * FROM trip_pings WHERE tripId = :tripId ORDER BY time")
     suspend fun pings(tripId: Long): List<TripPingEntity>
+
+    @Query("SELECT COUNT(*) FROM (SELECT 1 FROM trip_pings WHERE tripId = :tripId GROUP BY mac, ROUND(lat * :scale), ROUND(lon * :scale))")
+    suspend fun pingSpotCount(tripId: Long, scale: Double): Int
+
+    @Query("SELECT mac, ROUND(lat * :scale) / :scale AS lat, ROUND(lon * :scale) / :scale AS lon FROM trip_pings " +
+        "WHERE tripId = :tripId GROUP BY mac, ROUND(lat * :scale), ROUND(lon * :scale) LIMIT :max")
+    suspend fun pingSpots(tripId: Long, scale: Double, max: Int): List<TripPingSpot>
 
     @Upsert
     suspend fun upsertDevices(devices: List<TripDeviceEntity>)
