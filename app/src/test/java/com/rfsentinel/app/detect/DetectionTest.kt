@@ -97,7 +97,10 @@ class DetectionTest {
         assertEquals(Tier.MEDIUM, fleet?.tier)
         val renamed = best(ble(name = "Warehouse 3", uuids = listOf(Advert.uuid16(0xFE79))))
         assertEquals(Tier.WEAK, renamed?.tier)
-        assertNull(best(ble(name = "XXRBJ000000001")))
+        assertEquals(65, fleet?.confidence)
+        assertEquals("other serial families stay at 50", 50, best(ble(name = "XXQLJ000000001", uuids = listOf(Advert.uuid16(0xFE79))))?.confidence)
+        assertEquals("ZQ5 serial name alone: under the default threshold", 40, best(ble(name = "XXRBN000000001"))?.confidence)
+        assertNull(best(ble(name = "XXQLJ000000001")))
     }
 
     // ---- Flock ---------------------------------------------------------------

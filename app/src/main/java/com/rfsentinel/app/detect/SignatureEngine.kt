@@ -186,6 +186,8 @@ object SignatureEngine {
     private val PENGUIN_NUMERIC = Regex("^\\d{8,12}$")
     /** Zebra's default Bluetooth name is the serial: 2-char plant, 3-letter model code, YYWW + 5 digits. */
     private val ZEBRA_SERIAL = Regex("^[A-Z0-9]{2}[A-Z]{3}\\d{9}$")
+    /** ZQ511 / ZQ521 factory serials (Zebra guide shows XXRBJ...): the rugged printer used for e-tickets in patrol cars. */
+    private val ZEBRA_ZQ5 = Regex("^XXRB[A-Z]\\d{9}$")
     private val PTT_CODA = UUID.fromString("2320ae58-8394-4652-95f7-0a872ac0958f")
     private val AINA_PTT = Regex("^ASB[0-9A-F]{6}$")
     private val PTT_Z_NAMES = setOf("PTT-Z", "PTT-AZ", "PTT-Z01")
@@ -266,7 +268,13 @@ object SignatureEngine {
 
         // ---- Mobile ticket printers (e-citations) ---------------------------
         ZEBRA_UUIDS.firstOrNull { it in allShorts }?.let { u ->
-            hits += if (ZEBRA_SERIAL.matches(name)) {
+            hits += if (ZEBRA_ZQ5.matches(name)) {
+                Hit(Category.MOBILE_PRINTER, "Zebra ZQ511/ZQ521 mobile printer (e-ticket printer in patrol cars)", 65,
+                    String.format("Service UUID 0x%04X (Zebra)", u) +
+                        " and a ZQ511/ZQ521 factory serial name \"$name\" - the rugged model fleets use for " +
+                        "e-tickets. Also used by parking officers and field crews",
+                    "$SIG; Zebra ZQ511/ZQ521 user guide (serial XXRBJ...); field capture")
+            } else if (ZEBRA_SERIAL.matches(name)) {
                 Hit(Category.MOBILE_PRINTER, "Zebra mobile printer (e-ticket printer in patrol cars)", 50,
                     String.format("Service UUID 0x%04X (Zebra)", u) +
                         " and a factory serial-number name \"$name\" - an unrenamed " +
@@ -279,6 +287,10 @@ object SignatureEngine {
             }
         }
 
+        if (ZEBRA_ZQ5.matches(name) && ZEBRA_UUIDS.none { it in allShorts }) {
+            hits += Hit(Category.MOBILE_PRINTER, "Possible Zebra ZQ511/ZQ521 mobile printer", 40,
+                "ZQ511/ZQ521 factory serial name \"$name\", but no Zebra service in what was heard", SIG)
+        }
         if (CID_ZEBRA in a.manufacturerData && ZEBRA_UUIDS.none { it in allShorts }) {
             hits += Hit(Category.MOBILE_PRINTER, "Zebra device (mobile printer or handheld)", 25,
                 "Zebra Technologies company ID 0x01F1 - mobile printers (incl. e-ticket printers) but also " +
