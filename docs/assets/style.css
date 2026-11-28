@@ -24,7 +24,7 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-top: 120px; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
@@ -146,8 +146,6 @@ details.faq[open] > summary::before { content: "-"; }
 details.faq[open] > summary { border-bottom: 1px solid var(--line); }
 details.faq > div { padding: 12px 16px 4px; }
 details.faq:target { border-color: var(--accent); }
-.faq-group { scroll-margin-top: 120px; }
-details.faq { scroll-margin-top: 120px; }
 
 .note { border: 1px dashed var(--line); padding: 12px 16px; border-radius: 4px; color: var(--muted); font-size: .93rem; }
 .crumbs { font-family: var(--mono); font-size: .88rem; color: var(--muted); margin-top: 20px; }
@@ -174,5 +172,4 @@ footer ul { list-style: none; padding: 0; margin: 0; }
 footer a { color: var(--muted); }
 footer a:hover { color: var(--accent); }
 footer .legal { margin-top: 24px; font-size: .82rem; }
-tr[id^="buy-"] { scroll-margin-top: 120px; }
 tr[id^="buy-"]:target td { background: rgba(0, 240, 216, .08); }
