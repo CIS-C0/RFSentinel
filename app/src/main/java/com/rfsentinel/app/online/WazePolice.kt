@@ -6,7 +6,6 @@ import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.online.wazert.WazeRtFetcher
 import com.rfsentinel.app.service.DeviceRegistry
-import java.time.Instant
 import kotlin.math.abs
 
 /**
@@ -267,7 +266,7 @@ object WazePolice {
                 id = o.str("alert_id") ?: return@mapNotNull null,
                 lat = o.num("latitude") ?: return@mapNotNull null,
                 lon = o.num("longitude") ?: return@mapNotNull null,
-                publishedMs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) o.str("publish_datetime_utc")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } else null,
+                publishedMs = o.str("publish_datetime_utc")?.let(::utcMillis),
                 street = o.str("street"),
                 city = o.str("city"),
                 thumbsUp = o.num("num_thumbs_up")?.toInt() ?: 0,
@@ -276,6 +275,11 @@ object WazePolice {
                 subtype = o.str("subtype")
             )
         }
+    }
+
+    /** ISO UTC time, with or without milliseconds. SimpleDateFormat: java.time needs Android 8, the app runs on 7. */
+    internal fun utcMillis(t: String): Long? = listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX").firstNotNullOfOrNull { f ->
+        runCatching { java.text.SimpleDateFormat(f, java.util.Locale.US).apply { isLenient = false }.parse(t)?.time }.getOrNull()
     }
 
     private fun JsonObject.str(k: String): String? =

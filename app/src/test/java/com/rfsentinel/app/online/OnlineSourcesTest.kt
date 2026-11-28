@@ -96,6 +96,9 @@ class OnlineSourcesTest {
             {"alert_id":"a2","type":"ACCIDENT","latitude":10.0,"longitude":-20.0}]}}"""
         val r = WazePolice.parse(json).single()
         assertEquals("a1", r.id)
+        assertEquals(1_791_201_600_000L, r.publishedMs)
+        assertEquals("no milliseconds", 1_791_201_600_000L, WazePolice.utcMillis("2026-10-05T12:00:00Z"))
+        assertNull(WazePolice.utcMillis("yesterday"))
         assertEquals(94, WazePolice.score(50.0, 0, 2))      // close, fresh, confirmed
         assertEquals(70, WazePolice.score(2_000.0, 0, 0))   // edge of the search box
         assertEquals(82, WazePolice.score(100.0, WazePolice.MAX_AGE_MS, 0)) // 45 min old
