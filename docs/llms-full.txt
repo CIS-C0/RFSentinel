@@ -1221,7 +1221,7 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55 |
 
-| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, Comfast CF-952AX, Netgear A8000 |
+| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672, Comfast CF-952AX, Netgear A8000 |
 
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 
@@ -1279,25 +1279,69 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | Item | USA | Canada |
 
+| USB WiFi adapters |
+
 | ALFA AWUS036AXML: WiFi 6E + long-range Bluetooth | Amazon US | Amazon Canada |
 
-| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | Amazon US | - |
+| ALFA AWUS036AXM: WiFi 6E + Bluetooth | Amazon US | Amazon Canada |
 
-| ALFA AWUS1900: 2.4 + 5 GHz, four antennas | - | Amazon Canada |
+| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth | Amazon US | - |
+
+| Netgear Nighthawk A8000: WiFi 6E | Amazon US | Amazon Canada |
+
+| ALFA AWUS036ACM: 2.4 + 5 GHz | Amazon US | Amazon Canada |
+
+| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | Amazon US | Amazon Canada |
+
+| ALFA AWUS036ACH: 2.4 + 5 GHz | Amazon US | - |
+
+| ALFA AWUS1900: 2.4 + 5 GHz, four antennas | Amazon US | Amazon Canada |
+
+| TP-Link Archer T3U | Amazon US | Amazon Canada |
 
 | TP-Link AC1300 high-gain (Archer T3U Plus) | Amazon US | Amazon Canada |
 
+| ASUS USB-AC53 Nano | Amazon US | Amazon Canada |
+
 | UGREEN 2-in-1 WiFi 6 + Bluetooth 5.4 | Amazon US | - |
+
+| USB Bluetooth |
 
 | TP-Link UB500 Plus Bluetooth | - | Amazon Canada |
 
+| RTL-SDR |
+
+| RTL-SDR Blog V3 kit | Amazon US | Amazon Canada |
+
+| RTL-SDR Blog V4L | Amazon US | Amazon Canada |
+
 | Nooelec NESDR SMArt RTL-SDR bundle | Amazon US | Amazon Canada |
 
-| ALFA dual-band long-range antennas | - | Amazon Canada |
+| 2-way SMA splitter: two dongles on one antenna | Amazon US | - |
+
+| ESP32 and Flipper Zero |
+
+| Flipper Zero (US: starter bundle) | Amazon US | Amazon Canada |
+
+| LilyGo T-Dongle C5: dual-band ESP32-C5 | Amazon US | Amazon Canada |
+
+| ESP32-S3 DevKitC-1 N16R8: for OUI-Spy / GhostESP | Amazon US | Amazon Canada |
+
+| Meshtastic (LoRa) |
+
+| Heltec WiFi LoRa 32 | Amazon US | Amazon Canada |
+
+| LilyGO T-Beam | Amazon US | Amazon Canada |
+
+| Seeed XIAO ESP32S3 + Wio-SX1262 kit | Amazon US | Amazon Canada |
+
+| Cables and power |
+
+| USB-C OTG adapter (Amazon Basics) | Amazon US | Amazon Canada |
 
 | USB-C splitter: charge the phone with an adapter plugged in | Amazon US | Amazon Canada |
 
-| UGREEN Revodok USB-C hub | - | Amazon Canada |
+| Powered USB-C hub: several dongles at once (US: Anker 332, Canada: UGREEN Revodok) | Amazon US | Amazon Canada |
 
 | USB 3.0 extension cable: adapter on the dash or a window | Amazon US | Amazon Canada |
 
