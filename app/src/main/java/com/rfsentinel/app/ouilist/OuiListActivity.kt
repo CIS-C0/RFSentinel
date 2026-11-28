@@ -30,6 +30,7 @@ class OuiListActivity : AppCompatActivity() {
         PROBE("Asks for network", "Exact WiFi network name a device asks for", OuiEntry.PROBE)
     }
     private var ruleType = RuleType.ADDRESS
+    private var byLastAdded = false
 
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -64,6 +65,7 @@ class OuiListActivity : AppCompatActivity() {
         })
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
+        byLastAdded = getPreferences(MODE_PRIVATE).getBoolean(PREF_LAST_ADDED, false)
         binding.searchInput.doAfterTextChanged { filter() }
 
         val types = RuleType.entries
@@ -133,6 +135,7 @@ class OuiListActivity : AppCompatActivity() {
         menu.add(0, 2, 1, "Import entries from JSON")
         menu.add(0, 3, 2, "Share by code (encrypted)")
         menu.add(0, 4, 3, "Import from code")
+        menu.add(0, 5, 4, "Sort by last added").setCheckable(true).isChecked = byLastAdded
         return true
     }
 
@@ -141,6 +144,13 @@ class OuiListActivity : AppCompatActivity() {
         2 -> { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")); true }
         3 -> { WatchlistShareDialogs.share(this); true }
         4 -> { WatchlistShareDialogs.askCode(this) { fetchShare(it) }; true }
+        5 -> {
+            byLastAdded = !byLastAdded
+            item.isChecked = byLastAdded
+            getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_LAST_ADDED, byLastAdded).apply()
+            filter()
+            true
+        }
         android.R.id.home -> { finish(); true }
         else -> super.onOptionsItemSelected(item)
     }
@@ -162,14 +172,18 @@ class OuiListActivity : AppCompatActivity() {
             e.prefix.contains(q, true) || e.label.contains(q, true) || e.source.contains(q, true) ||
                 (hex.length >= 2 && e.prefix.replace(":", "").contains(hex, true))
         }
-        // Your own entries first, then presets by confidence.
+        // Your own entries first (newest first, or by confidence), then presets by confidence.
+        val order = if (byLastAdded) OuiWatchlist.customKeys(this).withIndex().associate { (i, k) -> k to i } else emptyMap()
         adapter.update(shown.sortedWith(
-            compareByDescending<OuiEntry> { it.isCustom }.thenByDescending { it.effectiveScore }
+            compareByDescending<OuiEntry> { it.isCustom }
+                .thenByDescending { if (it.isCustom) order[it.prefix] ?: -1 else 0 }
+                .thenByDescending { it.effectiveScore }
         ))
         supportActionBar?.subtitle = if (q.isEmpty()) "${all.size} rules" else "${shown.size} of ${all.size} rules"
     }
 
     private companion object {
         const val STATE_RULE_TYPE = "ruleType"
+        const val PREF_LAST_ADDED = "sortLastAdded"
     }
 }

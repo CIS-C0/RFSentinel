@@ -166,10 +166,15 @@ object OuiWatchlist {
 
     fun addCustomEntry(context: Context, entry: OuiEntry) {
         val key = normalizeKey(entry.prefix)
-        val existing = readCustom(context).filterNot { it.prefix == key }
-        writeCustom(context, existing + entry.copy(prefix = key))
+        val list = readCustom(context)
+        val i = list.indexOfFirst { it.prefix == key }
+        // An edit (label, alerts off) keeps its place: the saved order is the "last added" order.
+        writeCustom(context, if (i < 0) list + entry.copy(prefix = key) else list.mapIndexed { j, e -> if (j == i) entry.copy(prefix = key) else e })
         load(context)
     }
+
+    /** Your own entries' keys, oldest added first. */
+    fun customKeys(context: Context): List<String> = readCustom(context).map { it.prefix }
 
     fun removeCustomEntry(context: Context, prefix: String) {
         val target = normalizeKey(prefix)
@@ -181,9 +186,13 @@ object OuiWatchlist {
     fun exportCustomJson(context: Context): String =
         GsonBuilder().setPrettyPrinting().create().toJson(readCustom(context))
 
+    /** The valid entries in exported JSON, as your own entries; throws when it isn't a watchlist. */
+    fun parseCustomJson(json: String): List<OuiEntry> =
+        sanitize(gson.fromJson(json, listType)).map { it.copy(confidence = "custom") }
+
     /** Merges entries from exported JSON; returns how many were imported. */
     fun importCustomJson(context: Context, json: String): Int {
-        val incoming = sanitize(gson.fromJson(json, listType)).map { it.copy(confidence = "custom") }
+        val incoming = parseCustomJson(json)
         val keys = incoming.map { it.prefix }.toSet()
         writeCustom(context, readCustom(context).filterNot { it.prefix in keys } + incoming)
         load(context)

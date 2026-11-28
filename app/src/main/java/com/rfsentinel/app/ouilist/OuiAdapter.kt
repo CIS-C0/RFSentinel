@@ -14,7 +14,9 @@ class OuiAdapter(
     private val items: MutableList<OuiEntry>,
     private val onRemove: (OuiEntry) -> Unit,
     /** One of your entries' alert chips was toggled: the ways it now doesn't alert you. */
-    private val onAlertsOff: (OuiEntry, Set<AlertKind>) -> Unit
+    private val onAlertsOff: (OuiEntry, Set<AlertKind>) -> Unit,
+    /** A preview of entries not added yet (a shared watchlist): no remove or alert controls, the source shown. */
+    private val preview: Boolean = false
 ) : RecyclerView.Adapter<OuiAdapter.VH>() {
 
     fun update(newItems: List<OuiEntry>) {
@@ -46,20 +48,20 @@ class OuiAdapter(
         holder.binding.confidenceText.text = buildString {
             append(if (item.isCustom) "Your entry" else "Preset")
             append(" · ${item.effectiveCategory.shortTag} · ${Tier.of(item.effectiveScore).label} ${item.effectiveScore}%")
-            if ((!item.isCustom || item.source == com.rfsentinel.app.oui.OuiEntry.LEARNED) && item.source.isNotEmpty()) append("\n${item.source}")
+            if ((preview || !item.isCustom || item.source == com.rfsentinel.app.oui.OuiEntry.LEARNED) && item.source.isNotEmpty()) append("\n${item.source}")
         }
         // Only user-added entries can be removed; bundled preset entries are read-only here
         // (deselect the whole preset in Settings instead).
         holder.binding.removeButton.visibility =
-            if (item.confidence == "custom") android.view.View.VISIBLE else android.view.View.GONE
+            if (item.confidence == "custom" && !preview) android.view.View.VISIBLE else android.view.View.GONE
         holder.binding.removeButton.setOnClickListener { onRemove(item) }
         // Your entries: a chip per way it alerts you, on unless you turned it off.
         val chips = holder.binding.alertChips
-        val vis = if (item.isCustom) android.view.View.VISIBLE else android.view.View.GONE
+        val vis = if (item.isCustom && !preview) android.view.View.VISIBLE else android.view.View.GONE
         chips.visibility = vis
         holder.binding.alertsLabel.visibility = vis
         chips.removeAllViews()
-        if (item.isCustom) {
+        if (item.isCustom && !preview) {
             val off = item.alertsOffSet
             AlertKind.entries.forEach { kind ->
                 chips.addView(FitChip(chips.context).apply {

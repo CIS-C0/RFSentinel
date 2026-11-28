@@ -17,6 +17,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -130,15 +132,29 @@ object WatchlistShareDialogs {
         }.start()
     }
 
+    /** Shows the shared rules as they'll look in the watchlist before anything is added. */
     private fun confirm(a: AppCompatActivity, json: String, done: () -> Unit) {
-        val n = runCatching { org.json.JSONArray(json).length() }.getOrDefault(0)
-        if (n == 0) { message(a, "Empty share", "This share has no entries."); return }
+        val entries = runCatching { OuiWatchlist.parseCustomJson(json) }.getOrNull()
+        if (entries == null) { message(a, "Can't add them", "This share isn't a valid RF Sentinel watchlist."); return }
+        if (entries.isEmpty()) { message(a, "Empty share", "This share has no entries."); return }
+        val n = entries.size
+        val replaced = entries.count { OuiWatchlist.customEntry(it.prefix) != null }
+        val list = RecyclerView(a).apply {
+            layoutManager = LinearLayoutManager(a)
+            adapter = OuiAdapter(entries.toMutableList(), onRemove = {}, onAlertsOff = { _, _ -> }, preview = true)
+            setPadding(dp(a, 8), dp(a, 8), dp(a, 8), 0)
+        }
         MaterialAlertDialogBuilder(a)
-            .setTitle("Add $n entries?")
-            .setMessage("They're added to your watchlist. Your own entries stay; one with the same rule is replaced.")
+            .setTitle(if (n == 1) "Add this entry?" else "Add these $n entries?")
+            .setMessage("Your own entries stay." + when (replaced) {
+                0 -> ""
+                1 -> " 1 has the same rule as one of yours and replaces it."
+                else -> " $replaced have the same rule as yours and replace them."
+            })
+            .setView(list)
             .setPositiveButton("Add") { _, _ ->
                 runCatching { OuiWatchlist.importCustomJson(a, json) }
-                    .onSuccess { toast(a, "Added $it entries"); done() }
+                    .onSuccess { toast(a, "Added $it ${if (it == 1) "entry" else "entries"}"); done() }
                     .onFailure { message(a, "Can't add them", "This share isn't a valid RF Sentinel watchlist.") }
             }
             .setNegativeButton("Cancel", null)
