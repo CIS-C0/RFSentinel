@@ -80,7 +80,7 @@ Every device in range (each leaves 30 s after it was last heard on Bluetooth, 60
 
 #### Alerts
 
-Sound, vibration pattern per tier (1 / 2 / 3 pulses), spoken announcements through the phone's TTS, optional radar-detector beeps that speed up as a flagged device gets closer, discreet mode, floating threat bubble over Waze or Google Maps with a pop-up saying what was detected. Radar-detector sound style with selectable alert effects and an optional intro.
+Sound, vibration pattern per tier (1 / 2 / 3 pulses), spoken announcements through the phone's TTS, optional radar-detector beeps that tick like a Geiger counter while a flagged device is heard (slow when it's far, fast when it's close), discreet mode, floating threat bubble over Waze or Google Maps with a pop-up saying what was detected. Radar-detector sound style with selectable alert effects and an optional intro.
 
 #### Navigation
 
@@ -1272,6 +1272,34 @@ Network SDR: an RTL-SDR plugged into a computer running rtl_tcp on your WiFi wor
 ### Meshtastic
 
 A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Not yet tested on real hardware.
+
+### Where to buy
+
+Gear that works with RF Sentinel, picked by the developer. As an Amazon Associate, RF Sentinel earns from qualifying purchases: the price stays the same for you and it helps keep the app free.
+
+| Item | USA | Canada |
+
+| ALFA AWUS036AXML: WiFi 6E + long-range Bluetooth | Amazon US | Amazon Canada |
+
+| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | Amazon US | - |
+
+| ALFA AWUS1900: 2.4 + 5 GHz, four antennas | - | Amazon Canada |
+
+| TP-Link AC1300 high-gain (Archer T3U Plus) | Amazon US | Amazon Canada |
+
+| UGREEN 2-in-1 WiFi 6 + Bluetooth 5.4 | Amazon US | - |
+
+| TP-Link UB500 Plus Bluetooth | - | Amazon Canada |
+
+| Nooelec NESDR SMArt RTL-SDR bundle | Amazon US | Amazon Canada |
+
+| ALFA dual-band long-range antennas | - | Amazon Canada |
+
+| USB-C splitter: charge the phone with an adapter plugged in | Amazon US | Amazon Canada |
+
+| UGREEN Revodok USB-C hub | - | Amazon Canada |
+
+| USB 3.0 extension cable: adapter on the dash or a window | Amazon US | Amazon Canada |
 
 ### Hardware logs
 
