@@ -174,3 +174,5 @@ footer ul { list-style: none; padding: 0; margin: 0; }
 footer a { color: var(--muted); }
 footer a:hover { color: var(--accent); }
 footer .legal { margin-top: 24px; font-size: .82rem; }
+tr[id^="buy-"] { scroll-margin-top: 120px; }
+tr[id^="buy-"]:target td { background: rgba(0, 240, 216, .08); }
