@@ -1,3 +1,3 @@
 • New Bulgaria region preset: Motorola V500 body cams of the National Police Service and MXP600 radios, Hytera border police radios, Airbus TETRA network.
 • Import device history also brings back the match log from an "everything" export, skipping matches already there.
-• OUI-SPY: a reflashed board is paired again on its own; the Recon app firmware is named, with the firmware to use.
+• OUI-SPY: boards on the OUI SPY Recon app firmware work over Bluetooth; a reflashed board is paired again on its own.

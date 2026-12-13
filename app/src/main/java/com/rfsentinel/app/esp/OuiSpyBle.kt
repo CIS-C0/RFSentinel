@@ -77,6 +77,11 @@ object OuiSpyBle {
     private var repaired = false
     /** Bumped by every stop or new search: a search that finishes after that is ignored. */
     private var searchGen = 0
+    /** This link is to a board on the OUI SPY Recon app firmware (a text console over the UART service). */
+    private var recon = false
+    private var reconLines = OuiSpyRecon.Lines()
+    /** Lines of the Recon firmware's console RF Sentinel didn't use, counted for the log (never their content). */
+    private var reconOther = 0
     /** GATT writes must be sent one at a time. */
     private val pending = ArrayDeque<ByteArray>()
 
@@ -324,6 +329,41 @@ object OuiSpyBle {
         runCatching { g.javaClass.getMethod("refresh").invoke(g) as Boolean }.getOrDefault(false)
 
     @SuppressLint("MissingPermission")
+    private fun subscribe(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+        g.setCharacteristicNotification(c, true)
+        val cccd = c.getDescriptor(OuiSpyBleProtocol.CCCD) ?: run { com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: no notification switch on the board's feed"); return }
+        if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+        } else {
+            @Suppress("DEPRECATION")
+            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            @Suppress("DEPRECATION")
+            g.writeDescriptor(cccd)
+        }
+    }
+
+    /** The Recon app firmware's console: detections, drones and wardrive lines; the rest is only counted. */
+    private fun handleRecon(value: ByteArray) {
+        for (line in reconLines.feed(value)) {
+            when (val l = OuiSpyRecon.parse(line)) {
+                is OuiSpyRecon.Line.Sighting -> {
+                    detections++
+                    onSightings?.invoke(listOf(l.s))
+                    setStatus("OUI-SPY · live (Recon app firmware) · $detections report${if (detections == 1) "" else "s"}")
+                }
+                is OuiSpyRecon.Line.Mode -> {
+                    // Mode names are the firmware's own (detector, skyspy...): no device data.
+                    com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: board mode " + (l.running ?: "none running"))
+                    if (l.running == null) setStatus("OUI-SPY · live (Recon app firmware) · no mode running on the board: " +
+                        "pick Detector or Sky Spy in the OUI SPY Recon app (Fleet > Board > Switch mode)")
+                }
+                OuiSpyRecon.Line.Other -> if (++reconOther % 200 == 1)
+                    com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: $reconOther console lines not used so far (first word of the latest: ${line.substringBefore(' ').take(12)})")
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun discover(g: BluetoothGatt) {
         if (discovering) return
         discovering = true
@@ -362,6 +402,7 @@ object OuiSpyBle {
                     setLive(false)
                     discovering = false
                     cacheRefreshed = false
+                    recon = false
                     // On a reused link Android may never answer the MTU request: go on anyway.
                     if (!g.requestMtu(MTU)) discover(g)
                     else main.postDelayed({ if (g === gatt) discover(g) }, MTU_FALLBACK_MS)
@@ -399,6 +440,16 @@ object OuiSpyBle {
                 if (g !== gatt) return@post
                 val svc = g.getService(OuiSpyBleProtocol.SERVICE)
                 val det = svc?.getCharacteristic(OuiSpyBleProtocol.DETECTION_EVENTS)
+                val reconTx = g.getService(NUS)?.getCharacteristic(OuiSpyRecon.NUS_TX)
+                if (det == null && reconTx != null && g.getService(NUS)?.getCharacteristic(OuiSpyRecon.NUS_RX) != null) {
+                    // colonelpanichacks' "OUI SPY for the app" firmware: read its console.
+                    com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: board runs the OUI SPY Recon app firmware, reading its console")
+                    recon = true
+                    reconLines = OuiSpyRecon.Lines()
+                    reconOther = 0
+                    subscribe(g, reconTx)
+                    return@post
+                }
                 if (det == null) {
                     // Firmware UUIDs only, no addresses: says which firmware the board runs.
                     val found = g.services.joinToString { it.uuid.toString().substring(0, 8) }.ifEmpty { "none" }
@@ -414,9 +465,9 @@ object OuiSpyBle {
                         return@post
                     }
                     com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: still no App-Controlled service after a fresh look (services: $found)")
-                    // colonelpanichacks' "App version" firmware (for the OUI SPY Recon app) talks over the UART service instead.
-                    val recon = g.getService(NUS) != null
-                    if (!repaired && !recon) {
+                    // A UART-only board (not the Recon firmware's console): another firmware, its pairing is not ours to drop.
+                    val uart = g.getService(NUS) != null
+                    if (!repaired && !uart) {
                         // Just reflashed: the phone's old pairing no longer matches the board. Pair it again from scratch.
                         runCatching { g.disconnect(); g.close() }
                         gatt = null
@@ -424,10 +475,8 @@ object OuiSpyBle {
                         repair(g.device, "it shows no App-Controlled service")
                         return@post
                     }
-                    setStatus(if (recon) "OUI-SPY: this board runs the OUI SPY Recon app firmware, which RF Sentinel can't read yet. " +
-                        "For RF Sentinel, flash it with OUI-APEX: lukeswitz.github.io/oui-spy-unified-blue, pick your board's (node) line"
-                    else "OUI-SPY: this board doesn't run firmware RF Sentinel can read. " +
-                        "Flash it with OUI-APEX: lukeswitz.github.io/oui-spy-unified-blue, pick your board's (node) line")
+                    setStatus("OUI-SPY: this board doesn't run firmware RF Sentinel can read. Flash it with OUI-APEX " +
+                        "(lukeswitz.github.io/oui-spy-unified-blue, your board's (node) line) or OUI SPY for the app (colonelpanichacks.github.io/oui-spy-recon-app/flasher)")
                     // Let go, and look again now and then: the board may get the right firmware meanwhile.
                     runCatching { g.disconnect(); g.close() }
                     gatt = null
@@ -436,16 +485,7 @@ object OuiSpyBle {
                     main.postDelayed({ connect() }, WRONG_FIRMWARE_RETRY_MS)
                     return@post
                 }
-                g.setCharacteristicNotification(det, true)
-                val cccd = det.getDescriptor(OuiSpyBleProtocol.CCCD) ?: return@post
-                if (Build.VERSION.SDK_INT >= 33) {
-                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    @Suppress("DEPRECATION")
-                    g.writeDescriptor(cccd)
-                }
+                subscribe(g, det)
             }
         }
 
@@ -453,6 +493,19 @@ object OuiSpyBle {
             if (st != BluetoothGatt.GATT_SUCCESS) com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: notification setup failed ($st)")
             main.post {
                 if (g !== gatt) return@post
+                if (recon) {
+                    // A pairing only the phone still has fails here: the setup timeout counts it and re-pairs.
+                    if (st != BluetoothGatt.GATT_SUCCESS) return@post
+                    // Writing claims the board's console for this link; `mode` changes nothing on the board.
+                    val rx = g.getService(NUS)?.getCharacteristic(OuiSpyRecon.NUS_RX) ?: return@post
+                    write(g, rx, OuiSpyRecon.HELLO.toByteArray())
+                    bondedFails = 0
+                    repaired = false
+                    keepPairedAddress(g)
+                    setLive(true)
+                    setStatus("OUI-SPY · live (Recon app firmware) · listening")
+                    return@post
+                }
                 inSpool = false
                 pending.clear()
                 // Engines turned off in Settings go off on the board too (its own app may have left them on).
@@ -465,6 +518,7 @@ object OuiSpyBle {
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
             main.post {
                 if (g !== gatt) return@post
+                if (recon) { if (st != BluetoothGatt.GATT_SUCCESS) com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: console write failed ($st)"); return@post }
                 if (st != BluetoothGatt.GATT_SUCCESS) { Log.w(TAG, "engine write failed: $st"); com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: command write failed ($st)") }
                 else Log.i(TAG, "engine command sent")
                 writeNext(g)
@@ -473,6 +527,7 @@ object OuiSpyBle {
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
             if (c.uuid == OuiSpyBleProtocol.DETECTION_EVENTS) main.post { handle(value) }
+            else if (c.uuid == OuiSpyRecon.NUS_TX) main.post { if (g === gatt) handleRecon(value) }
         }
 
         @Deprecated("Android 12 and older")
@@ -481,6 +536,7 @@ object OuiSpyBle {
             if (Build.VERSION.SDK_INT >= 33) return
             val v = c.value ?: return
             if (c.uuid == OuiSpyBleProtocol.DETECTION_EVENTS) main.post { handle(v) }
+            else if (c.uuid == OuiSpyRecon.NUS_TX) main.post { if (g === gatt) handleRecon(v) }
         }
     }
 }
