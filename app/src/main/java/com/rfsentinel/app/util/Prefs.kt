@@ -744,6 +744,23 @@ object Prefs {
     /** TETRA only: every SDR watches 380-385 MHz nonstop and the other SDR scans pause (off by default). */
     fun radioTetraOnly(context: Context): Boolean = bool(context, "radio_tetra_only", false)
     fun setRadioTetraOnly(context: Context, value: Boolean) = setBool(context, "radio_tetra_only", value)
+    /** Spoken alerts don't wait for a pause in radio voice (GitHub issue #25). */
+    /** Settings › Location › Fixed position: (lat, lon) when on and valid, else null. Stands in for GPS only while there's no fix. */
+    fun fixedPosition(context: Context): Pair<Double, Double>? {
+        if (!bool(context, "fixed_pos_on", false)) return null
+        val lat = sp(context).getString("fixed_lat", null)?.toDoubleOrNull() ?: return null
+        val lon = sp(context).getString("fixed_lon", null)?.toDoubleOrNull() ?: return null
+        return (lat to lon).takeIf { lat in -90.0..90.0 && lon in -180.0..180.0 && !(lat == 0.0 && lon == 0.0) }
+    }
+    fun fixedPositionOn(context: Context): Boolean = bool(context, "fixed_pos_on", false)
+    fun fixedPositionText(context: Context): Pair<String, String> =
+        sp(context).getString("fixed_lat", null).orEmpty() to sp(context).getString("fixed_lon", null).orEmpty()
+    fun setFixedPosition(context: Context, on: Boolean, lat: String, lon: String) = sp(context).edit {
+        putBoolean("fixed_pos_on", on); putString("fixed_lat", lat.trim()); putString("fixed_lon", lon.trim())
+    }
+    fun voiceOverRadio(context: Context): Boolean = bool(context, "voice_over_radio", false)
+    fun setVoiceOverRadio(context: Context, value: Boolean) = setBool(context, "voice_over_radio", value)
+
     /** TETRA City mode: only stronger bursts count (off: Highway, the most sensitive). */
     fun radioTetraCity(context: Context): Boolean = bool(context, "radio_tetra_city", false)
     fun setRadioTetraCity(context: Context, value: Boolean) = setBool(context, "radio_tetra_city", value)

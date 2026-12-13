@@ -24,16 +24,34 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.rfsentinel.app.link.WatchlistShare
+import com.rfsentinel.app.oui.OuiEntry
 import com.rfsentinel.app.oui.OuiWatchlist
 
 /** Watchlist › Share by code / Import from code: no account, no setup ([WatchlistShare]). */
 object WatchlistShareDialogs {
 
+    /** Picks which of your entries to share (all ticked), then shares them. */
     fun share(a: AppCompatActivity) {
-        val n = OuiWatchlist.allEntries().count { it.isCustom }
-        if (n == 0) { toast(a, "Add your own entries first: only those are shared"); return }
+        val mine = OuiWatchlist.allEntries().filter { it.isCustom }
+        if (mine.isEmpty()) { toast(a, "Add your own entries first: only those are shared"); return }
+        val picked = BooleanArray(mine.size) { true }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Share which entries?")
+            .setMultiChoiceItems(mine.map { "${it.label}\n${OuiAdapter.rule(it)}" }.toTypedArray(), picked) { _, i, on -> picked[i] = on }
+            .setPositiveButton("Share") { _, _ ->
+                val chosen = mine.filterIndexed { i, _ -> picked[i] }
+                if (chosen.isEmpty()) toast(a, "Tick at least one entry") else send(a, chosen)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Small shares ride inside the QR code and link (no server); bigger ones are left on the brokers. */
+    private fun send(a: AppCompatActivity, entries: List<OuiEntry>) {
+        val n = entries.size
         val secret = WatchlistShare.newSecret()
-        val sealed = WatchlistShare.seal(secret, OuiWatchlist.exportCustomJson(a), System.currentTimeMillis())
+        val sealed = WatchlistShare.seal(secret, OuiWatchlist.entriesJson(entries), System.currentTimeMillis())
+        if (WatchlistShare.fitsInLink(sealed)) { showCode(a, secret, sealed, n); return }
         if (sealed.size > WatchlistShare.MAX_BYTES) { toast(a, "Too many entries to share by code: use Export as JSON"); return }
         val wait = busy(a, "Encrypting and sharing $n entries…")
         Thread {
@@ -42,14 +60,15 @@ object WatchlistShareDialogs {
                 runCatching { wait.dismiss() }
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 if (kept == 0) message(a, "Couldn't share", "The share servers didn't answer. Check the internet connection and try again.")
-                else showCode(a, secret, n)
+                else showCode(a, secret, null, n)
             }
         }.start()
     }
 
-    private fun showCode(a: AppCompatActivity, secret: ByteArray, n: Int) {
+    /** [inline]: the sealed share carried by the link itself; null when it's on the brokers (then the typed code works too). */
+    private fun showCode(a: AppCompatActivity, secret: ByteArray, inline: ByteArray?, n: Int) {
         val code = WatchlistShare.code(secret)
-        val link = WatchlistShare.link(secret)
+        val link = WatchlistShare.link(secret, inline)
         val pad = dp(a, 20)
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -57,29 +76,33 @@ object WatchlistShareDialogs {
             setPadding(pad, dp(a, 8), pad, 0)
         }
         // Sized from the screen so it fits small phones; white quiet zone so any camera reads it in dark mode too.
-        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.6).toInt()
+        val side = (minOf(a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels) * 0.7).toInt()
         box.addView(ImageView(a).apply { setImageBitmap(qr(link, side)); adjustViewBounds = true },
             LinearLayout.LayoutParams(side, side))
-        box.addView(TextView(a).apply {
+        if (inline == null) box.addView(TextView(a).apply {
             text = code
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextIsSelectable(true)
             gravity = Gravity.CENTER
-            setPadding(0, dp(a, 12), 0, dp(a, 8))
+            setPadding(0, dp(a, 12), 0, 0)
         })
         box.addView(TextView(a).apply {
-            text = "Your friend scans this with the phone camera or taps the link you send. Anyone with the code can " +
-                "read these $n entries. It works for 7 days."
+            text = "Your friend scans this with the phone camera or taps the link you send. Anyone with it can read these $n " +
+                (if (n == 1) "entry. " else "entries. ") +
+                if (inline != null) "The entries are inside the code itself, encrypted: no server, no time limit."
+                else "Too many for the code itself, so they wait encrypted on the share servers for 7 days."
             gravity = Gravity.CENTER
+            setPadding(0, dp(a, 8), 0, 0)
         })
         MaterialAlertDialogBuilder(a)
             .setTitle("Watchlist shared")
-            .setView(box)
+            .setView(android.widget.ScrollView(a).apply { addView(box) }) // a dense code on a small screen keeps the buttons
             .setPositiveButton("Send link") { _, _ ->
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "RF Sentinel watchlist ($n entries). Tap to add them: $link\nOr in RF Sentinel › Watchlist › Import from code: $code")
+                    putExtra(Intent.EXTRA_TEXT, "RF Sentinel watchlist ($n ${if (n == 1) "entry" else "entries"}). Tap to add: $link" +
+                        if (inline == null) "\nOr in RF Sentinel › Watchlist › Import from code: $code" else "")
                 }, "Send the watchlist link"))
             }
             .setNeutralButton("Copy link") { _, _ ->
@@ -98,7 +121,7 @@ object WatchlistShareDialogs {
         val input = EditText(a).apply {
             hint = "ABCD-EFGH-JKMN-…"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            clip?.let { setText(WatchlistShare.code(WatchlistShare.secretOf(it)!!)) }
+            clip?.let { setText(if (WatchlistShare.inlineOf(it) != null) it.trim() else WatchlistShare.code(WatchlistShare.secretOf(it)!!)) }
         }
         val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
         MaterialAlertDialogBuilder(a)
@@ -116,7 +139,8 @@ object WatchlistShareDialogs {
         if (secret == null) { message(a, "Not a share code", "A code has 26 letters and digits, like ABCD-EFGH-JKMN-…"); return }
         val wait = busy(a, "Getting the shared entries…")
         Thread {
-            val bytes = WatchlistShare.download(secret)
+            val inline = WatchlistShare.inlineOf(code)
+            val bytes = inline ?: WatchlistShare.download(secret)
             val opened = bytes?.let { WatchlistShare.open(secret, it) }
             a.runOnUiThread {
                 runCatching { wait.dismiss() }
@@ -125,7 +149,7 @@ object WatchlistShareDialogs {
                 when {
                     bytes == null -> message(a, "Nothing found", "No share for this code: it may be mistyped or more than a few days old, or there's no internet.")
                     opened == null -> message(a, "Can't open it", "This code doesn't open the share. Check it, or ask for the link again.")
-                    age!! > WatchlistShare.MAX_AGE_MS -> message(a, "Code expired", "This share is more than 7 days old. Ask for a new code.")
+                    inline == null && age!! > WatchlistShare.MAX_AGE_MS -> message(a, "Code expired", "This share is more than 7 days old. Ask for a new code.")
                     else -> confirm(a, opened.json, done)
                 }
             }
@@ -139,10 +163,15 @@ object WatchlistShareDialogs {
         if (entries.isEmpty()) { message(a, "Empty share", "This share has no entries."); return }
         val n = entries.size
         val replaced = entries.count { OuiWatchlist.customEntry(it.prefix) != null }
-        val list = RecyclerView(a).apply {
+        val rows = RecyclerView(a).apply {
             layoutManager = LinearLayoutManager(a)
             adapter = OuiAdapter(entries.toMutableList(), onRemove = {}, onAlertsOff = { _, _ -> }, preview = true)
             setPadding(dp(a, 8), dp(a, 8), dp(a, 8), 0)
+        }
+        // The dialog stretches its view: a long list in a box of fixed height scrolls and keeps the Add button on screen.
+        val list = android.widget.FrameLayout(a).apply {
+            addView(rows, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                if (n > 2) (a.resources.displayMetrics.heightPixels * 0.45).toInt() else android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         MaterialAlertDialogBuilder(a)
             .setTitle(if (n == 1) "Add this entry?" else "Add these $n entries?")
@@ -162,7 +191,8 @@ object WatchlistShareDialogs {
     }
 
     private fun qr(text: String, side: Int): Bitmap {
-        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, side, side, mapOf(EncodeHintType.MARGIN to 2))
+        // QR_COMPACT: the base-32 share goes in the denser alphanumeric mode, a smaller code for the same entries.
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, side, side, mapOf(EncodeHintType.MARGIN to 2, EncodeHintType.QR_COMPACT to true))
         val px = IntArray(side * side) { if (m[it % side, it / side]) Color.BLACK else Color.WHITE }
         return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
     }

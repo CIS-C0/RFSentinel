@@ -29,6 +29,8 @@ object WatchlistShare {
     const val MAX_AGE_MS = 7 * 86_400_000L
     /** Under the MQTT reader's 64 KB packet cap. */
     const val MAX_BYTES = 60_000
+    /** Base-32 characters a share may add to the link: keeps the QR code readable by a phone camera off a screen. */
+    const val MAX_INLINE_CHARS = 2_000
     /** What the app opens (the web page forwards to it). */
     const val LINK = "rfsentinel://w/"
     /** What gets shared: a tappable link; the code after # never reaches the website. */
@@ -45,39 +47,58 @@ object WatchlistShare {
     fun newSecret(): ByteArray = LinkCrypto.random(SECRET_BYTES)
 
     /** "ABCD-EFGH-…" (7 groups). */
-    fun code(secret: ByteArray): String {
+    fun code(secret: ByteArray): String = base32(secret).chunked(4).joinToString("-")
+
+    /** The secret in a typed or scanned code or link; null when it isn't one. Case, spaces and dashes don't matter. */
+    fun secretOf(text: String): ByteArray? = parts(text)?.first
+
+    /** The sealed share carried inside the link itself, or null when the link or code only points at the brokers. */
+    fun inlineOf(text: String): ByteArray? = parts(text)?.second
+
+    /** Secret, then the sealed share when the link carries it (base 32 right after the 26-character code). */
+    private fun parts(text: String): Pair<ByteArray, ByteArray?>? {
+        val t = text.trim()
+        // A link, alone or in a message: the code is the run of letters and digits after its # or w/.
+        val after = if ('#' in t) t.substringAfterLast('#') else if ("w/" in t) t.substringAfterLast("w/") else null
+        val raw = if (after != null) Regex("[0-9A-Za-z]+").find(after)?.value.orEmpty()
+            else t.filterNot { it == '-' || it.isWhitespace() }
+        val clean = raw.uppercase().replace('O', '0').replace('I', '1').replace('L', '1')
+        if (clean.length < CODE_CHARS) return null
+        val secret = unbase32(clean.take(CODE_CHARS))?.takeIf { it.size == SECRET_BYTES } ?: return null
+        if (clean.length == CODE_CHARS) return secret to null
+        return unbase32(clean.drop(CODE_CHARS))?.let { secret to it }
+    }
+
+    private fun base32(bytes: ByteArray): String {
         val sb = StringBuilder()
         var buf = 0
         var bits = 0
-        for (b in secret) {
-            buf = (buf shl 8) or (b.toInt() and 0xFF); bits += 8
+        for (b in bytes) {
+            buf = ((buf shl 8) or (b.toInt() and 0xFF)) and 0xFFFF; bits += 8
             while (bits >= 5) { bits -= 5; sb.append(ALPHABET[(buf shr bits) and 31]) }
         }
         if (bits > 0) sb.append(ALPHABET[(buf shl (5 - bits)) and 31])
-        return sb.chunked(4).joinToString("-")
+        return sb.toString()
     }
 
-    /** The secret in a typed or scanned code or link; null when it isn't one. Case, spaces and dashes don't matter. */
-    fun secretOf(text: String): ByteArray? {
-        val t = text.trim()
-        // A pasted link or message: the code is after the # or the w/ of the link.
-        val clean = (if ('#' in t) t.substringAfterLast('#') else if ("w/" in t) t.substringAfterLast("w/") else t).uppercase()
-            .filterNot { it == '-' || it.isWhitespace() }
-            .replace('O', '0').replace('I', '1').replace('L', '1')
-        if (clean.length != CODE_CHARS) return null
+    private fun unbase32(clean: String): ByteArray? {
         val out = ByteArrayOutputStream()
         var buf = 0
         var bits = 0
         for (c in clean) {
             val v = ALPHABET.indexOf(c).takeIf { it >= 0 } ?: return null
-            buf = (buf shl 5) or v; bits += 5
+            buf = ((buf shl 5) or v) and 0xFFFF; bits += 5
             if (bits >= 8) { bits -= 8; out.write((buf shr bits) and 0xFF) }
         }
         if (buf and ((1 shl bits) - 1) != 0) return null // the last character's spare bits are always zero
-        return out.toByteArray().takeIf { it.size == SECRET_BYTES }
+        return out.toByteArray()
     }
 
-    fun link(secret: ByteArray) = WEB + code(secret).replace("-", "")
+    /** The web link; with [sealed] the share rides inside it (no server), the part after # never reaching the website. */
+    fun link(secret: ByteArray, sealed: ByteArray? = null) = WEB + base32(secret) + (sealed?.let(::base32) ?: "")
+
+    /** Small enough to go inside the link and QR code instead of the brokers. */
+    fun fitsInLink(sealed: ByteArray) = (sealed.size * 8 + 4) / 5 <= MAX_INLINE_CHARS
 
     fun topic(secret: ByteArray) = "rfsentinel/w/" +
         LinkCrypto.hkdf(secret, SALT, "topic", 16).joinToString("") { "%02x".format(it) }

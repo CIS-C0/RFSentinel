@@ -2,6 +2,8 @@ package com.rfsentinel.app.link
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,6 +28,22 @@ class WatchlistShareTest {
         assertNull("too short", WatchlistShare.secretOf("ABCD-EFGH"))
         assertNull("not base 32", WatchlistShare.secretOf("U".repeat(26)))
         assertNull("spare bits set", WatchlistShare.secretOf("0".repeat(25) + "1"))
+    }
+
+    @Test
+    fun shareRidesInsideTheLink() {
+        val s = WatchlistShare.newSecret()
+        val sealed = WatchlistShare.seal(s, """[{"prefix":"starts:TEST-","label":"Test"}]""", 1L)
+        assertTrue(WatchlistShare.fitsInLink(sealed))
+        val link = WatchlistShare.link(s, sealed)
+        for (text in listOf(link, "RF Sentinel watchlist (1 entry). Tap to add: $link", WatchlistShare.LINK + link.substringAfter('#'))) {
+            assertArrayEquals(text, s, WatchlistShare.secretOf(text))
+            assertArrayEquals(text, sealed, WatchlistShare.inlineOf(text))
+        }
+        assertNull("a code alone points at the servers", WatchlistShare.inlineOf(WatchlistShare.code(s)))
+        assertNull("the message after a code-only link isn't read as a share",
+            WatchlistShare.inlineOf(WatchlistShare.link(s) + "\nOr in RF Sentinel › Watchlist › Import from code: " + WatchlistShare.code(s)))
+        assertFalse(WatchlistShare.fitsInLink(ByteArray(WatchlistShare.MAX_INLINE_CHARS)))
     }
 
     @Test

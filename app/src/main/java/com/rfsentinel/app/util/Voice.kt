@@ -129,7 +129,7 @@ object Voice {
         val now = System.currentTimeMillis()
         val retry = pending?.takeIf { now - it.time <= RETRY_MAX_AGE_MS }
         val retryTries = pendingTries
-        if (retry == null) queue.radioWait(now, radioAt).takeIf { it > 0 }?.let { wait ->
+        if (retry == null && !Prefs.voiceOverRadio(ctx)) queue.radioWait(now, radioAt).takeIf { it > 0 }?.let { wait ->
             releaseFocus() // the radio isn't ducked while it waits
             main.removeCallbacks(pumpLater); main.postDelayed(pumpLater, wait)
             return

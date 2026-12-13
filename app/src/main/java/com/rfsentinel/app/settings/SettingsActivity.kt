@@ -1126,6 +1126,17 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** Fixed position › Use current position: the scan's fix, else the phone's last known one. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun useCurrentPosition() {
+        val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
+        val l = com.rfsentinel.app.service.ScanForegroundService.lastFix?.takeIf { it.provider != com.rfsentinel.app.service.ScanForegroundService.FIXED_PROVIDER }
+            ?: runCatching { lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time } }.getOrNull()
+        if (l == null) { Toast.makeText(this, "No position yet. Type it in, or try again outside.", Toast.LENGTH_LONG).show(); return }
+        binding.fixedLatInput.setText("%.5f".format(java.util.Locale.US, l.latitude))
+        binding.fixedLonInput.setText("%.5f".format(java.util.Locale.US, l.longitude))
+    }
+
     // ---- ⓘ details beside a setting -----------------------------------------------------------
 
     /** What an ⓘ says (its tag), so the search finds a setting by its details too. */
@@ -1332,6 +1343,8 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.followSwitch, "Warns when a tracker or flagged device keeps moving with you, for at least the time and distance below - whether it stays in range or keeps turning up again: heard at 3 or more places along your way within 2 hours.")
         withUnit(binding.followMinutesInput, "min", PLACE_UNIT_WIDEST)
         withUnit(binding.followMetersInput, "m", PLACE_UNIT_WIDEST)
+        info(binding.fixedPosSwitch, "For a phone or tablet with no GPS, or one that stays in one place: RF Sentinel uses this " +
+            "position while it has no GPS fix, for saved matches, the map, known cameras and alerts. A real GPS fix always wins.")
         info(binding.placeWatchSwitch, "For a phone left in one place: home, a hotel room, a camp. Turn it on there: RF Sentinel first " +
             "learns every device around (Learn for), then, for devices close by (Signal from):\n" +
             "• New device: one it didn't learn, heard twice within the time set. Alerts.\n" +
@@ -1927,6 +1940,9 @@ class SettingsActivity : AppCompatActivity() {
         val watched = lines("Watch these frequencies", "154.4300 County fire dispatch\n460.125", Prefs.radioTargets(this),
             "Always reported when active, whatever the sensitivity. One per line, in MHz, with an optional name.") { Prefs.setRadioTargets(this, it) }
         box.toggle("Say the frequency", Prefs.radioSpeakFreq(this), "Says the frequency (and its name) instead of \"Radio transmitting nearby\".") { Prefs.setRadioSpeakFreq(this, it) }
+        box.toggle("Alerts talk over the radio", Prefs.voiceOverRadio(this),
+            "Spoken alerts play right away while radio or P25 voice is playing, the radio turned down under them. " +
+            "Off: an alert waits for a pause in the radio, up to 10 s. Something following you never waits.") { Prefs.setVoiceOverRadio(this, it) }
         box.toggle("Play voice transmissions", Prefs.radioListen(this),
             "Experimental. When the sweep hears a new transmission, the SDR tunes to it and plays the voice through the speaker, " +
             "headphones or car like other audio, then sweeps on once it goes quiet (at most 1 minute). Walkie-talkies and other " +
@@ -3508,6 +3524,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.placeWatchSwitch.onToggle { binding.placeWatchOptions.shownIf(it) }
         binding.followMetersInput.setText(Prefs.followMinMeters(this).toString())
         binding.gpsSwitch.isChecked = Prefs.gpsTaggingEnabled(this)
+        binding.fixedPosSwitch.isChecked = Prefs.fixedPositionOn(this)
+        Prefs.fixedPositionText(this).let { (la, lo) -> binding.fixedLatInput.setText(la); binding.fixedLonInput.setText(lo) }
+        binding.fixedPosOptions.shownIf(binding.fixedPosSwitch.isChecked)
+        binding.fixedPosSwitch.onToggle { binding.fixedPosOptions.shownIf(it) }
+        binding.fixedPosHereButton.setOnClickListener { useCurrentPosition() }
         binding.pinpointSwitch.isChecked = Prefs.pinpointFlagged(this)
         binding.pinpointAlertsSwitch.isChecked = Prefs.pinpointAlertsOnly(this)
         binding.autoRecordSwitch.isChecked = Prefs.autoRecordTrace(this)
@@ -3785,6 +3806,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setFollowMinMinutes(this, (binding.followMinutesInput.text.toString().toIntOrNull() ?: 10).coerceIn(2, 240))
         Prefs.setFollowMinMeters(this, (binding.followMetersInput.text.toString().toIntOrNull() ?: 800).coerceIn(100, 50_000))
         Prefs.setGpsTaggingEnabled(this, binding.gpsSwitch.isChecked)
+        Prefs.setFixedPosition(this, binding.fixedPosSwitch.isChecked, binding.fixedLatInput.text.toString(), binding.fixedLonInput.text.toString())
         Prefs.setPinpointFlagged(this, binding.pinpointSwitch.isChecked)
         Prefs.setPinpointAlertsOnly(this, binding.pinpointAlertsSwitch.isChecked)
         Prefs.setAutoRecordTrace(this, binding.autoRecordSwitch.isChecked)

@@ -34,16 +34,7 @@ class OuiAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
-        holder.binding.prefixText.text = when {
-            item.isNameRule -> "Name contains \"${item.ruleText}\""
-            item.isStartsRule -> "Name starts with \"${item.ruleText}\""
-            item.isVendorRule -> "Maker contains \"${item.ruleText}\""
-            item.isProbeRule -> "Asks for network \"${item.ruleText}\""
-            item.isFingerprintRule -> "Probe fingerprint ${item.ruleText}"
-            item.isAdvertRule -> "Bluetooth advert pattern ${item.ruleText}"
-            item.isComboRule -> com.rfsentinel.app.oui.ComboRule.parse(item.prefix)?.describe() ?: item.prefix
-            else -> item.prefix
-        }
+        holder.binding.prefixText.text = rule(item)
         holder.binding.labelText.text = item.label
         holder.binding.confidenceText.text = buildString {
             append(if (item.isCustom) "Your entry" else "Preset")
@@ -76,4 +67,18 @@ class OuiAdapter(
     }
 
     override fun getItemCount() = items.size
+
+    companion object {
+        /** What the entry matches, in words. */
+        fun rule(item: OuiEntry): String = when {
+            item.isNameRule -> "Name contains \"${item.ruleText}\""
+            item.isStartsRule -> "Name starts with \"${item.ruleText}\""
+            item.isVendorRule -> "Maker contains \"${item.ruleText}\""
+            item.isProbeRule -> "Asks for network \"${item.ruleText}\""
+            item.isFingerprintRule -> "Probe fingerprint ${item.ruleText}"
+            item.isAdvertRule -> "Bluetooth advert pattern ${item.ruleText}"
+            item.isComboRule -> com.rfsentinel.app.oui.ComboRule.parse(item.prefix)?.describe() ?: item.prefix
+            else -> item.prefix
+        }
+    }
 }

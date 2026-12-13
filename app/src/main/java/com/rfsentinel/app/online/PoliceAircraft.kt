@@ -233,8 +233,8 @@ object PoliceAircraft {
     /** Ground distance in metres. */
     fun distance(p: Plane, lat: Double, lon: Double): Double = DeviceRegistry.metersBetween(lat, lon, p.lat, p.lon)
 
-    /** One aircraft as last heard, with what it matched (null: ordinary traffic). */
-    data class Seen(val plane: Plane, val hit: Hit?)
+    /** One aircraft as last heard, with what it matched (null: ordinary traffic) and the Sentinel that sent it (null: this phone). */
+    data class Seen(val plane: Plane, val hit: Hit?, val via: String? = null)
 
     /** Every aircraft from the latest poll, for the map; empty when the source is off. */
     @Volatile var latest: List<Seen> = emptyList()

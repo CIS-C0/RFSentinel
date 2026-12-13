@@ -23,17 +23,21 @@
   <div id="ok" hidden>
     <a class="btn" id="open" href="#">Open in RF Sentinel</a>
     <p>The app downloads the entries, decrypts them on your phone and asks before adding them.</p>
-    <p>Not opening? In RF Sentinel go to Watchlist &amp; rules › ⋮ › Import from code and enter:</p>
-    <div class="code" id="code"></div>
+    <div id="typed">
+      <p>Not opening? In RF Sentinel go to Watchlist &amp; rules › ⋮ › Import from code and enter:</p>
+      <div class="code" id="code"></div>
+    </div>
     <p>No app yet? <a href="install.html">Install RF Sentinel</a>, then tap the link again.</p>
   </div>
   <p id="bad" hidden>This link has no share code. Ask for the link again.</p>
   <p class="small">The code stays in your browser: the part after # is never sent to this website.</p>
 </main>
 <script>
+  // 26 characters: a code (the share waits on the servers); longer: the encrypted share itself follows the code.
   var c = (location.hash || '').slice(1).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-  if (c.length === 26) {
-    document.getElementById('code').textContent = c.match(/.{1,4}/g).join('-');
+  if (c.length >= 26) {
+    if (c.length === 26) document.getElementById('code').textContent = c.match(/.{1,4}/g).join('-');
+    else document.getElementById('typed').hidden = true;
     var fallback = encodeURIComponent(location.href.split('#')[0].replace(/w\.html$/, 'install.html'));
     var link = 'intent://w/' + c + '#Intent;scheme=rfsentinel;package=com.rfsentinel.app;S.browser_fallback_url=' + fallback + ';end';
     document.getElementById('open').href = /Android/i.test(navigator.userAgent) ? link : 'rfsentinel://w/' + c;

@@ -900,6 +900,59 @@
                 android:layout_height="wrap_content"
                 android:text="Pinpoint alerts only" />
 
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                style="@style/SettingsControl"
+                android:id="@+id/fixedPosSwitch"
+                android:text="Fixed position" />
+
+            <LinearLayout
+                style="@style/SettingsControl"
+                android:id="@+id/fixedPosOptions"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView style="@style/SettingsLabel" android:text="Latitude" />
+
+                        <EditText
+                            style="@style/SettingsControl"
+                            android:id="@+id/fixedLatInput"
+                            android:importantForAutofill="no"
+                            android:inputType="numberDecimal|numberSigned" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView style="@style/SettingsLabel" android:text="Longitude" />
+
+                        <EditText
+                            style="@style/SettingsControl"
+                            android:id="@+id/fixedLonInput"
+                            android:importantForAutofill="no"
+                            android:inputType="numberDecimal|numberSigned" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/fixedPosHereButton"
+                    style="@style/SettingsTextButton"
+                    android:text="Use current position" />
+            </LinearLayout>
+
             <LinearLayout
                 style="@style/SettingsControl"
                 android:orientation="horizontal">

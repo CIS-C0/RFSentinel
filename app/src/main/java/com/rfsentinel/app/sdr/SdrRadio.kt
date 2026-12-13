@@ -67,6 +67,8 @@ object SdrRadio {
     private const val KNOWN_PPM = 100e-6       // a heard / announced frequency pair further apart than this is a different channel
     /** Tire sensors: tuned this far below the channel, a multiple of [Tpms.RATE] so the centre spike lands on a null. */
     private const val TPMS_OFFSET_HZ = 512_000L
+    /** Tire sensors stay in the main list this long after they were last heard. */
+    const val TPMS_LIST_MS = 5 * 60_000L
     private const val TPMS_DWELL_MS = 10_000L   // each band this long: a sensor sends about every 15-60 s while driving
     /** An FM station fills at least this much. */
     private const val FM_WIDTH_HZ = 100_000L
@@ -298,6 +300,10 @@ object SdrRadio {
     @Volatile var tpmsMessages = 0L; private set
     /** Tire sensors decoded since the app started (keys only, never logged): shown in the status so a working decoder is visible. */
     private val tpmsSensors = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** A tire sensor heard lately, for the main list: its last reading (pressure and temperature kept from an earlier one if this one has none). */
+    class TpmsSeen(val reading: Tpms.Reading, val firstSeen: Long, val lastSeen: Long, val count: Int)
+    /** Per sensor key, in memory only. */
+    val tpmsRecent = java.util.concurrent.ConcurrentHashMap<String, TpmsSeen>()
     /** A call started on this talkgroup (the service alerts on watched ones). */
     @Volatile var onP25Call: ((Int) -> Unit)? = null
     /** Settings › RTL-SDR radio: after a call starts, briefly listen where its radio transmits (the site's input). */
@@ -1649,6 +1655,11 @@ object SdrRadio {
             sdr.resetBuffer()
             val demod = Tpms.Demod(sdr.sampleRate, TPMS_OFFSET_HZ.toDouble()) { r ->
                 heard[band]++; tpmsMessages++; sensors += r.key; tpmsSensors += r.key
+                val now = System.currentTimeMillis()
+                tpmsRecent.compute(r.key) { _, o ->
+                    TpmsSeen(r.copy(kpa = r.kpa ?: o?.reading?.kpa, tempC = r.tempC ?: o?.reading?.tempC), o?.firstSeen ?: now, now, (o?.count ?: 0) + 1)
+                }
+                if (tpmsRecent.size > 300) tpmsRecent.values.removeIf { now - it.lastSeen > TPMS_LIST_MS }
                 onTpms?.invoke(r)
             }
             val until = System.currentTimeMillis() + TPMS_DWELL_MS

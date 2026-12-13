@@ -29,6 +29,7 @@ import com.rfsentinel.app.util.Permissions
  * needed; the board just needs power. Reconnects when the board comes back.
  */
 object OuiSpyBle {
+    private val NUS: java.util.UUID = java.util.UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
 
     private const val TAG = "OuiSpyBle"
     private const val MTU = 247 // detections are up to 155 bytes
@@ -102,10 +103,17 @@ object OuiSpyBle {
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 val name = r.scanRecord?.deviceName ?: runCatching { r.device.name }.getOrNull()
                 val addr = r.device.address
-                finder.post { seen[addr] = Found(addr, name ?: seen[addr]?.name, r.rssi) }
+                val ours = r.scanRecord?.serviceUuids?.any { it.uuid == OuiSpyBleProtocol.SERVICE } == true
+                // A UART (NUS) device counts only when it's named like a board: other firmware builds advertise that instead.
+                if (!ours && name?.startsWith(OuiSpyBleProtocol.NAME_PREFIX) != true) return
+                finder.post {
+                    if (addr !in seen && !ours) com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: found a board by its name only (it advertises the UART service, not the OUI-SPY one)")
+                    seen[addr] = Found(addr, name ?: seen[addr]?.name, r.rssi)
+                }
             }
         }
-        val filters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(OuiSpyBleProtocol.SERVICE)).build())
+        // Some boards advertise only the UART service (as a mesh radio would) and are found by their name.
+        val filters = listOf(OuiSpyBleProtocol.SERVICE, NUS).map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
         // Legacy, active, fastest: the scan response with the name comes along.
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build()
         try { scanner.startScan(filters, settings, cb) } catch (e: Exception) { Log.w(TAG, "OUI-SPY search failed", e); com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: Bluetooth search failed: ${com.rfsentinel.app.util.HwLog.describe(e)}"); done(emptyList()); return }

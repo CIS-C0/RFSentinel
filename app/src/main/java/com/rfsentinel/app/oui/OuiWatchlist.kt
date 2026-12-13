@@ -182,6 +182,9 @@ object OuiWatchlist {
         load(context)
     }
 
+    /** [entries] as compact JSON, the format [importCustomJson] reads. */
+    fun entriesJson(entries: List<OuiEntry>): String = gson.toJson(entries)
+
     /** User entries as pretty JSON, for sharing between devices. */
     fun exportCustomJson(context: Context): String =
         GsonBuilder().setPrettyPrinting().create().toJson(readCustom(context))

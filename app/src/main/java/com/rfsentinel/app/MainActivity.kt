@@ -52,6 +52,14 @@ class MainActivity : AppCompatActivity() {
         private const val RADIO_ROW = "radio:"
         private const val AIRCRAFT_ROW = "air:"
         private const val TG_ROW = "tg:"
+        private const val TPMS_ROW = "tpms:"
+        private const val CAMERA_BLIP = "cam:"
+        /** Cameras on the radar: out to this far (its edge). */
+        private const val CAMERA_RADAR_M = 500.0
+        // The radar's source rings: Bluetooth, WiFi, SDR.
+        private const val RING_BT = 0xFF1E88E5.toInt()
+        private const val RING_WIFI = 0xFF43A047.toInt()
+        private const val RING_SDR = 0xFFE53935.toInt()
         /** Talkgroup rows: listed this long after their last call; NEAR while their radio was on the input this recently. */
         private const val TG_LIST_MS = 5 * 60_000L
         private const val TG_NEAR_MS = 2 * 60_000L
@@ -153,6 +161,7 @@ class MainActivity : AppCompatActivity() {
                 if (it.mac.startsWith(CELL_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.CellTowersActivity::class.java))
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
                 else if (it.mac.startsWith(TG_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.P25Activity::class.java))
+                else if (it.mac.startsWith(TPMS_ROW)) Unit
                 else if (it.mac.startsWith(AIRCRAFT_ROW)) {
                     val hex = it.mac.removePrefix(AIRCRAFT_ROW)
                     currentAircraft(System.currentTimeMillis()).firstOrNull { a -> a.plane.hex == hex }?.let { a ->
@@ -168,7 +177,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else DeviceActions.openDetails(this, it.mac)
             },
-            onLongPress = { if (listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
+            onLongPress = { if (listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
             onMute = { row, forever -> toggleMute(row, forever) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -195,6 +204,11 @@ class MainActivity : AppCompatActivity() {
             val at = if (b.bearing != null) DeviceRegistry.get(b.mac)?.let { s -> s.broadcast?.let { it.lat to it.lon } ?: s.located?.let { it.lat to it.lon } } else null
             when {
                 b.mac.startsWith(RADIO_ROW) -> startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
+                b.mac.startsWith(CAMERA_BLIP) -> com.rfsentinel.app.alpr.AlprStore.cameras.firstOrNull { CAMERA_BLIP + it.osmId == b.mac }?.let { c ->
+                    startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)
+                        .putExtra(com.rfsentinel.app.ui.MapActivity.EXTRA_CENTER_LAT, c.lat)
+                        .putExtra(com.rfsentinel.app.ui.MapActivity.EXTRA_CENTER_LON, c.lon))
+                }
                 // A located alert: its details, or where it is on the map.
                 at != null -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle(b.label ?: b.mac)
@@ -937,9 +951,10 @@ class MainActivity : AppCompatActivity() {
                     at?.let { com.rfsentinel.app.alpr.KnownCameras.bearingTo(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() }
                         ?: tracked?.bearing ?: swept,
                     at?.let { DeviceRegistry.metersBetween(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() } ?: tracked?.distanceM,
-                    now - s.lastSeen
+                    now - s.lastSeen,
+                    ring = if (com.rfsentinel.app.detect.Advert.Source.WIFI in s.sources) RING_WIFI else RING_BT
                 )
-            } + radio)
+            } + radio + cameraBlips(fix))
         }
         if (panes.listShown) {
             val cells = cellRows(now)
@@ -947,6 +962,7 @@ class MainActivity : AppCompatActivity() {
             val radio = radioRows(now, Prefs.alertThreshold(this, Category.RADIO))
             val talkgroups = talkgroupRows(now, Prefs.alertThreshold(this, Category.RADIO))
             val air = aircraftRows(now, Prefs.alertThreshold(this, Category.AIRCRAFT))
+            val tpms = tpmsRows(now)
             // Waze reports, radios on the air and aircraft that meet the alert threshold rank with the flagged devices;
             // the rest follow the devices.
             val (urgent, quiet) = waze.partition { it.flashing }
@@ -964,7 +980,7 @@ class MainActivity : AppCompatActivity() {
                 val (alerting, others) = devices.partition { it.best != null && !WhitelistCache.contains(it.mac) }
                 submitRows(yours.map { toRow(it, now, threshold) } +
                     ranked(airUrgent + tgLive + radioLive + urgent + alerting.map { toRow(it, now, threshold) }) +
-                    others.map { toRow(it, now, threshold) } + airQuiet + tgOld + radioOld + cells + quiet)
+                    others.map { toRow(it, now, threshold) } + airQuiet + tgOld + radioOld + tpms + cells + quiet)
             } else {
                 // Grouped: everything the list shows has a group, not only Bluetooth and WiFi devices. What's
                 // urgent (Waze, radio, aircraft) joins the flagged devices in Alerts, at the top.
@@ -977,11 +993,11 @@ class MainActivity : AppCompatActivity() {
                         ranked(airUrgent + tgLive + radioLive + urgent + flagged.map { toRow(it, now, threshold) })) +
                         sections.filter { it.header != alerts }.flatMap { sec -> block(sec.header.orEmpty(), sec.header.orEmpty(), sec.items.map { toRow(it, now, threshold) }) } +
                         block("x:aircraft", "Aircraft", airQuiet) + block("x:talkgroups", "Talkgroups", tgOld) +
-                        block("x:radio", "Radio transmissions", radioOld) +
+                        block("x:radio", "Radio transmissions", radioOld) + block("x:tpms", "Tire sensors", tpms) +
                         block("x:waze", "Waze reports", quiet) + block("x:cells", "Cell towers", cells)
                 )
             }
-            shownCells = cells.size + waze.size + radio.size + talkgroups.size + air.size
+            shownCells = cells.size + waze.size + radio.size + talkgroups.size + air.size + tpms.size
         }
         binding.emptyState.visibility = if (visible.isEmpty() && (!panes.listShown || shownCells == 0) &&
             (!panes.radarShown || radioBlips == 0)) View.VISIBLE else View.GONE
@@ -1142,6 +1158,41 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    /** Tire-pressure sensors heard in the last 5 minutes (Settings › RTL-SDR radio › Tire sensors), under All and Radio. */
+    private fun tpmsRows(now: Long): List<DeviceRow> {
+        if ((filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO) ||
+            !ScanForegroundService.isRunning) return emptyList()
+        val sdr = com.rfsentinel.app.sdr.SdrRadio
+        val own = Prefs.tpmsOwn(this)
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        return sdr.tpmsRecent.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+            .sortedByDescending { it.value.lastSeen }
+            .mapNotNull { (key, t) ->
+                val r = t.reading
+                val title = "Tire sensor · ${r.protocol} ${r.id}"
+                if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
+                val ago = (now - t.lastSeen) / 1000
+                DeviceRow(
+                    mac = TPMS_ROW + key,
+                    title = title,
+                    subtitle = listOfNotNull(
+                        "Your car".takeIf { "tpms:$key" in own },
+                        r.kpa?.let { "%.0f kPa (%.0f psi)".format(java.util.Locale.US, it, it * 0.145038) },
+                        r.tempC?.let { "%.0f °C".format(java.util.Locale.US, it) },
+                        "heard ${t.count}×"
+                    ).joinToString(" · "),
+                    meta = (if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}") +
+                        " · first ${time.format(java.util.Date(t.firstSeen))}",
+                    tag = "TPMS",
+                    tagColor = color,
+                    highlight = null,
+                    flashing = false,
+                    bold = now - t.lastSeen <= RADIO_LIVE_MS
+                )
+            }
+    }
+
     /** The held P25 talkgroup, plus talkgroups (and private calls) of the last few minutes that you watch, or whose radio was heard close by on the site's input. */
     private fun currentTalkgroups(now: Long): List<com.rfsentinel.app.sdr.P25Log.Row> =
         if (!ScanForegroundService.isRunning) emptyList()
@@ -1218,8 +1269,27 @@ class MainActivity : AppCompatActivity() {
                 val alert = now - r.lastSeen <= RADIO_LIVE_MS && r.confidence >= threshold && !hidden(RADIO_ROW + r.freqHz, now)
                 // Signal above the noise as a stand-in RSSI: 40 dB lands in Near, 30 dB in Nearby (as the alert wording).
                 RadarView.Blip(RADIO_ROW + r.freqHz, (-115 + r.snrDb * 3 / 2).coerceIn(-100, -30), color, alert,
-                    if (alert) "${r.mhz} MHz" + (r.name?.let { " $it" } ?: "") else null, ageMs = now - r.lastSeen)
+                    if (alert) "${r.mhz} MHz" + (r.name?.let { " $it" } ?: "") else null, ageMs = now - r.lastSeen, ring = RING_SDR)
             }
+    }
+
+    /**
+     * Known plate and speed cameras within [CAMERA_RADAR_M], placed by distance and direction (the edge is [CAMERA_RADAR_M]),
+     * each with a cone the way it faces. Only the kinds Settings alerts for, and not the ones silenced on the map.
+     */
+    private fun cameraBlips(fix: android.location.Location?): List<RadarView.Blip> {
+        if (fix == null || !ScanForegroundService.isRunning || !Prefs.mappedCameras(this)) return emptyList()
+        if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.FLAGGED) return emptyList()
+        val kc = com.rfsentinel.app.alpr.KnownCameras
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.ALPR.colorArgb)
+        return kc.near(com.rfsentinel.app.alpr.AlprStore.cameras, fix.latitude, fix.longitude, CAMERA_RADAR_M).filter { (c, _) ->
+            (if (c.type == com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR) Prefs.knownAlprAlerts(this) else Prefs.speedCameraAlerts(this)) &&
+                !com.rfsentinel.app.alpr.IgnoredCameras.contains(this, c.osmId)
+        }.take(30).map { (c, d) ->
+            RadarView.Blip(CAMERA_BLIP + c.osmId, (-30 - d / CAMERA_RADAR_M * 70).toInt(), color, false, c.label,
+                kc.bearingTo(fix.latitude, fix.longitude, c.lat, c.lon).toFloat(), d.toFloat(),
+                camera = true, facing = com.rfsentinel.app.alpr.CameraDirections.of(this, c)?.toFloat())
+        }
     }
 
     /** The aircraft heard right now (RTL-SDR ADS-B and the online feeds). */
@@ -1267,6 +1337,7 @@ class MainActivity : AppCompatActivity() {
                     highlight = if (urgent) color else null,
                     flashing = urgent,
                     bold = hit != null,
+                    heardByPeer = s.via,
                     confidence = hit?.confidence,
                     canMute = hit != null,
                     muted = muted
@@ -1635,6 +1706,10 @@ class MainActivity : AppCompatActivity() {
         menu.findItem(R.id.action_waze_now)?.isVisible = wazeOn
         menu.findItem(R.id.action_waze_status)?.isVisible = wazeOn
         menu.findItem(R.id.action_fullscreen)?.isChecked = Prefs.fullscreen(this)
+        menu.findItem(R.id.action_tetra_city)?.apply {
+            isVisible = Prefs.radioTetraOn(this@MainActivity)
+            isChecked = Prefs.radioTetraCity(this@MainActivity)
+        }
         val muted = Prefs.alertsMuted(this)
         val left = snoozeMinutesLeft()
         menu.findItem(R.id.action_mute)?.apply {
@@ -1801,6 +1876,13 @@ class MainActivity : AppCompatActivity() {
             R.id.action_fullscreen -> {
                 Prefs.setFullscreen(this, !Prefs.fullscreen(this))
                 (application as RFSentinelApp).applyFullscreen(this)
+                true
+            }
+            R.id.action_tetra_city -> {
+                val city = !Prefs.radioTetraCity(this)
+                Prefs.setRadioTetraCity(this, city)
+                if (com.rfsentinel.app.sdr.SdrRadio.running) com.rfsentinel.app.sdr.SdrRadio.config = com.rfsentinel.app.sdr.RadioSettings.config(this)
+                android.widget.Toast.makeText(this, if (city) "TETRA City mode: only stronger bursts" else "TETRA Highway mode: most sensitive", android.widget.Toast.LENGTH_SHORT).show()
                 true
             }
             R.id.action_watchlist -> { startActivity(Intent(this, com.rfsentinel.app.ouilist.OuiListActivity::class.java)); true }

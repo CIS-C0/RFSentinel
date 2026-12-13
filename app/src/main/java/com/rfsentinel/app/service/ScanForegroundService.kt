@@ -220,6 +220,12 @@ class ScanForegroundService : Service() {
         var lastFix: Location? = null
             private set
 
+        /** Settings › Location › Fixed position's stand-in fixes. */
+        private const val FIXED_START_MS = 20_000L
+        private const val FIXED_GAP_MS = 10 * 60_000L
+        private const val FIXED_EVERY_MS = 30_000L
+        const val FIXED_PROVIDER = "fixed"
+
         /** Tests only: pretend the scanner has this fix. */
         @androidx.annotation.VisibleForTesting
         fun setLastFixForTest(l: Location?) { lastFix = l }
@@ -350,6 +356,27 @@ class ScanForegroundService : Service() {
         onFix(it)
     }
 
+    /** When a real fix (not [FIXED_PROVIDER]) last came; 0: none since the service started. */
+    @Volatile private var lastRealFixAt = 0L
+    private val createdAt = System.currentTimeMillis()
+    private var lastFixedAt = 0L
+
+    /**
+     * Settings › Location › Fixed position: stands in for GPS while there's none (no GPS chip, indoors). A real fix always
+     * wins: none since the start (after [FIXED_START_MS]) or none for [FIXED_GAP_MS] (a stationary phone's GPS goes quiet).
+     */
+    private fun fixedPosition(now: Long) {
+        val (lat, lon) = Prefs.fixedPosition(this) ?: return
+        val noGps = if (lastRealFixAt == 0L) now - createdAt >= FIXED_START_MS else now - lastRealFixAt >= FIXED_GAP_MS
+        if (!noGps || now - lastFixedAt < FIXED_EVERY_MS) return
+        lastFixedAt = now
+        val l = Location(FIXED_PROVIDER).apply {
+            latitude = lat; longitude = lon; accuracy = 10f; time = now
+            elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        }
+        android.os.Handler(Looper.getMainLooper()).post { onFix(l) }
+    }
+
     /** When raw GPS last gave a fix (backstop, or a phone without fused location). */
     private var lastRawGpsAt = 0L
 
@@ -363,9 +390,10 @@ class ScanForegroundService : Service() {
             if (now - lastGoodGpsAt > GPS_RECONNECT_MS) AlertPlayer.gpsConnected(this)
             lastGoodGpsAt = now
         }
+        if (it.provider != FIXED_PROVIDER) lastRealFixAt = System.currentTimeMillis()
         lastLocation = it
         lastFix = it
-        if (it.hasAccuracy()) { gpsAt = System.currentTimeMillis(); gpsAccuracyM = it.accuracy }
+        if (it.hasAccuracy() && it.provider != FIXED_PROVIDER) { gpsAt = System.currentTimeMillis(); gpsAccuracyM = it.accuracy }
         com.rfsentinel.app.ui.MapGps.offer(it)
         TripRecorder.onLocation(it)
         checkKnownAlpr(it)
@@ -1688,6 +1716,7 @@ class ScanForegroundService : Service() {
                 // Forget classification cache for devices that left.
                 classified.keys.retainAll(devices.map { it.mac }.toSet())
                 pruneTimestamps(System.currentTimeMillis())
+                fixedPosition(System.currentTimeMillis())
                 watchdog()
             }
         }

@@ -166,7 +166,7 @@ class OnlineWatch(
                 val circling = loiter.update(p, now)
                 val distanceM = me?.let { PoliceAircraft.distance(p, it.latitude, it.longitude) }
                 val hit = PoliceAircraft.classify(p, registry, circling, distanceM, "ADS-B shared by $via", alertM)
-                PoliceAircraft.shared[p.hex] = now to PoliceAircraft.Seen(p, hit)
+                PoliceAircraft.shared[p.hex] = now to PoliceAircraft.Seen(p, hit, via)
                 if (hit == null) continue
                 val loud = !quiet && PoliceAircraft.alerts(hit, distanceM, Prefs.aircraftCircling(context), alertM)
                 if (loud && (best == null || hit.confidence > best!!.confidence)) best = hit

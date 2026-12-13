@@ -19,6 +19,8 @@
         app:showAsAction="always" />
     <!-- In the overflow: a fourth icon would reach the camera hole and cost Fullscreen its top strip. -->
     <item android:id="@+id/action_fullscreen" android:title="Fullscreen" android:checkable="true" app:showAsAction="never" />
+    <!-- Quick to flip while driving, on and off the highway; same switch as Settings › Radio › City mode. -->
+    <item android:id="@+id/action_tetra_city" android:title="TETRA City mode" android:checkable="true" app:showAsAction="never" />
     <item android:id="@+id/action_waze_now" android:title="Check Waze now" app:showAsAction="never" />
     <item android:id="@+id/action_waze_status" android:title="Waze status" app:showAsAction="never" />
     <item android:id="@+id/action_watchlist" android:title="Watchlist" app:showAsAction="never" />

@@ -34,8 +34,13 @@ class RadarView @JvmOverloads constructor(
 
     /** [bearing]: compass degrees from you to the device and [distanceM] how far, when its position is known.
      *  [ageMs]: since it was last heard (the blip fades). */
+    /**
+     * [ring]: the source's colour around the dot (Bluetooth, WiFi, SDR), null for none. [camera]: a known camera,
+     * drawn as a small square with a cone the way it faces ([facing], compass degrees; null when not mapped).
+     */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
-                    val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L)
+                    val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L,
+                    val ring: Int? = null, val camera: Boolean = false, val facing: Float? = null)
 
     var onBlipClick: ((Blip) -> Unit)? = null
     /** Pinpoint is off in Settings: located alerts can't show, and the footer says how to turn it on. */
@@ -118,6 +123,10 @@ class RadarView @JvmOverloads constructor(
         color = scopeText
     }
     private val blipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sourcePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * density }
+    private val conePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cone = android.graphics.Path()
+    private val coneBox = RectF()
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val youPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = you }
@@ -259,17 +268,19 @@ class RadarView @JvmOverloads constructor(
             val x = xs[i]; val y = ys[i]
             val color = fade(b.color, b.ageMs)
             blipPaint.color = color
+            if (b.camera) { drawCamera(canvas, b, x, y, color); continue }
             if (b.bearing != null) {
                 pulsePaint.color = fade(alpha(b.color, 0x99), b.ageMs)
                 canvas.drawLine(cx, cy, x, y, pulsePaint)
             }
-            if (b.flagged) {
+            val dot = (if (b.flagged) 7 else 4) * density
+            // Alerts pulse, and so does anything very close.
+            if (b.flagged || b.rssi >= CLOSE_RSSI) {
                 pulsePaint.color = alpha(color, ((1f - t) * 200 * (color ushr 24) / 255).toInt())
-                canvas.drawCircle(x, y, (7 + 14 * t) * density, pulsePaint)
-                canvas.drawCircle(x, y, 7 * density, blipPaint)
-            } else {
-                canvas.drawCircle(x, y, 4 * density, blipPaint)
+                canvas.drawCircle(x, y, dot + 14 * t * density, pulsePaint)
             }
+            canvas.drawCircle(x, y, dot, blipPaint)
+            b.ring?.let { sourcePaint.color = fade(it, b.ageMs); canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint) }
         }
         canvas.drawCircle(cx, cy, 5 * density, youPaint)
         if (names) drawLabels(canvas)
@@ -279,6 +290,24 @@ class RadarView @JvmOverloads constructor(
 
         // About 30 frames a second: the sweep looks the same, and a 120 Hz screen draws a quarter as often.
         if (isShown) postInvalidateDelayed(FRAME_MS)
+    }
+
+    /** A known camera: a small square, with a 60° cone the way it faces when that's mapped. */
+    private fun drawCamera(canvas: Canvas, b: Blip, x: Float, y: Float, color: Int) {
+        b.facing?.let { f ->
+            val r = 22 * density
+            coneBox.set(x - r, y - r, x + r, y + r)
+            cone.reset(); cone.moveTo(x, y)
+            cone.arcTo(coneBox, Math.toDegrees(screenAngle(f)).toFloat() - 30f, 60f)
+            cone.close()
+            conePaint.color = alpha(color, 0x44 * (color ushr 24) / 255)
+            canvas.drawPath(cone, conePaint)
+        }
+        val s = 4.5f * density
+        blipPaint.color = color
+        canvas.drawRect(x - s, y - s, x + s, y + s, blipPaint)
+        sourcePaint.color = alpha(Color.WHITE, 0xCC)
+        canvas.drawCircle(x, y, 1.8f * density, sourcePaint)
     }
 
     /** Alert names (and distance + direction when located) beside their blip, flipped left near the right edge;
@@ -348,6 +377,8 @@ class RadarView @JvmOverloads constructor(
     override fun performClick(): Boolean = super.performClick()
 
     private companion object {
+        /** At or above this, a dot is very close: it pulses like an alert. */
+        private const val CLOSE_RSSI = -45
         const val SAMPLE_MS = 50L
         const val FRAME_MS = 33L
         /** Faster than a brisk walk (m/s): driving. */
