@@ -240,20 +240,21 @@ object Exporter {
     /** Export one recorded trace: pick a format, then whether to include every device. */
     /** [snapshot]: a saved device list ([com.rfsentinel.app.data.Snapshots]) - no route, just the devices. */
     fun showTripExport(activity: AppCompatActivity, tripId: Long, snapshot: Boolean = false) {
-        val formats = listOf("gpx", "kml", "geojson", "csv") + (if (snapshot) emptyList() else listOf("sightings")) + "sdr"
+        val formats = listOf("gpx", "kml", "geojson", "csv") + (if (snapshot) emptyList() else listOf("sightings")) + "sdr" + "wigle"
         val labels = listOfNotNull(
             if (snapshot) "GPX - device waypoints (GPS / map apps)" else "GPX - track + device waypoints (GPS / map apps)",
             "KML - Google Earth / My Maps",
             "GeoJSON - web maps, QGIS",
             if (snapshot) "CSV - devices in this snapshot (spreadsheet)" else "CSV - devices heard on this trace (spreadsheet)",
             if (snapshot) null else "CSV - every sighting with its position (spreadsheet)",
-            "CSV - SDR and USB WiFi activity with time and position (spreadsheet)"
+            "CSV - SDR and USB WiFi activity with time and position (spreadsheet)",
+            "WiGLE CSV - upload to wigle.net"
         ).toTypedArray()
         MaterialAlertDialogBuilder(activity)
             .setTitle(if (snapshot) "Export snapshot" else "Export trace")
             .setItems(labels) { _, which ->
                 val format = formats[which]
-                if (format == "csv" || format == "sightings" || format == "sdr") {
+                if (format == "csv" || format == "sightings" || format == "sdr" || format == "wigle") {
                     exportTrip(activity, tripId, format, onlyFlagged = false)
                 } else {
                     MaterialAlertDialogBuilder(activity)
@@ -300,13 +301,22 @@ object Exporter {
                     "kml" -> Triple(TripExport.kml(trip, points, devices, onlyFlagged, pings), "application/vnd.google-earth.kml+xml", "kml")
                     "geojson" -> Triple(TripExport.geoJson(trip, points, devices, onlyFlagged, pings), "application/geo+json", "geojson")
                     "sightings" -> Triple(TripExport.sightingsCsv(pings, devices), "text/csv", "csv")
+                    "wigle" -> Triple(TripExport.wigleCsv(wiglePre(), devices, pings), "text/csv", "csv")
                     else -> Triple(TripExport.devicesCsv(devices), "text/csv", "csv")
                 }
             }
             val safeName = trip.name.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
-            val kind = if (format == "sightings") "sightings" else "trace"
+            val kind = when (format) { "sightings" -> "sightings"; "wigle" -> "wigle"; else -> "trace" }
             share(activity, "rf_sentinel_${kind}_${safeName}.$ext", text, mime, "Export trace")
         }
+    }
+
+    /** WiGLE CSV's first line: the app and the phone, as WiGLE's own app writes it. */
+    private fun wiglePre(): String {
+        fun c(s: String?) = s.orEmpty().replace(",", " ")
+        return "WigleWifi-1.6,appRelease=RFSentinel-${com.rfsentinel.app.BuildConfig.VERSION_NAME},model=${c(android.os.Build.MODEL)}," +
+            "release=${c(android.os.Build.VERSION.RELEASE)},device=${c(android.os.Build.DEVICE)},display=${c(android.os.Build.DISPLAY)}," +
+            "board=${c(android.os.Build.BOARD)},brand=${c(android.os.Build.BRAND)},star=Sol,body=3,subBody=0"
     }
 
     fun exportLog(activity: AppCompatActivity, format: String, name: String = "matches", none: String = "No matches logged yet",

@@ -96,7 +96,9 @@ data class TripDeviceEntity(
     val lat: Double?,
     val lon: Double?,
     /** WiFi network names it asked for (probe requests via a USB adapter / Marauder), one per line. */
-    val probed: String? = null
+    val probed: String? = null,
+    /** A WiFi access point's "frequency MHz|capabilities", for the WiGLE export; null for the rest. */
+    val wifi: String? = null
 ) {
     val flagged: Boolean get() = category != null
     val probedList: List<String> get() = probed?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()

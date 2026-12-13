@@ -1133,8 +1133,51 @@ class SettingsActivity : AppCompatActivity() {
         val l = com.rfsentinel.app.service.ScanForegroundService.lastFix?.takeIf { it.provider != com.rfsentinel.app.service.ScanForegroundService.FIXED_PROVIDER }
             ?: runCatching { lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time } }.getOrNull()
         if (l == null) { Toast.makeText(this, "No position yet. Type it in, or try again outside.", Toast.LENGTH_LONG).show(); return }
-        binding.fixedLatInput.setText("%.5f".format(java.util.Locale.US, l.latitude))
-        binding.fixedLonInput.setText("%.5f".format(java.util.Locale.US, l.longitude))
+        fixedLatInput.setText("%.5f".format(java.util.Locale.US, l.latitude))
+        fixedLonInput.setText("%.5f".format(java.util.Locale.US, l.longitude))
+    }
+
+    // Settings › Location › Fixed position: built here, not in the layout (its binding class is at Java's 255-parameter limit).
+    private lateinit var fixedPosSwitch: SwitchMaterial
+    private lateinit var fixedLatInput: android.widget.EditText
+    private lateinit var fixedLonInput: android.widget.EditText
+
+    /** The switch, then (while it's on) latitude and longitude side by side and Use current position, under Pinpoint alerts only. */
+    private fun addFixedPosition() {
+        val section = binding.sectionLocation
+        val mp = android.widget.LinearLayout.LayoutParams.MATCH_PARENT; val wc = android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        fixedPosSwitch = SwitchMaterial(this).apply { text = "Fixed position"; isChecked = Prefs.fixedPositionOn(this@SettingsActivity) }
+        val (lat, lon) = Prefs.fixedPositionText(this)
+        fun field(label: String, value: String) = android.widget.EditText(this).apply {
+            setText(value); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            contentDescription = label
+        }
+        fixedLatInput = field("Latitude", lat); fixedLonInput = field("Longitude", lon)
+        fun column(label: String, input: View, end: Int) = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(TextView(this@SettingsActivity, null, 0, R.style.SettingsLabel).apply { text = label })
+            addView(input, android.widget.LinearLayout.LayoutParams(mp, wc))
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, wc, 1f).apply { marginEnd = end }
+        }
+        val options = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(android.widget.LinearLayout(this@SettingsActivity).apply {
+                addView(column("Latitude", fixedLatInput, (8 * resources.displayMetrics.density).toInt()))
+                addView(column("Longitude", fixedLonInput, 0))
+            }, android.widget.LinearLayout.LayoutParams(mp, wc))
+            addView(com.google.android.material.button.MaterialButton(this@SettingsActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Use current position"; setOnClickListener { useCurrentPosition() }
+            }, android.widget.LinearLayout.LayoutParams(wc, wc))
+        }
+        // Its row, whether or not an ⓘ wrapped it yet.
+        var row: View = binding.pinpointAlertsSwitch
+        while (row.parent !== section) row = row.parent as View
+        val at = section.indexOfChild(row) + 1
+        section.addView(fixedPosSwitch, at, android.widget.LinearLayout.LayoutParams(mp, wc))
+        section.addView(options, at + 1, android.widget.LinearLayout.LayoutParams(mp, wc))
+        options.shownIf(fixedPosSwitch.isChecked)
+        fixedPosSwitch.onToggle { options.shownIf(it) }
     }
 
     // ---- ⓘ details beside a setting -----------------------------------------------------------
@@ -1343,7 +1386,8 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.followSwitch, "Warns when a tracker or flagged device keeps moving with you, for at least the time and distance below - whether it stays in range or keeps turning up again: heard at 3 or more places along your way within 2 hours.")
         withUnit(binding.followMinutesInput, "min", PLACE_UNIT_WIDEST)
         withUnit(binding.followMetersInput, "m", PLACE_UNIT_WIDEST)
-        info(binding.fixedPosSwitch, "For a phone or tablet with no GPS, or one that stays in one place: RF Sentinel uses this " +
+        addFixedPosition()
+        info(fixedPosSwitch, "For a phone or tablet with no GPS, or one that stays in one place: RF Sentinel uses this " +
             "position while it has no GPS fix, for saved matches, the map, known cameras and alerts. A real GPS fix always wins.")
         info(binding.placeWatchSwitch, "For a phone left in one place: home, a hotel room, a camp. Turn it on there: RF Sentinel first " +
             "learns every device around (Learn for), then, for devices close by (Signal from):\n" +
@@ -3524,11 +3568,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.placeWatchSwitch.onToggle { binding.placeWatchOptions.shownIf(it) }
         binding.followMetersInput.setText(Prefs.followMinMeters(this).toString())
         binding.gpsSwitch.isChecked = Prefs.gpsTaggingEnabled(this)
-        binding.fixedPosSwitch.isChecked = Prefs.fixedPositionOn(this)
-        Prefs.fixedPositionText(this).let { (la, lo) -> binding.fixedLatInput.setText(la); binding.fixedLonInput.setText(lo) }
-        binding.fixedPosOptions.shownIf(binding.fixedPosSwitch.isChecked)
-        binding.fixedPosSwitch.onToggle { binding.fixedPosOptions.shownIf(it) }
-        binding.fixedPosHereButton.setOnClickListener { useCurrentPosition() }
         binding.pinpointSwitch.isChecked = Prefs.pinpointFlagged(this)
         binding.pinpointAlertsSwitch.isChecked = Prefs.pinpointAlertsOnly(this)
         binding.autoRecordSwitch.isChecked = Prefs.autoRecordTrace(this)
@@ -3806,7 +3845,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setFollowMinMinutes(this, (binding.followMinutesInput.text.toString().toIntOrNull() ?: 10).coerceIn(2, 240))
         Prefs.setFollowMinMeters(this, (binding.followMetersInput.text.toString().toIntOrNull() ?: 800).coerceIn(100, 50_000))
         Prefs.setGpsTaggingEnabled(this, binding.gpsSwitch.isChecked)
-        Prefs.setFixedPosition(this, binding.fixedPosSwitch.isChecked, binding.fixedLatInput.text.toString(), binding.fixedLonInput.text.toString())
+        Prefs.setFixedPosition(this, fixedPosSwitch.isChecked, fixedLatInput.text.toString(), fixedLonInput.text.toString())
         Prefs.setPinpointFlagged(this, binding.pinpointSwitch.isChecked)
         Prefs.setPinpointAlertsOnly(this, binding.pinpointAlertsSwitch.isChecked)
         Prefs.setAutoRecordTrace(this, binding.autoRecordSwitch.isChecked)

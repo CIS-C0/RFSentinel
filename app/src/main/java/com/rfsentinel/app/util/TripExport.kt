@@ -171,6 +171,45 @@ object TripExport {
         return sb.toString()
     }
 
+    /**
+     * WiGLE's upload format (WigleWifi-1.6): WiFi access points and Bluetooth LE devices, one row per sighting when the trace
+     * logged every sighting, else one per device where it was strongest. [pre] is the first line (app and phone). Rows
+     * with no position are left out; times are UTC.
+     */
+    fun wigleCsv(pre: String, devices: List<TripDeviceEntity>, pings: List<TripPingEntity>): String {
+        val sb = StringBuilder(pre).append('\n')
+            .append("MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n")
+        val utc = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val byMac = devices.associateBy { it.mac }
+        fun row(d: TripDeviceEntity, time: Long, rssi: Int, lat: Double, lon: Double) {
+            val wifi = d.wifi?.split('|', limit = 2)
+            val freq = wifi?.getOrNull(0)?.toIntOrNull()
+            val (auth, channel, type) = when {
+                freq != null -> Triple(wifi.getOrNull(1).orEmpty(), wifiChannel(freq), "WIFI")
+                d.source == "BLE" -> Triple("Misc [LE]", 0, "BLE")
+                else -> return // a WiFi client (probe requests): not something WiGLE maps
+            }
+            sb.append(d.mac.uppercase()).append(',').append(wq(d.name.orEmpty())).append(',').append(wq(auth)).append(',')
+                .append(utc.format(java.util.Date(time))).append(',').append(channel).append(',').append(freq ?: 0).append(',')
+                .append(rssi).append(',').append(String.format(Locale.US, "%.7f,%.7f", lat, lon)).append(",0,0,,,").append(type).append('\n')
+        }
+        if (pings.isNotEmpty()) pings.forEach { p -> byMac[p.mac]?.let { row(it, p.time, p.rssi, p.lat, p.lon) } }
+        else devices.forEach { d -> if (d.lat != null && d.lon != null) row(d, d.firstSeen, d.bestRssi, d.lat, d.lon) }
+        return sb.toString()
+    }
+
+    /** Plain CSV quoting, only when needed: WiGLE reads SSIDs as they are (no spreadsheet formula guard). */
+    private fun wq(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+
+    /** The WiFi channel number of [mhz] (2.4, 5 and 6 GHz), 0 when unknown. */
+    internal fun wifiChannel(mhz: Int): Int = when (mhz) {
+        2484 -> 14
+        in 2412..2472 -> (mhz - 2407) / 5
+        in 5160..5885 -> (mhz - 5000) / 5
+        in 5955..7115 -> (mhz - 5950) / 5
+        else -> 0
+    }
+
     /** Spreadsheet of every device heard on the trip. */
     fun devicesCsv(devices: List<TripDeviceEntity>): String {
         val sb = StringBuilder("mac,label,name,vendor,device_type,source,flagged,category,confidence,evidence,first_seen,last_seen,best_rssi,latitude,longitude,requested_networks\n")

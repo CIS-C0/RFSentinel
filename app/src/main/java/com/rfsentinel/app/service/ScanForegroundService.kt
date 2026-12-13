@@ -962,7 +962,8 @@ class ScanForegroundService : Service() {
                 mac, a.rssi, a.source.name,
                 if (WhitelistCache.contains(mac)) null else c.hits.firstOrNull(),
                 a.name, c.vendor, c.identity.type, loc, now,
-                com.rfsentinel.app.usb.ProbeIntel.of(mac)?.probed.orEmpty()
+                com.rfsentinel.app.usb.ProbeIntel.of(mac)?.probed.orEmpty(),
+                a.wifi?.takeUnless { it.client }?.let { "${it.frequencyMhz}|${it.capabilities}" }
             )
         }
 

@@ -177,7 +177,7 @@ object TripRecorder {
     /** Called for every observation while recording (cheap, in memory). */
     fun onDevice(
         mac: String, rssi: Int, source: String, best: Hit?, name: String?, vendor: String?, type: String?,
-        loc: Location?, now: Long, probed: List<String> = emptyList()
+        loc: Location?, now: Long, probed: List<String> = emptyList(), wifi: String? = null
     ) {
         val id = activeTripId ?: return
         devices.compute(mac) { _, held ->
@@ -200,7 +200,8 @@ object TripRecorder {
                 bestRssi = if (stronger) rssi else old!!.bestRssi,
                 lat = if (stronger && loc != null) loc.latitude else old?.lat ?: loc?.latitude,
                 lon = if (stronger && loc != null) loc.longitude else old?.lon ?: loc?.longitude,
-                probed = mergeProbed(old?.probedList.orEmpty(), probed)
+                probed = mergeProbed(old?.probedList.orEmpty(), probed),
+                wifi = wifi ?: old?.wifi
             )
         }
         dirty += mac
