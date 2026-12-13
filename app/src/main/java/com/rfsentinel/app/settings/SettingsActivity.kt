@@ -232,6 +232,30 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setP25Transcribe(this, on); com.rfsentinel.app.sdr.P25Transcribe.enabled = on
     }
 
+    private val backgroundLocation = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) Toast.makeText(this, "A scan started with the app closed finds devices once you open the app", Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * Started at boot or in the car with the app closed, the scan gets location only with "Allow all the time"; without
+     * it Bluetooth and WiFi scans find nothing. Optional: offered when either switch is turned on.
+     */
+    private fun offerBackgroundLocation() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return
+        val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != granted ||
+            checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == granted) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Allow location all the time?")
+            .setMessage("Android gives a scan started with the app closed no location, so it finds no Bluetooth or WiFi " +
+                "devices until you open the app. Choose \"Allow all the time\" to scan from the start. Optional.")
+            .setPositiveButton("Continue") { _, _ -> backgroundLocation.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
     private val connectPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1149,7 +1173,7 @@ class SettingsActivity : AppCompatActivity() {
         fixedPosSwitch = SwitchMaterial(this).apply { text = "Fixed position"; isChecked = Prefs.fixedPositionOn(this@SettingsActivity) }
         val (lat, lon) = Prefs.fixedPositionText(this)
         fun field(label: String, value: String) = android.widget.EditText(this).apply {
-            setText(value); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setText(value); if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
             contentDescription = label
         }
@@ -1986,7 +2010,7 @@ class SettingsActivity : AppCompatActivity() {
         box.toggle("Say the frequency", Prefs.radioSpeakFreq(this), "Says the frequency (and its name) instead of \"Radio transmitting nearby\".") { Prefs.setRadioSpeakFreq(this, it) }
         box.toggle("Alerts talk over the radio", Prefs.voiceOverRadio(this),
             "Spoken alerts play right away while radio or P25 voice is playing, the radio turned down under them. " +
-            "Off: an alert waits for a pause in the radio, up to 10 s. Something following you never waits.") { Prefs.setVoiceOverRadio(this, it) }
+            "Off: an alert waits for a pause in the radio, up to 45 s. Something following you never waits.") { Prefs.setVoiceOverRadio(this, it) }
         box.toggle("Play voice transmissions", Prefs.radioListen(this),
             "Experimental. When the sweep hears a new transmission, the SDR tunes to it and plays the voice through the speaker, " +
             "headphones or car like other audio, then sweeps on once it goes quiet (at most 1 minute). Walkie-talkies and other " +
@@ -3350,9 +3374,11 @@ class SettingsActivity : AppCompatActivity() {
         updateWifiThrottleHint()
         addLiveWindowSliders()
         binding.bootSwitch.isChecked = Prefs.autoStartOnBoot(this)
+        binding.bootSwitch.setOnCheckedChangeListener { _, on -> if (on) offerBackgroundLocation() }
         binding.carAutoSwitch.isChecked = Prefs.carAutoStart(this)
         binding.carAutoSwitch.setOnCheckedChangeListener { _, on ->
             if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
+            if (on) offerBackgroundLocation()
         }
         binding.carRecordSwitch.isChecked = Prefs.carAutoRecord(this)
         binding.carRecordSwitch.setOnCheckedChangeListener { _, on ->

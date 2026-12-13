@@ -192,11 +192,14 @@ class BleScanEngine(
         }
     }
 
-    /** Stops both scans; what Android refused earlier is tried again at the next start. */
+    /**
+     * Stops both scans; what Android refused earlier is tried again at the next start, unless [forget] is false (the
+     * periodic restart: retrying refused settings every few minutes only spends starts from Android's 5-in-30-s limit).
+     */
     @Synchronized
-    fun stop() {
+    fun stop(forget: Boolean = true) {
         stopScans()
-        noExtended = false; noPassive = false; fewFilters = false
+        if (forget) { noExtended = false; noPassive = false; fewFilters = false }
     }
 
     @SuppressLint("MissingPermission")

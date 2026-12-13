@@ -24,6 +24,10 @@ class CrashLogExitTest {
         // Xiaomi's recent-apps swipe: logged, but not offered as a crash.
         assertTrue(CrashLog.swipedAway("SwipeUpClean"))
         assertFalse(CrashLog.swipedAway(null))
+        // Signal 9 (system restarts and updates): logged, but not offered as a crash.
+        assertTrue(CrashLog.systemKill(ApplicationExitInfo.REASON_SIGNALED, 9))
+        assertFalse(CrashLog.systemKill(ApplicationExitInfo.REASON_SIGNALED, 6))
+        assertFalse(CrashLog.systemKill(ApplicationExitInfo.REASON_CRASH_NATIVE, 9))
     }
 
     @Test

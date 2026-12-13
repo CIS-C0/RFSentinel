@@ -78,7 +78,7 @@ object CrashLog {
         val since = maxOf(seen, System.currentTimeMillis() - 7 * 24 * 3_600_000L)
         val noted = exits.filter { it.timestamp > since && noteworthy(it.reason, it.importance) }.sortedBy { it.timestamp }
         prefs.edit().putLong("exits_seen", maxOf(newest, seen)).apply()
-        if (noted.isNotEmpty()) append(context, noted.joinToString("") { exitEntry(it) }, prompt = noted.any { !swipedAway(it.description) })
+        if (noted.isNotEmpty()) append(context, noted.joinToString("") { exitEntry(it) }, prompt = noted.any { !swipedAway(it.description) && !systemKill(it.reason, it.status) })
         // Killed along with the phone's Bluetooth during an extended scan: counts against that scan.
         if (Prefs.bleExtendedRunning(context) && noted.any { it.reason == ApplicationExitInfo.REASON_DEPENDENCY_DIED })
             com.rfsentinel.app.service.BleScanEngine.strike(context, "the app was killed with a service it used")
@@ -101,6 +101,9 @@ object CrashLog {
      */
     internal fun swipedAway(description: String?) = description == "SwipeUpClean"
 
+    /** Signal 9 from Android: whole-system restarts (system and mainline updates) end every app this way. Not a crash. */
+    internal fun systemKill(reason: Int, status: Int) = reason == ApplicationExitInfo.REASON_SIGNALED && status == 9
+
     private fun reasonLabel(reason: Int) = when (reason) {
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
         ApplicationExitInfo.REASON_ANR -> "not responding (ANR)"
@@ -118,6 +121,7 @@ object CrashLog {
         append("==== ").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(e.timestamp))).append(" ====\n")
         append("RF Sentinel ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) found at its next start: " + (if (swipedAway(e.description))
             "closed by the phone when it was swiped away from recent apps (not a crash: Xiaomi / HyperOS ends the scan too; lock RF Sentinel in recent apps to keep it running)"
+            else if (systemKill(e.reason, e.status)) "stopped by Android (signal 9), usually a system update or restart: not a crash"
             else reasonLabel(e.reason)) + "\n")
         append("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
         val where = when {

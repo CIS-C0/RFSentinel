@@ -134,8 +134,12 @@ class ScanForegroundService : Service() {
             }
         }
 
-        /** Android downgrades an unfiltered BLE scan to opportunistic after ~30 min; restart before. */
-        private const val BLE_RESTART_INTERVAL_MS = 25 * 60 * 1000L
+        /**
+         * Android downgrades a long BLE scan (unfiltered to opportunistic, filtered to a low duty cycle) after its scan
+         * timeout: ~30 min before Android 14, 10 min from it, and phones can lower it (5 min seen). Restart before.
+         */
+        internal fun bleRestartIntervalMs(sdk: Int = Build.VERSION.SDK_INT) =
+            if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 4 * 60 * 1000L else 25 * 60 * 1000L
         /** Bluetooth back on this soon after it went off: Android restarting it after a crash, not you turning it off. */
         private const val BT_RESTART_MS = 15_000L
         /** Watchdog: a scanner silent this long is restarted. */
@@ -634,6 +638,7 @@ class ScanForegroundService : Service() {
         for (type in types) {
             try {
                 ServiceCompat.startForeground(this, NotificationHelper.SERVICE_NOTIFICATION_ID, notification, type)
+                onForegroundType(type and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION != 0, hasLocation)
                 return true
             } catch (e: Exception) {
                 // SecurityException / ForegroundServiceStartNotAllowedException / InvalidForegroundServiceTypeException
@@ -641,6 +646,29 @@ class ScanForegroundService : Service() {
             }
         }
         return false
+    }
+
+    /** Whether the service runs with the `location` type; null before its first start. */
+    private var fgsLocation: Boolean? = null
+
+    /**
+     * Without the `location` type (a start from boot or the car, location not allowed all the time) Bluetooth scans
+     * register but deliver nothing, and WiFi results are empty. Logged, so the cause shows in the phone log. Once the
+     * type comes (the app opened), scans registered before it stay empty until registered again: restarted at once,
+     * with the watchdog's backoff from the empty spell cleared.
+     */
+    private fun onForegroundType(location: Boolean, permitted: Boolean) {
+        if (!location && fgsLocation != false) com.rfsentinel.app.util.HwLogs.phone.log(
+            if (permitted) "Started without location access (from the background, location not allowed all the time): " +
+                "Bluetooth and WiFi find nothing until the app is opened"
+            else "Started without location permission: Bluetooth and WiFi find nothing")
+        if (location && fgsLocation == false) {
+            com.rfsentinel.app.util.HwLogs.phone.log("Location access now allowed: Bluetooth and WiFi scans restarted")
+            bleStartedWith = "" // applyBle() restarts the scan; WiFi polling restarts on every start command
+            bleSilenceMs = BLE_SILENCE_MS; wifiSilenceMs = WIFI_SILENCE_MS
+            bleWatchdogRestartAt = null; wifiWatchdogRestartAt = null
+        }
+        fgsLocation = location
     }
 
     private fun hasFineLocation() = ContextCompat.checkSelfPermission(
@@ -748,8 +776,8 @@ class ScanForegroundService : Service() {
         bleRestartJob?.cancel()
         bleRestartJob = serviceScope.launch {
             while (isActive) {
-                delay(BLE_RESTART_INTERVAL_MS)
-                bleEngine.stop()
+                delay(bleRestartIntervalMs())
+                bleEngine.stop(forget = false)
                 delay(1_000)
                 bleStartedAt = System.currentTimeMillis()
                 bleEngine.start(bleMode(), watched, bleEased())
