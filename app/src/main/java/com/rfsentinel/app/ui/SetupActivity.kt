@@ -194,7 +194,8 @@ class SetupActivity : AppCompatActivity() {
             "spain" to "Spain - Axon body cams of the Policia Nacional, Teltronic radios",
             "italy" to "Italy - Leonardo / Selex police radios, Selea and Elsag plate readers",
             "netherlands" to "Netherlands - Zepcam body cams",
-            "sweden" to "Sweden - Axon body cams, Sepura and Airbus Rakel radios"
+            "sweden" to "Sweden - Axon body cams, Sepura and Airbus Rakel radios",
+            "bulgaria" to "Bulgaria - Motorola V500 body cams, Motorola, Hytera and Airbus TETRA radios"
         ).forEach { (key, label) ->
             check(label, key in enabled) { on ->
                 if (on) enabled += key else enabled -= key

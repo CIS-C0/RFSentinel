@@ -1,0 +1,82 @@
+[
+  {
+    "prefix": "4C:CC:34",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "00:1F:92",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "00:18:85",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "00:04:7D",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "10:74:6F",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "B8:E2:8C",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "9C:86:2B",
+    "label": "Motorola Solutions - in Bulgaria: V500 body cams of the National Police Service and MXP600 TETRA radios",
+    "source": "IEEE MA-L registry; the Bulgarian Interior Ministry chose Motorola Solutions in 2025 for 13,000+ V500 body cameras of the National Police Service, linked to its MXP600 TETRA radios. Weak: the same blocks carry other radios and gear",
+    "confidence": "candidate",
+    "score": 50,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "64:69:BC",
+    "label": "Hytera TETRA radio (Bulgarian border police)",
+    "source": "IEEE MA-L registry (Hytera Communications); Hytera and Sectron won a 2017 order for 4,400 TETRA radios of the Bulgarian border police. Weak: mostly commercial two-way radios",
+    "confidence": "candidate",
+    "score": 45,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "9C:06:6E",
+    "label": "Hytera TETRA radio (Bulgarian border police)",
+    "source": "IEEE MA-L registry (Hytera Communications); Hytera and Sectron won a 2017 order for 4,400 TETRA radios of the Bulgarian border police. Weak: mostly commercial two-way radios",
+    "confidence": "candidate",
+    "score": 45,
+    "category": "PUBLIC_SAFETY"
+  },
+  {
+    "prefix": "00:23:B9",
+    "label": "Airbus radio (Interior Ministry TETRA network)",
+    "source": "IEEE MA-L registry (Airbus Defence and Space Deutschland GmbH); maker of the Bulgarian Interior Ministry's nationwide TETRA network and of border police TETRA terminals",
+    "confidence": "candidate",
+    "score": 40,
+    "category": "PUBLIC_SAFETY"
+  }
+]

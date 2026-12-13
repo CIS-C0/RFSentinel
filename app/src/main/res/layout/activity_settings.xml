@@ -134,6 +134,7 @@
             <CheckBox style="@style/SettingsControl" android:id="@+id/presetItaly" android:text="Italy" />
             <CheckBox style="@style/SettingsControl" android:id="@+id/presetNetherlands" android:text="Netherlands" />
             <CheckBox style="@style/SettingsControl" android:id="@+id/presetSweden" android:text="Sweden" />
+            <CheckBox style="@style/SettingsControl" android:id="@+id/presetBulgaria" android:text="Bulgaria" />
         </LinearLayout>
 
         <!-- ================= Scanning ================= -->

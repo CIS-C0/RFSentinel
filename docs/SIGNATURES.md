@@ -407,6 +407,20 @@ Vendor and public facts only: the Swedish Police Authority announced 1,000 Axon 
 are the TETRA makers' IEEE blocks and stay at candidate level, like in the global preset. Sensys Traffic is not
 repeated here: it stays in the global preset. Flock detection is off with this preset, as with the other European ones.
 
+## Bulgaria preset (`assets/oui_presets/bulgaria.json`), researched 2026-12
+
+Vendor and public facts only: in 2025 the Bulgarian Interior Ministry chose Motorola Solutions for 13,000+ V500 body
+cameras of the National Police Service, working with its MXP600 TETRA radios; in 2017 Hytera and Sectron won an order
+for 4,400 TETRA radios of the border police; the ministry's nationwide TETRA network was built and upgraded by
+EADS / Airbus. All blocks stay at candidate level: the Motorola, Hytera and Airbus blocks also carry other radios and
+gear. Flock detection is off with this preset, as with the other European ones.
+
+The V500 has WiFi (802.11ac) and Bluetooth 5.0 LE, and is started over Bluetooth by the officer's radio; the MXP600 has
+Bluetooth 5.0. Not added, no detectable radio or no named maker: a 2023 order of 1,000 body cameras from the Sofia
+reseller MAKSTEL (brand not published), the fixed and average-speed cameras (toll gantries of the Road Infrastructure
+Agency, 2025), and the border police's 34 drones (2025, maker not published; Remote ID is decoded in every region).
+Sectron, Hytera's Bulgarian partner, is an integrator without its own radio block.
+
 ## Canada preset (`assets/oui_presets/canada.json`), researched 2026-09
 
 Built only from public records: police pilot reports, public procurement

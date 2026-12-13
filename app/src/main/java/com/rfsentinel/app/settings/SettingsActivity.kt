@@ -76,7 +76,8 @@ class SettingsActivity : AppCompatActivity() {
             "Spain: Axon body cams of the Policia Nacional, Teltronic radios.\n" +
             "Italy: Leonardo / Selex police radios, Selea and Elsag plate readers.\n" +
             "Netherlands: Zepcam body cams.\n" +
-            "Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios."
+            "Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios.\n" +
+            "Bulgaria: Motorola V500 body cams of the National Police Service, Motorola, Hytera and Airbus TETRA radios."
         const val WAZE_WARNING_SHORT = "Use at your own risk. Reports come from third-party services RF Sentinel doesn't run or endorse " +
             "(OpenWeb Ninja with your own key, or Waze itself); your account, your responsibility."
         const val WAZE_WARNING = "Waze police reports are read through OpenWeb Ninja's Waze API with your own API key.\n\n" +
@@ -408,7 +409,7 @@ class SettingsActivity : AppCompatActivity() {
         "france" to binding.presetFrance, "uk" to binding.presetUk, "portugal" to binding.presetPortugal,
         "germany" to binding.presetGermany, "spain" to binding.presetSpain, "italy" to binding.presetItaly,
         "netherlands" to binding.presetNetherlands,
-        "sweden" to binding.presetSweden
+        "sweden" to binding.presetSweden, "bulgaria" to binding.presetBulgaria
     )
 
     /** ESP32 boards on USB (OUI-Spy / GhostESP / Marauder) and an OUI-SPY board over Bluetooth. */
@@ -883,6 +884,7 @@ class SettingsActivity : AppCompatActivity() {
                 "• Italy: Leonardo / Selex TETRA radios of the Polizia di Stato, Selea and Elsag plate readers.\n" +
                 "• Netherlands: Zepcam body cams.\n" +
                 "• Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios.\n" +
+                "• Bulgaria: Motorola V500 body cams of the National Police Service, Motorola, Hytera and Airbus TETRA radios.\n" +
                 "French drone electronic IDs are decoded in every region. With a European preset on (and not United States), " +
                 "Flock detection is off: Flock isn't used there."),
         Section("scanning", binding.headerScanning, binding.sectionScanning,
