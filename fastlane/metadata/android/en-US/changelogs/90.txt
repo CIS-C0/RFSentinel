@@ -1,2 +1,3 @@
 • New Bulgaria region preset: Motorola V500 body cams of the National Police Service and MXP600 radios, Hytera border police radios, Airbus TETRA network.
 • Import device history also brings back the match log from an "everything" export, skipping matches already there.
+• OUI-SPY: after a board update, Android's stale Bluetooth cache is cleared once, and the status says how to pair again.

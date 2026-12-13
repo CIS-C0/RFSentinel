@@ -38,6 +38,8 @@ object OuiSpyBle {
     private const val SETUP_TIMEOUT_MS = 20_000L
     /** Let a just-closed link go before reconnecting, or the new client shares (and inherits) it. */
     private const val CLOSE_SETTLE_MS = 1_000L
+    /** Time for Android to drop the cached table before the board is read again. */
+    private const val REDISCOVER_MS = 600L
 
     private val main = Handler(Looper.getMainLooper())
     private val closer = Handler(Looper.getMainLooper())
@@ -65,6 +67,8 @@ object OuiSpyBle {
     /** This link got as far as connected (a board out of reach never does: not a pairing problem). */
     private var reached = false
     private var detections = 0
+    /** Android's copy of the board's service table was dropped once on this link (it goes stale after a reflash). */
+    private var cacheRefreshed = false
     /** GATT writes must be sent one at a time. */
     private val pending = ArrayDeque<ByteArray>()
 
@@ -255,6 +259,10 @@ object OuiSpyBle {
         write(g, ctl, next)
     }
 
+    /** Drops Android's cached service table of this board (hidden but long-standing BluetoothGatt.refresh()); false when it can't. */
+    private fun refreshCache(g: BluetoothGatt): Boolean =
+        runCatching { g.javaClass.getMethod("refresh").invoke(g) as Boolean }.getOrDefault(false)
+
     @SuppressLint("MissingPermission")
     private fun discover(g: BluetoothGatt) {
         if (discovering) return
@@ -293,6 +301,7 @@ object OuiSpyBle {
                     reached = true
                     setLive(false)
                     discovering = false
+                    cacheRefreshed = false
                     // On a reused link Android may never answer the MTU request: go on anyway.
                     if (!g.requestMtu(MTU)) discover(g)
                     else main.postDelayed({ if (g === gatt) discover(g) }, MTU_FALLBACK_MS)
@@ -331,7 +340,23 @@ object OuiSpyBle {
                 val svc = g.getService(OuiSpyBleProtocol.SERVICE)
                 val det = svc?.getCharacteristic(OuiSpyBleProtocol.DETECTION_EVENTS)
                 if (det == null) {
-                    setStatus("OUI-SPY: this board's firmware isn't the Bluetooth (App-Controlled) version")
+                    // Firmware UUIDs only, no addresses: says which firmware the board runs.
+                    val found = g.services.joinToString { it.uuid.toString().substring(0, 8) }.ifEmpty { "none" }
+                    if (!cacheRefreshed) {
+                        // After a reflash Android may still hold the old firmware's service table: drop it and look again.
+                        cacheRefreshed = true
+                        val dropped = refreshCache(g)
+                        com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: no App-Controlled service (services: $found), " +
+                            if (dropped) "cleared Android's Bluetooth cache, looking again" else "Android's Bluetooth cache could not be cleared, looking again")
+                        setStatus("OUI-SPY: connected, reading the board again…")
+                        discovering = false
+                        main.postDelayed({ if (g === gatt) discover(g) }, REDISCOVER_MS)
+                        return@post
+                    }
+                    com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: still no App-Controlled service after a fresh look (services: $found)")
+                    // The firmware's own advice after an update: the phone's old pairing hides the new board.
+                    setStatus("OUI-SPY: board not ready. Just updated it? Forget it in Android's Bluetooth settings, restart the board, " +
+                        "then pair again within 2 minutes. Otherwise it needs the App-Controlled firmware")
                     return@post
                 }
                 g.setCharacteristicNotification(det, true)
