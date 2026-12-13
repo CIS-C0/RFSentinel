@@ -39,4 +39,23 @@ class ReadAheadTest {
         assertEquals("the reader stopped on close", after, sdr.reads)
         assertTrue("it stays only a few reads ahead", after <= 30 + 3 + 1)
     }
+
+    @Test fun `a broken stream is closed and plain reads take over`() {
+        val plain = Counting()
+        var closed = false
+        val sdr = object : SdrDevice by plain {
+            override fun openStream(size: Int) = object : SdrDevice.Stream {
+                var n = 0
+                override fun read(buf: ByteArray) = if (++n <= 2) { buf.fill(100); buf.size } else -1
+                override fun close() { closed = true }
+            }
+        }
+        val into = ByteArray(16)
+        ReadAhead(sdr, 16, slots = 3).use { ahead ->
+            repeat(2) { assertEquals(16, ahead.read(into)); assertEquals(100.toByte(), into[0]) }
+            // The failed stream read is not passed on: plain read 1 (15 bytes of 1) comes in its place.
+            assertEquals(15, ahead.read(into)); assertEquals(1.toByte(), into[0])
+            assertTrue(closed)
+        }
+    }
 }
