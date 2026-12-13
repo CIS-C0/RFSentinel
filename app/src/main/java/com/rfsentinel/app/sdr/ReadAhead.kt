@@ -6,7 +6,9 @@ import java.util.concurrent.TimeUnit
 /**
  * Keeps a read waiting on the dongle while the caller decodes the last one. The RTL-SDR's own buffer is small: with read,
  * decode, read, it overflows during each decode and samples go missing (a tester's log showed 85% arriving), which breaks
- * every POCSAG codeword that spans a gap. [read] returns what [SdrDevice.read] returned, in order.
+ * every POCSAG codeword that spans a gap. Where the device can ([SdrDevice.openStream]) several reads are queued at
+ * once, as even one read at a time still lost samples between reads. [read] returns what the reads returned, in order.
+ * On [close] the log says how many of the samples due arrived.
  */
 class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoCloseable {
     private class Chunk(val buf: ByteArray) { var n = 0 }
@@ -14,17 +16,31 @@ class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoClo
     private val full = ArrayBlockingQueue<Chunk>(slots)
     @Volatile private var running = true
     private val thread: Thread
+    private val started = System.nanoTime()
+    @Volatile private var bytes = 0L
+    @Volatile private var queued = false
 
     init {
         repeat(slots) { free.add(Chunk(ByteArray(size))) }
         thread = Thread({
+            var stream: SdrDevice.Stream? = null
             try {
+                stream = sdr.openStream(size)
+                queued = stream != null
                 while (running) {
                     val c = free.take()
-                    c.n = sdr.read(c.buf)
+                    c.n = stream?.read(c.buf) ?: sdr.read(c.buf)
+                    if (c.n < 0 && stream != null) {
+                        // A broken stream: plain reads from here, which clear a stalled endpoint and notice an unplug.
+                        log("${sdr.label}: queued reads failed - one read at a time from now")
+                        runCatching { stream.close() }; stream = null; queued = false
+                        c.n = sdr.read(c.buf)
+                    }
+                    if (c.n > 0) bytes += c.n
                     full.put(c)
                 }
-            } catch (_: InterruptedException) {}
+            } catch (_: InterruptedException) {
+            } finally { runCatching { stream?.close() } }
         }, "sdr-read-ahead").apply { isDaemon = true; start() }
     }
 
@@ -42,5 +58,15 @@ class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoClo
         running = false
         thread.interrupt()
         thread.join(2_000)
+        val s = (System.nanoTime() - started) / 1e9
+        if (s >= 5 && sdr.sampleRate > 0) log("${sdr.label}: %.0f s streamed, %.1f%% of the samples due arrived (%s)".format(
+            java.util.Locale.US, s, 100.0 * arrived(bytes, s, sdr.sampleRate), if (queued) "queued reads" else "one read at a time"))
+    }
+
+    private fun log(line: String) = runCatching { com.rfsentinel.app.util.HwLogs.sdr.log(line) }
+
+    companion object {
+        /** Share of the samples due in [seconds] at [rate] that [bytes] (2 a sample) hold. */
+        internal fun arrived(bytes: Long, seconds: Double, rate: Int) = bytes / 2.0 / (seconds * rate)
     }
 }

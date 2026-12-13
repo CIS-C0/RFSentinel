@@ -24,6 +24,14 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
     /** LDU2s that read as encrypted once, not confirmed by the next ([P25Voice.confirmsEncryption]): skipped. */
     var garbled = 0; private set
     private var lastAlgid: Int? = null
+    /**
+     * Speech waits until the call is known clear (the grant, a link control or an encryption sync says so): an encrypted
+     * call's voice decodes to screech, and was played until two encryption syncs confirmed it.
+     */
+    private var clear = grantClear
+    /** The grant, a link control or a sync said clear: nothing mutes it again. */
+    private var known = grantClear
+    private val held = ArrayList<ShortArray>()
     var talker: Int? = null; private set
     private val updates = HashSet<Long>()
     var dataPackets = 0; private set
@@ -44,10 +52,19 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
                 }
                 else { garbled++; lastVoice = samples } // still a voice frame: the call goes on
                 lastAlgid = v.algid
+                // Released after the hold with nothing said: a cipher named now mutes it again until something says clear.
+                if (!known && v.algid in P25Voice.CIPHERS) clear = false
             }
+            v.lc?.let(P25Voice::lcEncrypted) == true -> { ended = true; endedBy = "encrypted (link control)"; held.clear() }
             else -> {
                 if (v.algid != null) lastAlgid = v.algid
-                frames++; lastVoice = samples; for (c in v.voice) onSpeech(imbe.decode(c.bits, c.errors))
+                if (v.lc?.let(P25Voice::lcEncrypted) == false || v.algid == P25Voice.ALGID_CLEAR) { known = true; clear = true }
+                frames++; lastVoice = samples
+                for (c in v.voice) held += imbe.decode(c.bits, c.errors)
+                // Nothing said either way for a while (damaged link control and sync): played as before, unless a
+                // Reed-Solomon checked sync named a cipher once.
+                if (frames >= HOLD_FRAMES && lastAlgid !in P25Voice.CIPHERS) clear = true
+                if (clear) { held.forEach(onSpeech); held.clear() }
                 v.lc?.let(::linkControl)
             }
         }
@@ -80,10 +97,19 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
         samples += count
     }
 
+    /** One channel sample, as [P25Record] saves them: recorded calls played through on a computer. */
+    internal fun feedChannel(r: Double, i: Double) {
+        if (ended) return
+        demod.feedChannel(r, i)
+        samples += P25Demod.DECIM
+    }
+
     val quietS get() = (samples - lastVoice).toDouble() / P25Demod.SAMPLE_RATE
 
     companion object {
         /** The end of a call: a terminator, plain or with link control. */
         private val TERMINATORS = setOf(0x3, 0xF)
+        /** Voice frames held at most (180 ms each) while nothing says whether the call is clear. */
+        internal const val HOLD_FRAMES = 4
     }
 }

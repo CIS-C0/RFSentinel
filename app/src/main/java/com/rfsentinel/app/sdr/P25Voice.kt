@@ -200,10 +200,23 @@ object P25Voice {
      */
     fun confirmsEncryption(previous: Int?, algid: Int) = algid != ALGID_CLEAR && algid == previous
 
+    /**
+     * What an LDU1's link control (Reed-Solomon checked) says of the call: true encrypted (the link control itself is, or
+     * its service options' P bit, TIA-102.AABF), false clear, null when it doesn't say (a vendor's own format). It comes
+     * with the call's first frame, two before the first encryption sync.
+     */
+    fun lcEncrypted(lc: IntArray): Boolean? = when {
+        lc[0] and 0x80 != 0 -> true
+        lc[0] and 0x40 == 0 && lc[1] != 0 -> null
+        lc[0] and 0x3F == 0x00 || lc[0] and 0x3F == 0x03 -> lc[2] and 0x40 != 0 // group call, unit to unit
+        else -> null
+    }
+
     /** A call's speech as a WAV (8 kHz mono, 20 ms per codeword); empty when it is encrypted. */
     fun speechWav(frames: List<Frame>): ByteArray {
         val ids = frames.mapNotNull { it.algid }
-        if (frames.isEmpty() || ids.zipWithNext().any { (a, b) -> confirmsEncryption(a, b) }) return ByteArray(0)
+        if (frames.isEmpty() || ids.zipWithNext().any { (a, b) -> confirmsEncryption(a, b) } ||
+            frames.any { f -> f.lc?.let(::lcEncrypted) == true }) return ByteArray(0)
         val clear = frames.filter { !it.encrypted }
         val imbe = ImbeDecoder()
         val b = java.nio.ByteBuffer.allocate(clear.sumOf { it.voice.size } * ImbeDecoder.N * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)

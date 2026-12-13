@@ -31,6 +31,15 @@ interface SdrDevice {
     fun read(buf: ByteArray, len: Int): Int
     fun read(buf: ByteArray): Int = read(buf, buf.size)
 
+    /** A continuous sample stream with several USB reads queued at once ([ReadAhead]); null: one [read] at a time. */
+    fun openStream(size: Int): Stream? = null
+
+    /** [read] as [SdrDevice.read]: the next transfer in order; [close] gives the queued transfers back. */
+    interface Stream : AutoCloseable {
+        fun read(buf: ByteArray): Int
+        override fun close()
+    }
+
     /** The crystal's error in parts per million, taken out of every [tune] (0: none). */
     var ppm: Double
         get() = 0.0

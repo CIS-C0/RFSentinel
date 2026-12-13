@@ -1164,6 +1164,7 @@ object SdrRadio {
             .getOrNull()
         if (track == null && !sweepRecord) return false
         out = track
+        aloud() // playing from now: an alert about this transmission waits for it, not for its first audio
         if (track == null) verb = "recording"
         activity(Mode.SWEEP)
         status = "$deviceLabel · $verb $mhz${if (p25) " · P25" else ""}" + turnNote()
@@ -1454,10 +1455,14 @@ object SdrRadio {
             com.rfsentinel.app.util.Voice.radioHeard()
         }
         p25Playing = call
+        com.rfsentinel.app.util.Voice.radioHeard() // its voice is about to come: alerts wait from now, not the first frame
         if (rx == null) status = "$deviceLabel · P25 · playing ${call.tg?.let { "talkgroup $it" } ?: "a private call"}" + turnNote()
         out.play()
         val start = System.currentTimeMillis()
         var fails = 0
+        // A radio keying up next to the dongle clips it, as in the sweep's listener: less gain for the call, back after.
+        val gain0 = if (rx != null) GAIN_TENTHS_DB else p25Lock?.gainTenths ?: GAIN_TENTHS_DB
+        var gain = gain0; var gainAt = 0L
         val ahead = ReadAhead(sdr, buf.size)
         try {
             var talker: Int? = null
@@ -1468,12 +1473,15 @@ object SdrRadio {
                 val n = ahead.read(buf)
                 if (n <= 0) { fails++; continue }
                 fails = 0 // stalls in a row end it, not stalls over a long call
+                if (P25Hunt.clips(buf, n) * 200 > n && gain > AdsbGain.STEPS.first() && System.currentTimeMillis() - gainAt >= 300) {
+                    gain = P25Hunt.lowerGain(gain); sdr.setGain(gain); gainAt = System.currentTimeMillis()
+                }
                 follow.feed(buf, n / 2)
                 raw?.takeIf { it.samples < it.rate * P25Record.RAW_MAX_S }?.feed(buf, n / 2)
                 if (follow.talker != talker && rx == null) { talker = follow.talker
                     status = "$deviceLabel · P25 · playing ${call.tg?.let { "talkgroup $it" } ?: "a private call"} · radio $talker" + turnNote() }
             }
-        } finally { ahead.close(); p25Playing = null; out.stop() } // stop: what's buffered still plays
+        } finally { ahead.close(); p25Playing = null; out.stop(); if (gain != gain0) sdr.setGain(gain0) } // stop: what's buffered still plays
         saveRaw(raw, hz, start)
         priority?.let { p25Wanted = it to System.currentTimeMillis() }
         val why = follow.endedBy ?: when {
@@ -1485,7 +1493,8 @@ object SdrRadio {
             else -> "listening changed"
         }
         com.rfsentinel.app.util.HwLogs.sdr.log("$who: P25 call " + (if (follow.frames > 0) "played (%.1f s)".format(java.util.Locale.US, follow.frames * 0.18) else "not played") +
-            ", ended: $why" + (if (follow.garbled > 0) ", ${follow.garbled} garbled frames skipped" else "") + dataNote(follow))
+            ", ended: $why" + (if (follow.garbled > 0) ", ${follow.garbled} garbled frames skipped" else "") +
+            (if (gain != gain0) ", gain lowered to ${gain / 10.0} dB (overload)" else "") + dataNote(follow))
         val ctx = appContext
         if (heard != null && follow.frames > 0 && ctx != null) runCatching { P25Record.saveSpeech(ctx, call, heard, follow.talker) }
             .onSuccess { P25Transcribe.enqueue(ctx, it, heard) }

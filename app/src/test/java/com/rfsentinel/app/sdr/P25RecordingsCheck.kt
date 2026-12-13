@@ -24,9 +24,30 @@ class P25RecordingsCheck {
                 "%.2f".format(java.util.Locale.US, if (words.isEmpty()) 0.0 else errors.toDouble() / words.size) + " bit errors each, " +
                 "algid ${out.frames.mapNotNull { it.algid }.distinct().joinToString { "%02X".format(it) }}, " +
                 "Reed-Solomon passed: ${out.frames.count { it.lc != null }} LC, ${out.frames.count { it.algid != null }} ES")
+            // Played live as the sweep's listener does (no grant to say clear or encrypted): speech out, and why it ended.
+            val wav = f.readBytes()
+            val best = if (P25Voice.decodeRecording(wav, P25Demod.Mod.LSM).frames.size > P25Voice.decodeRecording(wav, P25Demod.Mod.C4FM).frames.size) P25Demod.Mod.LSM else P25Demod.Mod.C4FM
+            var played = 0
+            val follow = P25Follow(0.0, lsm = best == P25Demod.Mod.LSM) { pcm -> played += pcm.size }
+            channel(wav) { r, i -> follow.feedChannel(r, i) }
+            // What the link control's service options say (byte 2, bit 0x40: encrypted), standard group / unit calls.
+            val svc = out.frames.mapNotNull { it.lc }.filter { it[0] and 0x3F in setOf(0, 3) && (it[0] and 0x40 != 0 || it[1] == 0) }
+                .map { if (it[0] and 0x80 != 0 || it[2] and 0x40 != 0) "E" else "C" }
+            println("    live: ${played * 1000 / ImbeDecoder.RATE} ms of speech played, ended by ${follow.endedBy ?: "end of file"}, " +
+                "link control says ${svc.joinToString("")}, first verdict at frame ${out.frames.indexOfFirst { f -> f.lc != null || f.algid != null }}")
             // The speech, to listen to: next to the recordings, still outside the repository.
             val speech = P25Voice.speechWav(out.frames)
             if (speech.isNotEmpty()) File(dir, "speech").apply { mkdirs() }.resolve(f.name).writeBytes(speech)
         }
+    }
+
+    /** Each channel sample of a recording (2-channel 16-bit WAV), as [P25Voice.decodeRecording] reads it. */
+    private fun channel(wav: ByteArray, each: (Double, Double) -> Unit) {
+        val b = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var at = 12
+        while (at + 8 <= wav.size && String(wav, at, 4) != "data") at += 8 + b.getInt(at + 4)
+        val end = if (at + 8 <= wav.size) minOf(wav.size, at + 8 + b.getInt(at + 4)) else at
+        var k = at + 8
+        while (k + 4 <= end) { each(b.getShort(k).toDouble(), b.getShort(k + 2).toDouble()); k += 4 }
     }
 }

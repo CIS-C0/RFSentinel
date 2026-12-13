@@ -31,13 +31,13 @@ class P25VoiceTest {
     private fun hexWord(v: Int): IntArray = P25TestSignal.dibitsOf((v shl 4 or P25Voice.hexParity(v)).toLong(), 5)
 
     /** An LDU after its sync, status symbols in: NID, the nine codewords, the algorithm ID for an LDU2. */
-    private fun ldu(duid: Int, voice: List<ByteArray>, algid: Int = P25Voice.ALGID_CLEAR, hit: (IntArray) -> Unit = {}): IntArray {
+    private fun ldu(duid: Int, voice: List<ByteArray>, algid: Int = P25Voice.ALGID_CLEAR, lc: IntArray = IntArray(12), hit: (IntArray) -> Unit = {}): IntArray {
         val d = IntArray(816)
         P25TestSignal.dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or duid) shl 1, 32).copyInto(d)
         for (i in 0 until 9) codeword(voice[i]).copyInto(d, P25Voice.VOICE_AT[i])
         // Encryption sync (zero MI and key ID) or link control (zeros), with its Reed-Solomon parity.
         val es = IntArray(16).also { it[12] = algid shr 2; it[13] = algid and 3 shl 4 }
-        val words = if (duid == P25Voice.DUID_LDU2) es + P25ReedSolomon.encode(es, 8) else IntArray(24)
+        val words = if (duid == P25Voice.DUID_LDU2) es + P25ReedSolomon.encode(es, 8) else lc + P25ReedSolomon.encode(lc, 12)
         for (i in 0 until 24) hexWord(words[i]).copyInto(d, intArrayOf(176, 268, 360, 452, 544, 636)[i / 4] + 5 * (i % 4))
         hit(d)
         return withStatus(d)
@@ -178,5 +178,40 @@ class P25VoiceTest {
         assertEquals(1, noisy.garbled)
         assertEquals(2, noisy.frames)
         assertEquals(18, heard)
+    }
+
+    @Test
+    fun anEncryptedCallIsKnownFromItsLinkControlAndNeverPlayed() {
+        // Link control as 12 six-bit words: service options (byte 2) 0x40 is bit 17, word 2's last bit.
+        val encrypted = IntArray(12).also { it[2] = 1 }
+        assertEquals(true, P25Voice.lcEncrypted(P25Voice.decode(ldu(P25Voice.DUID_LDU1, voice(11), lc = encrypted))!!.lc!!))
+        assertEquals(false, P25Voice.lcEncrypted(IntArray(9)))
+        var heard = 0
+        val f = P25Follow(250_000.0) { heard++ }
+        chunks(iq(IntArray(60) { it % 4 } + P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(11), lc = encrypted) +
+            P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU2, voice(12)) + IntArray(60) { it % 4 }), f::feed)
+        assertTrue(f.ended)
+        assertEquals("encrypted (link control)", f.endedBy)
+        assertEquals(0, heard)
+
+        // A vendor's link control (MFID 0x90: bits 8 and 11) says nothing: held back for a few frames, then played.
+        val vendor = IntArray(12).also { it[1] = 9 }
+        assertNull(P25Voice.lcEncrypted(P25Voice.decode(ldu(P25Voice.DUID_LDU1, voice(13), lc = vendor))!!.lc!!))
+        fun frames(n: Int) = IntArray(60) { it % 4 } + (0 until n).flatMap { (P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(13L + it), lc = vendor)).toList() } +
+            IntArray(60) { it % 4 }
+        var early = 0
+        val held = P25Follow(250_000.0) { early++ }
+        chunks(iq(frames(P25Follow.HOLD_FRAMES - 1)), held::feed)
+        assertEquals(P25Follow.HOLD_FRAMES - 1, held.frames)
+        assertEquals(0, early)
+        var late = 0
+        val played = P25Follow(250_000.0) { late++ }
+        chunks(iq(frames(P25Follow.HOLD_FRAMES)), played::feed)
+        assertEquals(9 * P25Follow.HOLD_FRAMES, late)
+        // A grant that said clear plays at once.
+        var granted = 0
+        val g = P25Follow(250_000.0, grantClear = true) { granted++ }
+        chunks(iq(frames(1)), g::feed)
+        assertEquals(9, granted)
     }
 }

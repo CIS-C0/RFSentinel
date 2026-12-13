@@ -14,7 +14,10 @@ class VoiceQueue(
      * [nav]: a driving direction - never merged into "3 alerts", never dropped as a repeat.
      * [key]: what it is about; the same key isn't said twice in a row (the words themselves unless given).
      */
-    data class Item(val text: String, val priority: Int, val time: Long, val nav: Boolean = false, val key: String = text)
+    data class Item(val text: String, val priority: Int, val time: Long, val nav: Boolean = false, val key: String = text) {
+        /** Held back while radio voice played ([radioWait]): it may wait longer than [MAX_AGE_MS] before it's dropped. */
+        var radioHeld = false
+    }
 
     companion object {
         const val MAX_AGE_MS = 12_000L
@@ -25,8 +28,8 @@ class VoiceQueue(
         const val MERGE_FROM = 3
         /** Radio voice (SDR) quiet this long: an alert can be said without talking over it. */
         const val RADIO_QUIET_MS = 1_200L
-        /** ...but an alert waits for that at most this long after it was queued (under [MAX_AGE_MS], so it isn't dropped). */
-        const val RADIO_HOLD_MS = 10_000L
+        /** ...but an alert waits for that at most this long after it was queued (a long call isn't talked over). */
+        const val RADIO_HOLD_MS = 45_000L
 
         // Priorities.
         const val FOLLOWING = 4
@@ -75,7 +78,7 @@ class VoiceQueue(
      * (then oldest) goes first, and a pile-up becomes one sentence.
      */
     fun next(now: Long): Item? {
-        waiting.removeAll { now - it.time > if (it.nav) NAV_MAX_AGE_MS else maxAgeMs }
+        waiting.removeAll { now - it.time > if (it.nav) NAV_MAX_AGE_MS else if (it.radioHeld) maxAgeMs + RADIO_HOLD_MS else maxAgeMs }
         if (waiting.isEmpty()) return null
         // The same words about several things: "Police vehicle router nearby, 2 of them".
         waiting.filter { !it.nav }.groupBy { norm(it.text) }.values.filter { it.size > 1 }.forEach { same ->
@@ -113,7 +116,9 @@ class VoiceQueue(
      */
     fun radioWait(now: Long, radioAt: Long): Long {
         if (waiting.isEmpty() || waiting.any { it.nav || it.priority >= FOLLOWING }) return 0
-        return minOf(radioAt + RADIO_QUIET_MS, waiting.minOf { it.time } + RADIO_HOLD_MS).minus(now).coerceAtLeast(0)
+        val wait = minOf(radioAt + RADIO_QUIET_MS, waiting.minOf { it.time } + RADIO_HOLD_MS).minus(now).coerceAtLeast(0)
+        if (wait > 0) waiting.forEach { it.radioHeld = true }
+        return wait
     }
 
     fun clear() = waiting.clear()
