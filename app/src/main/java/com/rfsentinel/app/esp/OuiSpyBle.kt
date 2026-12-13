@@ -40,6 +40,10 @@ object OuiSpyBle {
     private const val CLOSE_SETTLE_MS = 1_000L
     /** Time for Android to drop the cached table before the board is read again. */
     private const val REDISCOVER_MS = 600L
+    /** How often a board that dropped its pairing (reflashed) is looked for again until it opens its pairing window. */
+    private const val REPAIR_SEARCH_MS = 10_000L
+    /** How often a board without the App-Controlled service is tried again. */
+    private const val WRONG_FIRMWARE_RETRY_MS = 60_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val closer = Handler(Looper.getMainLooper())
@@ -69,6 +73,10 @@ object OuiSpyBle {
     private var detections = 0
     /** Android's copy of the board's service table was dropped once on this link (it goes stale after a reflash). */
     private var cacheRefreshed = false
+    /** A re-pairing of a reflashed board was already tried since the last time it went live. */
+    private var repaired = false
+    /** Bumped by every stop or new search: a search that finishes after that is ignored. */
+    private var searchGen = 0
     /** GATT writes must be sent one at a time. */
     private val pending = ArrayDeque<ByteArray>()
 
@@ -159,6 +167,7 @@ object OuiSpyBle {
     private fun stopNow() {
         active = false
         setLive(false)
+        searchGen++
         main.removeCallbacksAndMessages(null)
         // Also between reconnect attempts (no link open), or "reconnecting…" stays on screen.
         setStatus("")
@@ -188,10 +197,8 @@ object OuiSpyBle {
         // keeps no pairing keys, so a phone-side pairing breaks every connection there. Either way, a pairing that only
         // one side still has fails before going live: after two of those in a row, say how to pair again.
         if (device.bondState == BluetoothDevice.BOND_BONDED && bondedFails >= 2) {
-            setStatus("OUI-SPY: can't open its pairing - tap \"Forget\" on ${device.name ?: "the board"} in Android Bluetooth settings, " +
-                "power the board off and on, then pick it again in Settings within 2 minutes")
             bondedFails = 0
-            retry()
+            repair(device, "its pairing no longer opens")
             return
         }
         setStatus(if (device.bondState == BluetoothDevice.BOND_BONDED) "OUI-SPY: connecting…"
@@ -244,6 +251,7 @@ object OuiSpyBle {
     private fun writeNext(g: BluetoothGatt) {
         val next = pending.removeFirstOrNull() ?: run {
             bondedFails = 0
+            repaired = false
             keepPairedAddress(g)
             setLive(true)
             Log.i(TAG, "live")
@@ -257,6 +265,58 @@ object OuiSpyBle {
         }
         val ctl = g.getService(OuiSpyBleProtocol.SERVICE)?.getCharacteristic(OuiSpyBleProtocol.ENGINE_CONTROL) ?: return
         write(g, ctl, next)
+    }
+
+    /**
+     * A reflashed board forgets its pairing and may start under a new address, while Android keeps the old pairing:
+     * the two never match again. Drops Android's pairing, then finds the board again and pairs from scratch
+     * (Android asks for its PIN). Keeps looking while the board's pairing window is closed.
+     */
+    @SuppressLint("MissingPermission")
+    private fun repair(device: BluetoothDevice?, why: String) {
+        if (!active) return
+        repaired = true
+        val name = runCatching { device?.name }.getOrNull()
+        val bonded = runCatching { device?.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+        val unpaired = !bonded || runCatching { device!!.javaClass.getMethod("removeBond").invoke(device) as Boolean }.getOrDefault(false)
+        com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: re-pairing, $why (" + when {
+            !bonded -> "not paired in Android"
+            unpaired -> "removed Android's old pairing"
+            else -> "Android's old pairing could not be removed"
+        } + ")")
+        if (!unpaired) {
+            // Android won't let this app drop the pairing: only the user can, then the search below picks the board up.
+            setStatus("OUI-SPY: the board changed (new firmware?). Tap Forget on ${name ?: "it"} in Android's Bluetooth settings, " +
+                "then unplug the board and plug it back in: RF Sentinel pairs it again")
+        } else setStatus("OUI-SPY: the board changed (new firmware?) - pairing it again…")
+        searchAgain(name)
+    }
+
+    /** Looks for the board advertising its pairing window; [oldName] picks it among several boards. */
+    private fun searchAgain(oldName: String?) {
+        val ctx = appContext ?: return
+        if (!active) return
+        val gen = ++searchGen
+        find(ctx) { found ->
+            main.post {
+                if (!active || gen != searchGen) return@post
+                val pick = OuiSpyBleProtocol.pickBoard(found.filter { it.rssi != NOT_HEARD }.map { it.address to it.name }, oldName)
+                when {
+                    pick != null -> {
+                        com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: board found again, pairing")
+                        address = pick
+                        com.rfsentinel.app.util.Prefs.setOuiSpyBoard(ctx, pick)
+                        connect()
+                    }
+                    found.count { it.rssi != NOT_HEARD } > 1 -> setStatus("OUI-SPY: several boards nearby - pick yours in Settings > Pair OUI-SPY board")
+                    else -> {
+                        if (!status.contains("Android's Bluetooth settings"))
+                            setStatus("OUI-SPY: unplug the board and plug it back in - RF Sentinel pairs it again on its own")
+                        main.postDelayed({ searchAgain(oldName) }, REPAIR_SEARCH_MS)
+                    }
+                }
+            }
+        }
     }
 
     /** Drops Android's cached service table of this board (hidden but long-standing BluetoothGatt.refresh()); false when it can't. */
@@ -354,9 +414,26 @@ object OuiSpyBle {
                         return@post
                     }
                     com.rfsentinel.app.util.HwLogs.ouiSpy.log("OUI-SPY: still no App-Controlled service after a fresh look (services: $found)")
-                    // The firmware's own advice after an update: the phone's old pairing hides the new board.
-                    setStatus("OUI-SPY: board not ready. Just updated it? Forget it in Android's Bluetooth settings, restart the board, " +
-                        "then pair again within 2 minutes. Otherwise it needs the App-Controlled firmware")
+                    // colonelpanichacks' "App version" firmware (for the OUI SPY Recon app) talks over the UART service instead.
+                    val recon = g.getService(NUS) != null
+                    if (!repaired && !recon) {
+                        // Just reflashed: the phone's old pairing no longer matches the board. Pair it again from scratch.
+                        runCatching { g.disconnect(); g.close() }
+                        gatt = null
+                        closingUntil = System.currentTimeMillis() + CLOSE_SETTLE_MS
+                        repair(g.device, "it shows no App-Controlled service")
+                        return@post
+                    }
+                    setStatus(if (recon) "OUI-SPY: this board runs the OUI SPY Recon app firmware, which RF Sentinel can't read yet. " +
+                        "For RF Sentinel, flash it with OUI-APEX: lukeswitz.github.io/oui-spy-unified-blue, pick your board's (node) line"
+                    else "OUI-SPY: this board doesn't run firmware RF Sentinel can read. " +
+                        "Flash it with OUI-APEX: lukeswitz.github.io/oui-spy-unified-blue, pick your board's (node) line")
+                    // Let go, and look again now and then: the board may get the right firmware meanwhile.
+                    runCatching { g.disconnect(); g.close() }
+                    gatt = null
+                    closingUntil = System.currentTimeMillis() + CLOSE_SETTLE_MS
+                    main.removeCallbacksAndMessages(null)
+                    main.postDelayed({ connect() }, WRONG_FIRMWARE_RETRY_MS)
                     return@post
                 }
                 g.setCharacteristicNotification(det, true)

@@ -164,4 +164,12 @@ object OuiSpyBleProtocol {
         return EspSighting(mac = mac, rssi = rssi, ble = !wifi,
             frequencyMhz = if (wifi) freq(channel) else 0, hits = listOfNotNull(hit))
     }
+
+    /**
+     * The board to pair again after it was reflashed, among the boards advertising (address to name): the one with
+     * its old name, else the only one. Null when none, or several and none named like before (another person's board
+     * must not be picked).
+     */
+    fun pickBoard(found: List<Pair<String, String?>>, oldName: String?): String? =
+        (oldName?.let { n -> found.firstOrNull { it.second == n } } ?: found.singleOrNull())?.first
 }

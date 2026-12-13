@@ -129,4 +129,14 @@ class OuiSpyBleProtocolTest {
         assertArrayEquals(byteArrayOf(0x01, 0x02), OuiSpyBleProtocol.enable(2))
         assertArrayEquals(byteArrayOf(0x0F, 0x00), OuiSpyBleProtocol.disableAll())
     }
+
+    @Test fun aReflashedBoardIsFoundAgainByItsNameAndNeverSwappedForAStrangersBoard() {
+        val mine = "AA:AA:AA:AA:AA:01" to "OUI-SPY-1A2B"
+        val other = "AA:AA:AA:AA:AA:02" to "OUI-SPY-9F9F"
+        assertEquals(mine.first, OuiSpyBleProtocol.pickBoard(listOf(other, mine), "OUI-SPY-1A2B"))
+        assertEquals(mine.first, OuiSpyBleProtocol.pickBoard(listOf(mine), null))
+        assertEquals(other.first, OuiSpyBleProtocol.pickBoard(listOf(other), "OUI-SPY-1A2B")) // renamed by the new firmware, only board nearby
+        assertNull(OuiSpyBleProtocol.pickBoard(listOf(other, "AA:AA:AA:AA:AA:03" to null), "OUI-SPY-1A2B"))
+        assertNull(OuiSpyBleProtocol.pickBoard(emptyList(), "OUI-SPY-1A2B"))
+    }
 }

@@ -768,7 +768,8 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("No OUI-SPY board found")
                 .setMessage("Check that:\n\n" +
-                    "• the board runs the Bluetooth \"App-Controlled\" firmware and has power\n" +
+                    "• the board has power and runs OUI-APEX firmware (lukeswitz.github.io/oui-spy-unified-blue, your board's (node) line). " +
+                    "The OUI SPY Recon app firmware doesn't work with RF Sentinel yet\n" +
                     "• it was just switched on: newer firmware lets a new phone pair only in its first 2 minutes. Power it off and on, then search again\n" +
                     "• the OUI-SPY app isn't connected to it: a board connected to a phone stops advertising. " +
                     "Force stop that app in Android's app settings, then unplug the board for a few seconds\n" +
@@ -1021,7 +1022,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Applies at once.\n\n" +
                 "• RTL-SDR dongle or HackRF: notices two-way radios transmitting nearby (signal strength only, nothing is decoded). " +
                 "The HackRF is only ever used to receive.\n\n" +
-                "OUI-SPY over Bluetooth needs its App-Controlled firmware. Relay mode passes on every network and device it hears " +
+                "OUI-SPY over Bluetooth needs OUI-APEX firmware (the board's (node) line at lukeswitz.github.io/oui-spy-unified-blue). Relay mode passes on every network and device it hears " +
                 "so RF Sentinel's own lists check them (the board also sends standard Wi-Fi scan probes).\n\n" +
                 "Hardware not working? Export its log (each piece of hardware and Sentinel Link has its own), or all of them in " +
                 "one file, and send it to the developer.\n\n" +
