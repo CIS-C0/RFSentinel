@@ -7,8 +7,8 @@ plugins {
 }
 
 // Bump both for every release. versionName ends up in the APK file name.
-val appVersionCode = 88
-val appVersionName = "2.51.0"
+val appVersionCode = 89
+val appVersionName = "2.52.0"
 
 // Release signing credentials live in keystore.properties (git-ignored).
 // Without that file, release builds are produced unsigned.
@@ -88,6 +88,8 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("release")
+            // No git commit stamped in the APK: an APK built before its release commit then still matches F-Droid's build.
+            vcsInfo { include = false }
             // The map engines' native libraries are ~15 MB per CPU type: ARM phones only, 64-bit and 32-bit
             // (older or low-end phones), not the x86 emulator builds, which debug builds keep.
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

@@ -570,7 +570,7 @@
 <details class="faq" id="android-version">
 <summary>Which Android versions and phones are supported?</summary>
 <div>
-<p>RF Sentinel runs on Android 8.0 (API 26) and newer, on any ARM phone with Bluetooth LE, 64-bit or 32-bit: Pixel, Samsung, Motorola, OnePlus, Xiaomi and others. Hidden-network WiFi details need Android 11+. Bluetooth 5 extended advertising and LE Coded PHY (long range) are used automatically where the chip supports them.</p>
+<p>RF Sentinel runs on Android 7.0 (API 24) and newer, on any ARM phone with Bluetooth LE, 64-bit or 32-bit: Pixel, Samsung, Motorola, OnePlus, Xiaomi and others. Hidden-network WiFi details need Android 11+. Bluetooth 5 extended advertising and LE Coded PHY (long range) are used automatically where the chip supports them.</p>
 </div>
 </details>
 
@@ -584,7 +584,7 @@
 <details class="faq" id="permissions">
 <summary>Why does it ask for location?</summary>
 <div>
-<p>Android ties Bluetooth and WiFi scan results to the location permission (up to Android 11 always, and still for WiFi scans and cell info). RF Sentinel also uses GPS for traces, follow detection and camera warnings. Nearby devices (Bluetooth scan) is required; notifications, Display over other apps (bubble) and Nearby devices → connect (only to list your paired car) are optional.</p>
+<p>Android ties Bluetooth and WiFi scan results to the location permission (up to Android 11 always, and still for WiFi scans and cell info). RF Sentinel also uses GPS for traces, follow detection and camera warnings. Nearby devices (Bluetooth scan) is required; notifications, Display over other apps (bubble) and Nearby devices → connect (only to list your paired car) are optional. Location “Allow all the time” is optional too: without it, a scan started at boot or in the car with the app closed finds nothing until you open the app. Settings offers it when you turn either on.</p>
 </div>
 </details>
 
@@ -886,7 +886,7 @@
 <details class="faq" id="export">
 <summary>Can I export detections?</summary>
 <div>
-<p>Yes. RF Sentinel exports the current scan as CSV, JSON or KML; all devices ever seen as CSV or JSON; the match log as CSV, JSON, GPX or KML; GPS traces with their devices as GPX, KML, GeoJSON or CSV; the watchlist as JSON; or everything in one JSON file.</p>
+<p>Yes. RF Sentinel exports the current scan as CSV, JSON or KML; all devices ever seen as CSV or JSON; the match log as CSV, JSON, GPX or KML; GPS traces with their devices as GPX, KML, GeoJSON, CSV or a WiGLE CSV to upload to wigle.net; the watchlist as JSON; or everything in one JSON file.</p>
 </div>
 </details>
 

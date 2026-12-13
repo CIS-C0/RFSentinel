@@ -16,7 +16,7 @@ marcus@ctOS-2.0:~$ ./rf_sentinel --passive
 
 RF Sentinel is a free, open-source police detector for Android. It listens to the Bluetooth LE advertisements and WiFi beacons around you and flags police and surveillance equipment: body cameras, Flock and other plate-reader cameras, patrol-vehicle gear, trackers following you, Remote ID drones and camera glasses. It also watches the cell network for fake-tower (IMSI catcher) signs.
 
-RX ONLYNo root · no Termux · no account · no analytics · GPL-3.0 · Android 8.0+ (ARM, 64 and 32-bit)
+RX ONLYNo root · no Termux · no account · no analytics · GPL-3.0 · Android 7.0+ (ARM, 64 and 32-bit)
 
 Signed APK from GitHub Releases. Not on Google Play. Install guide · Q&A
 
@@ -124,7 +124,7 @@ Evidence, identity, decoded protocol data, signal graph, Locate mode (beeps fast
 
 #### Export
 
-CSV, JSON, KML, GPX, GeoJSON. Match history and the watchlist are searchable. Everything stays on the phone until you export or share it.
+CSV, JSON, KML, GPX, GeoJSON, and WiGLE CSV for wigle.net. Match history and the watchlist are searchable. Everything stays on the phone until you export or share it.
 
 #### 13 themes and a theme maker
 
@@ -305,7 +305,7 @@ No. RF Sentinel is distributed as a signed APK on GitHub Releases. The in-app "C
 Q: Does RF Sentinel need root or a special device?
 A:
 
-No. RF Sentinel runs on an ordinary Android 8.0+ phone (64-bit or 32-bit ARM) using the phone's own Bluetooth and WiFi. External hardware such as ESP32 boards or USB WiFi adapters is optional and adds range.
+No. RF Sentinel runs on an ordinary Android 7.0+ phone (64-bit or 32-bit ARM) using the phone's own Bluetooth and WiFi. External hardware such as ESP32 boards or USB WiFi adapters is optional and adds range.
 
 Q: Is RF Sentinel safe and legal to use?
 A:
@@ -1640,13 +1640,13 @@ RF Sentinel checks for fake cell tower signs on a normal, non-rooted Android pho
 # Install RF Sentinel: Free Police Detector APK for Android
 URL: https://cis-c0.github.io/RFSentinel/install.html
 
-Download and install the RF Sentinel APK for Android 8.0+, update it without losing data, set it up for Android Auto or build it from source.
+Download and install the RF Sentinel APK for Android 7.0+, update it without losing data, set it up for Android Auto or build it from source.
 
 rf_sentinel / install
 
 ## Install
 
-RF Sentinel runs on Android 8.0 or newer on an ARM phone, 64-bit or 32-bit (practically every Android phone). One signed APK from GitHub Releases, about 46 MB.
+RF Sentinel runs on Android 7.0 or newer on an ARM phone, 64-bit or 32-bit (practically every Android phone). One signed APK from GitHub Releases, about 46 MB.
 
 ### Steps
 
@@ -2686,7 +2686,7 @@ Install the newer RF Sentinel APK over the existing one. Settings, history and w
 Q: Which Android versions and phones are supported?
 A:
 
-RF Sentinel runs on Android 8.0 (API 26) and newer, on any ARM phone with Bluetooth LE, 64-bit or 32-bit: Pixel, Samsung, Motorola, OnePlus, Xiaomi and others. Hidden-network WiFi details need Android 11+. Bluetooth 5 extended advertising and LE Coded PHY (long range) are used automatically where the chip supports them.
+RF Sentinel runs on Android 7.0 (API 24) and newer, on any ARM phone with Bluetooth LE, 64-bit or 32-bit: Pixel, Samsung, Motorola, OnePlus, Xiaomi and others. Hidden-network WiFi details need Android 11+. Bluetooth 5 extended advertising and LE Coded PHY (long range) are used automatically where the chip supports them.
 
 Q: Does it need root?
 A:
@@ -2696,7 +2696,7 @@ No. RF Sentinel uses only public Android APIs.
 Q: Why does it ask for location?
 A:
 
-Android ties Bluetooth and WiFi scan results to the location permission (up to Android 11 always, and still for WiFi scans and cell info). RF Sentinel also uses GPS for traces, follow detection and camera warnings. Nearby devices (Bluetooth scan) is required; notifications, Display over other apps (bubble) and Nearby devices → connect (only to list your paired car) are optional.
+Android ties Bluetooth and WiFi scan results to the location permission (up to Android 11 always, and still for WiFi scans and cell info). RF Sentinel also uses GPS for traces, follow detection and camera warnings. Nearby devices (Bluetooth scan) is required; notifications, Display over other apps (bubble) and Nearby devices → connect (only to list your paired car) are optional. Location “Allow all the time” is optional too: without it, a scan started at boot or in the car with the app closed finds nothing until you open the app. Settings offers it when you turn either on.
 
 Q: Scanning stops on Samsung / Xiaomi / OnePlus. What do I do?
 A:
@@ -2920,7 +2920,7 @@ Yes, RF Sentinel has both. DedSec (Watch Dogs 2-inspired: black, white and elect
 Q: Can I export detections?
 A:
 
-Yes. RF Sentinel exports the current scan as CSV, JSON or KML; all devices ever seen as CSV or JSON; the match log as CSV, JSON, GPX or KML; GPS traces with their devices as GPX, KML, GeoJSON or CSV; the watchlist as JSON; or everything in one JSON file.
+Yes. RF Sentinel exports the current scan as CSV, JSON or KML; all devices ever seen as CSV or JSON; the match log as CSV, JSON, GPX or KML; GPS traces with their devices as GPX, KML, GeoJSON, CSV or a WiGLE CSV to upload to wigle.net; the watchlist as JSON; or everything in one JSON file.
 
 Q: Is it open source? Can I build it myself?
 A:
@@ -3560,7 +3560,7 @@ Usually not, for RF Sentinel or any scanner: glasses stop advertising when off o
 Q: Does it need root or a special phone?
 A:
 
-No. RF Sentinel uses Android's normal Bluetooth LE scanning on any phone with Android 8.0 or later. It also merges detections from an ESP32 board running OUI-Spy if you connect one.
+No. RF Sentinel uses Android's normal Bluetooth LE scanning on any phone with Android 7.0 or later. It also merges detections from an ESP32 board running OUI-Spy if you connect one.
 
 Q: Why did a Meta Quest headset show up?
 A:

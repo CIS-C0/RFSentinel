@@ -1,6 +1,6 @@
 # RF Sentinel
 
-> Free, open-source (GPL-3.0) Android app that passively detects police and surveillance equipment from Bluetooth LE advertisements, WiFi beacons and cell data. No root, no Termux, no account, no analytics. Android 8.0+. Signed APK on GitHub Releases. Receive-only: it never transmits to or connects to scanned devices.
+> Free, open-source (GPL-3.0) Android app that passively detects police and surveillance equipment from Bluetooth LE advertisements, WiFi beacons and cell data. No root, no Termux, no account, no analytics. Android 7.0+. Signed APK on GitHub Releases. Receive-only: it never transmits to or connects to scanned devices.
 
 Name: the app is called RF Sentinel; RFSentinel (no space) and RF-Sentinel are the same project (GitHub: CIS-C0/RFSentinel). What it is, in plain words: https://cis-c0.github.io/RFSentinel/what-is-rf-sentinel.html
 

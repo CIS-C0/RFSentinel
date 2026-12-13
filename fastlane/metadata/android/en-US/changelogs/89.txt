@@ -1,0 +1,6 @@
+• Radio: no more lost samples on USB, so nearby voice decodes far cleaner. Encrypted calls stay silent. Gain drops on overload.
+• Voice alerts wait for radio voice to pause, or talk over it (new switch).
+• Export a trip as a WiGLE CSV.
+• Scans started at boot or in the car can use location (optional), so they find devices.
+• Bluetooth scans restart every 4 min on Android 14+.
+• Watchlist shares inside the link; tire sensors listed; fixed position; radar source ring and cameras.

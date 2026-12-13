@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/CIS-C0/RFSentinel/releases/latest"><img src="https://img.shields.io/github/v/release/CIS-C0/RFSentinel?label=release&color=00BFAE" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Android%20Auto-supported-4285F4?logo=androidauto&logoColor=white" alt="Android Auto supported" />
   <img src="https://img.shields.io/badge/tracking-none-555555" alt="No tracking" />
@@ -107,12 +107,12 @@
 |---|---|
 | **What** | A non-rooted Android app that lists every Bluetooth LE and WiFi device around you with its vendor, type and signal, and flags law-enforcement and surveillance equipment |
 | **How** | Receive-only: reads advertisements, beacons and cell info that devices broadcast publicly. Never connects to, jams or sends data to anything. The phone's own scans go through Android, which sends the standard scan requests (Bluetooth scan requests, WiFi probe requests) every phone sends when it looks for devices; on Android 16 QPR2 and later the Listen-only Bluetooth scan setting stops the Bluetooth ones. |
-| **Runs on** | Android 8.0+ phones (64-bit and 32-bit ARM), Android Auto, plus optional ESP32 boards (OUI-Spy, GhostESP, Marauder, Flipper Zero + BFFB, FREE-WiLi 2) and USB WiFi adapters |
+| **Runs on** | Android 7.0+ phones (64-bit and 32-bit ARM), Android Auto, plus optional ESP32 boards (OUI-Spy, GhostESP, Marauder, Flipper Zero + BFFB, FREE-WiLi 2) and USB WiFi adapters |
 | **Costs** | Nothing. GPL-3.0, no ads, no account, no subscription, no analytics |
 
 ## Quick start
 
-Requires **Android 8.0 or newer** on an ARM phone, 64-bit or 32-bit (practically every Android phone; the release APK is about 44 MB).
+Requires **Android 7.0 or newer** on an ARM phone, 64-bit or 32-bit (practically every Android phone; the release APK is about 44 MB).
 
 1. On your phone, tap **Download the app** above, or open the [latest release](https://github.com/CIS-C0/RFSentinel/releases/latest).
 2. Under **Assets**, tap the file ending in **`-release.apk`** (not the "Source code" archives).
@@ -541,7 +541,7 @@ Menu → **Export...** (or Settings → Data → Export all devices):
 | Current scan (all devices) | CSV, JSON, KML |
 | All devices ever seen | CSV, JSON |
 | Match log (Menu → History → *Match history*, searchable, filter by today or kind) | CSV, JSON, GPX, KML |
-| Recorded traces | GPX, KML, GeoJSON, CSV |
+| Recorded traces | GPX, KML, GeoJSON, CSV, WiGLE CSV (upload to wigle.net) |
 | Watchlist | JSON |
 | Everything in one file | JSON |
 
