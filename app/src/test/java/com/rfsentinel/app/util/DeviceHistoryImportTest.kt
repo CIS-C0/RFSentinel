@@ -78,6 +78,33 @@ class DeviceHistoryImportTest {
     }
 
     @Test
+    fun theEverythingExportBringsTheMatchLogBackWithoutDoubles() {
+        val already = com.rfsentinel.app.data.DetectionEntity(mac = "AA:BB:CC:00:00:01", label = "Body cam", source = "BLE", rssi = -60,
+            timestamp = 1_700_000_000_000, category = "BODY_CAM")
+        runBlocking { db.detectionDao().insert(already) }
+        val everything = """{"deviceHistory":[{"mac":"AA:BB:CC:00:00:01","firstSeen":"2026-03-01T10:00:00Z"}],"matchLog":[
+            {"id":7,"mac":"aa:bb:cc:00:00:01","label":"Body cam","source":"BLE","rssi":-60,"timestamp":1700000000000,"category":"BODY_CAM"},
+            {"id":8,"mac":"AA:BB:CC:00:00:01","label":"Body cam","source":"BLE","rssi":-55,"timestamp":1700000030000,"latitude":10.0,"longitude":20.0,
+             "category":"BODY_CAM","confidence":80,"evidence":"OUI","vendor":"Axon","deviceName":null,"radio":null,"heardBy":"Bluetooth"},
+            {"id":9,"mac":"AA:BB:CC:00:00:01","label":"Body cam","source":"BLE","rssi":-55,"timestamp":1700000030000,"category":"BODY_CAM"},
+            {"id":10,"mac":"11:22:33:44:55:66","label":"Odd","source":"WIFI","rssi":-70,"timestamp":1700000060000,"latitude":95.0,"longitude":20.0,"category":"NOT_A_CATEGORY"},
+            {"id":11,"mac":"","label":"no address","timestamp":1700000090000},
+            {"id":12,"mac":"11:22:33:44:55:77","label":"no time"}]}"""
+        val r = run(everything)
+        assertEquals(1, r.added); assertEquals(0, r.skipped)
+        assertEquals(2, r.matchesAdded); assertEquals(2, r.matchesThere)
+        val log = runBlocking { db.detectionDao().allForExport() }
+        assertEquals(3, log.size)
+        val added = log.first { it.timestamp == 1_700_000_030_000 }
+        assertEquals(10.0, added.latitude!!, 0.0); assertEquals("Axon", added.vendor); assertEquals(80, added.confidence)
+        val odd = log.first { it.mac == "11:22:33:44:55:66" }
+        assertEquals("CUSTOM", odd.category); assertNull("a broken position is dropped whole", odd.latitude); assertNull(odd.longitude)
+        val again = run(everything)
+        assertEquals(0, again.matchesAdded); assertEquals(4, again.matchesThere)
+        assertEquals(3, runBlocking { db.detectionDao().count() })
+    }
+
+    @Test
     fun mergingKeepsWhatIsThereAndFillsInTheRest() {
         fun e(first: Long, last: Long, sessions: Int, detects: Int, name: String?, fav: Boolean, note: String?, vendor: String? = null) =
             KnownDeviceEntity("AA:BB:CC:DD:EE:FF", first, last, sessions, detects, name, vendor, null, fav, note)

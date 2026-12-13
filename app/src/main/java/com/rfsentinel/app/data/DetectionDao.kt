@@ -50,6 +50,13 @@ interface DetectionDao {
     @Query("SELECT * FROM detections WHERE timestamp >= :since ORDER BY timestamp DESC")
     suspend fun since(since: Long): List<DetectionEntity>
 
+    @Insert
+    suspend fun insertAll(rows: List<DetectionEntity>)
+
+    /** The matches logged at any of [times] (an import checks which rows are already there). */
+    @Query("SELECT * FROM detections WHERE timestamp IN (:times)")
+    suspend fun atTimes(times: List<Long>): List<DetectionEntity>
+
     @Query("SELECT COUNT(*) FROM detections")
     suspend fun count(): Int
 

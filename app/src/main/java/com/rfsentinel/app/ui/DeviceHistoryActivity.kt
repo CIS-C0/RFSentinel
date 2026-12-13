@@ -155,7 +155,8 @@ class DeviceHistoryActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this@DeviceHistoryActivity).setTitle("History imported")
                 .setMessage("${r.added} new devices, ${r.updated} updated, ${r.unchanged} already there" +
                     (if (r.skipped > 0) ", ${r.skipped} entries skipped (not a device)" else "") + "." +
-                    (if (keep > 0) "\n\nDevices not seen for more than $keep days are removed again at the next scan unless starred (Settings > Data > Keep history)." else ""))
+                    (if (r.matchesAdded + r.matchesThere > 0) "\n\nMatch log: ${r.matchesAdded} matches added, ${r.matchesThere} already there." else "") +
+                    (if (keep > 0) "\n\nDevices not seen for more than $keep days, unless starred, and matches older than that are removed again at the next scan (Settings > Data > Keep history)." else ""))
                 .setPositiveButton("OK", null).show()
         }
     }

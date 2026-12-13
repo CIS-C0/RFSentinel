@@ -1777,7 +1777,7 @@ class SettingsActivity : AppCompatActivity() {
         val text = runCatching { contentResolver.openInputStream(uri)!!.use { backup.read(it) } }.getOrNull()
         if (text == null) {
             MaterialAlertDialogBuilder(this).setTitle("Not restored").setMessage("Couldn't read that file, or it is too big for a settings backup. " +
-                "A device export (Export > Everything) goes back in with Import device history.").setPositiveButton("OK", null).show()
+                "A device export (Export > Everything) goes back in with Import device history, match log included.").setPositiveButton("OK", null).show()
             return@registerForActivityResult
         }
         val found = when (val i = backup.inspect(text)) {

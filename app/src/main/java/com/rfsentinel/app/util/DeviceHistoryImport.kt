@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.rfsentinel.app.data.AppDatabase
+import com.rfsentinel.app.data.DetectionEntity
 import com.rfsentinel.app.data.KnownDeviceEntity
 import java.io.BufferedReader
 import java.io.InputStream
@@ -19,6 +20,9 @@ import java.util.TimeZone
  * same file twice changes nothing: the earliest first sighting and the latest last one are kept, the larger counts,
  * a star or note already there stays, and a name or vendor fills in only where there is none.
  *
+ * The "everything" file's match log is merged too: a match already logged (same address, time and category) is skipped,
+ * so a phone moved to a new install gets its alert history back without doubles.
+ *
  * Reading is streamed and rows are written in batches, so a history of a hundred thousand devices does not need to fit
  * in memory. Parsing and merging are pure Kotlin.
  */
@@ -31,7 +35,7 @@ object DeviceHistoryImport {
     private const val BATCH = 500
     private val MAC = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 
-    class Result(val added: Int, val updated: Int, val unchanged: Int, val skipped: Int) {
+    class Result(val added: Int, val updated: Int, val unchanged: Int, val skipped: Int, val matchesAdded: Int = 0, val matchesThere: Int = 0) {
         val total get() = added + updated + unchanged
     }
 
@@ -72,6 +76,28 @@ object DeviceHistoryImport {
         )
     }
 
+    /** A logged match from the "everything" file's fields; null when the address, time or label is missing. */
+    fun match(f: Map<String, String?>): DetectionEntity? {
+        fun clean(k: String, max: Int) = f[k]?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) }?.take(max)
+        val mac = clean("mac", 64) ?: return null
+        val time = f["timestamp"]?.trim()?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val label = clean("label", 256) ?: return null
+        fun coord(k: String, limit: Double) = f[k]?.trim()?.toDoubleOrNull()?.takeIf { !it.isNaN() && it in -limit..limit }
+        val lat = coord("latitude", 90.0); val lon = coord("longitude", 180.0)
+        val category = clean("category", 32)?.takeIf { c -> com.rfsentinel.app.detect.Category.entries.any { it.name == c } } ?: "CUSTOM"
+        return DetectionEntity(
+            mac = mac, label = label, source = clean("source", 16) ?: "BLE",
+            rssi = (f["rssi"]?.trim()?.toDoubleOrNull()?.toInt() ?: 0).coerceIn(-150, 20), timestamp = time,
+            latitude = lat.takeIf { lon != null }, longitude = lon.takeIf { lat != null }, category = category,
+            confidence = (f["confidence"]?.trim()?.toDoubleOrNull()?.toInt() ?: 0).coerceIn(0, 100),
+            evidence = clean("evidence", 2000).orEmpty(), vendor = clean("vendor", 128), deviceName = clean("deviceName", 128),
+            radio = clean("radio", 128), heardBy = clean("heardBy", 64)
+        )
+    }
+
+    /** What makes two logged matches the same one. */
+    private fun DetectionEntity.key() = "${mac.uppercase(Locale.US)}|$timestamp|$category"
+
     /** The two rows as one: nothing is lost, and merging the same row again gives the same result. */
     fun merge(mine: KnownDeviceEntity?, theirs: KnownDeviceEntity): KnownDeviceEntity {
         if (mine == null) return theirs
@@ -94,7 +120,10 @@ object DeviceHistoryImport {
      * The devices of a history file, one at a time as they are read (null for an entry that was not a device); the file
      * is only read as far as the sequence is taken. Throws [NotHistory] for another kind of file.
      */
-    fun rows(input: InputStream): Sequence<KnownDeviceEntity?> = sequence {
+    fun rows(input: InputStream): Sequence<KnownDeviceEntity?> = items(input).filterNot { it is DetectionEntity }.map { it as KnownDeviceEntity? }
+
+    /** [rows], with the "everything" file's logged matches ([DetectionEntity]) in between. */
+    private fun items(input: InputStream): Sequence<Any?> = sequence {
         val buffered = input.buffered()
         buffered.mark(8)
         // The first character that is not a space (or a byte-order mark) says which kind of file it is.
@@ -112,7 +141,7 @@ object DeviceHistoryImport {
         if (first == '['.code || first == '{'.code) jsonRows(reader) else csvRows(reader)
     }
 
-    private suspend fun SequenceScope<KnownDeviceEntity?>.jsonRows(reader: BufferedReader) {
+    private suspend fun SequenceScope<Any?>.jsonRows(reader: BufferedReader) {
         val r = JsonReader(reader).apply { isLenient = true }
         when (r.peek()) {
             JsonToken.BEGIN_ARRAY -> arrayRows(r)
@@ -120,7 +149,12 @@ object DeviceHistoryImport {
                 r.beginObject()
                 var found = false
                 while (r.hasNext()) {
-                    if (r.nextName() == "deviceHistory" && r.peek() == JsonToken.BEGIN_ARRAY) { found = true; arrayRows(r) } else r.skipValue()
+                    val name = r.nextName()
+                    when {
+                        name == "deviceHistory" && r.peek() == JsonToken.BEGIN_ARRAY -> { found = true; arrayRows(r) }
+                        name == "matchLog" && r.peek() == JsonToken.BEGIN_ARRAY -> matchRows(r)
+                        else -> r.skipValue()
+                    }
                 }
                 r.endObject()
                 if (!found) throw NotHistory("That file has no device history in it")
@@ -129,28 +163,44 @@ object DeviceHistoryImport {
         }
     }
 
-    private suspend fun SequenceScope<KnownDeviceEntity?>.arrayRows(r: JsonReader) {
+    /** One JSON object's plain fields as text (nested arrays and objects are skipped). */
+    private fun fields(r: JsonReader): Map<String, String?> {
+        val f = HashMap<String, String?>()
+        r.beginObject()
+        while (r.hasNext()) {
+            val k = r.nextName()
+            f[k] = when (r.peek()) {
+                JsonToken.NULL -> { r.nextNull(); null }
+                JsonToken.BOOLEAN -> r.nextBoolean().toString()
+                JsonToken.BEGIN_ARRAY, JsonToken.BEGIN_OBJECT -> { r.skipValue(); null }
+                else -> r.nextString()
+            }
+        }
+        r.endObject()
+        return f
+    }
+
+    /** The match log's rows; a broken row is left out (matches are not counted as skipped devices). */
+    private suspend fun SequenceScope<Any?>.matchRows(r: JsonReader) {
+        r.beginArray()
+        while (r.hasNext()) {
+            if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+            match(fields(r))?.let { yield(it) }
+        }
+        r.endArray()
+    }
+
+    private suspend fun SequenceScope<Any?>.arrayRows(r: JsonReader) {
         r.beginArray()
         while (r.hasNext()) {
             if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); yield(null); continue }
-            val f = HashMap<String, String?>()
-            r.beginObject()
-            while (r.hasNext()) {
-                val k = r.nextName()
-                f[k] = when (r.peek()) {
-                    JsonToken.NULL -> { r.nextNull(); null }
-                    JsonToken.BOOLEAN -> r.nextBoolean().toString()
-                    JsonToken.BEGIN_ARRAY, JsonToken.BEGIN_OBJECT -> { r.skipValue(); null }
-                    else -> r.nextString()
-                }
-            }
-            r.endObject()
+            val f = fields(r)
             yield(row(f["mac"], f["name"], f["vendor"], f["deviceType"], f["firstSeen"], f["lastSeen"], f["sessions"], f["detectCount"], f["favorite"], f["note"], f["customName"]))
         }
         r.endArray()
     }
 
-    private suspend fun SequenceScope<KnownDeviceEntity?>.csvRows(reader: BufferedReader) {
+    private suspend fun SequenceScope<Any?>.csvRows(reader: BufferedReader) {
         val it = csvRecords(reader).iterator()
         if (!it.hasNext()) throw NotHistory("That file is empty")
         val header = it.next().map { h -> h.trim().lowercase(Locale.US).removePrefix(BOM) }
@@ -217,13 +267,33 @@ object DeviceHistoryImport {
             }
             batch.clear()
         }
-        for (row in rows(input)) {
+        var matchesAdded = 0; var matchesThere = 0
+        val matches = ArrayList<DetectionEntity>()
+        suspend fun flushMatches() {
+            if (matches.isEmpty()) return
+            val mdao = db.detectionDao()
+            db.withTransaction {
+                val have = mdao.atTimes(matches.map { it.timestamp }.distinct()).mapTo(HashSet()) { it.key() }
+                // A file can hold the same match twice: only its first copy is written.
+                val write = matches.filter { have.add(it.key()) }
+                matchesThere += matches.size - write.size
+                matchesAdded += write.size
+                if (write.isNotEmpty()) mdao.insertAll(write)
+            }
+            matches.clear()
+        }
+        for (item in items(input)) {
+            if (item is DetectionEntity) {
+                matches += item
+                if (matches.size >= BATCH) flushMatches()
+                continue
+            }
             seen++
-            if (row == null) skipped++ else batch += row
+            if (item == null) skipped++ else batch += item as KnownDeviceEntity
             if (batch.size >= BATCH) { flush(); onProgress(seen) }
         }
-        flush(); onProgress(seen)
-        return Result(added, updated, same, skipped)
+        flush(); flushMatches(); onProgress(seen)
+        return Result(added, updated, same, skipped, matchesAdded, matchesThere)
     }
 
     /** Passes the file on, but stops it past [limit] bytes: a wrong, huge file is refused, not read to the end. */
