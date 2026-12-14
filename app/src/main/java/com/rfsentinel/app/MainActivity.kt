@@ -186,6 +186,8 @@ class MainActivity : AppCompatActivity() {
         (binding.statusText.parent as android.view.ViewGroup).let { p ->
             p.addView(statusPanel.root, p.indexOfChild(binding.statusText) + 1)
         }
+        binding.threatBanner.setOnClickListener { bannerTarget?.let { DeviceActions.openDetails(this, it) } }
+        binding.threatBanner.isClickable = false // until it names a device
         binding.newAlertPill.setOnClickListener {
             binding.recyclerView.smoothScrollToPosition(0)
             showNewAlertPill(false)
@@ -773,6 +775,7 @@ class MainActivity : AppCompatActivity() {
     private var acknowledged: Set<String> = emptySet()
     private var flashingNow: Set<String> = emptySet()
     private var lastRows: List<DeviceRow> = emptyList()
+    private var listTipAt = 0L
 
     private fun acknowledgeAlerts() {
         if (acknowledged.containsAll(flashingNow)) return
@@ -794,6 +797,14 @@ class MainActivity : AppCompatActivity() {
         val urgent = all.filter { it.flashing }.mapTo(HashSet()) { it.mac }
         acknowledged = acknowledged intersect urgent
         flashingNow = urgent
+        // Once, with the first alert (not over the list tip): what a pulsing row is and what to do, when it matters.
+        if (urgent.isNotEmpty() && panes.listShown && Prefs.listTipShown(this) && !Prefs.alertTipShown(this) &&
+            System.currentTimeMillis() - listTipAt > 10_000) {
+            Prefs.setAlertTipShown(this, true)
+            com.google.android.material.snackbar.Snackbar.make(binding.root,
+                "A pulsing row is an alert. Tap it to see why it's flagged; its speaker mutes it. Touching the list stops the pulsing.", 10_000)
+                .setAction("OK") {}.show()
+        }
         val rows = if (acknowledged.isEmpty()) all else all.map { if (it.flashing && it.mac in acknowledged) it.copy(flashing = false, settled = true) else it }
         val rv = binding.recyclerView
         val atTop = !rv.canScrollVertically(-1)
@@ -1036,6 +1047,7 @@ class MainActivity : AppCompatActivity() {
             com.google.android.material.snackbar.Snackbar.make(binding.root,
                 "Tap a device for details. Long-press it for watchlist, whitelist and favorite.", 8000)
                 .setAction("OK") {}.show()
+            listTipAt = System.currentTimeMillis()
         }
         // A filter that hides everything heard: one tap back to the full list.
         binding.showAllButton.visibility =
@@ -1426,6 +1438,8 @@ class MainActivity : AppCompatActivity() {
         val mutes = com.rfsentinel.app.data.AlertMutes
         if (mutes.isMuted(this, row.mac) && !forever) mutes.unmute(this, row.mac)
         else mutes.mute(this, row.mac, if (forever) mutes.FOREVER else System.currentTimeMillis() + mutes.TAP_MS)
+        binding.recyclerView.performHapticFeedback(
+            if (forever) android.view.HapticFeedbackConstants.LONG_PRESS else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         render()
     }
 
@@ -1615,6 +1629,21 @@ class MainActivity : AppCompatActivity() {
 
     private var bannerAlerts = emptySet<String>()
 
+    /** The device the banner names: a tap opens it. Null for "All clear" and nearby cameras, aircraft or reports. */
+    private var bannerTarget: String? = null
+        set(value) {
+            if ((field == null) != (value == null)) {
+                binding.threatBanner.isClickable = value != null
+                binding.threatBanner.foreground = if (value == null) null else bannerRipple
+            }
+            field = value
+        }
+    private val bannerRipple by lazy {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        androidx.core.content.ContextCompat.getDrawable(this, tv.resourceId)
+    }
+
     private fun updateBanner(flagged: List<DeviceRegistry.Snapshot>, threshold: Int) {
         val banner = binding.threatBanner
         if (!ScanForegroundService.isRunning && flagged.isEmpty()) {
@@ -1639,6 +1668,7 @@ class MainActivity : AppCompatActivity() {
             showBannerClose(false)
             return
         }
+        bannerTarget = null
         if (ambient != null) {
             banner.text = "⚠ ${ambient.label}"
             banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, when {
@@ -1663,6 +1693,7 @@ class MainActivity : AppCompatActivity() {
             else -> WEAK_COLOR to "Weak match only (verify): ${top.best!!.label}"
         }
         banner.text = if (flagged.size > 1 && following == null) "$text  (+${flagged.size - 1} more)" else text
+        bannerTarget = (following ?: top)?.mac
         banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, color))
         slimBanner(top == null && following == null)
         showBannerClose(true)
