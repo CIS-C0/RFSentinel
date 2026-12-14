@@ -568,7 +568,7 @@ class MainActivity : AppCompatActivity() {
             val locationOff = running && !locationOn() && !demoMode
             val warning = when {
                 locationOff -> LOCATION_OFF
-                running && !bluetoothOn() && !demoMode -> "Scanning WiFi only. Turn on Bluetooth to add BLE"
+                running && !bluetoothOn() && !demoMode -> "Scanning WiFi only. Tap to turn on Bluetooth"
                 else -> listOfNotNull(
                     com.rfsentinel.app.service.CellMonitor.lastAnomaly?.takeIf { now - it.first < 15 * 60_000L }?.second?.title,
                     ScanForegroundService.lastWatchdogRestart?.takeIf { now - it.first < 10 * 60_000L }?.let {
@@ -599,7 +599,11 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
                 meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::pairMeshNode) }
             )
-            statusPanel.update(running, warning, hardware, if (locationOff) ::openLocationSettings else null,
+            statusPanel.update(running, warning, hardware, when {
+                    locationOff -> ::openLocationSettings
+                    running && !bluetoothOn() && !demoMode -> ::openBluetoothSettings
+                    else -> null
+                },
                 gpsInTitleBar(if (running && !locationOff) com.rfsentinel.app.ui.GpsDot.text(this, demoMode) else null))
             return
         }
@@ -612,6 +616,7 @@ class MainActivity : AppCompatActivity() {
         ).filter { it.isNotBlank() }
         when {
             locationOff -> binding.statusText.setOnClickListener { openLocationSettings() }
+            running && !bluetoothOn() && !demoMode -> binding.statusText.setOnClickListener { openBluetoothSettings() }
             // Two or more hardware lines fold into one: tap to see them all, tap again to fold.
             running && (bluetoothOn() || demoMode) && hardware.size > 1 -> binding.statusText.setOnClickListener { hardwareOpen = !hardwareOpen; updateStatus() }
             else -> { binding.statusText.setOnClickListener(null); binding.statusText.isClickable = false }
@@ -620,7 +625,7 @@ class MainActivity : AppCompatActivity() {
         val line: CharSequence = when {
             !running -> "Idle. Tap Start to listen for nearby devices"
             locationOff -> "⚠ $LOCATION_OFF"
-            !bluetoothOn() && !demoMode -> "Scanning WiFi only. Turn on Bluetooth to add BLE"
+            !bluetoothOn() && !demoMode -> "Scanning WiFi only. Tap to turn on Bluetooth"
             else -> "Scanning · $deviceCount ${plural(deviceCount, "device", "devices")} nearby" +
                 (if (flaggedCount > 0) " · $flaggedCount flagged" else "") +
                 (com.rfsentinel.app.service.CellMonitor.lastAnomaly
@@ -859,6 +864,13 @@ class MainActivity : AppCompatActivity() {
     private fun locationOn(): Boolean =
         (getSystemService(LOCATION_SERVICE) as? android.location.LocationManager)
             ?.let { androidx.core.location.LocationManagerCompat.isLocationEnabled(it) } != false
+
+    private fun openBluetoothSettings() {
+        try { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(this, "Turn Bluetooth on in the phone's quick settings", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun openLocationSettings() {
         try { startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
@@ -1676,6 +1688,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         bannerTarget = null
+        // TalkBack reads a new device alert out; an ambient line's distance changes every update, so it stays quiet.
+        banner.accessibilityLiveRegion = if (ambient != null) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
         if (ambient != null) {
             banner.text = "⚠ ${ambient.label}"
             banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, when {

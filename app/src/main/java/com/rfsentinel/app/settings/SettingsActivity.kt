@@ -766,7 +766,7 @@ class SettingsActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("OUI-SPY engines")
             .setMultiChoiceItems(all.values.toTypedArray(), checked) { _, i, v -> checked[i] = v }
-            .setPositiveButton("OK") { _, _ ->
+            .setPositiveButton("Save") { _, _ ->
                 Prefs.setOuiSpyEngines(this, ids.filterIndexed { i, _ -> checked[i] })
                 if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
             }
@@ -2818,7 +2818,7 @@ class SettingsActivity : AppCompatActivity() {
                 picked = which
                 com.rfsentinel.app.util.AlertPlayer.previewEffect(this, which)
             }
-            .setPositiveButton("OK") { _, _ ->
+            .setPositiveButton("Save") { _, _ ->
                 Prefs.setDetectorEffect(this, picked)
                 updateDetectorEffectButton()
             }
