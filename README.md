@@ -1323,7 +1323,8 @@ SDRTrunk. P25 call transcripts in the GitHub version can use [whisper.cpp](https
 and *Watch this place* follows [AntiHunter](https://github.com/lukeswitz/AntiHunter)'s rules. The SDR's automatic frequency correction follows
 [SDRTrunk](https://github.com/DSheirer/sdrtrunk)'s auto-PPM (Dennis Sheirer, GPL-3.0), and its
 bias-tee switch [rtl-sdr-blog](https://github.com/rtlsdrblog/rtl-sdr-blog)'s librtlsdr (GPL-2.0-or-later).
-The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
+The Valentine One link reads Valentine Research's ESP packets as
+[KESPL](https://github.com/DeveloprOfThings/KESPL) lays them out (MIT). The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
 (Dennis Mantz, GPL-2.0-or-later). Two fake-cell
 checks follow [AIMSICD](https://github.com/CellularPrivacy/Android-IMSI-Catcher-Detector) and
 [SnoopSnitch](https://github.com/srlabs/snoopsnitch) (GPL-3.0; ideas only). European V2X (ITS-G5) frames are read the way
