@@ -195,6 +195,13 @@ class MainActivity : AppCompatActivity() {
                 if (!rv.canScrollVertically(-1)) showNewAlertPill(false)
             }
         })
+        // A touch on the list means you've looked: flashing alerts settle to a steady colour.
+        binding.recyclerView.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener() {
+            override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
+                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) acknowledgeAlerts()
+                return false
+            }
+        })
         binding.refreshSwipe.setColorSchemeColors(com.rfsentinel.app.ui.ChipStyle.accent(this).first)
         binding.refreshSwipe.setOnRefreshListener { refreshAll() }
         // Rows rebind every second (RSSI / "seen Xs ago"); the default change
@@ -757,6 +764,20 @@ class MainActivity : AppCompatActivity() {
         fill(binding.toolsButton, 1f, (8 * d).toInt())
     }
 
+    /**
+     * Flashing alerts you've already looked at (touched the list): a pulse gets attention once, then a steady
+     * colour keeps it without wearing the alert out (alarm fatigue).
+     */
+    private var acknowledged: Set<String> = emptySet()
+    private var flashingNow: Set<String> = emptySet()
+    private var lastRows: List<DeviceRow> = emptyList()
+
+    private fun acknowledgeAlerts() {
+        if (acknowledged.containsAll(flashingNow)) return
+        acknowledged = acknowledged + flashingNow
+        submitRows(lastRows)
+    }
+
     /** Alerts (flagged rows) already shown, so a new one above the screen can be pointed out. */
     private var seenAlerts: Set<String> = emptySet()
 
@@ -765,7 +786,13 @@ class MainActivity : AppCompatActivity() {
      * view instead of just off screen. Scrolled down, the rows you are reading stay put, and a
      * "New alert" pill shows instead; tap it (or scroll up) to see it.
      */
-    private fun submitRows(rows: List<DeviceRow>) {
+    private fun submitRows(all: List<DeviceRow>) {
+        lastRows = all
+        // Seen alerts stop pulsing; one that leaves range and comes back pulses again.
+        val urgent = all.filter { it.flashing }.mapTo(HashSet()) { it.mac }
+        acknowledged = acknowledged intersect urgent
+        flashingNow = urgent
+        val rows = if (acknowledged.isEmpty()) all else all.map { if (it.flashing && it.mac in acknowledged) it.copy(flashing = false, settled = true) else it }
         val rv = binding.recyclerView
         val atTop = !rv.canScrollVertically(-1)
         val alerts = rows.filter { it.highlight != null || it.flashing }.map { it.mac }.toSet()
@@ -1691,9 +1718,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopScanning() {
         Prefs.setStartedByCar(this, false) // a manual choice: leaving the car must not override it
+        val summary = scanSummary()
         ScanForegroundService.stop(this)
+        summary?.let { (text, flagged) ->
+            val bar = com.google.android.material.snackbar.Snackbar.make(binding.root, text, com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+            if (flagged) bar.setAction("History") { startActivity(Intent(this, com.rfsentinel.app.ui.HistoryActivity::class.java)) }
+            bar.show()
+        }
         unhideAll()
         binding.root.postDelayed({ updateStatus() }, 300)
+    }
+
+    /**
+     * What the scan that's stopping found, for a closing line: "Scan stopped after 42 min · 318 devices · nothing flagged".
+     * Null for a scan too short to sum up.
+     */
+    private fun scanSummary(): Pair<String, Boolean>? {
+        val start = DeviceRegistry.sessionStart
+        val now = System.currentTimeMillis()
+        if (start == 0L || now - start < 60_000) return null
+        val seen = DeviceRegistry.summaries(start)
+        val flagged = seen.count { s -> s.best?.let { it.confidence >= Prefs.alertThreshold(this, it.category) } == true }
+        val min = ((now - start) / 60_000).toInt()
+        val time = if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
+        return "Scan stopped after $time · ${seen.size} ${plural(seen.size, "device", "devices")} · " +
+            (if (flagged == 0) "nothing flagged" else "$flagged flagged") to (flagged > 0)
     }
 
     /** First launch: the setup wizard (theme, region, alerts, location, permissions). */

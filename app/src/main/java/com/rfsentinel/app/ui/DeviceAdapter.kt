@@ -45,7 +45,9 @@ data class DeviceRow(
     val canMute: Boolean = false,
     val muted: Boolean = false,
     /** More boxes after the heard-by ones, label and colour ("NEAR 38 dB" on a talkgroup row). */
-    val badges: List<Pair<String, Int>> = emptyList()
+    val badges: List<Pair<String, Int>> = emptyList(),
+    /** Would pulse, but you've seen it (touched the list): a steady tint, stronger than other flagged rows. */
+    val settled: Boolean = false
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -147,7 +149,7 @@ class DeviceAdapter(
         init {
             binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) {
-                    currentList.getOrNull(bindingAdapterPosition)?.let { setHighlight(it.highlight, it.flashing) }
+                    currentList.getOrNull(bindingAdapterPosition)?.let { setHighlight(it.highlight, it.flashing, it.settled) }
                 }
                 override fun onViewDetachedFromWindow(view: View) = stopFlash()
             })
@@ -158,7 +160,7 @@ class DeviceAdapter(
          * colour is left alone on rebind (rows rebind every second as RSSI and
          * age change) so it doesn't visibly restart.
          */
-        fun setHighlight(color: Int?, flashing: Boolean) {
+        fun setHighlight(color: Int?, flashing: Boolean, settled: Boolean = false) {
             if (color == null) {
                 stopFlash()
                 binding.root.setBackgroundColor(Color.TRANSPARENT)
@@ -166,7 +168,9 @@ class DeviceAdapter(
             }
             val low = (color and 0x00FFFFFF) or 0x26000000
             val high = (color and 0x00FFFFFF) or 0xE6000000.toInt()
-            if (flashing && binding.root.isAttachedToWindow) {
+            // Android's "Remove animations" setting: a steady tint instead of a pulse.
+            val steadyUrgent = settled || (flashing && !animationsOn())
+            if (flashing && !steadyUrgent && binding.root.isAttachedToWindow) {
                 if (animator?.isRunning == true && animColor == color) return
                 stopFlash()
                 animColor = color
@@ -180,7 +184,7 @@ class DeviceAdapter(
                 }
             } else {
                 stopFlash()
-                binding.root.setBackgroundColor(low)
+                binding.root.setBackgroundColor(if (steadyUrgent) (color and 0x00FFFFFF) or 0x4D000000 else low)
             }
         }
 
@@ -257,7 +261,7 @@ class DeviceAdapter(
             b.muteButton.setOnClickListener { mute(row, false) }
             b.muteButton.setOnLongClickListener { mute(row, true); true }
         }
-        holder.setHighlight(row.highlight, row.flashing)
+        holder.setHighlight(row.highlight, row.flashing, row.settled)
         holder.itemView.setOnClickListener { onClick(row) }
         holder.itemView.setOnLongClickListener { onLongPress(row); true }
     }
@@ -272,6 +276,8 @@ class DeviceAdapter(
         private const val HEADER = 1
         /** Half a flash: [low] to high, then back. */
         internal const val FLASH_MS = 450L
+
+        private fun animationsOn() = android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
         private val flashCurve = android.view.animation.AccelerateDecelerateInterpolator()
 
         /** A flashing row's shade at [timeMs]: the same for every row at the same moment. */

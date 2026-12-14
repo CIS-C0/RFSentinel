@@ -128,7 +128,9 @@ object DeviceActions {
         items += (if (favorite) "Remove from favorites" else "Add to favorites ★") to {
             activity.lifecycleScope.launch {
                 Favorites.set(activity, mac, !favorite, snap?.name, snap?.vendor, snap?.deviceType)
-                toast(activity, if (favorite) "Removed from favorites" else "Added to favorites")
+                com.rfsentinel.app.util.Undo.show(activity, if (favorite) "Removed from favorites" else "Added to favorites") {
+                    activity.lifecycleScope.launch { Favorites.set(activity, mac, favorite, snap?.name, snap?.vendor, snap?.deviceType) }
+                }
             }
         }
         if (com.rfsentinel.app.data.FalseAlerts.contains(activity, mac)) items += "Remove from false alerts" to { unmarkFalseAlert(activity, mac) }
@@ -288,7 +290,7 @@ object DeviceActions {
                     }
                 }
                 OuiWatchlist.addCustomEntry(activity, OuiEntry(key, label, "user-added from live list", "custom"))
-                toast(activity, "Added $key to the watchlist")
+                com.rfsentinel.app.util.Undo.show(activity, "Added $key to the watchlist") { OuiWatchlist.removeCustomEntry(activity, key) }
             }
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Custom rule...") { _, _ -> ComboRuleDialog.show(activity, facts(mac), name) }
@@ -464,15 +466,22 @@ object DeviceActions {
                 when (which) {
                     0 -> {
                         com.rfsentinel.app.data.TrackerMutes.mute(activity, mac, kind, snap.rssi, follow = true)
-                        toast(activity, "Ignored - RF Sentinel follows it when its address changes")
+                        com.rfsentinel.app.util.Undo.show(activity, "Ignored: RF Sentinel follows it when its address changes") {
+                            com.rfsentinel.app.data.TrackerMutes.unmute(activity, mac)
+                        }
                     }
                     1 -> {
                         com.rfsentinel.app.data.TrackerMutes.mute(activity, mac, kind, snap.rssi, follow = false)
-                        toast(activity, "Ignored until its address changes (at most 24 h)")
+                        com.rfsentinel.app.util.Undo.show(activity, "Ignored until its address changes (at most 24 h)") {
+                            com.rfsentinel.app.data.TrackerMutes.unmute(activity, mac)
+                        }
                     }
                     else -> {
+                        val was = com.rfsentinel.app.util.Prefs.trackerFollowPausedUntil(activity)
                         com.rfsentinel.app.util.Prefs.setTrackerFollowPausedUntil(activity, System.currentTimeMillis() + 24 * 3600_000L)
-                        toast(activity, "Tracker follow warnings paused for 24 hours")
+                        com.rfsentinel.app.util.Undo.show(activity, "Tracker follow warnings paused for 24 hours") {
+                            com.rfsentinel.app.util.Prefs.setTrackerFollowPausedUntil(activity, was)
+                        }
                     }
                 }
             }
