@@ -63,7 +63,7 @@ object UsbWifi {
     internal const val ACTION_PERMISSION = "com.rfsentinel.app.USB_WIFI_PERMISSION"
 
     /** Driver families. */
-    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271 }
+    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU }
 
     /** A supported adapter: the chip name shown to the user and the driver that runs it. */
     data class Chip(val name: String, val driver: Driver)
@@ -80,6 +80,7 @@ object UsbWifi {
     private val MT10 = Chip("MT7610U", Driver.MT7610U)
     private val ATH = Chip("AR9271", Driver.AR9271)
     private val MT21 = Chip("MT7921AU", Driver.MT7921U)
+    private val AX52 = Chip("RTL8832AU / 8852AU", Driver.RTL8852AU)
 
     /**
      * USB IDs with a working driver: vendor:product -> chip. 88x2bu and 8814au IDs from the
@@ -140,6 +141,11 @@ object UsbWifi {
         (0x07b8 to 0x7610) to MT10, (0x04bb to 0x0951) to MT10, (0x057c to 0x8502) to MT10, (0x293c to 0x5702) to MT10,
         (0x20f4 to 0x806b) to MT10, (0x7392 to 0xc711) to MT10, (0x0df6 to 0x0079) to MT10, (0x2357 to 0x0123) to MT10,
         (0x2357 to 0x010b) to MT10, (0x2357 to 0x0105) to MT10,
+        (0x0bda to 0x8832) to AX52, // EDUP EP-AX1696GS and other RTL8832AU dongles (IDs from the Linux rtw89 rtw8852au driver)
+        (0x0bda to 0x885a) to AX52, (0x0bda to 0x885c) to AX52, (0x0411 to 0x0312) to AX52, (0x056e to 0x4020) to AX52, // Buffalo, ELECOM
+        (0x0b05 to 0x1997) to AX52, (0x2001 to 0x3321) to AX52, (0x2001 to 0x3323) to AX52, (0x2001 to 0x332c) to AX52, // ASUS, D-Link
+        (0x2357 to 0x013f) to AX52, (0x2357 to 0x0140) to AX52, (0x2357 to 0x0141) to AX52, // TP-Link
+        (0x3625 to 0x010d) to AX52, (0x3625 to 0x010f) to AX52,
         (0x0bda to 0x8813) to AU14, // ALFA AWUS1900
         (0x056e to 0x400b) to AU14, (0x056e to 0x400d) to AU14, (0x0846 to 0x9054) to AU14, // ELECOM, Netgear A7000
         (0x0b05 to 0x1817) to AU14, (0x0b05 to 0x1852) to AU14, (0x0b05 to 0x1853) to AU14, // ASUS USB-AC68
@@ -521,6 +527,7 @@ object UsbWifi {
                     Driver.MT7610U -> Mt7612uMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames, x0 = true) } }
                     Driver.MT7921U -> Mt7921uMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.AR9271 -> Ar9271Monitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
+                    Driver.RTL8852AU -> Rtl8852auMonitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
                 }
             }.onFailure {
                 log("Driver stopped: ${describe(it)}"); last = "USB WiFi adapter error: ${it.message}"
