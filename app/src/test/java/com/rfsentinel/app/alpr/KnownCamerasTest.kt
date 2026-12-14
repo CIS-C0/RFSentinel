@@ -143,5 +143,58 @@ class KnownCamerasTest {
         // A camera's own tags mentioning a remark are not an error.
         assertFalse(AlprStore.isCutShort("""{"elements":[{"tags":{"note":"remark"}}]}"""))
     }
+
+    // Two average-speed sections one after the other (1 -> 2 -> 3), and the opposite carriageway's
+    // section (4 -> 5) whose start sits 20 m from section 1's end. Synthetic positions.
+    private val sections = """
+        {"elements":[
+          {"type":"relation","id":10,"center":{"lat":10.505,"lon":-20.5},
+           "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"100","operator":"Example Agency"},
+           "members":[{"type":"node","ref":1,"role":"from"},{"type":"node","ref":9,"role":"device"},
+                      {"type":"way","ref":77,"role":"section"},{"type":"node","ref":2,"role":"to"}]},
+          {"type":"relation","id":11,"center":{"lat":10.515,"lon":-20.5},
+           "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"80"},
+           "members":[{"type":"node","ref":2,"role":"from"},{"type":"node","ref":3,"role":"to"}]},
+          {"type":"relation","id":12,"center":{"lat":10.505,"lon":-20.4998},
+           "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"100"},
+           "members":[{"type":"node","ref":4,"role":"from"},{"type":"node","ref":5,"role":"to"}]},
+          {"type":"relation","id":13,"center":{"lat":12.0,"lon":-22.0},
+           "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"60"},
+           "members":[{"type":"node","ref":6,"role":"from"},{"type":"node","ref":7,"role":"to"}]},
+          {"type":"node","id":1,"lat":10.5,"lon":-20.5},
+          {"type":"node","id":9,"lat":10.5001,"lon":-20.5,"tags":{"highway":"speed_camera"}},
+          {"type":"node","id":2,"lat":10.51,"lon":-20.5,"tags":{"ref":"A1"}},
+          {"type":"node","id":3,"lat":10.52,"lon":-20.5},
+          {"type":"node","id":4,"lat":10.5102,"lon":-20.5},
+          {"type":"node","id":5,"lat":10.5,"lon":-20.4998}
+        ]}
+    """.trimIndent()
+
+    @Test
+    fun averageSpeedSectionsStartAndEndWhereTheyAreMapped() {
+        val cams = KnownCameras.parse(sections).associateBy { it.osmId }
+        val start = cams.getValue("node/1")
+        assertEquals(KnownCamera.Section.START, start.section)
+        assertEquals(100, start.maxspeed)
+        assertEquals("Example Agency", start.operator)
+        assertEquals("Average speed section (100 km/h)", start.label)
+        assertEquals("Average speed section ahead, 100", start.spoken)
+        // Node 2 ends section 10 and starts section 11.
+        assertEquals(KnownCamera.Section.MIDDLE, cams.getValue("node/2").section)
+        assertEquals(KnownCamera.Section.END, cams.getValue("node/3").section)
+        assertEquals("Average speed section ends, 80", cams.getValue("node/3").spoken)
+        // The other carriageway's start, 20 m from node 2, stays.
+        assertEquals(KnownCamera.Section.START, cams.getValue("node/4").section)
+        assertEquals(KnownCamera.Section.END, cams.getValue("node/5").section)
+        // The spot camera 11 m from the start merges into it; resolved relations leave no camera mid-road.
+        assertNull(cams["node/9"])
+        assertNull(cams["relation/10"])
+        assertNull(cams["relation/11"])
+        // A section whose ends didn't come back still warns at its centre, as before.
+        assertEquals(null, cams.getValue("relation/13").section)
+        assertEquals(60, cams.getValue("relation/13").maxspeed)
+        val q = KnownCameras.query(1.0, 2.0, 3.0, 4.0)
+        assertTrue(q.contains("node(r.e:\"from\");node(r.e:\"to\");") && q.endsWith("out center body;"))
+    }
 }
 

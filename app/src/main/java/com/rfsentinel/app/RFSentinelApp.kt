@@ -136,6 +136,7 @@ class RFSentinelApp : Application() {
         appScope.launch(Dispatchers.IO) {
             runCatching { com.rfsentinel.app.alpr.AlprStore.load(this@RFSentinelApp) }
             runCatching { com.rfsentinel.app.alpr.DeflockBulk.refreshIfDue(this@RFSentinelApp) }
+            runCatching { com.rfsentinel.app.alpr.ExcamImport.refreshIfDue(this@RFSentinelApp) }
             // A scanner started before the cache loaded (e.g. at boot) must now watch for cameras.
             if (com.rfsentinel.app.service.ScanForegroundService.isRunning && com.rfsentinel.app.alpr.AlprStore.cameras.isNotEmpty()) {
                 runCatching {

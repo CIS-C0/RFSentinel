@@ -407,6 +407,7 @@ class ScanForegroundService : Service() {
     /** Known plate cameras: distance at the previous fix, and when each last alerted. */
     private val alprLastDistance = HashMap<String, Double>()
     private val alprLastAlert = HashMap<String, Long>()
+    private val averageSpeed = com.rfsentinel.app.alpr.AverageSpeed()
 
     /** When Bluetooth went off during an extended scan; 0 when it didn't. */
     private var btDroppedAt = 0L
@@ -1581,6 +1582,7 @@ class ScanForegroundService : Service() {
         val radius = KnownCameras.warnRadius(speed, com.rfsentinel.app.alpr.KnownCamera.Kind.SPEED)
         // Moving (~7 km/h or more): a camera facing across your way watches a cross street, not you.
         val heading = if (loc.hasBearing() && (speed ?: 0f) >= 2f) loc.bearing.toDouble() else null
+        if (Prefs.speedCameraAlerts(this)) checkAverageSpeed(loc, heading, now)
         val near = KnownCameras.near(AlprStore.cameras, loc.latitude, loc.longitude, radius)
             .filter { (cam, d) ->
                 wantsAlert(cam.type) && d <= KnownCameras.warnRadius(speed, cam.type) && KnownCameras.watchesYourWay(cam, heading, com.rfsentinel.app.alpr.CameraDirections.of(this, cam)) &&
@@ -1606,7 +1608,44 @@ class ScanForegroundService : Service() {
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, "alpr:" + cam.osmId, hit, lat = cam.lat, lon = cam.lon, banner = AlertKind.BANNER !in off)
             AlertPlayer.play(this, hit.tier, com.rfsentinel.app.util.Spoken.camera(this, cam), off = off)
+            // The same camera from another source (OpenStreetMap and an ExCam file) mustn't warn again.
+            for ((other, _) in near) if (other.type == cam.type &&
+                DeviceRegistry.metersBetween(cam.lat, cam.lon, other.lat, other.lon) < 100) alprLastAlert[other.osmId] = now
             break // one warning per fix is enough
+        }
+    }
+
+    /**
+     * Average-speed sections: measures your average from the start camera and warns (once a minute)
+     * while it's over the limit; at the end, says the average.
+     */
+    private fun checkAverageSpeed(loc: Location, heading: Double?, now: Long) {
+        if (loc.hasAccuracy() && loc.accuracy > 30f) return // a poor fix would add distance you didn't drive
+        val near = KnownCameras.near(AlprStore.cameras, loc.latitude, loc.longitude, com.rfsentinel.app.alpr.AverageSpeed.PASS_M)
+            .filter { (c, _) ->
+                c.section != null && KnownCameras.watchesYourWay(c, heading, com.rfsentinel.app.alpr.CameraDirections.of(this, c)) &&
+                    !com.rfsentinel.app.alpr.IgnoredCameras.contains(this, c.osmId)
+            }
+        fun v(kmh: Int) = if (com.rfsentinel.app.util.Units.imperial) Math.round(kmh / 1.609344).toInt() else kmh
+        val unit = if (com.rfsentinel.app.util.Units.imperial) "mph" else "km/h"
+        for (e in averageSpeed.update(loc.latitude, loc.longitude, now, near)) when (e) {
+            is com.rfsentinel.app.alpr.AverageSpeed.Event.Over -> {
+                val hit = Hit(Category.ALPR, "Average speed over the limit", 80,
+                    "Your average since the section started is ${v(e.averageKmh)} $unit; the limit is ${v(e.limit)} $unit. " +
+                        "Average-speed cameras check the time between the start and the end of the section.",
+                    "Average-speed section (OpenStreetMap enforcement=average_speed / ExCam)")
+                val off = alertsOff(hit.category)
+                NotificationHelper.sendMapAlert(this, "avgspeed", hit, lat = loc.latitude, lon = loc.longitude, banner = AlertKind.BANNER !in off)
+                AlertPlayer.play(this, hit.tier, "Average speed ${v(e.averageKmh)}, limit ${v(e.limit)}", off = off)
+            }
+            is com.rfsentinel.app.alpr.AverageSpeed.Event.Ended -> {
+                Log.i(TAG, "Average-speed section ended")
+                val within = e.limit == null || e.averageKmh <= e.limit
+                AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.of(if (within) 50 else 80),
+                    "Section ended, average ${v(e.averageKmh)}", off = alertsOff(Category.ALPR))
+            }
+            is com.rfsentinel.app.alpr.AverageSpeed.Event.Started -> Log.i(TAG, "Average-speed section started")
+            com.rfsentinel.app.alpr.AverageSpeed.Event.Lost -> Log.i(TAG, "Average-speed section dropped: no end camera")
         }
     }
 

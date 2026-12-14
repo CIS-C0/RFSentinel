@@ -612,6 +612,12 @@ object Prefs {
     /** When the US & Canada plate readers were last downloaded from DeFlock (0 = never). */
     fun deflockUpdated(context: Context): Long = sp(context).getLong("deflock_updated", 0L)
     fun setDeflockUpdated(context: Context, time: Long) = sp(context).edit { putLong("deflock_updated", time) }
+    /** The ExCam link page imported (its newest database is fetched weekly on Wi-Fi); "" for a plain file. */
+    fun excamLink(context: Context): String = sp(context).getString("excam_link", "") ?: ""
+    fun setExcamLink(context: Context, url: String) = sp(context).edit { putString("excam_link", url) }
+    /** "name|date|revision|count|time" of the imported ExCam database; "" when none. */
+    fun excamInfo(context: Context): String = sp(context).getString("excam_info", "") ?: ""
+    fun setExcamInfo(context: Context, info: String) = sp(context).edit { putString("excam_info", info) }
     /** Have the OUI-SPY board relay every network and Bluetooth device it hears (its Wardrive engine). */
     fun ouiSpyRelayAll(context: Context): Boolean = bool(context, "ouispy_relay_all", true)
     fun setOuiSpyRelayAll(context: Context, value: Boolean) = setBool(context, "ouispy_relay_all", value)

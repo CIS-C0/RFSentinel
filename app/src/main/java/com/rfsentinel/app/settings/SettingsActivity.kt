@@ -192,6 +192,28 @@ class SettingsActivity : AppCompatActivity() {
         updateBannerButtons()
     }
 
+    private val excamPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        excamButton.isEnabled = false
+        excamText.text = "Reading the file..."
+        lifecycleScope.launch {
+            val result = runCatching { com.rfsentinel.app.alpr.ExcamImport.fromUri(this@SettingsActivity, uri) }
+            excamButton.isEnabled = true
+            result.onSuccess { refreshCameraWarnings() }
+            excamText.text = result.fold({ it }, { "Not imported: " + (it.message ?: it.javaClass.simpleName) })
+        }
+    }
+
+    /** A running scan picks up a changed camera set. */
+    private fun refreshCameraWarnings() {
+        if (com.rfsentinel.app.service.ScanForegroundService.isRunning) runCatching {
+            startService(Intent(this, com.rfsentinel.app.service.ScanForegroundService::class.java)
+                .setAction(com.rfsentinel.app.service.ScanForegroundService.ACTION_REFRESH_LOCATION))
+        }
+    }
+
     /** Transcribe saved voice: Android's speech recognizer needs the microphone permission, though the mic is never opened. */
     private val speechPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -912,6 +934,9 @@ class SettingsActivity : AppCompatActivity() {
                 "Download around me: saves the cameras within the radius for offline use. Larger areas take longer and use more data.\n\n" +
                 "US & Canada: every plate reader in DeFlock's hourly OpenStreetMap snapshot " +
                 "(cdn.deflock.me sees only the download, not your position); refreshes weekly on Wi-Fi.\n\n" +
+                "Average-speed sections: from the camera where one starts, RF Sentinel measures your average and warns while it's " +
+                "over the limit; at the end it says the average.\n\n" +
+                "ExCam file: import a camera database from another app or source.\n\n" +
                 "To silence one camera: tap it on the map > Ignore alerts.\n\n" +
                 "CCTV cameras: ordinary surveillance cameras volunteers mapped in OpenStreetMap (street, shop, building cameras). " +
                 "Everything within the download radius around you is fetched in the background; they show from city zoom, with a " +
@@ -3662,6 +3687,43 @@ class SettingsActivity : AppCompatActivity() {
             binding.prefetchCamerasText.text = com.rfsentinel.app.ui.cameraPrefetchText(s, located)
         }
         binding.deflockButton.setOnClickListener { com.rfsentinel.app.alpr.DeflockBulk.start(this) }
+        setupExcam()
+    }
+
+    private lateinit var excamButton: android.widget.Button
+    private lateinit var excamText: TextView
+
+    /** Known cameras › Import an ExCam camera file. Built here, not in the XML: the Settings binding is at Java's parameter limit. */
+    private fun setupExcam() {
+        val box = binding.deflockText.parent as android.view.ViewGroup
+        excamButton = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Import an ExCam camera file"
+        }
+        excamText = TextView(this, null, 0, R.style.SettingsLabel).apply {
+            setPadding(paddingLeft, 0, paddingRight, paddingBottom)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_caption))
+            text = com.rfsentinel.app.alpr.ExcamImport.describe(this@SettingsActivity) ?: ""
+        }
+        box.addView(excamButton, box.indexOfChild(binding.deflockText) + 1)
+        box.addView(excamText, box.indexOfChild(excamButton) + 1)
+        info(excamButton, "ExCam is an open camera-database format (.xz or plain JSON lines). Its speed, red-light, " +
+            "average-speed and plate cameras warn like the OpenStreetMap ones, also offline. A link file is followed: its newest " +
+            "database is fetched now and weekly on Wi-Fi. Delete downloaded cameras leaves imported ones; tap this again to remove them.")
+        excamButton.setOnClickListener {
+            val pick = { excamPicker.launch(arrayOf("*/*")) }
+            if (com.rfsentinel.app.alpr.ExcamImport.describe(this) == null) pick()
+            else MaterialAlertDialogBuilder(this)
+                .setTitle("ExCam cameras")
+                .setMessage(com.rfsentinel.app.alpr.ExcamImport.describe(this))
+                .setPositiveButton("Replace") { _, _ -> pick() }
+                .setNeutralButton("Remove") { _, _ ->
+                    com.rfsentinel.app.alpr.ExcamImport.remove(this)
+                    excamText.text = ""
+                    refreshCameraWarnings()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
         stopObservingDeflock = com.rfsentinel.app.alpr.DeflockBulk.observe { s ->
             binding.deflockButton.isEnabled = !com.rfsentinel.app.alpr.DeflockBulk.isRunning
             val last = Prefs.deflockUpdated(this)

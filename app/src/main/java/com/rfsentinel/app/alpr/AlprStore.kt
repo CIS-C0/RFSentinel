@@ -36,6 +36,7 @@ object AlprStore {
     const val MAX_SPAN_DEG = 2.0
 
     private const val AREAS_FILE = "known_alpr_areas.json"
+    private const val EXCAM_FILE = "excam_cameras.json"
     /** Downloaded areas are fetched again after this long. */
     const val REFRESH_MS = 7 * 24 * 3600_000L
     /** After a failed automatic download, wait this long before trying again. */
@@ -45,8 +46,16 @@ object AlprStore {
     private val listType = object : TypeToken<List<KnownCamera>>() {}.type
     private val areaListType = object : TypeToken<List<CameraArea>>() {}.type
 
+    /** Everything the warnings and the map use: [mapped] plus [imported]. */
     @Volatile var cameras: List<KnownCamera> = emptyList()
         private set
+    /** Cameras downloaded from OpenStreetMap / DeFlock. */
+    @Volatile private var mapped: List<KnownCamera> = emptyList()
+    /** Cameras from an imported ExCam file: kept apart, so map downloads never drop them. */
+    @Volatile var imported: List<KnownCamera> = emptyList()
+        private set
+
+    private fun publish() { cameras = if (imported.isEmpty()) mapped else mapped + imported }
     /** Areas already downloaded, so the map doesn't fetch them again. */
     @Volatile var areas: List<CameraArea> = emptyList()
         private set
@@ -60,6 +69,7 @@ object AlprStore {
 
     private fun file(context: Context) = File(context.filesDir, FILE)
     private fun areasFile(context: Context) = File(context.filesDir, AREAS_FILE)
+    private fun excamFile(context: Context) = File(context.filesDir, EXCAM_FILE)
 
     /** The saved cache has been read (or replaced): until then [cameras] and [areas] are not the real ones. */
     @Volatile var loaded = false
@@ -75,7 +85,9 @@ object AlprStore {
             if (loaded) return
             val start = android.os.SystemClock.elapsedRealtime()
             // Streamed from the file: the US + Canada plate readers are megabytes, too big to read into one string first.
-            cameras = runCatching { readJson<List<KnownCamera>>(file(context), listType) }.getOrNull().orEmpty()
+            mapped = runCatching { readJson<List<KnownCamera>>(file(context), listType) }.getOrNull().orEmpty()
+            imported = runCatching { readJson<List<KnownCamera>>(excamFile(context), listType) }.getOrNull().orEmpty()
+            publish()
             areas = runCatching { readJson<List<CameraArea>>(areasFile(context), areaListType) }.getOrNull().orEmpty()
             loaded = true
             android.util.Log.i("AlprStore", "Loaded ${cameras.size} cameras in ${android.os.SystemClock.elapsedRealtime() - start} ms")
@@ -204,9 +216,10 @@ object AlprStore {
             val found = KnownCameras.parse(json)
             synchronized(this@AlprStore) {
                 val inBox = { c: KnownCamera -> c.lat in south..north && c.lon in west..east }
-                val merged = cameras.filterNot(inBox) + found
+                val merged = mapped.filterNot(inBox) + found
                 CctvStore.withTmp(file(context)) { it.writeText(gson.toJson(merged)) }
-                cameras = merged
+                mapped = merged
+                publish()
                 val now = System.currentTimeMillis()
                 val area = CameraArea(south, west, north, east, now)
                 // Long-stale areas only cost space (their cameras stay cached for offline warnings).
@@ -318,9 +331,10 @@ object AlprStore {
     fun mergePlateReaders(context: Context, boxes: List<DoubleArray>, found: List<KnownCamera>) {
         synchronized(this) {
             load(context)
-            val merged = mergeCameras(cameras, boxes, found)
+            val merged = mergeCameras(mapped, boxes, found)
             CctvStore.withTmp(file(context)) { it.writeText(gson.toJson(merged)) }
-            cameras = merged
+            mapped = merged
+            publish()
         }
     }
 
@@ -351,7 +365,21 @@ object AlprStore {
 
     /** Tests only: set the cache without files or network. */
     @androidx.annotation.VisibleForTesting
-    fun setForTest(list: List<KnownCamera>) { cameras = list; loaded = true }
+    fun setForTest(list: List<KnownCamera>) { mapped = list; imported = emptyList(); publish(); loaded = true }
+
+    /**
+     * Replaces the imported ExCam cameras with [db]'s (an empty list removes them). They warn like the
+     * OpenStreetMap ones, and "Delete downloaded cameras" leaves them.
+     */
+    fun setImported(context: Context, list: List<KnownCamera>) {
+        synchronized(this) {
+            load(context)
+            if (list.isEmpty()) excamFile(context).delete()
+            else CctvStore.withTmp(excamFile(context)) { f -> f.bufferedWriter().use { gson.toJson(list, listType, it) } }
+            imported = list
+            publish()
+        }
+    }
 
     // Synchronized with the merges, so a save that was mid-write can't bring cameras back.
     @Synchronized
@@ -359,7 +387,8 @@ object AlprStore {
         file(context).delete()
         areasFile(context).delete()
         com.rfsentinel.app.util.Prefs.setDeflockUpdated(context, 0L)
-        cameras = emptyList()
+        mapped = emptyList()
+        publish() // imported ExCam cameras stay: they weren't downloaded
         areas = emptyList()
         loaded = true
     }

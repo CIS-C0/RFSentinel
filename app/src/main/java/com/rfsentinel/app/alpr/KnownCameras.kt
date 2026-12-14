@@ -29,23 +29,36 @@ data class KnownCamera(
     /** Enforced speed limit (km/h) for speed cameras, when mapped. */
     val maxspeed: Int? = null,
     /** A Flock camera mapped as an ordinary camera: most are plate readers, some only record video. */
-    val probable: Boolean? = null
+    val probable: Boolean? = null,
+    /** Where an average-speed section starts or ends (speed cameras only); null for a spot camera. */
+    val section: Section? = null
 ) {
     enum class Kind { ALPR, SPEED, RED_LIGHT }
+
+    /** MIDDLE: one section ends and the next starts here. */
+    enum class Section { START, MIDDLE, END }
 
     val type: Kind get() = kind ?: Kind.ALPR
 
     val label: String get() = when (type) {
         Kind.ALPR -> if (probable == true) "${brand ?: "Flock"} camera (probably a plate reader)"
             else (brand ?: "Plate reader") + " (ALPR)"
-        Kind.SPEED -> "Speed camera" + (maxspeed?.let { " ($it km/h)" } ?: "")
+        Kind.SPEED -> when (section) {
+            null -> "Speed camera"
+            Section.END -> "Average speed section end"
+            else -> "Average speed section"
+        } + (maxspeed?.let { " ($it km/h)" } ?: "")
         Kind.RED_LIGHT -> "Red-light camera"
     }
 
     /** Short phrase for spoken alerts. */
     val spoken: String get() = when (type) {
         Kind.ALPR -> "Plate camera ahead"
-        Kind.SPEED -> "Speed camera ahead" + (maxspeed?.let { ", $it" } ?: "")
+        Kind.SPEED -> when (section) {
+            null -> "Speed camera ahead"
+            Section.END -> "Average speed section ends"
+            else -> "Average speed section ahead"
+        } + (maxspeed?.let { ", $it" } ?: "")
         Kind.RED_LIGHT -> "Red-light camera ahead"
     }
 }
@@ -65,9 +78,11 @@ object KnownCameras {
             "way[\"surveillance:type\"=\"ALPR\"]$b;" +
             "node[\"highway\"=\"speed_camera\"]$b;" +
             "node[\"enforcement\"]$b;" +
-            "relation[\"type\"=\"enforcement\"]$b;" +
+            "relation[\"type\"=\"enforcement\"]$b->.e;.e;" +
+            // Where average-speed sections start and end: often plain road nodes, not cameras.
+            "node(r.e:\"from\");node(r.e:\"to\");" +
             BRAND_KEYS.joinToString("") { k -> "nwr[\"surveillance:type\"=\"camera\"][\"$k\"~\"^Flock\",i]$b;" } +
-            ");out center tags;"
+            ");out center body;"
     }
 
     private val BRAND_KEYS = listOf("brand", "manufacturer", "surveillance:brand", "surveillance:manufacturer", "operator")
@@ -113,7 +128,8 @@ object KnownCameras {
      * A speed camera is often mapped twice: the camera node and an enforcement
      * relation whose centre sits somewhere along the enforced stretch. Keep one
      * per kind - within 40 m for two nodes, 150 m when one is a relation - and
-     * prefer the copy that has the speed limit, then the node (exact position).
+     * prefer an average-speed section end, then the copy that has the speed limit,
+     * then the node (exact position).
      */
     fun dedupe(cameras: List<KnownCamera>): List<KnownCamera> {
         fun isNode(c: KnownCamera) = c.osmId.startsWith("node")
@@ -125,8 +141,10 @@ object KnownCameras {
         // and red-light cameras - a few per city - go through the pairwise check.
         val (plates, enforcement) = cameras.partition { it.type == KnownCamera.Kind.ALPR }
         val kept = ArrayList<KnownCamera>()
-        for (c in enforcement.sortedByDescending { (if (it.maxspeed != null) 2 else 0) + (if (isNode(it)) 1 else 0) }) {
-            if (kept.none { it.type == c.type && close(it, c, if (isNode(it) && isNode(c)) 40.0 else 150.0) }) kept += c
+        for (c in enforcement.sortedByDescending { (if (it.section != null) 4 else 0) + (if (it.maxspeed != null) 2 else 0) + (if (isNode(it)) 1 else 0) }) {
+            // Opposite carriageways: one section's start often sits next to the other's end, and both must stay.
+            if (kept.none { it.type == c.type && (c.section == null || it.section == c.section) &&
+                    close(it, c, if (isNode(it) && isNode(c)) 40.0 else 150.0) }) kept += c
         }
         // Keep the exact node position when a relation won only because it had the limit.
         val merged = kept.map { k ->
@@ -141,26 +159,74 @@ object KnownCameras {
     fun parse(json: String): List<KnownCamera> {
         val root = JsonParser.parseString(json).asJsonObject
         val elements = root.getAsJsonArray("elements") ?: return emptyList()
-        return elements.mapNotNull { el ->
-            val o = el.asJsonObject
+        val objects = elements.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+        val sections = sectionEnds(objects)
+        return objects.mapNotNull { o ->
             val type = o.get("type")?.asString ?: return@mapNotNull null
             val id = o.get("id")?.asLong ?: return@mapNotNull null
+            if (type == "relation" && id in sections.relations) return@mapNotNull null // its ends stand for it
             val pos = if (o.has("lat")) o else o.getAsJsonObject("center") ?: return@mapNotNull null
             val lat = pos.get("lat")?.asDouble ?: return@mapNotNull null
             val lon = pos.get("lon")?.asDouble ?: return@mapNotNull null
             val tags = o.getAsJsonObject("tags")
             fun tag(vararg keys: String) = keys.firstNotNullOfOrNull { k -> tags?.get(k)?.asString?.takeIf { it.isNotBlank() } }
-            val kind = kindOf { tag(it) } ?: return@mapNotNull null
+            val end = if (type == "node") sections.ends[id] else null
+            val kind = (if (end != null) KnownCamera.Kind.SPEED else kindOf { tag(it) }) ?: return@mapNotNull null
             KnownCamera(
                 osmId = "$type/$id", lat = lat, lon = lon,
                 brand = tag("manufacturer", "brand"),
-                operator = tag("operator"),
+                operator = tag("operator") ?: end?.operator,
                 direction = parseDirection(tag("camera:direction", "direction")),
                 kind = kind,
-                maxspeed = if (kind == KnownCamera.Kind.SPEED) parseMaxspeed(tag("maxspeed")) else null,
-                probable = if (!tag("surveillance:type").equals("ALPR", ignoreCase = true) && isFlockCamera { tag(it) }) true else null
+                maxspeed = if (kind == KnownCamera.Kind.SPEED) parseMaxspeed(tag("maxspeed")) ?: end?.maxspeed else null,
+                probable = if (!tag("surveillance:type").equals("ALPR", ignoreCase = true) && isFlockCamera { tag(it) }) true else null,
+                section = end?.section
             )
         }.let(::dedupe)
+    }
+
+    private class SectionEnd(val section: KnownCamera.Section, val maxspeed: Int?, val operator: String?)
+    private class Sections(val ends: Map<Long, SectionEnd>, val relations: Set<Long>)
+
+    /**
+     * The start (`from`) and end (`to`) nodes of `enforcement=average_speed` relations that came back with the
+     * answer. A node that ends one section and starts the next is MIDDLE. A relation whose ends were all found
+     * is left out: its centre is somewhere along the road, where there is no camera.
+     */
+    private fun sectionEnds(objects: List<com.google.gson.JsonObject>): Sections {
+        val nodes = objects.filter { it.get("type")?.asString == "node" }.mapNotNull { it.get("id")?.asLong }.toSet()
+        val roles = HashMap<Long, MutableSet<String>>()
+        val limits = HashMap<Long, Pair<Int?, String?>>()
+        val done = HashSet<Long>()
+        for (o in objects) {
+            if (o.get("type")?.asString != "relation") continue
+            val tags = o.getAsJsonObject("tags") ?: continue
+            if (tags.get("enforcement")?.asString != "average_speed") continue
+            val members = o.getAsJsonArray("members") ?: continue
+            val ends = members.mapNotNull { m ->
+                val mo = m.asJsonObject
+                val role = mo.get("role")?.asString
+                if (mo.get("type")?.asString == "node" && (role == "from" || role == "to")) mo.get("ref")?.asLong?.let { it to role } else null
+            }
+            if (ends.isEmpty() || ends.any { it.first !in nodes }) continue
+            o.get("id")?.asLong?.let { done += it }
+            val limit = parseMaxspeed(tags.get("maxspeed")?.asString)
+            val operator = tags.get("operator")?.asString?.takeIf { it.isNotBlank() }
+            for ((ref, role) in ends) {
+                roles.getOrPut(ref) { HashSet() } += role!!
+                val had = limits[ref]
+                limits[ref] = (had?.first ?: limit) to (had?.second ?: operator)
+            }
+        }
+        val ends = roles.mapValues { (ref, r) ->
+            val section = when {
+                "from" in r && "to" in r -> KnownCamera.Section.MIDDLE
+                "from" in r -> KnownCamera.Section.START
+                else -> KnownCamera.Section.END
+            }
+            SectionEnd(section, limits[ref]?.first, limits[ref]?.second)
+        }
+        return Sections(ends, done)
     }
 
     private val CARDINAL = mapOf(

@@ -163,6 +163,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.5")
 
     implementation("com.google.code.gson:gson:2.14.0")
+    // ExCam camera databases are XZ-packed (public domain, pure Java).
+    implementation("org.tukaani:xz:1.9")
     // QR code for Watchlist › Share by code (encode only, no camera).
     implementation("com.google.zxing:core:3.5.3")
     // Waze direct backend: lite protobuf runtime for the app protocol.
