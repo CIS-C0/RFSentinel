@@ -2092,6 +2092,8 @@ Plug an RTL-SDR or HackRF into the phone and RF Sentinel finds paging channels a
 
 - Alerts on the capcodes (RICs) and words you watch; the page's text stays out of the alert unless you turn that on.
 
+- Says what each page likely is, from its words and digits: test page, ambulance or fire and rescue call-out, hospital staff page, weather or public warning, dispatch message, radio 10-code, callback number (urgent when it ends in 911), clock sync, numeric code, tone alert or unreadable. Tap the page for why; it's a guess, not a certainty. Words are recognised in English, Dutch, German and French.
+
 - Drops the capcodes you ignore.
 
 - Named channels: switch between them in one tap on the messages screen, and import or export the list.
@@ -2505,7 +2507,7 @@ A phone alone has no receiver for the radio bands themselves (VHF, UHF, 700/800 
 Q: Is RF Sentinel a radar detector? Does it detect police radar guns?
 A:
 
-No. Police radar and lidar use X, K and Ka-band microwave or infrared laser, which a phone cannot receive. "Police radar" in RF Sentinel's list means the Bluetooth/WiFi signatures of radar makers' in-car units when they advertise. For fixed speed and red-light cameras, RF Sentinel uses the OpenStreetMap camera layer and warns about 30 seconds ahead.
+No. Police radar and lidar use X, K and Ka-band microwave or infrared laser, which a phone cannot receive. "Police radar" in RF Sentinel's list means the Bluetooth/WiFi signatures of radar makers' in-car units when they advertise. For fixed speed and red-light cameras, RF Sentinel uses the OpenStreetMap camera layer and warns about 30 seconds ahead. With a Valentine One radar detector (through its V1connection LE, or a V1 Gen2's own Bluetooth), RF Sentinel shows the detector's alerts (band, frequency, arrow) on its banner and car screens while scanning: Settings → External hardware → Pair Valentine One. It only reads; no detector setting is changed.
 
 Q: Can it detect e-ticket printers?
 A:
@@ -3780,7 +3782,7 @@ Yes. RF Sentinel and SØPHIA both only listen, so they don't interfere, though A
 # Speed Camera & Red-Light Camera Alerts for Android, Offline
 URL: https://cis-c0.github.io/RFSentinel/speed-camera-alerts.html
 
-Free speed camera, red-light camera and plate-reader alerts for Android, offline from OpenStreetMap and DeFlock: which way each camera faces, routes that avoid them, Android Auto.
+Free speed camera, red-light camera, average-speed and plate-reader alerts for Android, offline from OpenStreetMap, DeFlock and ExCam files: which way each camera faces, routes that avoid them, Android Auto.
 
 rf_sentinel / guides / speed-camera-alerts
 
@@ -3796,6 +3798,8 @@ RF Sentinel keeps a map of known speed, red-light and plate-reader cameras on th
 
 - Download cameras around me (Settings → Known cameras) fetches them within your radius (10-200 km, 100 by default); US & Canada plate cameras fetches every plate reader mapped in both countries (~18 MB, refreshed weekly on WiFi).
 
+- ExCam camera files (Settings → Known cameras → Import an ExCam camera file): an open camera-database format, as an .xz archive or plain JSON lines. Its speed, red-light, average-speed and plate cameras warn like the OpenStreetMap ones. A link file is followed: its newest database is fetched now and weekly on WiFi. The same camera from two sources warns once.
+
 - Everything is kept on the phone: the warnings work with no signal.
 
 ### How the warnings work
@@ -3803,6 +3807,8 @@ RF Sentinel keeps a map of known speed, red-light and plate-reader cameras on th
 - A speed or red-light camera warns about 30 seconds ahead at your speed, a plate reader about 20 seconds ahead.
 
 - Where the direction is mapped, a cone shows which way the camera faces, and a camera watching a cross street doesn't warn.
+
+- Average-speed sections (section control): from the camera where one starts, RF Sentinel measures your average speed over the distance driven, warns while it's over the limit ("Average speed 94, limit 90") and says the average when the section ends. Sections come from OpenStreetMap (enforcement=average_speed from / to) and ExCam start / end cameras.
 
 - Known cameras raise the threat headline as you get closer (strong within 50 m, fading out by 500 m).
 
@@ -3833,6 +3839,16 @@ Q: Does it detect mobile speed traps and police radar?
 A:
 
 Not by radio: RF Sentinel can't hear them, as police radar guns work on microwave bands a phone can't receive. Mobile traps reported by drivers can come in through the optional Waze reports, and police cars carrying Bluetooth and WiFi gear are picked up by the police detector.
+
+Q: Is there an Android app that warns about average speed cameras?
+A:
+
+Yes. RF Sentinel tracks average-speed sections (section control): from the start camera it measures your average over the distance driven, warns while it's above the limit and says the average at the end, offline. Sections come from OpenStreetMap and imported ExCam camera files.
+
+Q: Can I import an ExCam camera database on Android?
+A:
+
+Yes. In RF Sentinel, Settings → Known cameras → Import an ExCam camera file takes an .xz archive or plain JSON lines; a link file is followed and refreshed weekly on WiFi. Imported cameras warn like the OpenStreetMap ones, offline, and the same camera from both sources warns once.
 
 Q: Are speed camera alerts legal?
 A:

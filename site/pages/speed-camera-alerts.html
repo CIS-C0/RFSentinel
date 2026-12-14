@@ -1,4 +1,4 @@
-<!--META {"title": "Speed Camera & Red-Light Camera Alerts for Android, Offline", "description": "Free speed camera, red-light camera and plate-reader alerts for Android, offline from OpenStreetMap and DeFlock: which way each camera faces, routes that avoid them, Android Auto.", "nav": "guides", "crumb": "Speed camera alerts"} -->
+<!--META {"title": "Speed Camera & Red-Light Camera Alerts for Android, Offline", "description": "Free speed camera, red-light camera, average-speed and plate-reader alerts for Android, offline from OpenStreetMap, DeFlock and ExCam files: which way each camera faces, routes that avoid them, Android Auto.", "nav": "guides", "crumb": "Speed camera alerts"} -->
 <div class="page-head">
   <p class="crumbs"><a href="./">rf_sentinel</a> / guides / speed-camera-alerts</p>
   <h1>Speed camera &amp; red-light camera alerts</h1>
@@ -14,6 +14,7 @@
 <li><b>Speed and red-light cameras:</b> fixed cameras mapped in OpenStreetMap, with the speed limit when it's mapped.</li>
 <li><b>Plate readers (ALPR, Flock):</b> <a href="https://deflock.org" rel="noopener">DeFlock</a>'s hourly snapshot of OpenStreetMap, plus cameras it leaves out, straight from OpenStreetMap.</li>
 <li><b>Download cameras around me</b> (Settings → <i>Known cameras</i>) fetches them within your radius (10-200 km, 100 by default); <b>US &amp; Canada plate cameras</b> fetches every plate reader mapped in both countries (~18 MB, refreshed weekly on WiFi).</li>
+<li><b>ExCam camera files</b> (Settings → <i>Known cameras</i> → <b>Import an ExCam camera file</b>): an open camera-database format, as an <code>.xz</code> archive or plain JSON lines. Its speed, red-light, average-speed and plate cameras warn like the OpenStreetMap ones. A link file is followed: its newest database is fetched now and weekly on WiFi. The same camera from two sources warns once.</li>
 <li>Everything is kept on the phone: the warnings work with no signal.</li>
 </ul>
 
@@ -21,6 +22,7 @@
 <ul>
 <li>A speed or red-light camera warns about <b>30 seconds</b> ahead at your speed, a plate reader about 20 seconds ahead.</li>
 <li>Where the direction is mapped, a cone shows which way the camera faces, and a camera watching a cross street doesn't warn.</li>
+<li><b>Average-speed sections</b> (section control): from the camera where one starts, RF Sentinel measures your average speed over the distance driven, warns while it's over the limit ("Average speed 94, limit 90") and says the average when the section ends. Sections come from OpenStreetMap (<code>enforcement=average_speed</code> from / to) and ExCam start / end cameras.</li>
 <li>Known cameras raise the threat headline as you get closer (strong within 50 m, fading out by 500 m).</li>
 <li>Spoken alerts can be short: "Speed camera, 50". Alerts play through the car speakers in <a href="android-auto.html">Android Auto</a>, and over Waze or Google Maps through the floating bubble.</li>
 <li>Tap a camera → <b>Ignore alerts</b> to never hear about it again, or <b>Set direction</b> when its direction isn't mapped (kept on your phone only).</li>
@@ -43,6 +45,14 @@
 <details class="faq" id="q-speedcam-mobile">
 <summary>Does it detect mobile speed traps and police radar?</summary>
 <div><p>Not by radio: RF Sentinel can't hear them, as police radar guns work on microwave bands a phone can't receive. Mobile traps reported by drivers can come in through the optional <a href="waze-police-alerts.html">Waze reports</a>, and police cars carrying Bluetooth and WiFi gear are picked up by the <a href="police-detector.html">police detector</a>.</p></div>
+</details>
+<details class="faq" id="q-average-speed">
+<summary>Is there an Android app that warns about average speed cameras?</summary>
+<div><p>Yes. RF Sentinel tracks average-speed sections (section control): from the start camera it measures your average over the distance driven, warns while it's above the limit and says the average at the end, offline. Sections come from OpenStreetMap and imported ExCam camera files.</p></div>
+</details>
+<details class="faq" id="q-excam">
+<summary>Can I import an ExCam camera database on Android?</summary>
+<div><p>Yes. In RF Sentinel, Settings → Known cameras → Import an ExCam camera file takes an <code>.xz</code> archive or plain JSON lines; a link file is followed and refreshed weekly on WiFi. Imported cameras warn like the OpenStreetMap ones, offline, and the same camera from both sources warns once.</p></div>
 </details>
 <details class="faq" id="q-speedcam-legal">
 <summary>Are speed camera alerts legal?</summary>
