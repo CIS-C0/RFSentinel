@@ -358,7 +358,7 @@ class SetupActivity : AppCompatActivity() {
         }
         if (step == STEPS - 1 && startAfter && Permissions.missingRequired(this).isEmpty() && !ScanForegroundService.isRunning) {
             runCatching { ScanForegroundService.start(this) }
-                .onFailure { Toast.makeText(this, "Couldn't start scanning - tap Start on the main screen", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(this, "Couldn't start scanning: tap Start on the main screen", Toast.LENGTH_LONG).show() }
         }
         finish()
     }

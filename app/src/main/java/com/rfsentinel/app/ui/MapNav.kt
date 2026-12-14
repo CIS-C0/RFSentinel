@@ -271,7 +271,7 @@ internal class MapNav(
                     b.navStart.isEnabled = true
                     // Routes already shown stay startable (a change of options failed); else ask again.
                     b.navStart.text = if (routes.isNotEmpty()) "Start · " + NavFormat.duration(routes[selected].durationS) else "Directions"
-                    Toast.makeText(act, (e as? Valhalla.NoRouteException)?.message ?: "Couldn't plan the route - no connection?", Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, (e as? Valhalla.NoRouteException)?.message ?: "Couldn't plan the route: no connection?", Toast.LENGTH_LONG).show()
                 }
         }
     }
@@ -535,7 +535,7 @@ internal class MapNav(
         val on = !Prefs.navVoice(act)
         Prefs.setNavVoice(act, on)
         styleMute()
-        android.widget.Toast.makeText(act, if (on) "Spoken directions on" else "Directions muted - detection alerts still sound", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(act, if (on) "Spoken directions on" else "Directions muted: detection alerts still sound", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun styleMute() {

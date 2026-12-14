@@ -92,7 +92,7 @@ class DestinationScreen(carContext: CarContext, private val map: LiveMapScreen) 
             found.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 results = own
-                CarToast.makeText(carContext, "Search failed - no connection?", CarToast.LENGTH_LONG).show()
+                CarToast.makeText(carContext, "Search failed: no connection?", CarToast.LENGTH_LONG).show()
             }
             invalidate()
         }

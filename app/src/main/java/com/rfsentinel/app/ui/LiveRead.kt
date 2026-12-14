@@ -172,7 +172,7 @@ object LiveRead {
             // Keeps following it when it changes its address (a tag rotating its random address).
             val liveMac = DeviceRegistry.currentAddress(mac)
             if (liveMac != followed) {
-                if (followed != null) Toast.makeText(ctx, "It changed its address - still following it", Toast.LENGTH_SHORT).show()
+                if (followed != null) Toast.makeText(ctx, "It changed its address: still following it", Toast.LENGTH_SHORT).show()
                 followed = liveMac
             }
             // Out of range (gone from the list): Locate ends, as on the device screen.

@@ -259,16 +259,18 @@ class MainActivity : AppCompatActivity() {
         }
         binding.toolsButton.setOnClickListener { v ->
             androidx.appcompat.widget.PopupMenu(this, v).apply {
+                // In groups with a line between: the phone's own radios, WiFi, the RTL-SDR's screens, what was said.
                 menu.add(0, 1, 0, "Cell towers")
-                menu.add(0, 2, 1, "WiFi channels")
-                menu.add(0, 3, 2, "WiFi spectrum")
-                menu.add(0, 4, 3, "Satellites")
-                menu.add(0, 5, 4, "Antenna check")
-                menu.add(0, 6, 5, "Aircraft")
-                menu.add(0, 7, 6, "Radio waterfall")
-                menu.add(0, 8, 7, "P25 talkgroups")
-                menu.add(0, 9, 8, "Pager messages")
-                menu.add(0, 10, 9, "Voice history")
+                menu.add(0, 4, 1, "Satellites")
+                menu.add(1, 2, 2, "WiFi channels")
+                menu.add(1, 3, 3, "WiFi spectrum")
+                menu.add(1, 5, 4, "Antenna check")
+                menu.add(2, 6, 5, "Aircraft")
+                menu.add(2, 7, 6, "Radio waterfall")
+                menu.add(2, 8, 7, "P25 talkgroups")
+                menu.add(2, 9, 8, "Pager messages")
+                menu.add(3, 10, 9, "Voice history")
+                androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true)
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         7 -> startActivity(Intent(this@MainActivity, com.rfsentinel.app.ui.WaterfallActivity::class.java))

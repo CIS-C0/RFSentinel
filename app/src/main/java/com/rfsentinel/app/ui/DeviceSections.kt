@@ -119,9 +119,9 @@ object DeviceSections {
             } else {
                 FLAGGED to s.hits.flatMap { h ->
                     listOf(
-                        "● ${h.label}" to "${h.category.title} · ${h.tier.label} (${h.confidence}%)",
-                        "   Evidence" to h.evidence,
-                        "   Source" to h.source
+                        "● ${h.label}" to "${h.tier.label} match, ${h.confidence}% · ${h.category.title}",
+                        "   Why" to h.evidence,
+                        "   Based on" to h.source
                     )
                 }
             }
@@ -259,8 +259,8 @@ object DeviceSections {
         val dateFmt = dateFmt()
         return pastMatches.distinctBy { it.label }.take(pastHits.size).zip(pastHits).flatMap { (m, h) ->
             listOfNotNull(
-                "● ${h.label}" to "${h.category.title} · ${h.tier.label} (${h.confidence}%)",
-                h.evidence.takeIf { it.isNotBlank() }?.let { "   Evidence" to it },
+                "● ${h.label}" to "${h.tier.label} match, ${h.confidence}% · ${h.category.title}",
+                h.evidence.takeIf { it.isNotBlank() }?.let { "   Why" to it },
                 "   Last matched" to dateFmt.format(Date(m.timestamp))
             )
         }

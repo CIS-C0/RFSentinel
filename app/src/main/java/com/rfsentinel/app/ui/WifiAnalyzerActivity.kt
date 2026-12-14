@@ -109,7 +109,7 @@ class WifiAnalyzerActivity : AppCompatActivity() {
         @Suppress("DEPRECATION") // no replacement API
         val ok = runCatching { wifi.startScan() }.getOrDefault(false)
         if (!quiet && !ok) {
-            Toast.makeText(this, "Android limits WiFi scans to about 4 per 2 minutes - showing the latest results", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Android limits WiFi scans to about 4 per 2 minutes: showing the latest results", Toast.LENGTH_LONG).show()
         }
     }
 

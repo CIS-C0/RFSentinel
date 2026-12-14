@@ -146,7 +146,7 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
             // Android cuts Bluetooth scanning back while the phone screen is off: say so up front.
             toast(if (phoneScreenOn(carContext)) "Scanning started" else SCREEN_OFF_WARNING)
         } catch (e: Exception) {
-            toast("Couldn't start - open RF Sentinel on your phone")
+            toast("Couldn't start: open RF Sentinel on your phone")
         }
         invalidate()
     }

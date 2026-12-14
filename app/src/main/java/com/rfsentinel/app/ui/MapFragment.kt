@@ -485,8 +485,8 @@ class MapFragment : Fragment() {
                 when {
                     focusPlane != null -> rf?.showAircraft(focusPlane, myPosition())
                     focusWaze != null -> MapDialogs.showWaze(act, focusWaze)
-                    planeHex != null -> Toast.makeText(act, "No longer in range - this is where it was last seen", Toast.LENGTH_LONG).show()
-                    wazeId != null -> Toast.makeText(act, "This Waze report has expired - this is where it was", Toast.LENGTH_LONG).show()
+                    planeHex != null -> Toast.makeText(act, "No longer in range: this is where it was last seen", Toast.LENGTH_LONG).show()
+                    wazeId != null -> Toast.makeText(act, "This Waze report has expired: this is where it was", Toast.LENGTH_LONG).show()
                 }
             }
             return
@@ -977,7 +977,7 @@ class MapFragment : Fragment() {
             val on = !Prefs.mapImmersive(act)
             Prefs.setMapImmersive(act, on)
             applyImmersive()
-            if (on) Toast.makeText(act, "Bars hidden - swipe from the screen's edge for the system bars, tap again to bring the rest back", Toast.LENGTH_LONG).show()
+            if (on) Toast.makeText(act, "Bars hidden: swipe from the screen's edge for the system bars, tap again to bring the rest back", Toast.LENGTH_LONG).show()
         }
         applyImmersive()
     }
@@ -1529,7 +1529,7 @@ class MapFragment : Fragment() {
             }
             TripRecorder.start(act)
             refreshServiceLocation()
-            Toast.makeText(act, "Recording your trace - keeps going with the screen off", Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, "Recording your trace: keeps going with the screen off", Toast.LENGTH_SHORT).show()
             renderLive()
         }
     }

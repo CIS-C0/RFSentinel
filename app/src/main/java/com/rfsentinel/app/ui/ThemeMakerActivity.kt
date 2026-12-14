@@ -110,7 +110,7 @@ class ThemeMakerActivity : AppCompatActivity() {
             val saved = CustomThemes.get(this, t.id) ?: error("not saved")
             contentResolver.openOutputStream(uri, "wt")!!.use { it.write(CustomThemes.toShareJson(this, saved).toByteArray(Charsets.UTF_8)) }
         }.isSuccess
-        Toast.makeText(this, if (ok) "Theme file saved - share it, others can import it" else "Couldn't write the file", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, if (ok) "Theme file saved: share it, others can import it" else "Couldn't write the file", Toast.LENGTH_LONG).show()
     }
 
     private fun readLimited(s: InputStream, max: Int): ByteArray? {
@@ -490,7 +490,7 @@ class ThemeMakerActivity : AppCompatActivity() {
     /** Saves the theme (its picture and font files too); returns it, or null when it can't be saved. */
     private fun save(): CustomTheme? {
         if (isNew && CustomThemes.all(this).size >= CustomThemes.MAX_THEMES) {
-            Toast.makeText(this, "That's ${CustomThemes.MAX_THEMES} themes - delete one first", Toast.LENGTH_LONG).show(); return null
+            Toast.makeText(this, "That's ${CustomThemes.MAX_THEMES} themes: delete one first", Toast.LENGTH_LONG).show(); return null
         }
         val stored = CustomThemes.get(this, t.id)
         var out = t.copy(name = CustomThemes.uniqueName(this, t.name, t.id))

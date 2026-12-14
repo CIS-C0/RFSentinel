@@ -115,7 +115,7 @@ object ThemeImport {
                 val parts = boxes.filter { it.value.isChecked && it.value.isEnabled }.keys
                 val target = if (asOld.isChecked) mine.getOrNull(which.selectedItemPosition) else null
                 if (target == null && CustomThemes.all(activity).size >= CustomThemes.MAX_THEMES) {
-                    Toast.makeText(activity, "That's ${CustomThemes.MAX_THEMES} themes - delete one first", Toast.LENGTH_LONG).show(); return@setOnClickListener
+                    Toast.makeText(activity, "That's ${CustomThemes.MAX_THEMES} themes: delete one first", Toast.LENGTH_LONG).show(); return@setOnClickListener
                 }
                 val result = CustomThemes.import(activity, shared, target, parts, name.text.toString())
                 dialog.dismiss()

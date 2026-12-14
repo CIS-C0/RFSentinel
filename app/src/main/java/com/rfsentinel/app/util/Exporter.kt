@@ -226,11 +226,11 @@ object Exporter {
                     }
                 }
             } ?: run {
-                toast(activity, if (scope == Scope.SESSION) "No devices heard yet - start scanning first" else "No device history yet")
+                toast(activity, if (scope == Scope.SESSION) "No devices heard yet: start scanning first" else "No device history yet")
                 return@launchExport
             }
             if (mime == "nogps") {
-                toast(activity, "No GPS positions yet - turn on location while scanning (follower alerts or GPS tagging)")
+                toast(activity, "No GPS positions yet: turn on location while scanning (follower alerts or GPS tagging)")
                 return@launchExport
             }
             share(activity, "rf_sentinel_${name}_${stamp()}.$format", text, mime, "Export")

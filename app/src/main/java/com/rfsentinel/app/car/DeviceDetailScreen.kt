@@ -170,7 +170,7 @@ class DeviceDetailScreen(carContext: CarContext, private val mac: String) : Live
         lifecycleScope.launch {
             val dao = AppDatabase.getInstance(carContext).whitelistDao()
             if (whitelisted) dao.remove(WhitelistEntity(mac)) else dao.add(WhitelistEntity(mac, label))
-            toast(if (whitelisted) "Removed from whitelist" else "Whitelisted - won't alert again")
+            toast(if (whitelisted) "Removed from whitelist" else "Whitelisted: won't alert again")
             invalidate()
         }
     }

@@ -299,7 +299,7 @@ class SettingsActivity : AppCompatActivity() {
         val paired = runCatching { adapter?.bondedDevices?.toList() }.getOrNull().orEmpty()
             .sortedBy { runCatching { it.name }.getOrNull() ?: it.address }
         if (paired.isEmpty()) {
-            Toast.makeText(this, "No paired Bluetooth devices - pair your car first", Toast.LENGTH_LONG).show(); return
+            Toast.makeText(this, "No paired Bluetooth devices: pair your car first", Toast.LENGTH_LONG).show(); return
         }
         val chosen = Prefs.carDevices(this).toMutableSet()
         val labels = paired.map { d ->
@@ -481,7 +481,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.voicePickButton.setOnClickListener {
             val list = voice.voices
             if (list.isEmpty()) {
-                Toast.makeText(this, "The speech engine is still starting - try again in a moment", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "The speech engine is still starting: try again in a moment", Toast.LENGTH_SHORT).show()
                 voice.warmUp(this); return@setOnClickListener
             }
             val names = listOf("Automatic (best English voice)") + list.mapIndexed { i, v -> label(v, i) }
@@ -569,7 +569,7 @@ class SettingsActivity : AppCompatActivity() {
         dir.listFiles { f -> f.name.endsWith(".pcap") }?.forEach { it.delete() }
         val file = java.io.File(dir, "rfsentinel-${com.rfsentinel.app.util.Exporter.stamp()}.pcap")
         if (!rec.start(file)) { Toast.makeText(this, "Couldn't create the recording file", Toast.LENGTH_SHORT).show(); return }
-        Toast.makeText(this, "Recording - frames are saved as they're heard; it stops when scanning does", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Recording: frames are saved as they're heard; it stops when scanning does", Toast.LENGTH_LONG).show()
         updatePcap()
     }
 
@@ -806,7 +806,7 @@ class SettingsActivity : AppCompatActivity() {
             .setItems(labels.toTypedArray()) { _, i ->
                 if (i < boards.size) {
                     Prefs.setOuiSpyBoard(this, boards[i].mac)
-                    Toast.makeText(this, "Paired - RF Sentinel connects to it while scanning", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Paired: RF Sentinel connects to it while scanning", Toast.LENGTH_LONG).show()
                     ouiSpyChanged()
                 } else forgetOuiSpy()
             }
@@ -1823,7 +1823,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (on) chosen += found.sections[which] else chosen -= found.sections[which]
             }
             .setPositiveButton("Restore") { _, _ ->
-                if (chosen.isEmpty()) { Toast.makeText(this, "Nothing ticked - nothing restored", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                if (chosen.isEmpty()) { Toast.makeText(this, "Nothing ticked: nothing restored", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
                 when (val r = backup.restore(this, text, chosen)) {
                     is com.rfsentinel.app.util.SettingsBackup.Result.Refused -> MaterialAlertDialogBuilder(this)
                         .setTitle("Not restored").setMessage(r.why).setPositiveButton("OK", null).show()
@@ -1835,7 +1835,7 @@ class SettingsActivity : AppCompatActivity() {
                                 com.rfsentinel.app.data.AppDatabase.getInstance(this@SettingsActivity).whitelistDao().replaceAll(list)
                             }
                         }
-                        Toast.makeText(this@SettingsActivity, "Restored ${r.count} settings - restarting", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@SettingsActivity, "Restored ${r.count} settings: restarting", Toast.LENGTH_LONG).show()
                         // A fresh start picks everything up (themes, filters, services read their settings at start-up).
                         packageManager.getLaunchIntentForPackage(packageName)?.let {
                             startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))

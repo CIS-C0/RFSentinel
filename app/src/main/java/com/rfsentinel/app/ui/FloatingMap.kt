@@ -343,6 +343,6 @@ object FloatingMap {
     private fun turnOff(context: Context) {
         Prefs.setFloatingMap(context, false)
         removeNow(context)
-        Toast.makeText(context, "Floating map off - turn it back on in Settings", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Floating map off: turn it back on in Settings", Toast.LENGTH_SHORT).show()
     }
 }

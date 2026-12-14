@@ -178,7 +178,7 @@ object UpdateChecker {
             } else if (isNewer(latest.version, current)) {
                 MaterialAlertDialogBuilder(activity)
                     .setTitle("RF Sentinel ${latest.version} is available")
-                    .setMessage("You have $current. It downloads here and installs over this one - your history and settings are kept. " +
+                    .setMessage("You have $current. It downloads here and installs over this one: your history and settings are kept. " +
                         "Scanning stops while it installs.")
                     .setPositiveButton("Install now") { _, _ -> installNow(activity, latest) }
                     .setNeutralButton("What's new") { _, _ -> open(activity, latest.notesUrl) }
@@ -272,7 +272,7 @@ object UpdateChecker {
                         if (!left) return
                         activity.lifecycle.removeObserver(this)
                         if (UpdateInstaller.canInstall(activity)) installNow(activity, latest)
-                        else Toast.makeText(activity, "Not allowed - the update wasn't started", Toast.LENGTH_LONG).show()
+                        else Toast.makeText(activity, "Not allowed: the update wasn't started", Toast.LENGTH_LONG).show()
                     }
                 })
                 runCatching { activity.startActivity(UpdateInstaller.allowInstallsIntent(activity)) }
