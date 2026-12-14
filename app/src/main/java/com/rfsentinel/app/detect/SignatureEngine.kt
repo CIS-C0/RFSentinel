@@ -72,6 +72,9 @@ object SignatureEngine {
     private val MOTOROLA_UUIDS = setOf(0xFD8E, 0xFE04)
     private val RAVEN_SHORTS = mapOf(0x3100 to "GPS", 0x3101 to "GPS", 0x3102 to "GPS", 0x3200 to "power", 0x3300 to "network",
         0x3400 to "upload", 0x3500 to "error")
+    private val RAVEN_MAIN = setOf(0x3100, 0x3200, 0x3300, 0x3400, 0x3500)
+    /** Qualcomm QCA9377 factory-default addresses (unprogrammed board data) seen on Flock cameras (SquachWatch, eye-spy). */
+    private val FLOCK_QCA_DEFAULT_MACS = setOf("00:03:7F:50:00:01", "00:03:7F:4F:00:16")
     /** Flock's accessory GATT service, from a Flock camera's firmware (Flock-You issue #15, SquachWatch). */
     private val FLOCK_GATT = UUID.fromString("e8ccbb38-9532-46a8-9fe5-1814df172e6f")
     /** The same battery's second Flock service (the "safety" one), same source. */
@@ -372,9 +375,13 @@ object SignatureEngine {
                 "Flock accessory service UUID 20c944c1-... (from Flock camera firmware)", "Flock-You research; $SIGNALSWEEP")
         }
         RAVEN_SHORTS.keys.filter { it in shorts }.takeIf { it.isNotEmpty() }?.let { found ->
-            hits += Hit(Category.AUDIO_SENSOR, "Flock Raven audio / gunshot sensor", 80,
-                "Raven service UUIDs: " + found.joinToString { String.format("0x%04X (%s)", it, RAVEN_SHORTS[it]) },
-                "$ACAB (field capture)")
+            val list = found.joinToString { String.format("0x%04X (%s)", it, RAVEN_SHORTS[it]) }
+            // 0x3101 / 0x3102 alone are also on an NVIDIA Shield (SquachWatch issue #41): weak without a main Raven service.
+            hits += if (found.any { it in RAVEN_MAIN }) Hit(Category.AUDIO_SENSOR, "Flock Raven audio / gunshot sensor", 80,
+                "Raven service UUIDs: $list", "$ACAB (field capture)")
+            else Hit(Category.AUDIO_SENSOR, "Possible Flock Raven sensor", 35,
+                "Raven GPS service UUIDs only ($list); ordinary devices such as an NVIDIA Shield use them too - verify",
+                "$ACAB (field capture); SquachWatch")
         }
 
         // ---- Drones ---------------------------------------------------------
@@ -570,6 +577,15 @@ object SignatureEngine {
     private fun classifyWifi(a: Advert): List<Hit> {
         val hits = mutableListOf<Hit>()
         val ssid = a.name?.trim().orEmpty()
+        if (ssid.startsWith("Flock Camera", ignoreCase = true)) {
+            // Seen in 2026 on 2.4 GHz channel 1 and 5 GHz channels 149 / 157, from locally administered addresses (flock-you issue #43).
+            hits += Hit(Category.ALPR, "Flock Safety camera", 85,
+                "WiFi network \"$ssid\" (Flock Camera name, seen on Flock cameras in 2026)", "flock-you issue #43; SquachWatch")
+        } else if (a.mac.uppercase() in FLOCK_QCA_DEFAULT_MACS) {
+            hits += Hit(Category.ALPR, "Possible Flock camera (factory address)", 45,
+                "Qualcomm WiFi chip still on its factory-default address ${a.mac.uppercase()}, seen on Flock cameras; any unconfigured " +
+                    "device with that chip has it too - verify", "SquachWatch; eye-spy")
+        }
         if (ssid.startsWith("Flock-", ignoreCase = true)) {
             hits += Hit(Category.ALPR, "Flock Safety camera", 88,
                 "WiFi network \"$ssid\" (Flock- prefix: the vendor names its own AP)",

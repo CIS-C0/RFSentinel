@@ -41,10 +41,21 @@ class FlockNamesTest {
         assertEquals(80, SignatureEngine.classify(gatt).first { it.category == Category.ALPR }.confidence)
         val raven = Advert(mac = "AA:BB:CC:DD:EE:02", source = Advert.Source.BLE, rssi = -60, name = null,
             serviceUuids = listOf(Advert.uuid16(0x3101)), timestamp = 0L)
-        assertTrue(SignatureEngine.classify(raven).any { it.category == Category.AUDIO_SENSOR })
+        assertEquals(35, SignatureEngine.classify(raven).first { it.category == Category.AUDIO_SENSOR }.confidence)
+        val ravenMain = Advert(mac = "AA:BB:CC:DD:EE:03", source = Advert.Source.BLE, rssi = -60, name = null,
+            serviceUuids = listOf(Advert.uuid16(0x3101), Advert.uuid16(0x3300)), timestamp = 0L)
+        assertEquals(80, SignatureEngine.classify(ravenMain).first { it.category == Category.AUDIO_SENSOR }.confidence)
         val jenoptik = SignatureEngine.classify(ap("00:04:4C:11:22:33", "Office"))
         assertTrue(jenoptik.any { it.label == "Jenoptik traffic / plate-camera hardware" })
         assertEquals("Hikvision", SignatureEngine.cameraMaker("Hangzhou Hikvision Digital Technology Co.,Ltd."))
         assertEquals("Eufy (Anker)", SignatureEngine.cameraMaker("Fantasia Trading LLC"))
+    }
+
+    @Test
+    fun flockCameraNetworkAndQualcommFactoryAddress() {
+        assertEquals(85, SignatureEngine.classify(ap("8A:11:22:9F:A2:DE", "Flock Camera net.")).first { it.category == Category.ALPR }.confidence)
+        assertEquals(45, SignatureEngine.classify(ap("00:03:7f:50:00:01", "")).first { it.category == Category.ALPR }.confidence)
+        assertTrue(SignatureEngine.classify(ap("00:03:7F:50:00:02", "")).none { it.category == Category.ALPR })
+        assertTrue(SignatureEngine.classify(ap("8A:11:22:9F:A2:DE", "Flockhart Family WiFi")).none { it.category == Category.ALPR })
     }
 }

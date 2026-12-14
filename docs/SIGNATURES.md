@@ -44,6 +44,8 @@ Before shipping, the identifiers were checked against these registries:
 | Public safety | Push-to-talk button for phone radio apps: UUID `2320ae58-8394-4652-95f7-0a872ac0958f` (Coda / Blu-PTT), name `ASB` + 6 hex (AINA), or `PTT-Z` / `PTT-AZ` / `PTT-Z01` | 30 | Fieldwatch; ESChat buttons for police and EMS, also guards, schools and transport crews |
 | Public safety | WiFi address in Physio-Control's `40:BD:9E` or Stryker's `00:0D:D1` block | 45 | IEEE, after Wardrive Go's EMS list; LIFEPAK monitors send their data over WiFi from ambulances |
 | ALPR | WiFi SSID starting with `Flock-` | 88 | ACAB (ryanohoro, GainSec) |
+| ALPR | WiFi SSID starting with `Flock Camera` (2026; 2.4 GHz ch 1, 5 GHz ch 149 / 157) | 85 | flock-you issue #43, SquachWatch |
+| ALPR | Qualcomm QCA9377 factory-default address `00:03:7F:50:00:01` or `00:03:7F:4F:00:16` | 45 | SquachWatch, eye-spy |
 | ALPR | BLE name `FS Ext Battery` | 80 | ACAB |
 | ALPR | BLE name `Penguin-<digits>` or `FS-<hex>` | 70, or 80 with company ID `0x09C8` | ACAB |
 | ALPR | Company ID `0x09C8` with `TN` + digits (the battery's serial) in its data | 80 | SignalSweep / oui-spy notes |
@@ -52,7 +54,8 @@ Before shipping, the identifiers were checked against these registries:
 | ALPR | BLE name starting with `Flock` | 55 | ACAB (loose brand string) |
 | ALPR | Probe-request shape `42d75cd1` or `d0bbec4c` (FlipDeFlock candidates, USB WiFi adapter) | 35, or 50 on a Flock module block | FlipDeFlock (single report each) |
 | ALPR | Company ID `0x09C8` alone (XUNTONG, shared silicon) | 45 | SIG / ACAB |
-| Audio sensor | 128-bit service UUIDs with short IDs `0x3100` to `0x3500` (Flock Raven) | 80 | ACAB field capture |
+| Audio sensor | 128-bit service UUIDs with short IDs `0x3100`, `0x3200`, `0x3300`, `0x3400` or `0x3500` (Flock Raven) | 80 | ACAB field capture |
+| Audio sensor | Only the Raven GPS IDs `0x3101` / `0x3102` (also on an NVIDIA Shield) | 35 | ACAB, SquachWatch issue #41 |
 | Drone | Service data `0xFFFA` with ASTM F3411 app code `0x0D`; decoded | 95 | ASTM F3411 / opendroneid |
 | Drone | WiFi vendor IE with OUI `FA:0B:BC`, type `0x0D` | 95 | ASTM F3411 |
 | Drone | WiFi network starting with `ExpressLRS` (an FPV radio link's setup network; access points only) | 50 | Fieldwatch; ExpressLRS docs |
