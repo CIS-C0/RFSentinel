@@ -34,7 +34,14 @@ class PagerActivity : AppCompatActivity() {
     }
 
     private val adapter = DetectionRows({ rows }) { r ->
-        labelText.text = "Capcode ${r.page.capcode}  ·  ${r.page.protocol}"
+        val meaning = com.rfsentinel.app.sdr.PagerMeaning.of(r.page)
+        labelText.text = listOfNotNull("Capcode ${r.page.capcode}", r.page.protocol, meaning?.label).joinToString("  ·  ")
+        // Tap: why it was read that way.
+        root.setOnClickListener(meaning?.let { m -> View.OnClickListener {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(it.context).setTitle(m.label)
+                .setMessage(m.why + "\n\nA guess from the page's words, not a certainty.").setPositiveButton("OK", null).show()
+        } })
+        root.isClickable = meaning != null
         macText.text = r.page.text.ifEmpty { "Tone only: no message" }
         metaText.text = listOfNotNull(
             channels[r.hz] ?: String.format(Locale.US, "%.4f MHz", r.hz / 1e6),
