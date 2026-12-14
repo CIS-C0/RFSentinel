@@ -67,6 +67,7 @@ GUIDES = [
     ("sentinel-link-troubleshooting.html", "Sentinel Link troubleshooting"),
     ("sdr-guide.html", "RTL-SDR guide"),
     ("car-setup.html", "Car setup"),
+    ("wifi-monitor-mode-android.html", "WiFi monitor mode on Android"),
     ("tuning-guide.html", "Fewer false alerts"),
     ("alternatives.html", "Compared with other tools"),
     ("open-source-tools-android.html", "rtl_433, dump1090 & more on Android"),

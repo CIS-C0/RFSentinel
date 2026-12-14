@@ -1,0 +1,55 @@
+<!--META {"title": "WiFi Monitor Mode on Android Without Root (USB Adapter) | RF Sentinel", "description": "Use WiFi monitor mode on an Android phone with no root: RF Sentinel drives RTL8812AU, RTL8814AU, RTL8822BU, MT7612U, MT7921AU and other USB WiFi adapters over OTG for probe requests, client devices, hidden networks and .pcap capture.", "nav": "guides", "crumb": "WiFi monitor mode on Android"} -->
+<div class="page-head">
+  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / wifi-monitor-mode-android</p>
+  <h1>WiFi monitor mode on Android, no root</h1>
+  <p class="lead">A phone's own WiFi only shows access points, every 30 seconds at best. Plug a USB WiFi adapter into an Android phone and RF Sentinel drives it in monitor mode itself: every channel, every frame, the client devices and the network names they ask for. No root, no Termux, no NetHunter.</p>
+  <div class="cta">
+    <a class="btn primary" href="{{RELEASES}}" data-apk>{{DOWNLOAD_SVG}}Download APK <span data-version></span></a>
+    <a class="btn" href="hardware.html#usb-wifi">Supported adapters</a>
+  </div>
+</div>
+
+<h2 id="why">Why a phone can't do it alone</h2>
+<p>Android gives apps no monitor mode: the phone's WiFi chip runs closed firmware that only reports access points, and Android limits apps to a few scans every two minutes. Projects that unlock monitor mode on the built-in chip need root and a specific chip. A USB adapter avoids both: RF Sentinel talks to it over Android's USB host API and brings it up the way the Linux drivers do, from the app, so nothing on the phone has to be modified.</p>
+
+<h2 id="get">What you get</h2>
+<ul>
+<li><b>Every channel</b>: 2.4 and 5 GHz on the AC chips, 2.4 + 5 + 6 GHz on the MT7921AU, hopped continuously instead of Android's throttled scans.</li>
+<li><b>Client devices</b>: phones, laptops, body cameras and in-car routers connected to a network, which a phone's WiFi scan never lists.</li>
+<li><b>Probe requests</b>: the network names nearby devices ask for (Menu → <b>Requested networks</b>). Watch a name to get an alert whenever a device asks for it; each device gets a probe fingerprint that survives MAC randomization.</li>
+<li><b>Hidden networks</b> named when a device asks for them, and WPS device names.</li>
+<li><b>Attacks</b>: deauthentication floods and karma / evil-twin access points (<a href="flipper-zero-detector.html">WiFi attack detector</a>).</li>
+<li><b>.pcap capture</b>: Settings → External hardware → <b>Record frames</b> saves every frame heard, with its channel and signal, for Wireshark (up to 200 MB).</li>
+</ul>
+<p>Receive-only: RF Sentinel never transmits, injects or deauthenticates with the adapter.</p>
+
+<h2 id="adapters">Adapters that work</h2>
+<p>Supported chips: RTL8811AU / RTL8821AU, RTL8812AU, RTL8812BU / RTL8822BU, RTL8814AU, MT7612U, MT7921AU (WiFi 6E), RTL8187, RT3070 and, experimental, AR9271. The full list with adapter models (ALFA AWUS036ACH, AWUS036ACM, AWUS036AXML, AWUS1900, TP-Link Archer T3U and others) and where to buy: <a href="hardware.html#usb-wifi">USB WiFi adapters</a>. The ALFA AWUS036AXML and AWUS036ACM are the most tested.</p>
+
+<h2 id="steps">Step by step</h2>
+<ol>
+<li>Install RF Sentinel (<a href="install.html">how</a>) and start a scan once with the phone alone.</li>
+<li>Plug the adapter in with a USB OTG cable or adapter. For more than one device, or in a car, feed them power: <a href="car-setup.html#power">car setup</a>.</li>
+<li>Android asks which app opens the adapter: pick RF Sentinel, tick <b>Always</b>, and allow USB access.</li>
+<li>The F-Droid build asks once before downloading the chip's non-free firmware from linux-firmware; the GitHub build has it built in.</li>
+<li>The status line shows the adapter's state. Settings → External hardware picks between several adapters and shows each one's state.</li>
+</ol>
+<p>If it stays silent: Settings → External hardware → <b>Export a hardware log</b>, then open a <a href="{{REPO}}/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, network names or positions.</p>
+
+<h2 id="faq-monitor">Questions</h2>
+<details class="faq" id="q-monitor-root">
+<summary>Does WiFi monitor mode on Android need root?</summary>
+<div><p>Not with a USB adapter and RF Sentinel. The app drives the adapter itself over Android's USB host API, so the phone needs no root, no custom kernel and no Termux. The phone's built-in WiFi still can't do monitor mode without root.</p></div>
+</details>
+<details class="faq" id="q-monitor-best-adapter">
+<summary>What's the best USB WiFi adapter for monitor mode on Android?</summary>
+<div><p>For RF Sentinel, the ALFA AWUS036AXML (MT7921AU: 2.4, 5 and 6 GHz plus long-range Bluetooth) and the AWUS036ACM (MT7612U) are the most tested. Cheaper adapters with the same chip work the same way. Every supported chip: <a href="hardware.html#usb-wifi">USB WiFi adapters</a>.</p></div>
+</details>
+<details class="faq" id="q-monitor-inject">
+<summary>Can it inject packets or deauthenticate devices?</summary>
+<div><p>No. RF Sentinel only listens: it never transmits with the adapter, so it can't inject, deauthenticate or crack anything. It detects deauthentication floods and evil-twin access points that others send.</p></div>
+</details>
+<details class="faq" id="q-monitor-two">
+<summary>Can I use two USB WiFi adapters on one phone?</summary>
+<div><p>Yes. RF Sentinel runs several adapters side by side and splits the channels between them, so two visit each channel twice as often. They need a powered hub or a PD OTG cable.</p></div>
+</details>
