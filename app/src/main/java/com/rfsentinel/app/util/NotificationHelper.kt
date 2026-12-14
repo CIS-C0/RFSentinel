@@ -345,9 +345,10 @@ object NotificationHelper {
         if (toCar(context, if (discreet) "New alert" else carMessageText(title, hit, rssi, snap?.distanceM?.takeUnless { it.isNaN() }), mac)) return
         val others = com.rfsentinel.app.service.DeviceRegistry.snapshot()
             .count { it.mac != mac && com.rfsentinel.app.ui.DeviceColors.isFlagged(it) }
-        val text = "${hit.category.title} · ${hit.tier.label} (${hit.confidence}%) · $rssi dBm" +
-            (snap?.let { " · " + com.rfsentinel.app.detect.DeviceIntel.formatDistance(it.distanceM) } ?: "") +
-            (via?.let { " · via $it" } ?: "")
+        // What a glance needs first (how sure, how far), then the kind; the signal in dBm only when expanded.
+        val text = "${hit.tier.label} match, ${hit.confidence}%" +
+            (snap?.distanceM?.takeUnless { it.isNaN() }?.let { " · " + com.rfsentinel.app.detect.DeviceIntel.formatDistance(it) } ?: "") +
+            " · ${hit.category.title}" + (via?.let { " · via $it" } ?: "")
 
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setContentTitle("RF Sentinel")
@@ -357,8 +358,8 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setContentTitle(if (discreet) "RF Sentinel" else title)
-            .setContentText(if (discreet) "New alert - tap to view" else text)
-            .setStyle(if (discreet) null else NotificationCompat.BigTextStyle().bigText("$text\n$mac\n${hit.evidence}"))
+            .setContentText(if (discreet) "New alert: tap to view" else text)
+            .setStyle(if (discreet) null else NotificationCompat.BigTextStyle().bigText("$text\n$mac · $rssi dBm\n${hit.evidence}"))
             .setSmallIcon(R.drawable.ic_tile_scan)
             .setColor(hit.category.colorArgb)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
