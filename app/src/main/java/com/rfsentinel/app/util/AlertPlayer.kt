@@ -254,7 +254,7 @@ object AlertPlayer {
      * Silent and vibrate ringer modes, and Do Not Disturb, mute the beeps on the
      * phone (vibration still runs) - like the notification sound they replace.
      */
-    private fun ringerAllowsSound(context: Context): Boolean {
+    internal fun ringerAllowsSound(context: Context): Boolean {
         val mode = context.getSystemService(AudioManager::class.java)?.ringerMode
         if (mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE) return false
         val filter = context.getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter

@@ -540,13 +540,15 @@ class MainActivity : AppCompatActivity() {
         val running = ScanForegroundService.isRunning || demoMode
         if (shownRunning != running) {
             shownRunning = running
-            // Start: theme highlight with a play icon; Stop: red with a stop icon.
+            // Start: theme highlight with a play icon. Stop: a quiet tonal button, since red belongs to alerts
+            // and stopping is a routine action.
             val (accent, onAccent) = com.rfsentinel.app.ui.ChipStyle.accent(this)
-            val red = com.rfsentinel.app.ui.ThemeManager.ink(this, 0xFFB3261E.toInt())
+            val ink = com.rfsentinel.app.ui.ChipStyle.onSurface(this)
             binding.startStopButton.contentDescription = if (running) "Stop scanning" else "Start scanning"
             fitStartButton()
-            binding.startStopButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (running) red else accent)
-            val fg = if (running) 0xFFFFFFFF.toInt() else onAccent
+            binding.startStopButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (running) (ink and 0x00FFFFFF) or 0x24000000 else accent)
+            val fg = if (running) ink else onAccent
             binding.startStopButton.setTextColor(fg)
             binding.startStopButton.iconTint = android.content.res.ColorStateList.valueOf(fg)
         }
@@ -1082,7 +1084,8 @@ class MainActivity : AppCompatActivity() {
     private fun refreshAll() {
         val swipe = binding.refreshSwipe
         if (!ScanForegroundService.isRunning) {
-            android.widget.Toast.makeText(this, "Start scanning first", android.widget.Toast.LENGTH_SHORT).show()
+            com.google.android.material.snackbar.Snackbar.make(binding.root, "Not scanning yet", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                .setAction("Start") { requestPermissionsAndStart() }.show()
             swipe.isRefreshing = false
             return
         }
@@ -1797,18 +1800,27 @@ class MainActivity : AppCompatActivity() {
         if (now != muteShown) { muteShown = now; invalidateOptionsMenu() }
     }
 
-    private fun soundOn() {
+    private fun soundOn() = setSilence("Alert sound on") {
         Prefs.setAlertsMuted(this, false)
         Prefs.setAlertsSnoozedUntil(this, 0L)
-        invalidateOptionsMenu()
-        android.widget.Toast.makeText(this, "Alert sound on", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun snoozeFor(minutes: Int) {
+    private fun snoozeFor(minutes: Int) = setSilence("Alerts snoozed for $minutes min · long-press for more") {
         Prefs.setAlertsMuted(this, false)
         com.rfsentinel.app.receiver.AlertActionReceiver.snooze(this, minutes = minutes)
+    }
+
+    /** Mute, snooze or sound on, with Undo putting the speaker back as it was. */
+    private fun setSilence(message: String, change: () -> Unit) {
+        val muted = Prefs.alertsMuted(this)
+        val until = Prefs.alertsSnoozedUntil(this)
+        change()
         invalidateOptionsMenu()
-        android.widget.Toast.makeText(this, "Alerts snoozed for $minutes min · long-press for more", android.widget.Toast.LENGTH_SHORT).show()
+        com.rfsentinel.app.util.Undo.show(this, message) {
+            Prefs.setAlertsMuted(this, muted)
+            Prefs.setAlertsSnoozedUntil(this, until)
+            invalidateOptionsMenu()
+        }
     }
 
     private fun muteMenu(anchor: View) {
@@ -1819,12 +1831,10 @@ class MainActivity : AppCompatActivity() {
         if (silenced) popup.menu.add(0, SOUND_ITEM, 101, "Sound on")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                MUTE_ITEM -> {
+                MUTE_ITEM -> setSilence("Alert sound and voice muted") {
                     Prefs.setAlertsMuted(this, true)
                     Prefs.setAlertsSnoozedUntil(this, 0L)
                     com.rfsentinel.app.util.Voice.silence()
-                    invalidateOptionsMenu()
-                    android.widget.Toast.makeText(this, "Alert sound and voice muted", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 SOUND_ITEM -> soundOn()
                 else -> snoozeFor(Prefs.SNOOZE_CHOICES[item.itemId])
@@ -1898,7 +1908,8 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     val id = runCatching { com.rfsentinel.app.data.Snapshots.save(app, name, devices) }.getOrNull()
                     if (id == null) {
-                        android.widget.Toast.makeText(this@MainActivity, "Couldn't save the snapshot", android.widget.Toast.LENGTH_SHORT).show()
+                        com.google.android.material.snackbar.Snackbar.make(binding.root, "Couldn't save the snapshot", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                            .setAction("Retry") { saveSnapshot() }.show()
                         return@launch
                     }
                     com.google.android.material.snackbar.Snackbar.make(binding.root, "Snapshot saved", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)

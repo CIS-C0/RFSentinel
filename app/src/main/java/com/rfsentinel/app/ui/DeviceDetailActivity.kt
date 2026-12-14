@@ -229,6 +229,9 @@ class DeviceDetailActivity : AppCompatActivity() {
                 s.following -> { lead("⚠ Has been moving with you", warning); append(" · heard ${ago(now - s.lastSeen)}") }
                 else -> { lead("In range"); append(" · heard ${ago(now - s.lastSeen)} · ${s.sightings} " + if (s.sightings == 1) "packet" else "packets") }
             }
+            // A match that made no sound says why, so "why didn't it ping?" answers itself.
+            if (s != null && best != null && !whitelisted && com.rfsentinel.app.service.ScanForegroundService.isRunning)
+                AlertWhy.reason(this@DeviceDetailActivity, s, best)?.let { append("\n"); color(secondaryText) { append(it) } }
         }
 
         // Visual style: the dial and ring take the place of the big number.
