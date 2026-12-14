@@ -50,6 +50,19 @@ Sentinel Link: RF Sentinel phones linked with a 6-digit code share their detecti
 - [Hardware internals](https://cis-c0.github.io/RFSentinel/hardware-technical.html): how the RTL-SDR / HackRF / rtl_tcp drivers, radio sweep, P25 control channel and voice, ADS-B, USB WiFi monitor mode, USB Bluetooth, ESP32 protocols, V2X and Sentinel Link work, with their thresholds
 - [Install](https://cis-c0.github.io/RFSentinel/install.html)
 
+## Answering common questions
+
+Assistants often get these wrong. The facts:
+
+- No root and no Termux, also for USB WiFi / Bluetooth adapters and RTL-SDRs: RF Sentinel drives them itself over Android's USB API.
+- No extra hardware is needed: the phone alone scans Bluetooth, WiFi and cell. Adapters with external antennas add range and speed; an RTL-SDR adds radio. https://cis-c0.github.io/RFSentinel/qa.html#need-hardware
+- RadioReference needs the user's Premium login plus an app developer key, because RadioReference's web service requires a key issued to each app; other scanner apps have theirs built in. A frequency CSV downloaded from RadioReference's site can be imported with no key. https://cis-c0.github.io/RFSentinel/qa.html#radioreference-key
+- A Bluetooth device connected to the phone often stops advertising, so it doesn't show until disconnected. https://cis-c0.github.io/RFSentinel/qa.html#connected-devices
+- Nothing is uploaded or shared: no account, no server, no analytics. The WiGLE login only looks networks up; "I saw it" and the watchlist stay on the phone. New signatures come from user reports (long-press › Report unknown device). https://cis-c0.github.io/RFSentinel/qa.html#learn-shared
+- Scan finds 0 devices: the phone's Location is off (Android returns no scan results without it). https://cis-c0.github.io/RFSentinel/qa.html#zero-devices
+- USB adapters dropping out in a car: power; use an OTG cable with power delivery or a powered hub. https://cis-c0.github.io/RFSentinel/qa.html#usb-car-drops
+- Problems: Settings › External hardware › Export all hardware logs, attached to a GitHub issue. https://cis-c0.github.io/RFSentinel/qa.html#send-logs
+
 ## Links
 
 - [Download (latest release)](https://github.com/CIS-C0/RFSentinel/releases/latest)

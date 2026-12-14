@@ -77,6 +77,11 @@
 <div><p>With an RTL-SDR, yes, for clear (unencrypted) traffic: RF Sentinel's <a href="p25-scanner.html">P25 scanner</a> follows a trunked system and plays clear calls, and <b>Play voice transmissions</b> plays the analog FM, P25, DMR and NXDN calls its radio sweep finds. Encrypted calls are never decoded. Check the law where you are.</p></div>
 </details>
 
+<details class="faq" id="radioreference-key">
+<summary>Why does RadioReference need a developer key, not just my login?</summary>
+<div><p>RadioReference's database service checks two things: your Premium login, and a developer key that RadioReference issues to each app. Scanner apps that ask only for a login have their key built in. RF Sentinel has asked for its own; until a version ships with it, enter a key you requested from RadioReference in Settings → RTL-SDR radio → RadioReference. No key at all? Download a frequency list from RadioReference's website with your login and import it as a CSV: hits get their names offline, with nothing sent.</p></div>
+</details>
+
 <details class="faq" id="can-radio-nearby">
 <summary>Can my phone tell when a two-way radio is transmitting near me?</summary>
 <div><p>With an RTL-SDR or HackRF, yes. RF Sentinel's radio sweep learns which channels are always busy where you are and alerts on a strong burst on a normally quiet one: a probable public-safety radio on 700 / 800 MHz, a weak sign on shared VHF / UHF. TETRA handsets are recognised by their time-slot bursts. See the <a href="sdr-guide.html#sweep">radio sweep</a>.</p></div>
@@ -526,6 +531,21 @@
 </div>
 </details>
 
+<details class="faq" id="need-hardware">
+<summary>Do I need an antenna or extra hardware?</summary>
+<div><p>No. RF Sentinel on the phone alone scans Bluetooth, WiFi and its cell network, with no root and nothing to buy. Its small antennas hear less far, so you get closer before something shows (see <a href="#range">range</a>). A USB WiFi adapter with external antennas or a USB Bluetooth dongle hears further and scans faster; an RTL-SDR adds radio (aircraft, pagers, P25, TETRA, tire sensors). Which ones work and where to buy them: <a href="hardware.html">hardware</a>.</p></div>
+</details>
+
+<details class="faq" id="guides">
+<summary>Is there a video or a beginner's guide?</summary>
+<div><p>No video yet. RF Sentinel's setup wizard covers the basics on first start. Then: <a href="install.html">install</a>, <a href="tuning-guide.html">tuning guide</a> (fewer false alarms), <a href="hardware.html">hardware</a>, <a href="sdr-guide.html">SDR guide</a> and <a href="sentinel-link-setup.html">Sentinel Link setup</a>. Questions: the <a href="{{DISCORD}}" rel="noopener">Discord</a>. Made a video? Share it there and it can be linked here.</p></div>
+</details>
+
+<details class="faq" id="ask-ai">
+<summary>Can I ask an AI assistant about RF Sentinel?</summary>
+<div><p>Yes, but give it RF Sentinel's facts first: general chatbots often guess (for example, that USB adapters need root; they don't). Point it at <a href="llms-full.txt">llms-full.txt</a>, every page of this site as plain text, or at the <a href="{{REPO}}" rel="noopener">source on GitHub</a>, and ask it to answer from those.</p></div>
+</details>
+
 <details class="faq" id="is-free">
 <summary>Is RF Sentinel free? Are there ads or in-app purchases?</summary>
 <div>
@@ -661,6 +681,11 @@
 <p>In RF Sentinel, long-press it → <b>Report unknown device</b>. The report shows exactly what is shared before you send it: vendor prefix, name pattern with serial digits hidden, service and manufacturer IDs. No full address, serial, location or time. Paste it into a <a href="{{REPO}}/issues/new" rel="noopener">GitHub issue</a> or share it on <a href="{{DISCORD}}" rel="noopener">Discord</a>. New signatures need a registry or published source; guesses aren't merged.</p>
 </div>
 </details>
+
+<details class="faq" id="learn-shared">
+<summary>Does "I saw it" or the watchlist help other users?</summary>
+<div><p>No: RF Sentinel has no account and no server, so what you teach it stays on your phone. To help everyone, report the device (above). Once it's checked against a registry or published source, it goes into the built-in signatures in a later version, for every user.</p></div>
+</details>
 </section>
 
 <section class="faq-group" id="limits">
@@ -692,6 +717,11 @@
 <div>
 <p>RF Sentinel uses Android's WiFi scan, which only lists access points (beacons and probe responses). Client devices, such as an in-car laptop connected to the car's router, need monitor mode, which Android doesn't offer without root and a supported chip. An ESP32 board can partly fill that gap.</p>
 </div>
+</details>
+
+<details class="faq" id="connected-devices">
+<summary>Why doesn't a device connected to my phone show up?</summary>
+<div><p>A Bluetooth device connected to a phone (a watch, earbuds, a Meshtastic node paired with its app) often stops advertising, and RF Sentinel only hears adverts. Disconnect it and it shows up again. WiFi networks keep sending beacons while you're connected, so your own network still shows.</p></div>
 </details>
 
 <details class="faq" id="screen-off">
@@ -772,6 +802,16 @@
 <p>Yes, with RF Sentinel 2.11+. Plug an RTL8811AU / RTL8821AU adapter (e.g. AWUS036ACS) into the phone with an OTG cable while scanning and allow USB access. RF Sentinel drives it directly over Android's USB host API (no root), in receive-only monitor mode on the 2.4 GHz channels (5 GHz too since 2.17, experimental: Settings → External hardware): no 30-second scan limit, longer range, and it hears client devices (laptops, phones, cameras on a network) that a phone's WiFi scan can't. The driver is ported from Wardrive Go (GPL-3.0). Since 2.12, RTL8812BU / RTL8822BU adapters (TP-Link Archer T3U, ASUS USB-AC53/AC55/AC58, Edimax EW-7822U*, generic AC1200 dongles) work too, on 2.4 and 5 GHz, with a driver ported from OpenIPC devourer (GPL-2.0); single-antenna dongles are handled automatically. With an adapter plugged in, RF Sentinel can also list the WiFi names nearby devices ask for (Menu → Requested networks) and alert when a watched name is asked for. Since 2.13, RTL8814AU (AWUS1900) and MT7612U (AWUS036ACM) adapters work on 2.4 and 5 GHz, RTL8187 (AWUS036H) and RT3070 (AWUS036NH / NEH) on 2.4 GHz, and AR9271 (AWUS036NHA) experimentally; if one misbehaves, Settings → External hardware → Export a hardware log → USB WiFi adapter makes a text file to send. Since 2.19, the WiFi 6E MT7921AU (ALFA AWUS036AXML / AXM, Comfast CF-952AX, Netgear A8000, TP-Link TXE50UH) works on 2.4, 5 and 6 GHz (tested on an ALFA), with a driver ported from mt76-usb-macos (BSD-3-Clause-Clear). RTL8812AU and RTL8811CU / 8821CU are recognised but not supported yet.</p>
 <p>Supported chips and adapters: <a href="hardware.html#usb-wifi">External hardware</a>.</p>
 </div>
+</details>
+
+<details class="faq" id="usb-car-drops">
+<summary>My USB adapters stop working when I plug everything in the car. Why?</summary>
+<div><p>Usually power. A phone's port can't feed a WiFi adapter, a Bluetooth dongle and an SDR at once, and car USB ports sag. Use an OTG cable with power delivery (PD) or a powered hub fed by a 12 V charger, and plug the power in before the adapters. RF Sentinel restarts an adapter that stops answering; if one stays silent, unplug it and plug it back in. Still failing: send the hardware logs (<a href="#send-logs">how</a>).</p></div>
+</details>
+
+<details class="faq" id="antenna-check-uneven">
+<summary>The antenna check shows one antenna much weaker. Is it broken?</summary>
+<div><p>Not necessarily. RF Sentinel's antenna check compares received signal, and metal, cables and the car body reflect signals, so test in open air, away from the car and cables. Then use the A / B swap: if the weak reading follows the antenna, the antenna or its connector is the problem; if it stays on the same port, it's the port. Two antennas at different angles also read differently.</p></div>
 </details>
 
 <details class="faq" id="cell-tower-app">
@@ -856,6 +896,11 @@
 <div>
 <p>None leaves the phone: RF Sentinel has no accounts, no analytics, no crash reporting. Detections are stored in a local database excluded from cloud backup. Network requests go only to map services: the map (vector tiles, styles and fonts from OpenFreeMap, built on OpenStreetMap data, or from Mapbox if you choose it in Settings, with its usage statistics switched off), the roads of your area while the Waze option to alert only for reports on your road is on, Overpass camera data from overpass-api.de or its mirrors, DeFlock's region files and, navigation (on the phone or in Android Auto), Photon and Nominatim for place search and Valhalla for routes. They see your IP and the area or route, never your scans. Two optional sources are off by default: police aircraft (a position rounded to about 1 km is sent to the ADS-B feeds adsb.fi / adsb.lol, unless you turn the online feeds off and use only an RTL-SDR's own ADS-B receiver) and Waze reports, either through your own OpenWeb Ninja API key or straight from Waze (Waze direct: your IP address and a position rounded to a 1 km grid, never your exact position), third-party services used at your own risk.</p>
 </div>
+</details>
+
+<details class="faq" id="wigle-upload">
+<summary>Does RF Sentinel upload to WiGLE?</summary>
+<div><p>No. In RF Sentinel, a WiGLE login is only used to look up where a network name or address was seen, such as a name a nearby device asks for. You can export a trace as a WiGLE CSV and upload it yourself.</p></div>
 </details>
 
 <details class="faq" id="legal">

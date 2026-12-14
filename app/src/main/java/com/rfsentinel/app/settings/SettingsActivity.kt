@@ -2354,7 +2354,7 @@ class SettingsActivity : AppCompatActivity() {
                 (if (com.rfsentinel.app.sdr.RadioReference.builtInKey.isEmpty()) " and developer key" else "") + ", stored encrypted on this phone.") {
             Prefs.setRadioReferenceOn(this, it)
         }
-        fun secret(title: String, key: String, password: Boolean) {
+        fun secret(title: String, key: String, password: Boolean): TextView {
             // A label that stays above the field: a hint disappears once something is typed.
             val label = box.label(title)
             box.addView(android.widget.EditText(this).apply {
@@ -2369,11 +2369,16 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 secretFields += this to key
             })
+            return label
         }
         secret("Username, not your email", com.rfsentinel.app.sdr.RadioReference.USER_KEY, false)
         secret("Password", com.rfsentinel.app.sdr.RadioReference.PASS_KEY, true)
         val builtInRrKey = com.rfsentinel.app.sdr.RadioReference.builtInKey.isNotEmpty()
-        secret(if (builtInRrKey) "Your own developer key, optional" else "Developer key", com.rfsentinel.app.sdr.RadioReference.APPKEY_KEY, true)
+        info(secret(if (builtInRrKey) "Your own developer key, optional" else "Developer key", com.rfsentinel.app.sdr.RadioReference.APPKEY_KEY, true),
+            "RadioReference's database service answers only apps that send a developer key with your login: it's the " +
+                "app's key, not yours, and RadioReference issues it to each app on request. Other scanner apps have theirs " +
+                "built in. " + (if (builtInRrKey) "This version has RF Sentinel's built in, so your login is enough."
+                else "This version has none built in, so it needs one you requested from RadioReference."), "Why a developer key?")
         val rrStatus = box.label(com.rfsentinel.app.sdr.RadioReference.status.ifEmpty { "Stored encrypted on this phone." }, small = true)
         box.addView(com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Test login"
