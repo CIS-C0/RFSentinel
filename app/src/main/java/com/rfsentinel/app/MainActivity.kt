@@ -238,6 +238,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.startStopButton.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitStartButton() }
         binding.startStopButton.setOnClickListener {
+            // A double tap would start then stop (the label changes a moment after the scan does): one tap counts.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - startStopTapAt < 800) return@setOnClickListener
+            startStopTapAt = now
             it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             if (ScanForegroundService.isRunning) stopScanning() else requestPermissionsAndStart()
         }
@@ -778,6 +782,7 @@ class MainActivity : AppCompatActivity() {
     private var flashingNow: Set<String> = emptySet()
     private var lastRows: List<DeviceRow> = emptyList()
     private var listTipAt = 0L
+    private var startStopTapAt = 0L
 
     private fun acknowledgeAlerts() {
         if (acknowledged.containsAll(flashingNow)) return

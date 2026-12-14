@@ -128,15 +128,15 @@ class SetupActivity : AppCompatActivity() {
     // ---- Pages ----------------------------------------------------------------------
 
     private fun welcome() {
-        header("Welcome to RF Sentinel", "A quick setup - about a minute. You can change everything later in Settings.")
-        para("RF Sentinel listens - passively - to the Bluetooth and WiFi signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
+        header("Welcome to RF Sentinel", "A quick setup, about a minute. You can change everything later in Settings.")
+        para("RF Sentinel listens passively to the Bluetooth and WiFi signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
         bullet("It never transmits to, connects to or interferes with any device.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
         bullet("Scans, detections and history stay on this phone.")
         bullet("Internet is only used for OpenStreetMap maps, for destination search and routes when you navigate, on the phone or in Android Auto, and for GitHub when you check for updates.")
         bullet("Known plate, speed and red-light camera locations come from OpenStreetMap for the area you look at. $cameras")
         bullet("Police aircraft and Waze reports are optional online sources, off until you turn them on in Settings.")
-        bullet("A match means a device with that signature is nearby - not proof of who is there.")
+        bullet("A match means a device with that signature is nearby, not proof of who is there.")
         para("Check your local laws before use. This is not legal advice.", small = true)
     }
 
@@ -184,18 +184,18 @@ class SetupActivity : AppCompatActivity() {
         header("Where do you use it?", "Adds watchlists of equipment known to be used by police in that region. The built-in detection (body cams, Flock, drones, trackers, glasses) works everywhere.")
         val enabled = OuiWatchlist.getEnabledPresets(this).toMutableSet()
         listOf(
-            "global" to "Global - body cams (Axon, Zepcam, WatchGuard...), Flock, ShotSpotter, traffic cameras, radios",
-            "canada" to "Canada - adds Cyberkar in-car systems, Getac body cams, Genetec plate readers",
+            "global" to "Global: body cams (Axon, Zepcam, WatchGuard...), Flock, ShotSpotter, traffic cameras, radios",
+            "canada" to "Canada: adds Cyberkar in-car systems, Getac body cams, Genetec plate readers",
             "us" to "United States",
-            "france" to "France - Motorola VB400 body cams of the Police nationale and Gendarmerie, Zepcam, TETRAPOL radios",
-            "uk" to "United Kingdom - Motorola and Axon body cams, Sepura / Motorola Airwave radios, Jenoptik ANPR cameras",
-            "portugal" to "Portugal - Motorola SIRESP radios of PSP, GNR and INEM",
-            "germany" to "Germany - Motorola VB400 body cams, Motorola and Sepura BOS digital radios",
-            "spain" to "Spain - Axon body cams of the Policia Nacional, Teltronic radios",
-            "italy" to "Italy - Leonardo / Selex police radios, Selea and Elsag plate readers",
-            "netherlands" to "Netherlands - Zepcam body cams",
-            "sweden" to "Sweden - Axon body cams, Sepura and Airbus Rakel radios",
-            "bulgaria" to "Bulgaria - Motorola V500 body cams, Motorola, Hytera and Airbus TETRA radios"
+            "france" to "France: Motorola VB400 body cams of the Police nationale and Gendarmerie, Zepcam, TETRAPOL radios",
+            "uk" to "United Kingdom: Motorola and Axon body cams, Sepura / Motorola Airwave radios, Jenoptik ANPR cameras",
+            "portugal" to "Portugal: Motorola SIRESP radios of PSP, GNR and INEM",
+            "germany" to "Germany: Motorola VB400 body cams, Motorola and Sepura BOS digital radios",
+            "spain" to "Spain: Axon body cams of the Policia Nacional, Teltronic radios",
+            "italy" to "Italy: Leonardo / Selex police radios, Selea and Elsag plate readers",
+            "netherlands" to "Netherlands: Zepcam body cams",
+            "sweden" to "Sweden: Axon body cams, Sepura and Airbus Rakel radios",
+            "bulgaria" to "Bulgaria: Motorola V500 body cams, Motorola, Hytera and Airbus TETRA radios"
         ).forEach { (key, label) ->
             check(label, key in enabled) { on ->
                 if (on) enabled += key else enabled -= key
@@ -211,9 +211,9 @@ class SetupActivity : AppCompatActivity() {
         val group = RadioGroup(this)
         val threshold = Prefs.alertThreshold(this)
         listOf(
-            0 to "Weak - every match (more false alarms)",
-            50 to "Probable - recommended",
-            80 to "Strong only - fewest alerts"
+            0 to "Weak: every match (more false alarms)",
+            50 to "Probable: recommended",
+            80 to "Strong only: fewest alerts"
         ).forEach { (value, text) ->
             group.addView(RadioButton(this).apply {
                 id = View.generateViewId()
@@ -242,7 +242,7 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
         }
-        switch("Discreet mode - hide details on the lock screen and in notifications", Prefs.discreetMode(this)) {
+        switch("Discreet mode: hide details on the lock screen and in notifications", Prefs.discreetMode(this)) {
             Prefs.setDiscreetMode(this, it)
         }
         label("Screen while RF Sentinel is open")
@@ -298,8 +298,8 @@ class SetupActivity : AppCompatActivity() {
         switch("Alert when the serving cell tower changes (frequent while driving; useful when parked)", Prefs.cellChangeAlerts(this)) {
             Prefs.setCellChangeAlerts(this, it)
         }
-        para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder - also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
-            "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU - ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
+        para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder; also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
+            "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU: ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
     }
 
     private fun permissions() {
@@ -309,16 +309,16 @@ class SetupActivity : AppCompatActivity() {
         if (missing.isEmpty()) {
             para("✓ Location and nearby-devices access granted.")
         } else {
-            para("• Location - Android requires it to read WiFi scan results.\n• Nearby devices - to hear Bluetooth advertisements.")
+            para("• Location: Android requires it to read WiFi scan results.\n• Nearby devices: to hear Bluetooth advertisements.")
             button("Grant permissions") {
                 permissionLauncher.launch((Permissions.required() + Permissions.optional()).toTypedArray())
             }
         }
         if (missing.isEmpty() && optionalMissing.isNotEmpty()) {
             val noAlerts = android.Manifest.permission.POST_NOTIFICATIONS in optionalMissing
-            if (noAlerts) para("Notifications are off - alerts will still sound, but won't appear in the notification shade.", small = true)
+            if (noAlerts) para("Notifications are off: alerts will still sound, but won't appear in the notification shade.", small = true)
             if (android.Manifest.permission.NEARBY_WIFI_DEVICES in optionalMissing)
-                para("Nearby WiFi devices is off - drones sending their Remote ID over Wi-Fi Aware won't be heard.", small = true)
+                para("Nearby WiFi devices is off: drones sending their Remote ID over Wi-Fi Aware won't be heard.", small = true)
             button(if (noAlerts && optionalMissing.size == 1) "Allow notifications" else "Allow") { permissionLauncher.launch(optionalMissing.toTypedArray()) }
         }
         para("Tip: in Android's battery settings, set RF Sentinel to \"Unrestricted\" so scanning keeps running in your pocket.", small = true)
@@ -331,7 +331,7 @@ class SetupActivity : AppCompatActivity() {
         label("Known cameras near you")
         para("Download the plate, speed and red-light cameras mapped in OpenStreetMap around you, " +
             "so they're on the map and warn you offline right away. Only that area is sent to the OpenStreetMap server.", small = true)
-        para("No need to wait for it: tap Finish whenever you like - it keeps downloading in the background, " +
+        para("No need to wait for it: tap Finish whenever you like; it keeps downloading in the background, " +
             "with its progress in your notifications.", small = true)
         // Same radius as in Settings and the map menu.
         binding.page.addView(CameraRadiusSlider.create(this))
