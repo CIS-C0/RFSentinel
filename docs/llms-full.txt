@@ -208,6 +208,10 @@ Police helicopters and planes overhead from ADS-B.
 
 WiFi spy cams, action cams, and Watch this place for a hotel room.
 
+#### Doorbell & home cameras
+
+Ring, Blink, Arlo, Wyze, Eufy and more around you.
+
 #### Card skimmer detector
 
 Bluetooth skimmers in gas pumps and ATMs.
@@ -627,6 +631,64 @@ Q: Is there an app like Bluetana?
 A:
 
 Bluetana was a university research app for finding Bluetooth skimmers at gas pumps. RF Sentinel does a similar check for anyone, free and open source: it flags the Bluetooth module names skimmers commonly use, along with its other detections.
+
+---
+
+# Ring Doorbell & Home Camera Detector for Android | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/doorbell-camera-detector.html
+
+Find Ring, Blink, Arlo, Wyze, Eufy, Reolink, Hikvision and other doorbell and home security cameras around you on Android, from their WiFi addresses and network names, with a USB WiFi adapter for cameras on home WiFi.
+
+rf_sentinel / guides / doorbell-camera-detector
+
+## Doorbell & home camera detector
+
+Doorbells and home cameras film the street, and their owners can share that footage. RF Sentinel names the camera makers around you from their WiFi addresses and network names: Ring, Blink, Arlo, Wyze, Eufy, Reolink, Hikvision and more.
+
+### Turn it on
+
+Settings → What to detect → Network / home security camera. It's off by default: in a town, home cameras are everywhere and would alert constantly. To list them without alerts, open its ▾ and set Alert from to Strong only: maker-address matches (60-65) are then listed quietly (tuning guide).
+
+### How it recognises them
+
+| Sign | Score | Examples |
+
+| WiFi network of an Arlo base station (ARLO_VMB_, NTGR_VMB_) | 88 | Arlo hubs |
+
+| WiFi address in a camera maker's registered block, hand-checked | 65 | Ring (Amazon), Blink (Amazon), Arlo, Wyze, Ezviz, Uniview, Amcrest |
+
+| WiFi address in any other block the IEEE lists for a camera or security maker | 60 | Hikvision, Dahua, Lorex, Swann, Reolink, Eufy (Anker), TP-Link Tapo, SimpliSafe, Vivint, SkyBell, Verkada, Axis, Hanwha, Bosch |
+
+Addresses that change by themselves (randomized, locally administered) are never matched to a maker. The full list: signature reference.
+
+### Phone alone, or with a USB WiFi adapter
+
+A doorbell joins the home's WiFi as a client: a phone's WiFi scan only lists access points, so with the phone alone RF Sentinel sees base stations, recorders and hubs that run their own network, and cameras in setup mode. A USB WiFi adapter in monitor mode also hears the cameras themselves on the home network, which is where Ring and most doorbells show up.
+
+### Limits
+
+- A match says who made the device, not that it's pointed at you or recording.
+
+- Some makers also sell hubs, chimes and lights from the same address blocks: the match reads "camera, hub or recorder".
+
+- Wired cameras (PoE, coax) send nothing by radio and can't be detected. The optional CCTV map layer shows cameras mapped in OpenStreetMap (CCTV layer).
+
+### Questions
+
+Q: Can my phone detect Ring doorbells nearby?
+A:
+
+With a USB WiFi adapter, yes: RF Sentinel recognises Ring's registered WiFi address blocks on devices it hears in monitor mode, as "Ring (Amazon) camera, hub or recorder". With the phone alone, a Ring doorbell rarely shows, because it's a client on the home WiFi and Android only lists access points.
+
+Q: Can I find which house a camera is at?
+A:
+
+Roughly. RF Sentinel shows each match's signal strength, and the radar places stronger signals closer; Locate on the device turns your turns into a direction (how). Walls and cars bounce WiFi, so it points to a house or two, not a window.
+
+Q: Why are home cameras off by default?
+A:
+
+In RF Sentinel, home cameras would alert at almost every house in a town. They're off until you turn on Network / home security camera in Settings → What to detect.
 
 ---
 
@@ -1524,7 +1586,7 @@ GoPro (company ID 0x02F2, UUIDs 0xFEA5 / 0xFEA6), Insta360 (0x10D7 / 0xFC30), DJ
 
 ### Home and business security cameras
 
-Arlo, Blink, Ezviz, Wyze, Ring, Verkada, Axis, Hanwha, Bosch and more, from network names and maker address blocks. Camera glasses (Ray-Ban Meta and others) are their own category, on by default.
+Arlo, Blink, Ezviz, Wyze, Ring, Verkada, Axis, Hanwha, Bosch and more, from network names and maker address blocks (doorbell & home cameras). Camera glasses (Ray-Ban Meta and others) are their own category, on by default.
 
 Action & hidden cameras and Network / home security cameras are off by default (many false alarms at home): turn them on under Settings → detection.
 

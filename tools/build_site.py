@@ -58,6 +58,7 @@ GUIDES = [
     ("waze-police-alerts.html", "Waze police alerts"),
     ("police-aircraft-tracker.html", "Police aircraft tracker"),
     ("hidden-camera-detector.html", "Hidden camera detector"),
+    ("doorbell-camera-detector.html", "Doorbell & home camera detector"),
     ("card-skimmer-detector.html", "Card skimmer detector"),
     ("flipper-zero-detector.html", "Flipper Zero & WiFi attack detector"),
     ("gps-jammer-detector.html", "GPS jammer detector"),

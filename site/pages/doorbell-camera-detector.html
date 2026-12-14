@@ -1,0 +1,46 @@
+<!--META {"title": "Ring Doorbell & Home Camera Detector for Android | RF Sentinel", "description": "Find Ring, Blink, Arlo, Wyze, Eufy, Reolink, Hikvision and other doorbell and home security cameras around you on Android, from their WiFi addresses and network names, with a USB WiFi adapter for cameras on home WiFi.", "nav": "guides", "crumb": "Doorbell camera detector"} -->
+<div class="page-head">
+  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / doorbell-camera-detector</p>
+  <h1>Doorbell &amp; home camera detector</h1>
+  <p class="lead">Doorbells and home cameras film the street, and their owners can share that footage. RF Sentinel names the camera makers around you from their WiFi addresses and network names: Ring, Blink, Arlo, Wyze, Eufy, Reolink, Hikvision and more.</p>
+  <div class="cta">
+    <a class="btn primary" href="{{RELEASES}}" data-apk>{{DOWNLOAD_SVG}}Download APK <span data-version></span></a>
+    <a class="btn" href="hidden-camera-detector.html">Hidden cameras</a>
+  </div>
+</div>
+
+<h2 id="turn-on">Turn it on</h2>
+<p>Settings → What to detect → <b>Network / home security camera</b>. It's off by default: in a town, home cameras are everywhere and would alert constantly. To list them without alerts, open its ▾ and set <b>Alert from</b> to <b>Strong only</b>: maker-address matches (60-65) are then listed quietly (<a href="tuning-guide.html">tuning guide</a>).</p>
+
+<h2 id="how">How it recognises them</h2>
+<table>
+<tr><th>Sign</th><th>Score</th><th>Examples</th></tr>
+<tr><td>WiFi network of an Arlo base station (<code>ARLO_VMB_</code>, <code>NTGR_VMB_</code>)</td><td>88</td><td>Arlo hubs</td></tr>
+<tr><td>WiFi address in a camera maker's registered block, hand-checked</td><td>65</td><td>Ring (Amazon), Blink (Amazon), Arlo, Wyze, Ezviz, Uniview, Amcrest</td></tr>
+<tr><td>WiFi address in any other block the IEEE lists for a camera or security maker</td><td>60</td><td>Hikvision, Dahua, Lorex, Swann, Reolink, Eufy (Anker), TP-Link Tapo, SimpliSafe, Vivint, SkyBell, Verkada, Axis, Hanwha, Bosch</td></tr>
+</table>
+<p>Addresses that change by themselves (randomized, locally administered) are never matched to a maker. The full list: <a href="{{REPO}}/blob/main/docs/SIGNATURES.md" rel="noopener">signature reference</a>.</p>
+
+<h2 id="adapter">Phone alone, or with a USB WiFi adapter</h2>
+<p>A doorbell joins the home's WiFi as a client: a phone's WiFi scan only lists access points, so with the phone alone RF Sentinel sees base stations, recorders and hubs that run their own network, and cameras in setup mode. A <a href="wifi-monitor-mode-android.html">USB WiFi adapter in monitor mode</a> also hears the cameras themselves on the home network, which is where Ring and most doorbells show up.</p>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>A match says who made the device, not that it's pointed at you or recording.</li>
+<li>Some makers also sell hubs, chimes and lights from the same address blocks: the match reads "camera, hub or recorder".</li>
+<li>Wired cameras (PoE, coax) send nothing by radio and can't be detected. The optional CCTV map layer shows cameras mapped in OpenStreetMap (<a href="speed-camera-alerts.html#cctv">CCTV layer</a>).</li>
+</ul>
+
+<h2 id="faq-doorbell">Questions</h2>
+<details class="faq" id="q-ring-detector">
+<summary>Can my phone detect Ring doorbells nearby?</summary>
+<div><p>With a USB WiFi adapter, yes: RF Sentinel recognises Ring's registered WiFi address blocks on devices it hears in monitor mode, as "Ring (Amazon) camera, hub or recorder". With the phone alone, a Ring doorbell rarely shows, because it's a client on the home WiFi and Android only lists access points.</p></div>
+</details>
+<details class="faq" id="q-home-camera-map">
+<summary>Can I find which house a camera is at?</summary>
+<div><p>Roughly. RF Sentinel shows each match's signal strength, and the radar places stronger signals closer; <b>Locate</b> on the device turns your turns into a direction (<a href="qa.html#distance-direction">how</a>). Walls and cars bounce WiFi, so it points to a house or two, not a window.</p></div>
+</details>
+<details class="faq" id="q-doorbell-off-default">
+<summary>Why are home cameras off by default?</summary>
+<div><p>In RF Sentinel, home cameras would alert at almost every house in a town. They're off until you turn on Network / home security camera in Settings → What to detect.</p></div>
+</details>
