@@ -1,0 +1,67 @@
+<!--META {"title": "Car Setup: USB WiFi & Bluetooth Adapters, Power, Antennas and Android Auto | RF Sentinel", "description": "Set up RF Sentinel in a car: power a USB WiFi adapter, Bluetooth dongle and RTL-SDR from the phone with a PD OTG cable or powered hub, place the antennas, run Android Auto wirelessly, start scanning automatically.", "nav": "guides", "crumb": "Car setup"} -->
+<div class="page-head">
+  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / car-setup</p>
+  <h1>Car setup</h1>
+  <p class="lead">RF Sentinel needs nothing but the phone. This guide is for the next step: USB adapters that hear further, fed from one phone port in a moving car, with the antennas in the right place and Android Auto still on the dashboard.</p>
+  <div class="cta">
+    <a class="btn primary" href="{{RELEASES}}" data-apk>{{DOWNLOAD_SVG}}Download APK <span data-version></span></a>
+    <a class="btn" href="hardware.html">Hardware</a>
+  </div>
+</div>
+
+<h2 id="pick">1. Pick what to add</h2>
+<table>
+<tr><th>Add</th><th>What it brings</th></tr>
+<tr><td><b>Nothing</b></td><td>The phone's own Bluetooth, WiFi and cell scanning. Things show up when they're closer.</td></tr>
+<tr><td><b>USB WiFi adapter</b> with external antennas</td><td>Further range, every channel instead of Android's 30-second WiFi scans, and the network names nearby devices ask for (probe requests). Supported chips: <a href="hardware.html#usb-wifi">USB WiFi adapters</a>.</td></tr>
+<tr><td><b>USB Bluetooth dongle</b></td><td>A second Bluetooth receiver, with long-range (LE Coded) scanning when the dongle has it. <a href="hardware.html#usb-bluetooth">USB Bluetooth</a>.</td></tr>
+<tr><td><b>OUI-SPY board over Bluetooth</b></td><td>Its own scanning, with no cable to the phone: it only needs power from any car USB port. <a href="qa.html#oui-spy-pair">Pairing</a>.</td></tr>
+<tr><td><b>RTL-SDR</b></td><td>Radio: police aircraft without internet, two-way radio bursts, TETRA, P25, pagers, tire sensors. <a href="sdr-guide.html">RTL-SDR guide</a>.</td></tr>
+</table>
+<p>With a WiFi + Bluetooth combo adapter (such as the ALFA AWUS036AXML) <b>and</b> a separate Bluetooth dongle, RF Sentinel uses the dongle for Bluetooth by default, which leaves the combo adapter's radio to WiFi. Several USB WiFi adapters can run at once: they share the channels, so two visit each channel twice as often. To choose which adapter does what: Settings → External hardware.</p>
+
+<h2 id="power">2. Power: one port, several adapters</h2>
+<p>A phone's port can't power a WiFi adapter, a Bluetooth dongle and an SDR at once, and the phone also needs to charge on a long drive. Two ways:</p>
+<ul>
+<li><b>OTG cable or hub with power delivery (PD)</b>: a USB-C adapter with a charging input and one or more USB-A ports. Feed the charging input from a 12 V charger, not a weak dashboard port. Most phones charge while they power the adapters; some only hold their level.</li>
+<li><b>Powered USB hub</b> on an OTG cable: the hub feeds the adapters, the phone only reads them.</li>
+</ul>
+<p>Plug the power in first, then the adapters. Android asks once per adapter which app opens it: pick RF Sentinel and tick <b>Always</b>.</p>
+<p>If adapters drop out over bumps or after a while, it's usually power or a loose plug. RF Sentinel restarts an adapter that stops answering; one that stays silent needs unplugging and plugging back in. Then send the hardware logs (<a href="qa.html#send-logs">how</a>).</p>
+
+<h2 id="android-auto">3. Android Auto: go wireless</h2>
+<p>Wired Android Auto uses the phone's USB port as the car's accessory, so the same port can't also drive USB adapters. With adapters plugged in, run Android Auto <b>wirelessly</b>: built into many recent cars, or through a wireless Android Auto adapter plugged into the car. The PD cable then only charges the phone and feeds the adapters. What RF Sentinel shows in the car: <a href="android-auto.html">Android Auto</a>.</p>
+
+<h2 id="antennas">4. Place the antennas</h2>
+<ul>
+<li><b>High and near glass.</b> The car body is a metal box: antennas low in a footwell or behind a pillar hear much less. On the dashboard, the rear shelf or high on a headrest is better.</li>
+<li><b>Upright.</b> Most adapter antennas hear best around them, sideways, when they stand vertical. Two antennas on one adapter can sit at different angles; the <a href="#check">antenna check</a> shows what each hears.</li>
+<li><b>They don't need to touch the windshield.</b> Close to the glass is enough; a firm mount matters more than contact on a car that shakes.</li>
+<li><b>Coated windshields.</b> Some windshields have a heat-reflecting metal coating that blocks radio. Many leave an uncoated patch behind the mirror (for toll tags); use it, or a side or rear window.</li>
+<li><b>Away from cables and chargers.</b> Keep antennas a hand's width from USB cables and the 12 V charger: they add noise.</li>
+</ul>
+
+<h2 id="check">5. Check the antennas</h2>
+<p>Tools → <b>Antenna check</b> compares what each of the adapter's antennas hears from one access point, with an A / B swap test. Do it in open air first, away from the car: metal and cables nearby make one side read weaker even when both are fine. If the weak reading follows the antenna when you swap, the antenna or its connector is the problem; if it stays on the same port, it's the port. It compares received signal; it isn't an SWR meter.</p>
+
+<h2 id="start">6. Start without touching the phone</h2>
+<ul>
+<li>Settings → <b>Start scanning automatically in the car</b>: pick the car's Bluetooth. Scanning starts when the phone connects to it or to Android Auto, and stops when you leave if the car started it.</li>
+<li>On Samsung, Xiaomi, OnePlus and others, let RF Sentinel run in the background, or the phone stops it: <a href="qa.html#samsung-xiaomi-killed">how</a>.</li>
+<li>Keep the phone's Location on: Android gives no Bluetooth or WiFi results without it.</li>
+<li>A phone in full sun on the dashboard heats up and slows down; a vent mount keeps it cooler.</li>
+</ul>
+
+<h2 id="faq">Questions</h2>
+<details class="faq" id="car-wired-aa">
+<summary>Can I use wired Android Auto and USB adapters at the same time?</summary>
+<div><p>No. Wired Android Auto makes the phone the car's USB accessory, and RF Sentinel's USB adapters need the phone to be the USB host, on the same port. Use wireless Android Auto (built in, or a wireless adapter dongle) and a PD OTG cable or powered hub for the adapters.</p></div>
+</details>
+<details class="faq" id="car-combo-bt">
+<summary>Should I use the AXML's Bluetooth or a separate dongle?</summary>
+<div><p>A separate dongle, if you have one. RF Sentinel then uses the dongle for Bluetooth by default and the combo adapter's radio stays on WiFi. Without a dongle, RF Sentinel uses the combo adapter's Bluetooth too. You can choose in Settings → External hardware.</p></div>
+</details>
+<details class="faq" id="car-two-wifi">
+<summary>Can I plug in two USB WiFi adapters?</summary>
+<div><p>Yes. RF Sentinel runs several USB WiFi adapters side by side, each with its own driver, and shares the channels between them, so each channel comes round twice as often with two. They need enough power: use a powered hub or a PD cable.</p></div>
+</details>

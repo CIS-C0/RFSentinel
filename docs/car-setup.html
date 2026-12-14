@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Setup: USB WiFi &amp; Bluetooth Adapters, Power, Antennas and Android Auto | RF Sentinel</title>
+<meta name="description" content="Set up RF Sentinel in a car: power a USB WiFi adapter, Bluetooth dongle and RTL-SDR from the phone with a PD OTG cable or powered hub, place the antennas, run Android Auto wirelessly, start scanning automatically.">
+<link rel="canonical" href="https://cis-c0.github.io/RFSentinel/car-setup.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#050507">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="RF Sentinel">
+<meta property="og:title" content="Car Setup: USB WiFi &amp; Bluetooth Adapters, Power, Antennas and Android Auto | RF Sentinel">
+<meta property="og:description" content="Set up RF Sentinel in a car: power a USB WiFi adapter, Bluetooth dongle and RTL-SDR from the phone with a PD OTG cable or powered hub, place the antennas, run Android Auto wirelessly, start scanning automatically.">
+<meta property="og:url" content="https://cis-c0.github.io/RFSentinel/car-setup.html">
+<meta property="og:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="RF Sentinel - BLE and WiFi police scanner for Android">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Car Setup: USB WiFi &amp; Bluetooth Adapters, Power, Antennas and Android Auto | RF Sentinel">
+<meta name="twitter:description" content="Set up RF Sentinel in a car: power a USB WiFi adapter, Bluetooth dongle and RTL-SDR from the phone with a PD OTG cable or powered hub, place the antennas, run Android Auto wirelessly, start scanning automatically.">
+<meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/style.css?v=d44a0384">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Car setup", "description": "Set up RF Sentinel in a car: power a USB WiFi adapter, Bluetooth dongle and RTL-SDR from the phone with a PD OTG cable or powered hub, place the antennas, run Android Auto wirelessly, start scanning automatically.", "url": "https://cis-c0.github.io/RFSentinel/car-setup.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "Car setup", "item": "https://cis-c0.github.io/RFSentinel/car-setup.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I use wired Android Auto and USB adapters at the same time?", "acceptedAnswer": {"@type": "Answer", "text": "No. Wired Android Auto makes the phone the car's USB accessory, and RF Sentinel's USB adapters need the phone to be the USB host, on the same port. Use wireless Android Auto (built in, or a wireless adapter dongle) and a PD OTG cable or powered hub for the adapters."}}, {"@type": "Question", "name": "Should I use the AXML's Bluetooth or a separate dongle?", "acceptedAnswer": {"@type": "Answer", "text": "A separate dongle, if you have one. RF Sentinel then uses the dongle for Bluetooth by default and the combo adapter's radio stays on WiFi. Without a dongle, RF Sentinel uses the combo adapter's Bluetooth too. You can choose in Settings → External hardware."}}, {"@type": "Question", "name": "Can I plug in two USB WiFi adapters?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. RF Sentinel runs several USB WiFi adapters side by side, each with its own driver, and shares the channels between them, so each channel comes round twice as often with two. They need enough power: use a powered hub or a PD cable."}}]}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">RF<span>_</span>SENTINEL</a>
+    <nav class="nav" aria-label="Main"><a href="./">Home</a><a href="how-it-works.html">How it works</a><a href="police-detector.html" aria-current="page">Guides</a><a href="install.html">Install</a><a href="android-auto.html">Android Auto</a><a href="hardware.html">Hardware</a><a href="qa.html">Q&amp;A</a></nav>
+    <div class="social">
+      <a class="icon-btn discord" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span class="lbl">Discord</span></a>
+      <a class="icon-btn github" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span class="lbl">GitHub</span></a>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap">
+<div class="page-head">
+  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / car-setup</p>
+  <h1>Car setup</h1>
+  <p class="lead">RF Sentinel needs nothing but the phone. This guide is for the next step: USB adapters that hear further, fed from one phone port in a moving car, with the antennas in the right place and Android Auto still on the dashboard.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/CIS-C0/RFSentinel/releases/latest" data-apk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Download APK <span data-version></span></a>
+    <a class="btn" href="hardware.html">Hardware</a>
+  </div>
+</div>
+
+<h2 id="pick">1. Pick what to add</h2>
+<table>
+<tr><th>Add</th><th>What it brings</th></tr>
+<tr><td><b>Nothing</b></td><td>The phone's own Bluetooth, WiFi and cell scanning. Things show up when they're closer.</td></tr>
+<tr><td><b>USB WiFi adapter</b> with external antennas</td><td>Further range, every channel instead of Android's 30-second WiFi scans, and the network names nearby devices ask for (probe requests). Supported chips: <a href="hardware.html#usb-wifi">USB WiFi adapters</a>.</td></tr>
+<tr><td><b>USB Bluetooth dongle</b></td><td>A second Bluetooth receiver, with long-range (LE Coded) scanning when the dongle has it. <a href="hardware.html#usb-bluetooth">USB Bluetooth</a>.</td></tr>
+<tr><td><b>OUI-SPY board over Bluetooth</b></td><td>Its own scanning, with no cable to the phone: it only needs power from any car USB port. <a href="qa.html#oui-spy-pair">Pairing</a>.</td></tr>
+<tr><td><b>RTL-SDR</b></td><td>Radio: police aircraft without internet, two-way radio bursts, TETRA, P25, pagers, tire sensors. <a href="sdr-guide.html">RTL-SDR guide</a>.</td></tr>
+</table>
+<p>With a WiFi + Bluetooth combo adapter (such as the ALFA AWUS036AXML) <b>and</b> a separate Bluetooth dongle, RF Sentinel uses the dongle for Bluetooth by default, which leaves the combo adapter's radio to WiFi. Several USB WiFi adapters can run at once: they share the channels, so two visit each channel twice as often. To choose which adapter does what: Settings → External hardware.</p>
+
+<h2 id="power">2. Power: one port, several adapters</h2>
+<p>A phone's port can't power a WiFi adapter, a Bluetooth dongle and an SDR at once, and the phone also needs to charge on a long drive. Two ways:</p>
+<ul>
+<li><b>OTG cable or hub with power delivery (PD)</b>: a USB-C adapter with a charging input and one or more USB-A ports. Feed the charging input from a 12 V charger, not a weak dashboard port. Most phones charge while they power the adapters; some only hold their level.</li>
+<li><b>Powered USB hub</b> on an OTG cable: the hub feeds the adapters, the phone only reads them.</li>
+</ul>
+<p>Plug the power in first, then the adapters. Android asks once per adapter which app opens it: pick RF Sentinel and tick <b>Always</b>.</p>
+<p>If adapters drop out over bumps or after a while, it's usually power or a loose plug. RF Sentinel restarts an adapter that stops answering; one that stays silent needs unplugging and plugging back in. Then send the hardware logs (<a href="qa.html#send-logs">how</a>).</p>
+
+<h2 id="android-auto">3. Android Auto: go wireless</h2>
+<p>Wired Android Auto uses the phone's USB port as the car's accessory, so the same port can't also drive USB adapters. With adapters plugged in, run Android Auto <b>wirelessly</b>: built into many recent cars, or through a wireless Android Auto adapter plugged into the car. The PD cable then only charges the phone and feeds the adapters. What RF Sentinel shows in the car: <a href="android-auto.html">Android Auto</a>.</p>
+
+<h2 id="antennas">4. Place the antennas</h2>
+<ul>
+<li><b>High and near glass.</b> The car body is a metal box: antennas low in a footwell or behind a pillar hear much less. On the dashboard, the rear shelf or high on a headrest is better.</li>
+<li><b>Upright.</b> Most adapter antennas hear best around them, sideways, when they stand vertical. Two antennas on one adapter can sit at different angles; the <a href="#check">antenna check</a> shows what each hears.</li>
+<li><b>They don't need to touch the windshield.</b> Close to the glass is enough; a firm mount matters more than contact on a car that shakes.</li>
+<li><b>Coated windshields.</b> Some windshields have a heat-reflecting metal coating that blocks radio. Many leave an uncoated patch behind the mirror (for toll tags); use it, or a side or rear window.</li>
+<li><b>Away from cables and chargers.</b> Keep antennas a hand's width from USB cables and the 12 V charger: they add noise.</li>
+</ul>
+
+<h2 id="check">5. Check the antennas</h2>
+<p>Tools → <b>Antenna check</b> compares what each of the adapter's antennas hears from one access point, with an A / B swap test. Do it in open air first, away from the car: metal and cables nearby make one side read weaker even when both are fine. If the weak reading follows the antenna when you swap, the antenna or its connector is the problem; if it stays on the same port, it's the port. It compares received signal; it isn't an SWR meter.</p>
+
+<h2 id="start">6. Start without touching the phone</h2>
+<ul>
+<li>Settings → <b>Start scanning automatically in the car</b>: pick the car's Bluetooth. Scanning starts when the phone connects to it or to Android Auto, and stops when you leave if the car started it.</li>
+<li>On Samsung, Xiaomi, OnePlus and others, let RF Sentinel run in the background, or the phone stops it: <a href="qa.html#samsung-xiaomi-killed">how</a>.</li>
+<li>Keep the phone's Location on: Android gives no Bluetooth or WiFi results without it.</li>
+<li>A phone in full sun on the dashboard heats up and slows down; a vent mount keeps it cooler.</li>
+</ul>
+
+<h2 id="faq">Questions</h2>
+<details class="faq" id="car-wired-aa">
+<summary>Can I use wired Android Auto and USB adapters at the same time?</summary>
+<div><p>No. Wired Android Auto makes the phone the car's USB accessory, and RF Sentinel's USB adapters need the phone to be the USB host, on the same port. Use wireless Android Auto (built in, or a wireless adapter dongle) and a PD OTG cable or powered hub for the adapters.</p></div>
+</details>
+<details class="faq" id="car-combo-bt">
+<summary>Should I use the AXML's Bluetooth or a separate dongle?</summary>
+<div><p>A separate dongle, if you have one. RF Sentinel then uses the dongle for Bluetooth by default and the combo adapter's radio stays on WiFi. Without a dongle, RF Sentinel uses the combo adapter's Bluetooth too. You can choose in Settings → External hardware.</p></div>
+</details>
+<details class="faq" id="car-two-wifi">
+<summary>Can I plug in two USB WiFi adapters?</summary>
+<div><p>Yes. RF Sentinel runs several USB WiFi adapters side by side, each with its own driver, and shares the channels between them, so each channel comes round twice as often with two. They need enough power: use a powered hub or a PD cable.</p></div>
+</details>
+<section class="community" aria-label="Community">
+  <a class="dc" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span><strong>Join the Discord</strong>Help, ideas, new signatures, field captures and ESP32 builds.</span></a>
+  <a class="gh" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span><strong>CIS-C0/RFSentinel on GitHub</strong>Source code, releases, issues. A star helps others find it.</span></a>
+</section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <p class="foot-title">RF Sentinel</p>
+        <ul>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/releases/latest">Download the APK</a></li>
+          <li><a href="install.html">Install &amp; update</a></li>
+          <li><a href="how-it-works.html">How detection works</a></li>
+          <li><a href="qa.html">Q&amp;A</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="foot-title">Guides</p>
+        <ul><li><a href="what-is-rf-sentinel.html">What is RF Sentinel?</a></li><li><a href="police-detector.html">Detect police with Android</a></li><li><a href="flock-camera-detector.html">Flock &amp; plate-reader cameras</a></li><li><a href="imsi-catcher-detector.html">Stingray / IMSI catcher signs</a></li><li><a href="tracker-detector.html">AirTag &amp; tracker detection</a></li><li><a href="drone-detector.html">Remote ID drone detector</a></li><li><a href="smart-glasses-detector.html">Smart glasses detector</a></li><li><a href="speed-camera-alerts.html">Speed &amp; red-light camera alerts</a></li><li><a href="waze-police-alerts.html">Waze police alerts</a></li><li><a href="police-aircraft-tracker.html">Police aircraft tracker</a></li><li><a href="hidden-camera-detector.html">Hidden camera detector</a></li><li><a href="card-skimmer-detector.html">Card skimmer detector</a></li><li><a href="flipper-zero-detector.html">Flipper Zero &amp; WiFi attack detector</a></li><li><a href="gps-jammer-detector.html">GPS jammer detector</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="sentinel-link-setup.html">Sentinel Link setup</a></li><li><a href="sentinel-link-troubleshooting.html">Sentinel Link troubleshooting</a></li><li><a href="sdr-guide.html">RTL-SDR guide</a></li><li><a href="car-setup.html">Car setup</a></li><li><a href="tuning-guide.html">Fewer false alerts</a></li><li><a href="alternatives.html">Compared with other tools</a></li><li><a href="open-source-tools-android.html">rtl_433, dump1090 &amp; more on Android</a></li><li><a href="sophia-alternative.html">Free SØPHIA alternative</a></li><li><a href="tetra-hunter-alternative.html">Free Tetra Hunter alternative</a></li></ul>
+      </div>
+      <div>
+        <p class="foot-title">Community</p>
+        <ul>
+          <li><a href="https://discord.gg/NDTjn8HMGq" rel="noopener">Discord server</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel" rel="noopener">GitHub repository</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">Issues &amp; device reports</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/blob/main/docs/SIGNATURES.md" rel="noopener">Signature reference</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="legal">RF Sentinel is free software under the GNU GPL v3.0. Copyright © 2026 CIS-C0.
+    Receive-only: it transmits nothing, and a detection is a signature match, not proof of who is present. Check your local laws.
+    Not affiliated with any company or product named on this site; names are used only to describe compatibility and detection.
+    No cookies, no analytics, no trackers on this site.</p>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>
