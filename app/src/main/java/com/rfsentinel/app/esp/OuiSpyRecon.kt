@@ -20,7 +20,7 @@ object OuiSpyRecon {
     val NUS_RX: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
     val NUS_TX: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
 
-    const val SOURCE = "OUI-SPY board (Recon app firmware) over Bluetooth"
+    const val SOURCE = "OUI-SPY board (Recon app firmware)"
     /** Read-only, and makes the board send its console output to this link. */
     const val HELLO = "mode\n"
     /** Longest line kept: anything longer is a broken stream, dropped. */

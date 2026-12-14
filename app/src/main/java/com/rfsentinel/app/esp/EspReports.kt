@@ -37,6 +37,7 @@ data class EspSighting(
  * Lines printed by OUI-Spy (colonelpanichacks/oui-spy-unified-blue) in its
  * streaming modes: Flock-You and Detector (`{"event":"detection",...}`),
  * Sky Spy (`{"mac":..,"drone_lat":..}`) and AXEOFF (`{"mac":..,"type":"BLE_SVC","match":"FE6B"}  note`).
+ * Its newer console firmware (OUI SPY for the app) is read by [OuiSpyRecon].
  */
 object OuiSpyReports {
 
@@ -44,7 +45,8 @@ object OuiSpyReports {
 
     fun recognises(text: String): Boolean =
         "\"event\":\"detection\"" in text || "\"drone_lat\"" in text || "\"status\":\"scanning\"" in text ||
-            "OUI-SPY" in text || "[flockyou]" in text || "[SELECTOR]" in text || "[axeoff]" in text || "AXEOFF" in text
+            "OUI-SPY" in text || "[flockyou]" in text || "[SELECTOR]" in text || "[axeoff]" in text || "AXEOFF" in text ||
+            "DET {" in text || "RID {" in text || "WD {" in text || "OK mode " in text
 
     /** OUI-Spy modes, as far as RF Sentinel is concerned. */
     enum class Mode(val label: String, val usable: Boolean) {

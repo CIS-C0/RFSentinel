@@ -58,6 +58,17 @@ class EspReaderTest {
     }
 
     @Test
+    fun theReconAppFirmwareConsoleIsReadOverUsb() {
+        val det = """DET {"mac":"00:25:DF:11:22:33","alias":"","rssi":-60,"type":"BLE_CID","match":"034D","desc":"Axon body cam","node":"","dom":""}""" + "\n"
+        val board = FakeBoard("[OUI-SPY] no mode running\n") { null }
+        val (statuses, seen) = runFor(board, 800) { b -> Thread { Thread.sleep(300); b.push(det) }.start() }
+        assertTrue(statuses.any { it.contains("no mode running") })
+        assertEquals(1, seen.size)
+        assertTrue(board.written.isEmpty())
+        assertTrue(statuses.last().startsWith("OUI-Spy (Recon app firmware) · live · 1 detection"))
+    }
+
+    @Test
     fun aQuietBoardIsKeptAndItsLaterDetectionsAreRead() {
         // Flock-You with nothing around: silent, ignores CMD:VERSION and help.
         val board = FakeBoard("") { null }

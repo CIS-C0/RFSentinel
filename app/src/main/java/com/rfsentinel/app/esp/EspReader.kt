@@ -121,13 +121,17 @@ class EspReader(
         var mode = OuiSpyReports.modeOf(already)
         val pending = StringBuilder()
         var count = 0
+        // OUI SPY for the app (the Recon app firmware) prints `DET {...}` / `RID {...}` / `WD {...}` lines.
+        var recon = false
+        var reconIdle = false
         fun status() = onStatus(when {
+            reconIdle -> "OUI-SPY (Recon app firmware) · no mode running on the board: pick Detector or Sky Spy in the OUI SPY Recon app (Fleet > Board > Switch mode)"
             mode == OuiSpyReports.Mode.SELECTOR ->
                 "OUI-Spy is in its mode selector - join its Wi-Fi \"oui-spy\", open 192.168.4.1 and pick Flock-You, Detector, Sky Spy or AXEOFF"
             mode == OuiSpyReports.Mode.OTHER ->
                 "This OUI-Spy mode isn't used by RF Sentinel - pick Flock-You, Detector, Sky Spy or AXEOFF"
             mode == null && count == 0 -> "ESP32 connected · waiting for detections (OUI-Spy reports only when it finds something; a V2X board only when equipped vehicles are in range)"
-            else -> "OUI-Spy ${mode?.label ?: ""} · live · $count detection${if (count == 1) "" else "s"}"
+            else -> "OUI-Spy ${if (recon) "(Recon app firmware)" else mode?.label ?: ""} · live · $count detection${if (count == 1) "" else "s"}"
         })
         fun consume(text: String) {
             pending.append(text)
@@ -136,6 +140,11 @@ class EspReader(
                 if (nl < 0) break
                 val line = pending.substring(0, nl)
                 pending.delete(0, nl + 1)
+                when (val r = OuiSpyRecon.parse(line)) {
+                    is OuiSpyRecon.Line.Sighting -> { recon = true; reconIdle = false; count++; onSightings(listOf(r.s)); status(); continue }
+                    is OuiSpyRecon.Line.Mode -> { recon = true; reconIdle = r.running == null; status(); continue }
+                    OuiSpyRecon.Line.Other -> {}
+                }
                 OuiSpyReports.modeOf(line)?.let { if (it != mode) { mode = it; status() } }
                 OuiSpyReports.parse(line)?.let {
                     count++
