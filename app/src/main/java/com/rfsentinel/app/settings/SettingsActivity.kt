@@ -679,6 +679,73 @@ class SettingsActivity : AppCompatActivity() {
         binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
         else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" }
         binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
+        val v1 = Prefs.valentineOne(this)
+        v1Text?.text = if (v1 == null) "Valentine One radar detector: not paired"
+        else com.rfsentinel.app.esp.ValentineOne.status.ifBlank { "Valentine One: connects while scanning" }
+        v1Button?.text = if (v1 == null) "Pair Valentine One" else "Change or forget Valentine One"
+    }
+
+    private var v1Text: TextView? = null
+    private var v1Button: android.widget.Button? = null
+
+    private val v1ConnectPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) pairValentineOne() }
+
+    /** The Valentine One row, under the mesh radio. Built here, not in the XML: the Settings binding is at Java's parameter limit. */
+    private fun setupValentineOne() {
+        val box = binding.meshRadioButton.parent as android.view.ViewGroup
+        val wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        val text = TextView(this, null, 0, R.style.SettingsLabel).apply {
+            setPadding(paddingLeft, (6 * resources.displayMetrics.density).toInt(), paddingRight, paddingBottom)
+        }
+        val button = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle)
+        box.addView(text, box.indexOfChild(binding.meshRadioButton) + 1)
+        box.addView(button, box.indexOfChild(text) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
+        v1Text = text; v1Button = button
+        info(button, "Shows a Valentine One's alerts (through a V1connection LE, or a V1 Gen2's own Bluetooth) on RF Sentinel's " +
+            "banner and car screens while scanning, with the band, frequency and arrow. It only reads: no detector setting " +
+            "is changed. The V1 talks to one app at a time, so close its own app first.")
+        button.setOnClickListener { pairValentineOne() }
+        updateEspStatus()
+    }
+
+    /** Picks the Valentine One whose alerts RF Sentinel shows. */
+    private fun pairValentineOne() {
+        if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
+            v1ConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
+        }
+        val looking = MaterialAlertDialogBuilder(this)
+            .setTitle("Looking for a Valentine One…")
+            .setMessage("Keep the detector on, with its V1connection LE plugged in (a Gen2 needs nothing). One connected to another app doesn't show up.")
+            .setNegativeButton("Cancel", null)
+            .show()
+        com.rfsentinel.app.esp.ValentineOne.find(this) { found ->
+            if (!looking.isShowing || isFinishing || isDestroyed) return@find
+            looking.dismiss()
+            val current = Prefs.valentineOne(this)
+            val labels = found.map { "${it.name ?: "Valentine One"}  (${it.address}, ${it.rssi} dBm)" }.toMutableList()
+            if (current != null) labels += "Forget the paired detector"
+            if (labels.isEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("No Valentine One found")
+                    .setMessage("Check that it's on, the V1connection LE light is on, and its own app isn't connected to it.")
+                    .setPositiveButton("Try again") { _, _ -> pairValentineOne() }
+                    .setNegativeButton("OK", null)
+                    .show()
+                return@find
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Which detector?")
+                .setItems(labels.toTypedArray()) { _, i ->
+                    Prefs.setValentineOne(this, found.getOrNull(i)?.address)
+                    if (i >= found.size) com.rfsentinel.app.esp.ValentineOne.stop()
+                    updateEspStatus()
+                    if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     private val meshConnectPermission = registerForActivityResult(
@@ -3315,6 +3382,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = null
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = null
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = null
+        com.rfsentinel.app.esp.ValentineOne.onStatusChanged = null
         stopObservingPrefetch?.invoke()
         stopObservingDeflock?.invoke()
         super.onDestroy()
@@ -3589,6 +3657,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
+        com.rfsentinel.app.esp.ValentineOne.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         binding.ouiSpyButton.setOnClickListener { pairOuiSpy() }
         binding.meshRadioButton.setOnClickListener { pairMeshRadio() }
         binding.ouiSpyEnginesButton.setOnClickListener { chooseOuiSpyEngines() }
@@ -3688,6 +3757,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.deflockButton.setOnClickListener { com.rfsentinel.app.alpr.DeflockBulk.start(this) }
         setupExcam()
+        setupValentineOne()
     }
 
     private lateinit var excamButton: android.widget.Button

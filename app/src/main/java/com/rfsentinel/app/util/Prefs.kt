@@ -594,6 +594,8 @@ object Prefs {
     /** Bluetooth address of the OUI-SPY board to connect to while scanning (null = none). */
     /** The Meshtastic or MeshCore radio paired over Bluetooth for logging its nodes. */
     fun meshRadio(context: Context): String? = sp(context).getString("mesh_radio", null)
+    fun valentineOne(context: Context): String? = sp(context).getString("valentine_one", null)
+    fun setValentineOne(context: Context, address: String?) = sp(context).edit { putString("valentine_one", address) }
     fun setMeshRadio(context: Context, address: String?) = sp(context).edit { putString("mesh_radio", address) }
 
     fun ouiSpyBoard(context: Context): String? = sp(context).getString("ouispy_board", null)

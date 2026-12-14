@@ -100,11 +100,12 @@ object HwLogs {
     val esp = HwLog("ESP32 board", "esp32.log")
     val meshRadio = HwLog("Mesh radio (Meshtastic / MeshCore)", "meshradio.log")
     val ouiSpy = HwLog("OUI-SPY over Bluetooth", "ouispy.log")
+    val radarDetector = HwLog("Valentine One radar detector", "valentineone.log")
     val meshNode = HwLog("Sentinel Link Meshtastic node", "meshnode.log")
     val link = HwLog("Sentinel Link Bluetooth", "link.log")
     val relay = HwLog("Sentinel Link internet relay", "relay.log")
     val phone = HwLog("Phone Bluetooth and WiFi", "phone.log")
-    val all = listOf(phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, meshNode, link, relay)
+    val all = listOf(phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, meshNode, link, relay)
 
     /** [log]'s hardware status now, for its report. */
     fun status(log: HwLog): String = when (log) {
@@ -115,6 +116,7 @@ object HwLogs {
         esp -> com.rfsentinel.app.esp.EspBoards.status
         meshRadio -> com.rfsentinel.app.esp.MeshBle.status
         ouiSpy -> com.rfsentinel.app.esp.OuiSpyBle.status
+        radarDetector -> com.rfsentinel.app.esp.ValentineOne.status
         meshNode -> com.rfsentinel.app.link.MeshNode.status
         link -> com.rfsentinel.app.link.PhoneLink.status
         relay -> com.rfsentinel.app.link.MqttRelay.safeStatus

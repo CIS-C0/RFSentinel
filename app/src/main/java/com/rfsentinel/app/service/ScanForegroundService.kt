@@ -604,6 +604,7 @@ class ScanForegroundService : Service() {
         Prefs.meshRadio(this)?.takeUnless { link.meshOn(this) && it.equals(link.meshNode(this), ignoreCase = true) }?.let { addr ->
             com.rfsentinel.app.esp.MeshBle.start(this, addr) { list -> pipeline.post { list.forEach(::processEsp) } }
         } ?: com.rfsentinel.app.esp.MeshBle.stop()
+        Prefs.valentineOne(this)?.let { com.rfsentinel.app.esp.ValentineOne.start(this, it) } ?: com.rfsentinel.app.esp.ValentineOne.stop()
         updateLink()
         updateLocationUpdates()
         startHousekeeping()
@@ -2726,6 +2727,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.esp.OuiSpyBle.onLiveChanged = null // its stop must not restart the phone's scan here
         com.rfsentinel.app.esp.OuiSpyBle.stop()
         com.rfsentinel.app.esp.MeshBle.stop()
+        com.rfsentinel.app.esp.ValentineOne.stop()
         stopLink()
         // External hardware is gone with the scan: its "heard by" marks (External filter, badges) go too.
         com.rfsentinel.app.esp.HeardBy.esp.clear()
