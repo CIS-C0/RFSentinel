@@ -3695,6 +3695,7 @@ class SettingsActivity : AppCompatActivity() {
         updateIgnoredSsidsButton()
         binding.checkUpdateButton.setOnClickListener { com.rfsentinel.app.util.UpdateChecker.check(this) }
         binding.aboutButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.show(this) }
+        binding.feedbackButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.feedback(this) }
         binding.exportCrashLogButton.setOnClickListener { com.rfsentinel.app.util.CrashLog.share(this) }
         binding.clearCrashLogButton.setOnClickListener {
             com.rfsentinel.app.util.CrashLog.clear(this)

@@ -9,6 +9,23 @@ import com.rfsentinel.app.BuildConfig
 
 /** Version, scope, and where every signature and lookup table comes from. */
 object AboutDialog {
+    const val DISCORD = "https://discord.gg/NDTjn8HMGq"
+
+    /** Where to say what slows you down or what would make the app better. */
+    fun feedback(activity: AppCompatActivity) {
+        fun open(url: String) = runCatching {
+            activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }.onFailure { android.widget.Toast.makeText(activity, url, android.widget.Toast.LENGTH_LONG).show() }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Share feedback")
+            .setMessage("What slows you down, what confuses you, what would make RF Sentinel better? " +
+                "Say it in the #feedback channel of the Discord, or open an issue on GitHub. One thing per message helps.")
+            .setPositiveButton("Discord") { _, _ -> open(DISCORD) }
+            .setNeutralButton("GitHub") { _, _ -> open(com.rfsentinel.app.detect.SignatureReport.ISSUE_URL) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     fun show(activity: AppCompatActivity) {
         val html = """
             <b>RF Sentinel ${BuildConfig.VERSION_NAME}</b><br/>

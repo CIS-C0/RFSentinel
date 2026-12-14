@@ -1173,6 +1173,12 @@
                 android:text="About &amp; sources" />
 
             <Button
+                android:id="@+id/feedbackButton"
+                style="@style/SettingsOutlinedButton"
+                android:layout_marginTop="8dp"
+                android:text="Share feedback" />
+
+            <Button
                 android:id="@+id/exportCrashLogButton"
                 style="@style/SettingsOutlinedButton"
                 android:layout_marginTop="8dp"
