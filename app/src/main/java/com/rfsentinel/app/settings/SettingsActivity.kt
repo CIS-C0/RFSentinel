@@ -705,8 +705,8 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(button, box.indexOfChild(binding.meshRadioButton) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
         boardRelayButton = button
         info(button, "A mesh radio flashed with RF Sentinel firmware stays a normal Meshtastic node and also passes on the WiFi " +
-            "and Bluetooth it hears, like a USB adapter would. It listens only while RF Sentinel is connected to it and keeps " +
-            "nothing. Changes apply at once, no reflashing.")
+            "and Bluetooth it hears, like a USB adapter would. An ESP32-C5 relay board does only that, on 2.4 and 5 GHz. " +
+            "Either listens only while RF Sentinel is connected to it and keeps nothing. Changes apply at once, no reflashing.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
     }
@@ -800,7 +800,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val looking = MaterialAlertDialogBuilder(this)
             .setTitle("Looking for mesh radios…")
-            .setMessage("Keep the radio powered and close by. A radio connected to another app doesn't show up.")
+            .setMessage("Keep the radio or relay board powered and close by. One connected to another app doesn't show up.")
             .setNegativeButton("Cancel", null)
             .show()
         com.rfsentinel.app.esp.MeshBle.find(this) { found ->
@@ -812,7 +812,7 @@ class SettingsActivity : AppCompatActivity() {
             if (labels.isEmpty()) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and the Meshtastic or MeshCore app isn't connected to it.")
+                    .setMessage("Check that it has power, its Bluetooth is on, and no other app (Meshtastic, MeshCore) is connected to it.")
                     .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
                     .setNegativeButton("OK", null)
                     .show()

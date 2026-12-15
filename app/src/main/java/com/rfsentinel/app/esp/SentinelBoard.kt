@@ -45,8 +45,10 @@ object SentinelBoard {
     fun found(context: Context, info: Map<String, String>) {
         val fw = info["fw"] ?: "?"
         Prefs.setBoardFirmware(context, fw)
-        log.log("RF Sentinel firmware $fw (protocol ${info["rfs"] ?: "?"}, Meshtastic ${info["mesh"] ?: "?"}, " +
-            "build ${info["env"] ?: "?"}), LoRa ${if (info["lora"] == "1") "found" else "not found"}, " +
+        val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
+        log.log("RF Sentinel firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
+            "build ${info["env"] ?: "?"}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +
+            (if (mesh != null) ", LoRa ${if (info["lora"] == "1") "found" else "not found"}" else "") + ", " +
             "WiFi relay ${if (info["wifi"] == "0") "unavailable: the board's WiFi or Paxcounter uses the radio" else "available"}")
         val wifi = Prefs.boardRelayWifi(context); val ble = Prefs.boardRelayBle(context)
         log.log("Board relay: asking for " + listOfNotNull("WiFi".takeIf { wifi }, "Bluetooth".takeIf { ble }).joinToString(" and ").ifEmpty { "nothing (both off in Settings)" })

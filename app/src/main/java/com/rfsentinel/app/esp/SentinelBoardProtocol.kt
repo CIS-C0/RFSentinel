@@ -24,6 +24,7 @@ object SentinelBoardProtocol {
     const val ST_BLE_ON = 0x02
     const val ST_WIFI_BLOCKED = 0x04
     const val ST_LORA = 0x08
+    const val ST_5GHZ = 0x10 // the board also hears 5 GHz (ESP32-C5 relay)
 
     sealed class Record
     /** One 802.11 frame (no checksum) in [b] from [at] to [end]; [cut] when the board kept only its start. */

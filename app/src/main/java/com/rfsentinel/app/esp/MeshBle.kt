@@ -82,7 +82,7 @@ object MeshBle {
                 main.post { seen[addr] = Found(addr, name ?: seen[addr]?.name, r.rssi) }
             }
         }
-        val filters = listOf(MeshNode.SERVICE, NUS).map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
+        val filters = listOf(MeshNode.SERVICE, NUS, SentinelBoardProtocol.SERVICE).map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build()
         try { scanner.startScan(filters, settings, cb) } catch (e: Exception) { Log.w(TAG, "search failed", e); com.rfsentinel.app.util.HwLogs.meshRadio.log("Mesh radio: Bluetooth search failed: ${com.rfsentinel.app.util.HwLog.describe(e)}"); done(emptyList()); return }
         main.postDelayed({
@@ -213,26 +213,34 @@ object MeshBle {
                 if (g !== gatt) return@post
                 val mt = g.getService(MeshNode.SERVICE)
                 val nus = g.getService(NUS)
+                g.getService(SentinelBoardProtocol.SERVICE)?.let { rs ->
+                    relayInfo = rs.getCharacteristic(SentinelBoardProtocol.INFO)
+                    relayControl = rs.getCharacteristic(SentinelBoardProtocol.CONTROL)
+                    relayFrames = rs.getCharacteristic(SentinelBoardProtocol.FRAMES)
+                    if (relayInfo == null || relayControl == null || relayFrames == null) {
+                        SentinelBoard.failed("the board's relay service is incomplete: update its firmware")
+                        relayInfo = null; relayControl = null; relayFrames = null
+                    }
+                }
+                val rf = relayFrames
+                if (mt == null && nus == null && rf != null) {
+                    // A relay-only board (ESP32-C5): no mesh, only the relay. Reading its details asks for the PIN.
+                    setStatus("Relay board: connected, setting up…")
+                    if (enableNotify(g, rf)) busy = true else { SentinelBoard.failed("could not subscribe"); relayControl = null }
+                    return@post
+                }
                 val notify = if (mt != null) {
                     toRadio = mt.getCharacteristic(TO_RADIO); fromRadio = mt.getCharacteristic(FROM_RADIO)
                     meshtastic = MeshtasticLog()
-                    g.getService(SentinelBoardProtocol.SERVICE)?.let { rs ->
-                        relayInfo = rs.getCharacteristic(SentinelBoardProtocol.INFO)
-                        relayControl = rs.getCharacteristic(SentinelBoardProtocol.CONTROL)
-                        relayFrames = rs.getCharacteristic(SentinelBoardProtocol.FRAMES)
-                        if (relayInfo == null || relayControl == null || relayFrames == null) {
-                            SentinelBoard.failed("the board's relay service is incomplete: update its firmware")
-                            relayInfo = null; relayControl = null; relayFrames = null
-                        }
-                    }
                     mt.getCharacteristic(FROM_NUM)
                 } else {
                     toRadio = nus?.getCharacteristic(NUS_WRITE)
                     meshCore = MeshCoreLog()
+                    relayInfo = null; relayControl = null; relayFrames = null
                     nus?.getCharacteristic(NUS_NOTIFY)
                 }
                 val cccd = notify?.getDescriptor(CCCD)
-                if (cccd == null || toRadio == null) { setStatus("Mesh radio: not a Meshtastic or MeshCore radio"); return@post }
+                if (cccd == null || toRadio == null) { setStatus("Mesh radio: not a Meshtastic, MeshCore or RF Sentinel board"); return@post }
                 enableNotify(g, notify)
             }
         }
@@ -261,7 +269,10 @@ object MeshBle {
             busy = false
             val ctx = appContext
             if (st != BluetoothGatt.GATT_SUCCESS || ctx == null) { SentinelBoard.failed("could not read the firmware details (GATT status $st)"); relayControl = null }
-            else { SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addLast(SentinelBoard.config(ctx)) }
+            else {
+                SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addLast(SentinelBoard.config(ctx))
+                if (meshtastic == null && meshCore == null) { live = true; main.removeCallbacks(stall); setStatus("Relay board · connected") }
+            }
             pump(g)
         }
 
