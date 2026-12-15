@@ -1,0 +1,77 @@
+package com.rfsentinel.app.esp
+
+import java.util.UUID
+
+/**
+ * What the RF Sentinel board firmware (Meshtastic plus the relay module, firmware/ in this repository) sends over
+ * Bluetooth. Keep in step with firmware/src/RfsWire.h.
+ *
+ * Each notification holds whole records: [type u8][length u16 LE][payload].
+ */
+object SentinelBoardProtocol {
+    val SERVICE: UUID = UUID.fromString("e5f0b000-5246-5345-4e54-494e454c0000")
+    val INFO: UUID = UUID.fromString("e5f0b001-5246-5345-4e54-494e454c0000")
+    val CONTROL: UUID = UUID.fromString("e5f0b002-5246-5345-4e54-494e454c0000")
+    val FRAMES: UUID = UUID.fromString("e5f0b003-5246-5345-4e54-494e454c0000")
+
+    private const val REC_WIFI = 0x01
+    private const val REC_BLE = 0x02
+    private const val REC_STATUS = 0x03
+    private const val REC_NOTE = 0x04
+    private const val STATUS_SIZE = 28
+
+    const val ST_WIFI_ON = 0x01
+    const val ST_BLE_ON = 0x02
+    const val ST_WIFI_BLOCKED = 0x04
+    const val ST_LORA = 0x08
+
+    sealed class Record
+    /** One 802.11 frame (no checksum) in [b] from [at] to [end]; [cut] when the board kept only its start. */
+    class Wifi(val channel: Int, val rssi: Int, val cut: Boolean, val b: ByteArray, val at: Int, val end: Int) : Record()
+    /** One advertising report; [addr] least significant byte first, as HCI gives it. */
+    class Ble(val addrType: Int, val addr: ByteArray, val rssi: Int, val pduType: Int, val data: ByteArray) : Record() {
+        /** ADV_IND and ADV_DIRECT_IND can be connected to. */
+        val connectable get() = pduType == 0 || pduType == 1
+    }
+    class Status(val uptimeS: Long, val wifiHeard: Long, val wifiSent: Long, val bleHeard: Long, val bleSent: Long,
+                 val dropped: Long, val freeHeapKb: Int, val channel: Int, val flags: Int) : Record()
+    class Note(val text: String) : Record()
+
+    private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xff
+    private fun u16(b: ByteArray, i: Int) = u8(b, i) or (u8(b, i + 1) shl 8)
+    private fun u32(b: ByteArray, i: Int) = u16(b, i).toLong() or (u16(b, i + 2).toLong() shl 16)
+
+    /** The records in one notification. A record cut off by the link ends the list (it can't be told apart from noise). */
+    fun decode(b: ByteArray): List<Record> {
+        val out = ArrayList<Record>()
+        var p = 0
+        while (p + 3 <= b.size) {
+            val type = u8(b, p); val len = u16(b, p + 1); val d = p + 3
+            if (d + len > b.size) break
+            when (type) {
+                REC_WIFI -> if (len >= 3 + 24) out += Wifi(u8(b, d), b[d + 1].toInt(), (u8(b, d + 2) and 1) != 0, b, d + 3, d + len)
+                REC_BLE -> if (len >= 9) out += Ble(u8(b, d), b.copyOfRange(d + 1, d + 7), b[d + 7].toInt(), u8(b, d + 8),
+                    b.copyOfRange(d + 9, d + len))
+                REC_STATUS -> if (len >= STATUS_SIZE) out += Status(u32(b, d), u32(b, d + 4), u32(b, d + 8), u32(b, d + 12),
+                    u32(b, d + 16), u32(b, d + 20), u16(b, d + 24), u8(b, d + 26), u8(b, d + 27))
+                REC_NOTE -> out += Note(String(b, d, len, Charsets.US_ASCII).filter { it in ' '..'~' })
+            }
+            p = d + len
+        }
+        return out
+    }
+
+    /** Listen for WiFi and/or Bluetooth; [data] adds WiFi clients talking to their router; [channels] bit 0 = channel 1. */
+    fun config(wifi: Boolean, ble: Boolean, data: Boolean = true, dwellMs: Int = 150, channels: Int = 0x1fff): ByteArray {
+        val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0)
+        return byteArrayOf(0x01, flags.toByte(), (dwellMs / 10).coerceIn(5, 100).toByte(),
+            (channels and 0xff).toByte(), ((channels shr 8) and 0x1f).toByte())
+    }
+
+    val PAUSE = byteArrayOf(0x02)
+
+    /** "rfs=1;fw=0.1.0;mesh=2.7.26;env=heltec-v3;lora=1;wifi=1;" → map. */
+    fun info(b: ByteArray): Map<String, String> = String(b, Charsets.US_ASCII).split(';').mapNotNull {
+        val i = it.indexOf('='); if (i <= 0) null else it.substring(0, i).trim() to it.substring(i + 1).trim()
+    }.toMap()
+}

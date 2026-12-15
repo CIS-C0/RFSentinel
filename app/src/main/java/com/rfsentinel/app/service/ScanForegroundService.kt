@@ -602,6 +602,9 @@ class ScanForegroundService : Service() {
         // A Meshtastic or MeshCore radio paired over Bluetooth, unless Sentinel Link already holds it (see startMesh).
         val link = com.rfsentinel.app.link.LinkStore
         Prefs.meshRadio(this)?.takeUnless { link.meshOn(this) && it.equals(link.meshNode(this), ignoreCase = true) }?.let { addr ->
+            // A radio running RF Sentinel firmware also relays the WiFi and Bluetooth it hears (SentinelBoard).
+            com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
+            com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
             com.rfsentinel.app.esp.MeshBle.start(this, addr) { list -> pipeline.post { list.forEach(::processEsp) } }
         } ?: com.rfsentinel.app.esp.MeshBle.stop()
         Prefs.valentineOne(this)?.let { com.rfsentinel.app.esp.ValentineOne.start(this, it) } ?: com.rfsentinel.app.esp.ValentineOne.stop()
@@ -1077,11 +1080,11 @@ class ScanForegroundService : Service() {
         if (before == null || before.second != hits || now - before.first >= ESP_HIT_TTL_MS) classified.remove(mac)
     }
 
-    /** One ESP32 report: becomes a normal observation, with the board's own matches added. */
-    private fun processUsbWifi(m: com.rfsentinel.app.usb.MonitorSighting) {
+    /** One device a USB WiFi adapter heard, or a mesh radio's RF Sentinel firmware relayed ([board]). */
+    private fun processUsbWifi(m: com.rfsentinel.app.usb.MonitorSighting, board: Boolean = false) {
         val now = System.currentTimeMillis()
         val mac = com.rfsentinel.app.util.MacUtil.normalize(m.mac)
-        com.rfsentinel.app.esp.HeardBy.usb.mark(mac, now)
+        (if (board) com.rfsentinel.app.esp.HeardBy.esp else com.rfsentinel.app.esp.HeardBy.usb).mark(mac, now)
         noteProbes(mac, m.probedSsids, m.rssi, now, m.wps, m.fingerprint, m.hiddenNetwork, m.probeSkeleton, m.probeTraits,
             m.previousMac?.let { com.rfsentinel.app.util.MacUtil.normalize(it) })
         val a = Advert(
@@ -1095,17 +1098,24 @@ class ScanForegroundService : Service() {
                 upSince = m.upSince, dataBytes = m.dataBytes),
             timestamp = now
         )
-        if (sharing()) linkOutbox?.add(LinkCodec.Sighting(LinkCodec.KIND_USB, a, hits = listOfNotNull(placeHit(mac, now)),
+        if (sharing()) linkOutbox?.add(LinkCodec.Sighting(if (board) LinkCodec.KIND_ESP else LinkCodec.KIND_USB, a, hits = listOfNotNull(placeHit(mac, now)),
             probed = m.probedSsids, fingerprint = m.fingerprint, hidden = m.hiddenNetwork))
         process(a, null)
     }
 
-    /** A USB Bluetooth adapter's advertising report: the same as one the phone's Bluetooth heard, badged USB BT. */
-    private fun processUsbBt(r: com.rfsentinel.app.usb.UsbBluetooth.Report) {
+    /**
+     * A USB Bluetooth adapter's advertising report, or one a mesh radio's RF Sentinel firmware relayed ([board]):
+     * the same as one the phone's Bluetooth heard, badged USB BT or ESP32.
+     */
+    private fun processUsbBt(r: com.rfsentinel.app.usb.UsbBluetooth.Report, board: Boolean = false) {
         val a = AdvertFactory.fromHci(r)
-        com.rfsentinel.app.esp.HeardBy.usbBt.mark(a.mac, a.timestamp)
-        com.rfsentinel.app.usb.AntennaCheck.heardBt(a.mac, a.name, a.rssi, a.timestamp)
-        if (sharing()) linkOutbox?.add(LinkCodec.Sighting(LinkCodec.KIND_PHONE, a, hits = listOfNotNull(placeHit(a.mac, a.timestamp))))
+        if (board) com.rfsentinel.app.esp.HeardBy.esp.mark(a.mac, a.timestamp)
+        else {
+            com.rfsentinel.app.esp.HeardBy.usbBt.mark(a.mac, a.timestamp)
+            com.rfsentinel.app.usb.AntennaCheck.heardBt(a.mac, a.name, a.rssi, a.timestamp)
+        }
+        if (sharing()) linkOutbox?.add(LinkCodec.Sighting(if (board) LinkCodec.KIND_ESP else LinkCodec.KIND_PHONE, a,
+            hits = listOfNotNull(placeHit(a.mac, a.timestamp))))
         process(a)
     }
 

@@ -1,0 +1,40 @@
+# Builds the RF Sentinel board firmware (Meshtastic + relay module, see firmware/README.md) for each board.
+# Images are kept as workflow artifacts, and attached to a GitHub release when one is published.
+name: Board firmware
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [seeed-xiao-s3, heltec-v3, heltec-v4, tlora-t3s3-v1, tbeam-s3-core, tbeam]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.env }}-${{ hashFiles('firmware/build.py') }}
+      - run: pip install platformio
+      - run: python firmware/build.py ${{ matrix.env }} --work "$RUNNER_TEMP/meshtastic" --out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: out/*
+      - if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/* --clobber

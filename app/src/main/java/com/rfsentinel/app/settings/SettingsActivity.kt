@@ -677,12 +677,53 @@ class SettingsActivity : AppCompatActivity() {
         binding.ouiSpyButton.text = if (board == null) "Pair OUI-SPY board" else "Change or forget OUI-SPY board"
         val radio = Prefs.meshRadio(this)
         binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" }
+        else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" } +
+            com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty()
         binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
+        boardRelayButton?.let { b ->
+            val fw = Prefs.boardFirmware(this)
+            (b.parent as? View ?: b).visibility = if (radio != null && fw != null) View.VISIBLE else View.GONE
+            val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
+            b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
+        }
         val v1 = Prefs.valentineOne(this)
         v1Text?.text = if (v1 == null) "Valentine One radar detector: not paired"
         else com.rfsentinel.app.esp.ValentineOne.status.ifBlank { "Valentine One: connects while scanning" }
         v1Button?.text = if (v1 == null) "Pair Valentine One" else "Change or forget Valentine One"
+    }
+
+    private var boardRelayButton: android.widget.Button? = null
+
+    /**
+     * What a mesh radio running RF Sentinel firmware relays; shown once the paired radio answered with the firmware.
+     * Built here, not in the XML: the Settings binding is at Java's parameter limit.
+     */
+    private fun setupBoardRelay() {
+        val box = binding.meshRadioButton.parent as android.view.ViewGroup
+        val wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        val button = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle)
+        box.addView(button, box.indexOfChild(binding.meshRadioButton) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
+        boardRelayButton = button
+        info(button, "A mesh radio flashed with RF Sentinel firmware stays a normal Meshtastic node and also passes on the WiFi " +
+            "and Bluetooth it hears, like a USB adapter would. It listens only while RF Sentinel is connected to it and keeps " +
+            "nothing. Changes apply at once, no reflashing.")
+        button.setOnClickListener { chooseBoardRelay() }
+        updateEspStatus()
+    }
+
+    private fun chooseBoardRelay() {
+        val labels = arrayOf("WiFi networks and devices", "Bluetooth devices", "Devices connected to WiFi networks")
+        val checked = booleanArrayOf(Prefs.boardRelayWifi(this), Prefs.boardRelayBle(this), Prefs.boardRelayClients(this))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("What the board relays")
+            .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Apply") { _, _ ->
+                Prefs.setBoardRelayWifi(this, checked[0]); Prefs.setBoardRelayBle(this, checked[1]); Prefs.setBoardRelayClients(this, checked[2])
+                com.rfsentinel.app.esp.MeshBle.applyRelay()
+                updateEspStatus()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private var v1Text: TextView? = null
@@ -781,10 +822,12 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle("Which mesh radio?")
                 .setItems(labels.toTypedArray()) { _, i ->
                     if (i < found.size) {
+                        if (!found[i].address.equals(current, ignoreCase = true)) Prefs.setBoardFirmware(this, null)
                         Prefs.setMeshRadio(this, found[i].address)
                         com.rfsentinel.app.link.MeshNode.pair(this, found[i].address)
                     } else {
                         Prefs.setMeshRadio(this, null)
+                        Prefs.setBoardFirmware(this, null)
                         com.rfsentinel.app.esp.MeshBle.stop()
                     }
                     updateEspStatus()
@@ -3387,6 +3430,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = null
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = null
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = null
+        com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = null
         com.rfsentinel.app.esp.ValentineOne.onStatusChanged = null
         stopObservingPrefetch?.invoke()
         stopObservingDeflock?.invoke()
@@ -3662,6 +3706,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
+        com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.ValentineOne.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         binding.ouiSpyButton.setOnClickListener { pairOuiSpy() }
         binding.meshRadioButton.setOnClickListener { pairMeshRadio() }
@@ -3763,6 +3808,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.deflockButton.setOnClickListener { com.rfsentinel.app.alpr.DeflockBulk.start(this) }
         setupExcam()
         setupValentineOne()
+        setupBoardRelay()
     }
 
     private lateinit var excamButton: android.widget.Button

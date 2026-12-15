@@ -52,6 +52,11 @@ object MeshBle {
     private var fromRadio: BluetoothGattCharacteristic? = null
     private var meshtastic: MeshtasticLog? = null
     private var meshCore: MeshCoreLog? = null
+    // RF Sentinel board firmware: its relay service, when the radio has it ([SentinelBoard]).
+    private var relayInfo: BluetoothGattCharacteristic? = null
+    private var relayControl: BluetoothGattCharacteristic? = null
+    private var relayFrames: BluetoothGattCharacteristic? = null
+    private val relayWrites = ArrayDeque<ByteArray>()
     // GATT runs one operation at a time.
     private val writes = ArrayDeque<ByteArray>()
     private var busy = false
@@ -110,6 +115,23 @@ object MeshBle {
         gatt?.let { g -> runCatching { g.disconnect(); g.close() } }
         gatt = null; live = false; busy = false; wantRead = false
         writes.clear(); toRadio = null; fromRadio = null; meshtastic = null; meshCore = null
+        if (relayFrames != null) SentinelBoard.reset()
+        relayInfo = null; relayControl = null; relayFrames = null; relayWrites.clear()
+    }
+
+    /** Sends the relay choices from Settings to the board, if the linked radio runs RF Sentinel firmware. */
+    fun applyRelay() = main.post {
+        val g = gatt ?: return@post
+        val ctx = appContext ?: return@post
+        if (relayControl == null) return@post
+        relayWrites.addLast(SentinelBoard.config(ctx)); pump(g)
+    }
+
+    private fun enableNotify(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean {
+        val cccd = c.getDescriptor(CCCD) ?: return false
+        if (!g.setCharacteristicNotification(c, true)) return false
+        return if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+        else @Suppress("DEPRECATION") run { cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(cccd) }
     }
 
     private val connector = Runnable { connect() }
@@ -143,6 +165,7 @@ object MeshBle {
 
     private fun pump(g: BluetoothGatt) {
         if (busy) return
+        relayControl?.let { rc -> relayWrites.removeFirstOrNull()?.let { busy = send(g, rc, it); return } }
         val c = toRadio ?: return
         val next = writes.removeFirstOrNull()
         if (next != null) { busy = send(g, c, next); return }
@@ -193,6 +216,15 @@ object MeshBle {
                 val notify = if (mt != null) {
                     toRadio = mt.getCharacteristic(TO_RADIO); fromRadio = mt.getCharacteristic(FROM_RADIO)
                     meshtastic = MeshtasticLog()
+                    g.getService(SentinelBoardProtocol.SERVICE)?.let { rs ->
+                        relayInfo = rs.getCharacteristic(SentinelBoardProtocol.INFO)
+                        relayControl = rs.getCharacteristic(SentinelBoardProtocol.CONTROL)
+                        relayFrames = rs.getCharacteristic(SentinelBoardProtocol.FRAMES)
+                        if (relayInfo == null || relayControl == null || relayFrames == null) {
+                            SentinelBoard.failed("the board's relay service is incomplete: update its firmware")
+                            relayInfo = null; relayControl = null; relayFrames = null
+                        }
+                    }
                     mt.getCharacteristic(FROM_NUM)
                 } else {
                     toRadio = nus?.getCharacteristic(NUS_WRITE)
@@ -201,42 +233,64 @@ object MeshBle {
                 }
                 val cccd = notify?.getDescriptor(CCCD)
                 if (cccd == null || toRadio == null) { setStatus("Mesh radio: not a Meshtastic or MeshCore radio"); return@post }
-                g.setCharacteristicNotification(notify, true)
-                if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                else @Suppress("DEPRECATION") run { cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(cccd) }
+                enableNotify(g, notify)
             }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) {
             main.post {
                 if (g !== gatt) return@post
+                if (d.characteristic.uuid == SentinelBoardProtocol.FRAMES) {
+                    // Relay subscribed: read the firmware details, then the choices go out (onCharacteristicRead).
+                    busy = false
+                    if (st != BluetoothGatt.GATT_SUCCESS || !g.readCharacteristic(relayInfo)) {
+                        SentinelBoard.failed("could not subscribe (GATT status $st)"); relayControl = null
+                    } else busy = true
+                    pump(g)
+                    return@post
+                }
                 writes.addLast(if (meshtastic != null) MeshProto.wantConfig(MeshProto.NODES_ONLY) else MeshCoreLog.APP_START)
+                val rf = relayFrames
+                if (rf != null && enableNotify(g, rf)) { busy = true; return@post }
+                if (rf != null) { SentinelBoard.failed("could not subscribe"); relayControl = null }
                 pump(g)
             }
+        }
+
+        private fun relayInfoRead(g: BluetoothGatt, value: ByteArray, st: Int) {
+            busy = false
+            val ctx = appContext
+            if (st != BluetoothGatt.GATT_SUCCESS || ctx == null) { SentinelBoard.failed("could not read the firmware details (GATT status $st)"); relayControl = null }
+            else { SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addLast(SentinelBoard.config(ctx)) }
+            pump(g)
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
             main.post {
                 if (g !== gatt) return@post
                 busy = false
-                if (meshtastic != null) wantRead = true
+                if (c.uuid == SentinelBoardProtocol.CONTROL) {
+                    if (st != BluetoothGatt.GATT_SUCCESS) SentinelBoard.failed("the board refused the relay choices (GATT status $st)")
+                } else if (meshtastic != null) wantRead = true
                 pump(g)
             }
         }
 
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, st: Int) {
-            main.post { if (g === gatt) onRead(g, value) }
+            main.post { if (g === gatt) { if (c.uuid == SentinelBoardProtocol.INFO) relayInfoRead(g, value, st) else onRead(g, value) } }
         }
 
         @Deprecated("Android 12 and older")
         @Suppress("DEPRECATION")
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
             if (Build.VERSION.SDK_INT >= 33) return
-            val v = c.value ?: ByteArray(0)
-            main.post { if (g === gatt) onRead(g, v) }
+            val v = c.value?.copyOf() ?: ByteArray(0)
+            main.post { if (g === gatt) { if (c.uuid == SentinelBoardProtocol.INFO) relayInfoRead(g, v, st) else onRead(g, v) } }
         }
 
         private fun changed(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            // The relay can send dozens a second: decoded on its own thread, not queued on the main one.
+            if (c.uuid == SentinelBoardProtocol.FRAMES) { if (g === gatt) SentinelBoard.feed(value); return }
             main.post {
                 if (g !== gatt) return@post
                 if (c.uuid == FROM_NUM) { wantRead = true; pump(g) } else if (c.uuid == NUS_NOTIFY) onFrame(g, value)
