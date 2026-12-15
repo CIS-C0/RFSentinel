@@ -108,7 +108,7 @@ class EspReader(
             if (!started) {
                 started = true
                 SentinelBoard.usbControl = { changed = true }
-                SentinelBoard.found(ctx, info!!)
+                SentinelBoard.found(ctx, info!!, remember = false)
                 com.rfsentinel.app.util.HwLogs.esp.log("RF Sentinel firmware over USB")
             }
             if (changed || now - configAt >= 15_000) { changed = false; configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }

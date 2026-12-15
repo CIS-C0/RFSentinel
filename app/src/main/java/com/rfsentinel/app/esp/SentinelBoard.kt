@@ -44,10 +44,13 @@ object SentinelBoard {
     fun config(context: Context): ByteArray =
         P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context))
 
-    /** The board answered with its firmware details: remembered so Settings can offer the relay choices. */
-    fun found(context: Context, info: Map<String, String>) {
+    /**
+     * The board answered with its firmware details. The paired Bluetooth radio's are [remember]ed so Settings can offer
+     * the relay choices; a USB board's are not, it shows them only while it is plugged in.
+     */
+    fun found(context: Context, info: Map<String, String>, remember: Boolean = true) {
         val fw = info["fw"] ?: "?"
-        Prefs.setBoardFirmware(context, fw)
+        if (remember) Prefs.setBoardFirmware(context, fw)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log.log("RF Sentinel firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
             "build ${info["env"] ?: "?"}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +

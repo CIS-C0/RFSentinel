@@ -759,7 +759,7 @@ void app_main(void)
         bool linked = ble || usb;
         maxRecord = ble ? bleMax : MAX_FRAME;
         if (!usb && usbBefore)
-            esp_log_level_set("*", ESP_LOG_WARN); // the app left the USB link: logs back on
+            esp_log_level_set("*", CONFIG_LOG_DEFAULT_LEVEL); // the app left the USB link: logs back on
         usbBefore = usb;
         if (infoNow && linked) {
             infoNow = false;
