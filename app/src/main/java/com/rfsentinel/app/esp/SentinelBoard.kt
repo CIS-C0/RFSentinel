@@ -13,7 +13,8 @@ import com.rfsentinel.app.util.Prefs
 /**
  * The relay of a mesh radio running RF Sentinel's board firmware (firmware/ in this repository): the WiFi frames and
  * Bluetooth adverts the board hears go through the same parsers as a USB WiFi or Bluetooth adapter's. [MeshBle] holds
- * the Bluetooth link and feeds it; decoding runs on a thread of its own, off the Bluetooth and main threads.
+ * the Bluetooth link and [EspReader] the USB one, and feed it; decoding runs on a thread of its own, off the
+ * Bluetooth, USB and main threads.
  */
 object SentinelBoard {
     private const val FRESH_MS = 8_000L // the board repeats a network at most every 5 s
@@ -32,6 +33,8 @@ object SentinelBoard {
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
     @Volatile var onStatusChanged: (() -> Unit)? = null
+    /** Set while a board is linked over USB ([EspReader]): asks it to apply the relay choices again. */
+    @Volatile var usbControl: (() -> Unit)? = null
     /** One line for Settings; "" while no board with the firmware is linked. */
     @Volatile var status = ""; private set
 
@@ -55,6 +58,9 @@ object SentinelBoard {
         setStatus(if (wifi || ble) "RF Sentinel firmware $fw: starting the relay…" else "RF Sentinel firmware $fw: relay off in Settings")
     }
 
+    /** Settings changed what to relay: tell the board, over Bluetooth and / or USB. */
+    fun applyRelay() { MeshBle.applyRelay(); usbControl?.invoke() }
+
     fun failed(why: String) { log.log("Board relay: $why"); setStatus("Board relay: $why") }
 
     /** One notification from the board. */
@@ -76,6 +82,7 @@ object SentinelBoard {
             is P.Ble -> { adverts++; onBle?.invoke(UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)")) }
             is P.Status -> status(r, now)
             is P.Note -> log.log("Board: ${r.text}")
+            is P.Info -> {} // read by the link before the records start
         }
         if (now - lastEmit >= EMIT_MS) {
             lastEmit = now

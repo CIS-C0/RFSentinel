@@ -72,4 +72,31 @@ class SentinelBoardProtocolTest {
         assertEquals("0.1.0", m["fw"]); assertEquals("seeed-xiao-s3", m["env"]); assertEquals("0", m["lora"]); assertEquals(6, m.size)
         assertEquals(0, P.info(ByteArray(0)).size)
     }
+
+    @Test fun usbFramesShareTheLineWithMeshtasticAndLogText() {
+        val records = rec(0x05, "rfs=1;fw=0.1.0;mesh=;env=esp32c5;bands=2.4+5;".toByteArray()) + rec(0x04, "hi".toByteArray())
+        val relayFrame = bytes(0x94, 0xC5, 0, records.size) + records
+        // Looks like a relay frame but its payload is not whole records: skipped, the real frame after it still read.
+        val fake = bytes(0x94, 0xC5, 0, 4, 1, 9, 0, 0)
+        val wire = "I boot\n".toByteArray() + MeshFrames.meshtastic(bytes(1, 2, 3)) + fake + relayFrame + "log".toByteArray()
+        val relayed = ArrayList<ByteArray>()
+        val f = MeshFrames(meshtastic = true) { relayed += it }
+        val mesh = f.feed(wire, 20) + f.feed(wire.copyOfRange(20, wire.size), wire.size - 20)
+        assertEquals(listOf(listOf<Byte>(1, 2, 3)), mesh.map { it.toList() })
+        assertEquals(1, relayed.size)
+        val r = P.decode(relayed[0])
+        assertEquals("esp32c5", P.info((r[0] as P.Info).text)["env"])
+        assertEquals("hi", (r[1] as P.Note).text)
+        // Without a relay listener the frames are ignored, as before.
+        assertTrue(MeshFrames(meshtastic = true).feed(relayFrame, relayFrame.size).isEmpty())
+    }
+
+    @Test fun usbCommandsAreFramedLikeTheFirmwareReadsThem() {
+        assertArrayEquals(bytes(0x94, 0xC5, 0, 1, 4), P.serial(P.INFO_REQUEST))
+        val c = P.serial(P.config(wifi = true, ble = false))
+        assertArrayEquals(bytes(0x94, 0xC5, 0, 5), c.copyOf(4))
+        assertTrue(P.wholeRecords(rec(0x04, bytes(65)) + rec(0x04, ByteArray(0))))
+        assertEquals(false, P.wholeRecords(rec(0x04, bytes(65)).copyOf(3)))
+        assertEquals(false, P.wholeRecords(ByteArray(0)))
+    }
 }

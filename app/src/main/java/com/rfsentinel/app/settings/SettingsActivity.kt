@@ -682,7 +682,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
         boardRelayButton?.let { b ->
             val fw = Prefs.boardFirmware(this)
-            (b.parent as? View ?: b).visibility = if (radio != null && fw != null) View.VISIBLE else View.GONE
+            val usb = com.rfsentinel.app.esp.SentinelBoard.usbControl != null
+            (b.parent as? View ?: b).visibility = if ((radio != null && fw != null) || usb) View.VISIBLE else View.GONE
             val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
             b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
         }
@@ -706,7 +707,8 @@ class SettingsActivity : AppCompatActivity() {
         boardRelayButton = button
         info(button, "A mesh radio flashed with RF Sentinel firmware stays a normal Meshtastic node and also passes on the WiFi " +
             "and Bluetooth it hears, like a USB adapter would. An ESP32-C5 relay board does only that, on 2.4 and 5 GHz. " +
-            "Either listens only while RF Sentinel is connected to it and keeps nothing. Changes apply at once, no reflashing.")
+            "Either connects over Bluetooth or a USB cable, listens only while RF Sentinel is connected to it and keeps nothing. " +
+            "Changes apply at once, no reflashing.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
     }
@@ -719,7 +721,7 @@ class SettingsActivity : AppCompatActivity() {
             .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
             .setPositiveButton("Apply") { _, _ ->
                 Prefs.setBoardRelayWifi(this, checked[0]); Prefs.setBoardRelayBle(this, checked[1]); Prefs.setBoardRelayClients(this, checked[2])
-                com.rfsentinel.app.esp.MeshBle.applyRelay()
+                com.rfsentinel.app.esp.SentinelBoard.applyRelay()
                 updateEspStatus()
             }
             .setNegativeButton("Cancel", null)

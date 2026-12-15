@@ -599,12 +599,13 @@ class ScanForegroundService : Service() {
                 pipeline.post { list.forEach(::processEsp) }
             }
         } ?: com.rfsentinel.app.esp.OuiSpyBle.stop()
+        // A board running RF Sentinel firmware relays the WiFi and Bluetooth it hears (SentinelBoard), over Bluetooth
+        // (MeshBle) or USB (EspBoards).
+        com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
+        com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
         // A Meshtastic or MeshCore radio paired over Bluetooth, unless Sentinel Link already holds it (see startMesh).
         val link = com.rfsentinel.app.link.LinkStore
         Prefs.meshRadio(this)?.takeUnless { link.meshOn(this) && it.equals(link.meshNode(this), ignoreCase = true) }?.let { addr ->
-            // A radio running RF Sentinel firmware also relays the WiFi and Bluetooth it hears (SentinelBoard).
-            com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
-            com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
             com.rfsentinel.app.esp.MeshBle.start(this, addr) { list -> pipeline.post { list.forEach(::processEsp) } }
         } ?: com.rfsentinel.app.esp.MeshBle.stop()
         Prefs.valentineOne(this)?.let { com.rfsentinel.app.esp.ValentineOne.start(this, it) } ?: com.rfsentinel.app.esp.ValentineOne.stop()

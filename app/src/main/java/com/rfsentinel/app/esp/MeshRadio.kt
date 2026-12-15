@@ -155,14 +155,18 @@ class MeshCoreLog(private val nowMs: () -> Long = System::currentTimeMillis) {
     }
 }
 
-/** Frames on a mesh radio's USB serial line, between its log text: Meshtastic's or MeshCore's framing. */
-class MeshFrames(private val meshtastic: Boolean) {
+/**
+ * Frames on a mesh radio's USB serial line, between its log text: Meshtastic's or MeshCore's framing. With [relay],
+ * RF Sentinel board firmware frames (0x94 0xC5, whole relay records) on the same line go there.
+ */
+class MeshFrames(private val meshtastic: Boolean, private val relay: ((ByteArray) -> Unit)? = null) {
     private var buf = ByteArray(0)
     private val header = if (meshtastic) 4 else 3
 
     private fun u8(i: Int) = buf[i].toInt() and 0xFF
     private fun startsAt(i: Int) =
-        if (meshtastic) u8(i) == 0x94 && (i + 1 >= buf.size || u8(i + 1) == 0xC3) else u8(i) == '>'.code
+        if (meshtastic) u8(i) == 0x94 && (i + 1 >= buf.size || u8(i + 1) == 0xC3 || (relay != null && u8(i + 1) == 0xC5))
+        else u8(i) == '>'.code
 
     fun feed(b: ByteArray, n: Int): List<ByteArray> {
         buf += b.copyOf(n)
@@ -174,7 +178,11 @@ class MeshFrames(private val meshtastic: Boolean) {
             val len = if (meshtastic) (u8(i + 2) shl 8) or u8(i + 3) else u8(i + 1) or (u8(i + 2) shl 8)
             if (len == 0 || len > MAX_FRAME) { i++; continue }
             if (i + header + len > buf.size) break
-            out += buf.copyOfRange(i + header, i + header + len)
+            val payload = buf.copyOfRange(i + header, i + header + len)
+            if (meshtastic && u8(i + 1) == 0xC5) {
+                if (!SentinelBoardProtocol.wholeRecords(payload)) { i++; continue }
+                relay?.invoke(payload)
+            } else out += payload
             i += header + len
         }
         buf = buf.copyOfRange(i, buf.size)

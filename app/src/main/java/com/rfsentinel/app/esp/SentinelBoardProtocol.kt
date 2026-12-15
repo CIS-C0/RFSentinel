@@ -3,10 +3,11 @@ package com.rfsentinel.app.esp
 import java.util.UUID
 
 /**
- * What the RF Sentinel board firmware (Meshtastic plus the relay module, firmware/ in this repository) sends over
- * Bluetooth. Keep in step with firmware/src/RfsWire.h.
+ * What the RF Sentinel board firmware (Meshtastic plus the relay module, or the ESP32-C5 relay; firmware/ in this
+ * repository) sends over Bluetooth or USB. Keep in step with firmware/src/RfsWire.h.
  *
- * Each notification holds whole records: [type u8][length u16 LE][payload].
+ * Each notification or USB frame holds whole records: [type u8][length u16 LE][payload]. Over USB, commands and
+ * record batches are framed [0x94][0xC5][length u16 BE][...], next to Meshtastic's own 0x94 0xC3 frames.
  */
 object SentinelBoardProtocol {
     val SERVICE: UUID = UUID.fromString("e5f0b000-5246-5345-4e54-494e454c0000")
@@ -18,6 +19,7 @@ object SentinelBoardProtocol {
     private const val REC_BLE = 0x02
     private const val REC_STATUS = 0x03
     private const val REC_NOTE = 0x04
+    private const val REC_INFO = 0x05
     private const val STATUS_SIZE = 28
 
     const val ST_WIFI_ON = 0x01
@@ -37,6 +39,8 @@ object SentinelBoardProtocol {
     class Status(val uptimeS: Long, val wifiHeard: Long, val wifiSent: Long, val bleHeard: Long, val bleSent: Long,
                  val dropped: Long, val freeHeapKb: Int, val channel: Int, val flags: Int) : Record()
     class Note(val text: String) : Record()
+    /** The board's details, as the INFO characteristic gives them; the answer to [INFO_REQUEST] over USB. */
+    class Info(val text: String) : Record()
 
     private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xff
     private fun u16(b: ByteArray, i: Int) = u8(b, i) or (u8(b, i + 1) shl 8)
@@ -56,6 +60,7 @@ object SentinelBoardProtocol {
                 REC_STATUS -> if (len >= STATUS_SIZE) out += Status(u32(b, d), u32(b, d + 4), u32(b, d + 8), u32(b, d + 12),
                     u32(b, d + 16), u32(b, d + 20), u16(b, d + 24), u8(b, d + 26), u8(b, d + 27))
                 REC_NOTE -> out += Note(String(b, d, len, Charsets.US_ASCII).filter { it in ' '..'~' })
+                REC_INFO -> out += Info(String(b, d, len, Charsets.US_ASCII))
             }
             p = d + len
         }
@@ -70,9 +75,23 @@ object SentinelBoardProtocol {
     }
 
     val PAUSE = byteArrayOf(0x02)
+    val INFO_REQUEST = byteArrayOf(0x04)
+
+    /** USB: one command framed for the serial line. */
+    fun serial(command: ByteArray) =
+        byteArrayOf(0x94.toByte(), 0xC5.toByte(), (command.size ushr 8).toByte(), command.size.toByte()) + command
+
+    /** A USB frame's payload is exactly a chain of whole records; anything else is noise that looked like a frame. */
+    fun wholeRecords(b: ByteArray): Boolean {
+        var p = 0
+        while (p + 3 <= b.size) p += 3 + u16(b, p + 1)
+        return b.isNotEmpty() && p == b.size
+    }
 
     /** "rfs=1;fw=0.1.0;mesh=2.7.26;env=heltec-v3;lora=1;wifi=1;" → map. */
-    fun info(b: ByteArray): Map<String, String> = String(b, Charsets.US_ASCII).split(';').mapNotNull {
+    fun info(b: ByteArray): Map<String, String> = info(String(b, Charsets.US_ASCII))
+
+    fun info(text: String): Map<String, String> = text.split(';').mapNotNull {
         val i = it.indexOf('='); if (i <= 0) null else it.substring(0, i).trim() to it.substring(i + 1).trim()
     }.toMap()
 }

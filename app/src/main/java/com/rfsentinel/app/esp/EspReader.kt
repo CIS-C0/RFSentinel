@@ -1,5 +1,7 @@
 package com.rfsentinel.app.esp
 
+import android.content.Context
+import com.rfsentinel.app.esp.SentinelBoardProtocol as P
 import com.rfsentinel.app.link.MeshProto
 
 /**
@@ -10,7 +12,8 @@ import com.rfsentinel.app.link.MeshProto
  * `help` and its passive `sniffbeacon` / `sniffprobe` sniffers; a FREE-WiLi 2 ([freeWili])
  * only gets its console's WiFi-menu keys and its access-point scan. An ESP32-C5 with the
  * V2X2MAP firmware streams on its own and is never sent anything that changes it ([pollV2x]).
- * A Meshtastic or MeshCore radio is asked for its node list and left listening ([probeMesh]).
+ * A Meshtastic or MeshCore radio is asked for its node list and left listening ([probeMesh]). A board running
+ * RF Sentinel firmware is asked for its details and its relay ([BoardLink]), the same as over Bluetooth.
  */
 /** V2X frames carry no signal strength (the board sends the frame only); its position is what counts. */
 private const val V2X_NOMINAL_RSSI = -70
@@ -19,6 +22,7 @@ class EspReader(
     private val port: SerialPort,
     private val onStatus: (String) -> Unit,
     private val freeWili: Boolean = false,
+    private val context: Context? = null,
     private val onSightings: (List<EspSighting>) -> Unit
 ) {
     @Volatile private var stopped = false
@@ -62,17 +66,94 @@ class EspReader(
                 return
             }
             heard += banner
-            // 5. A mesh radio answers only in its own framing.
+            // 5. RF Sentinel's relay-only firmware (ESP32-C5) answers in its own framing.
+            if (probeRelay(buf)) return
+            // 6. A mesh radio answers only in its own framing.
             if (probeMesh(buf)) return
             heard += probeText
         }
-        // 6. OUI-Spy - or a quiet board: Flock-You and Sky Spy say nothing until they find
+        // 7. OUI-Spy - or a quiet board: Flock-You and Sky Spy say nothing until they find
         //    something, so keep listening rather than giving up on it.
         readOuiSpy(heard, buf)
     }
 
     /** What a board that isn't a mesh radio said meanwhile: a quiet OUI-Spy's first detection can land here. */
     private val probeText = StringBuilder()
+
+    /**
+     * RF Sentinel board firmware on this line: asked for its details (Meshtastic ignores the request), then for the
+     * relay chosen in Settings, repeated every 15 s; the board stops relaying 45 s after the last one.
+     */
+    private inner class BoardLink(var info: Map<String, String>? = null) {
+        private var askedAt = 0L
+        private var asks = 0
+        private var configAt = 0L
+        private var started = false
+        @Volatile private var changed = false
+
+        /** One frame of records, on this reader's thread. */
+        fun frame(p: ByteArray) {
+            if (info == null) P.decode(p).firstNotNullOfOrNull { it as? P.Info }?.let { info = P.info(it.text) }
+            if (started) SentinelBoard.feed(p)
+        }
+
+        /** Asks again until the board answers, then keeps its relay going; call often. */
+        fun tick() {
+            val ctx = context ?: return
+            val now = System.currentTimeMillis()
+            if (info == null) {
+                if (asks < 6 && now - askedAt >= 5_000) { askedAt = now; asks++; port.write(P.serial(P.INFO_REQUEST)) }
+                return
+            }
+            if (!started) {
+                started = true
+                SentinelBoard.usbControl = { changed = true }
+                SentinelBoard.found(ctx, info!!)
+                com.rfsentinel.app.util.HwLogs.esp.log("RF Sentinel firmware over USB")
+            }
+            if (changed || now - configAt >= 15_000) { changed = false; configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }
+        }
+
+        fun status() = if (started) " · " + SentinelBoard.status.ifEmpty { "board relay starting…" } else ""
+
+        fun close() {
+            if (!started) return
+            SentinelBoard.usbControl = null
+            SentinelBoard.reset()
+        }
+    }
+
+    /** Details from a mesh board that answered [probeRelay]: [probeMesh] takes the board over. */
+    private var meshBoardInfo: Map<String, String>? = null
+
+    private fun probeRelay(buf: ByteArray): Boolean {
+        if (context == null) return false
+        val board = BoardLink()
+        val frames = MeshFrames(meshtastic = true, relay = board::frame)
+        port.write(P.serial(P.INFO_REQUEST))
+        val until = System.currentTimeMillis() + 1_000
+        while (!stopped && board.info == null && System.currentTimeMillis() < until) {
+            val n = port.read(buf, 300)
+            if (n <= 0) continue
+            if (probeText.length < 16_384) probeText.append(text.decode(buf, n))
+            frames.feed(buf, n)
+        }
+        val info = board.info ?: return false
+        if (!info["mesh"].isNullOrEmpty()) { meshBoardInfo = info; return false }
+        try {
+            var shown = 0L
+            while (!stopped) {
+                val n = port.read(buf, 300)
+                if (n > 0) frames.feed(buf, n)
+                board.tick()
+                val now = System.currentTimeMillis()
+                if (now - shown >= 1_000) { shown = now; onStatus("RF Sentinel relay (${info["env"] ?: "?"}) · USB" + board.status()) }
+            }
+        } finally {
+            board.close()
+        }
+        return true
+    }
 
     private fun meshFrames(frames: MeshFrames, buf: ByteArray, ms: Long, each: (ByteArray) -> Boolean): Boolean {
         val until = System.currentTimeMillis() + ms
@@ -94,14 +175,20 @@ class EspReader(
             if (m == MeshProto.From.Rebooted) port.write(want)
             log.feed(m)?.let { onSightings(listOf(it)) }
         }
-        val frames = MeshFrames(meshtastic = true)
+        val board = BoardLink(meshBoardInfo)
+        val frames = MeshFrames(meshtastic = true, relay = board::frame)
         if (meshFrames(frames, buf, 2_500) { f -> read(f).also(::take) != MeshProto.From.Other }) {
             var beat = System.currentTimeMillis()
-            while (!stopped) {
-                meshFrames(frames, buf, 1_000) { f -> take(read(f)); false }
-                onStatus("Meshtastic radio · live · ${log.heard.size} nodes heard")
-                val now = System.currentTimeMillis()
-                if (now - beat > 300_000) { beat = now; port.write(MeshFrames.meshtastic(MeshProto.heartbeat())) }
+            try {
+                while (!stopped) {
+                    board.tick()
+                    meshFrames(frames, buf, 1_000) { f -> take(read(f)); false }
+                    onStatus("Meshtastic radio · live · ${log.heard.size} nodes heard" + board.status())
+                    val now = System.currentTimeMillis()
+                    if (now - beat > 300_000) { beat = now; port.write(MeshFrames.meshtastic(MeshProto.heartbeat())) }
+                }
+            } finally {
+                board.close()
             }
             return true
         }
