@@ -1,0 +1,6 @@
+• Valentine One radar detector alerts over Bluetooth (read-only).
+• Average-speed sections; ExCam camera files import into Known cameras.
+• ESP32 board firmware: Meshtastic + WiFi/Bluetooth relay, or an ESP32-C5 relay on 2.4 + 5 GHz, over Bluetooth or USB-C; flash it from the website.
+• Experimental RTL8832AU / RTL8852AU USB WiFi driver.
+• Calmer alerts: Undo, why a match made no sound, tap the banner, TalkBack.
+• Pager pages say what they likely are; Flock Camera networks.
