@@ -232,6 +232,10 @@ Power USB adapters from one port, place the antennas, keep Android Auto.
 
 USB adapters on Android: probe requests, client devices, .pcap capture.
 
+#### ESP32 firmware
+
+Meshtastic that also relays the WiFi and Bluetooth it hears, flashed from the browser.
+
 #### RTL-SDR on Android
 
 Radio sweep, waterfall, ADS-B without internet, tire sensors.
@@ -765,6 +769,95 @@ Yes. RF Sentinel decodes FAA and EU Remote ID over Bluetooth, WiFi beacons and W
 
 ---
 
+# ESP32 Firmware: Meshtastic + WiFi & Bluetooth Relay for Android | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/esp32-firmware.html
+
+Flash RF Sentinel's ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.
+
+rf_sentinel / guides / esp32-firmware
+
+## ESP32 firmware: Meshtastic + relay
+
+One firmware for one board: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would, but over Bluetooth and from wherever the board sits. What it relays is chosen in the app, so you never reflash to change it.
+
+### What it does
+
+- Meshtastic, unchanged: messages, the Meshtastic app and Sentinel Link over LoRa all work as on stock Meshtastic.
+
+- WiFi: listens on channels 1–13 and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the ESP32 badge.
+
+- Bluetooth: a passive scan from the board's own antenna, usually further out than the phone's.
+
+- Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
+
+- Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
+
+### Boards
+
+ESP32-S3 boards: Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected. Where to buy.
+
+### Flash it
+
+- Download rfsentinel-mesh-<board>-<version>.factory.bin for your board from the GitHub release.
+
+- On a computer, open esptool-js in Chrome or Edge and plug the board in with a data USB cable.
+
+- Press Connect and pick the board's port. If none shows, hold the board's BOOT button while plugging it in.
+
+- Set the address to 0x0, choose the file and press Program. It takes about a minute.
+
+- Press the board's RESET button. Meshtastic settings already on the board are kept.
+
+With Python instead: esptool --chip auto write_flash 0x0 <file>. To update later, flash the newer factory file the same way.
+
+### Pair it with RF Sentinel
+
+- Close the Meshtastic app if it's connected: the board serves one app at a time.
+
+- RF Sentinel: Settings → External hardware → Pair mesh radio → pick the board.
+
+- Enter the PIN from the board's screen, or 123456 on boards without a screen.
+
+- Start scanning. A Board relay button appears under the mesh radio once the board answered.
+
+### Check that it works
+
+The mesh radio line in Settings → External hardware reads Board relay · WiFi ch 6 · Bluetooth · 1200 frames, 340 adverts and the numbers grow. New devices carry the ESP32 badge, and the ESP32 filter chip lists only what the board heard.
+
+- No Board relay button: the board runs stock Meshtastic, or an older RF Sentinel firmware that asks to be updated. Flash it as above.
+
+- "WiFi off: the board's WiFi or Paxcounter is on": Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.
+
+- Numbers stay at 0: Settings → External hardware → export the mesh radio log and attach it to a GitHub issue. The log holds no addresses, names or positions.
+
+### Choose what it relays
+
+Settings → External hardware → Board relay: WiFi networks and devices, Bluetooth devices, and devices connected to WiFi networks. Changes reach the board at once.
+
+### Questions
+
+Q: Can I go back to stock Meshtastic?
+A:
+
+Yes. Flash stock Meshtastic with the Meshtastic web flasher. Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio.
+
+Q: Is this the same as OUI-Spy?
+A:
+
+No. OUI-Spy runs its own detection engines on the board; this firmware relays raw WiFi and Bluetooth to the phone, where RF Sentinel's own detection, watchlist and rules decide, and keeps Meshtastic on the same board. Both work with RF Sentinel: ESP32 boards.
+
+Q: Does it drain the battery faster?
+A:
+
+Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic.
+
+Q: Where is the source?
+A:
+
+In the RF Sentinel repository, firmware/: one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic.
+
+---
+
 # Flipper Zero, Pwnagotchi & WiFi Deauth Attack Detector for Android
 URL: https://cis-c0.github.io/RFSentinel/flipper-zero-detector.html
 
@@ -1243,6 +1336,10 @@ esp/EspReader.kt then works out which firmware is talking, in this order, and on
 
 The OUI-SPY App-Controlled firmware is driven over Bluetooth GATT (esp/OuiSpyBle.kt): a 128-bit service ending -0a15-4b70-ba00-c010ae1ba01c, MTU 247, reconnect every 8 s if lost. The app turns on the engines it needs (Detector, Flock BLE, Flock WiFi, Sky Spy, survey) and sends DISABLE_ALL (0x0F) when you stop. With relaying on, its survey engine sends standard WiFi probe requests. Detections the board saved while offline arrive as spooled frames (0xFF ... 0xFE). Its attack-style engines (UniPwn, PCAP, Foxhunter) are never used.
 
+### RF Sentinel ESP32 firmware
+
+RF Sentinel's firmware is Meshtastic plus one module (firmware/src/RFSentinelModule.cpp). It adds a GATT service e5f0b000-5246-5345-4e54-494e454c0000 beside Meshtastic's, with the same pairing rules: INFO (firmware and build), CONTROL (what to relay, channel dwell and mask) and FRAMES (notify, MTU up to 517). Each notification packs records of [type][length u16][payload]: a WiFi frame with channel and signal (cut at 500 bytes), a Bluetooth advert with address and signal, a status every 5 s, or a text note. WiFi listens in promiscuous mode, hopping channels 1–13 every 150 ms; Bluetooth is a passive NimBLE scan. Repeats are held back on the board: a sender's frame of one kind every 5 s, deauthentications every 100 ms per pair (so floods still count), Remote ID every second, the same advert every 2 s. Frames wait in a 16 KB ring and leave only when the Bluetooth stack has buffers free; what doesn't fit is counted as lost and shown in the status line. The relay starts when the app asks over CONTROL and stops, emptying the ring, when the phone disconnects. In the app, esp/SentinelBoard.kt feeds WiFi frames through the same parser as a USB adapter and adverts through the same path as a USB Bluetooth dongle, tagged ESP32.
+
 ### V2X emergency vehicles
 
 An ESP32-C5 running V2X2MAP (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is "ITS5", seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. esp/V2x.kt finds the GeoNetworking ethertype 0x8947, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only emergency vehicles: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.
@@ -1328,6 +1425,8 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 #### Supported firmware
 
 | Firmware | Link | What RF Sentinel gets |
+
+| RF Sentinel firmware (Meshtastic + relay) | Bluetooth | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app |
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
@@ -1429,7 +1528,7 @@ Network SDR: an RTL-SDR plugged into a computer running rtl_tcp on your WiFi wor
 
 ### Meshtastic
 
-A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Not yet tested on real hardware.
+A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Not yet tested on real hardware. Flashed with RF Sentinel's ESP32 firmware, the same node also relays the WiFi and Bluetooth it hears.
 
 ### Where to buy
 
@@ -1549,7 +1648,7 @@ RF Sentinel works with any board the firmware supports: XIAO ESP32-S3, ESP32-S3 
 Q: How do I flash OUI-Spy?
 A:
 
-Follow the firmware's own README (PlatformIO or its flash script). RF Sentinel doesn't flash boards.
+Follow the firmware's own README (PlatformIO or its flash script). RF Sentinel's own firmware flashes from the browser in a minute: how.
 
 ---
 

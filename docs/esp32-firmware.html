@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel</title>
+<meta name="description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<link rel="canonical" href="https://cis-c0.github.io/RFSentinel/esp32-firmware.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#050507">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="RF Sentinel">
+<meta property="og:title" content="ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel">
+<meta property="og:description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<meta property="og:url" content="https://cis-c0.github.io/RFSentinel/esp32-firmware.html">
+<meta property="og:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="RF Sentinel - BLE and WiFi police scanner for Android">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel">
+<meta name="twitter:description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/style.css?v=d44a0384">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "ESP32 firmware: Meshtastic + relay", "description": "Flash RF Sentinel's ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.", "url": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "ESP32 firmware", "item": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I go back to stock Meshtastic?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Flash stock Meshtastic with the Meshtastic web flasher . Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio."}}, {"@type": "Question", "name": "Is this the same as OUI-Spy?", "acceptedAnswer": {"@type": "Answer", "text": "No. OUI-Spy runs its own detection engines on the board; this firmware relays raw WiFi and Bluetooth to the phone, where RF Sentinel's own detection, watchlist and rules decide, and keeps Meshtastic on the same board. Both work with RF Sentinel: ESP32 boards ."}}, {"@type": "Question", "name": "Does it drain the battery faster?", "acceptedAnswer": {"@type": "Answer", "text": "Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic."}}, {"@type": "Question", "name": "Where is the source?", "acceptedAnswer": {"@type": "Answer", "text": "In the RF Sentinel repository, firmware/ : one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic."}}]}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">RF<span>_</span>SENTINEL</a>
+    <nav class="nav" aria-label="Main"><a href="./">Home</a><a href="how-it-works.html">How it works</a><a href="police-detector.html" aria-current="page">Guides</a><a href="install.html">Install</a><a href="android-auto.html">Android Auto</a><a href="hardware.html">Hardware</a><a href="qa.html">Q&amp;A</a></nav>
+    <div class="social">
+      <a class="icon-btn discord" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span class="lbl">Discord</span></a>
+      <a class="icon-btn github" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span class="lbl">GitHub</span></a>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap">
+<div class="page-head">
+  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / esp32-firmware</p>
+  <h1>ESP32 firmware: Meshtastic + relay</h1>
+  <p class="lead">One firmware for one board: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would, but over Bluetooth and from wherever the board sits. What it relays is chosen in the app, so you never reflash to change it.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/CIS-C0/RFSentinel/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Firmware on GitHub</a>
+    <a class="btn" href="#flash">How to flash</a>
+  </div>
+</div>
+
+<h2 id="what">What it does</h2>
+<ul>
+<li><b>Meshtastic, unchanged</b>: messages, the Meshtastic app and <a href="sentinel-link-setup.html">Sentinel Link</a> over LoRa all work as on stock Meshtastic.</li>
+<li><b>WiFi</b>: listens on channels 1–13 and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the <b>ESP32</b> badge.</li>
+<li><b>Bluetooth</b>: a passive scan from the board's own antenna, usually further out than the phone's.</li>
+<li><b>Only while linked</b>: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.</li>
+<li><b>Locked like Meshtastic</b>: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.</li>
+</ul>
+
+<h2 id="boards">Boards</h2>
+<p>ESP32-S3 boards: Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected. <a href="hardware.html#buy">Where to buy</a>.</p>
+
+<h2 id="flash">Flash it</h2>
+<ol>
+<li>Download <code>rfsentinel-mesh-&lt;board&gt;-&lt;version&gt;.factory.bin</code> for your board from the <a href="https://github.com/CIS-C0/RFSentinel/releases/latest">GitHub release</a>.</li>
+<li>On a computer, open <a href="https://espressif.github.io/esptool-js/" rel="noopener">esptool-js</a> in Chrome or Edge and plug the board in with a data USB cable.</li>
+<li>Press <b>Connect</b> and pick the board's port. If none shows, hold the board's <b>BOOT</b> button while plugging it in.</li>
+<li>Set the address to <code>0x0</code>, choose the file and press <b>Program</b>. It takes about a minute.</li>
+<li>Press the board's <b>RESET</b> button. Meshtastic settings already on the board are kept.</li>
+</ol>
+<p>With Python instead: <code>esptool --chip auto write_flash 0x0 &lt;file&gt;</code>. To update later, flash the newer factory file the same way.</p>
+
+<h2 id="pair">Pair it with RF Sentinel</h2>
+<ol>
+<li>Close the Meshtastic app if it's connected: the board serves one app at a time.</li>
+<li>RF Sentinel: Settings → External hardware → <b>Pair mesh radio</b> → pick the board.</li>
+<li>Enter the PIN from the board's screen, or <code>123456</code> on boards without a screen.</li>
+<li>Start scanning. A <b>Board relay</b> button appears under the mesh radio once the board answered.</li>
+</ol>
+
+<h2 id="check">Check that it works</h2>
+<p>The mesh radio line in Settings → External hardware reads <code>Board relay · WiFi ch 6 · Bluetooth · 1200 frames, 340 adverts</code> and the numbers grow. New devices carry the <b>ESP32</b> badge, and the <b>ESP32</b> filter chip lists only what the board heard.</p>
+<ul>
+<li><b>No Board relay button</b>: the board runs stock Meshtastic, or an older RF Sentinel firmware that asks to be updated. Flash it as above.</li>
+<li><b>"WiFi off: the board's WiFi or Paxcounter is on"</b>: Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.</li>
+<li><b>Numbers stay at 0</b>: Settings → External hardware → export the mesh radio log and attach it to a <a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, names or positions.</li>
+</ul>
+
+<h2 id="choose">Choose what it relays</h2>
+<p>Settings → External hardware → <b>Board relay</b>: WiFi networks and devices, Bluetooth devices, and devices connected to WiFi networks. Changes reach the board at once.</p>
+
+<h2 id="faq-fw">Questions</h2>
+<details class="faq" id="q-fw-stock">
+<summary>Can I go back to stock Meshtastic?</summary>
+<div><p>Yes. Flash stock Meshtastic with the <a href="https://flasher.meshtastic.org" rel="noopener">Meshtastic web flasher</a>. Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio.</p></div>
+</details>
+<details class="faq" id="q-fw-ouispy">
+<summary>Is this the same as OUI-Spy?</summary>
+<div><p>No. OUI-Spy runs its own detection engines on the board; this firmware relays raw WiFi and Bluetooth to the phone, where RF Sentinel's own detection, watchlist and rules decide, and keeps Meshtastic on the same board. Both work with RF Sentinel: <a href="hardware.html#esp32">ESP32 boards</a>.</p></div>
+</details>
+<details class="faq" id="q-fw-battery">
+<summary>Does it drain the battery faster?</summary>
+<div><p>Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic.</p></div>
+</details>
+<details class="faq" id="q-fw-source">
+<summary>Where is the source?</summary>
+<div><p>In the RF Sentinel repository, <a href="https://github.com/CIS-C0/RFSentinel/tree/main/firmware" rel="noopener">firmware/</a>: one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic.</p></div>
+</details>
+<section class="community" aria-label="Community">
+  <a class="dc" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span><strong>Join the Discord</strong>Help, ideas, new signatures, field captures and ESP32 builds.</span></a>
+  <a class="gh" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span><strong>CIS-C0/RFSentinel on GitHub</strong>Source code, releases, issues. A star helps others find it.</span></a>
+</section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <p class="foot-title">RF Sentinel</p>
+        <ul>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/releases/latest">Download the APK</a></li>
+          <li><a href="install.html">Install &amp; update</a></li>
+          <li><a href="how-it-works.html">How detection works</a></li>
+          <li><a href="qa.html">Q&amp;A</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="foot-title">Guides</p>
+        <ul><li><a href="what-is-rf-sentinel.html">What is RF Sentinel?</a></li><li><a href="police-detector.html">Detect police with Android</a></li><li><a href="flock-camera-detector.html">Flock &amp; plate-reader cameras</a></li><li><a href="imsi-catcher-detector.html">Stingray / IMSI catcher signs</a></li><li><a href="tracker-detector.html">AirTag &amp; tracker detection</a></li><li><a href="drone-detector.html">Remote ID drone detector</a></li><li><a href="smart-glasses-detector.html">Smart glasses detector</a></li><li><a href="speed-camera-alerts.html">Speed &amp; red-light camera alerts</a></li><li><a href="waze-police-alerts.html">Waze police alerts</a></li><li><a href="police-aircraft-tracker.html">Police aircraft tracker</a></li><li><a href="hidden-camera-detector.html">Hidden camera detector</a></li><li><a href="doorbell-camera-detector.html">Doorbell &amp; home camera detector</a></li><li><a href="card-skimmer-detector.html">Card skimmer detector</a></li><li><a href="flipper-zero-detector.html">Flipper Zero &amp; WiFi attack detector</a></li><li><a href="gps-jammer-detector.html">GPS jammer detector</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="sentinel-link-setup.html">Sentinel Link setup</a></li><li><a href="sentinel-link-troubleshooting.html">Sentinel Link troubleshooting</a></li><li><a href="sdr-guide.html">RTL-SDR guide</a></li><li><a href="car-setup.html">Car setup</a></li><li><a href="wifi-monitor-mode-android.html">WiFi monitor mode on Android</a></li><li><a href="esp32-firmware.html">ESP32 firmware: Meshtastic + relay</a></li><li><a href="tuning-guide.html">Fewer false alerts</a></li><li><a href="alternatives.html">Compared with other tools</a></li><li><a href="open-source-tools-android.html">rtl_433, dump1090 &amp; more on Android</a></li><li><a href="sophia-alternative.html">Free SØPHIA alternative</a></li><li><a href="tetra-hunter-alternative.html">Free Tetra Hunter alternative</a></li></ul>
+      </div>
+      <div>
+        <p class="foot-title">Community</p>
+        <ul>
+          <li><a href="https://discord.gg/NDTjn8HMGq" rel="noopener">Discord server</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel" rel="noopener">GitHub repository</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">Issues &amp; device reports</a></li>
+          <li><a href="https://github.com/CIS-C0/RFSentinel/blob/main/docs/SIGNATURES.md" rel="noopener">Signature reference</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="legal">RF Sentinel is free software under the GNU GPL v3.0. Copyright © 2026 CIS-C0.
+    Receive-only: it transmits nothing, and a detection is a signature match, not proof of who is present. Check your local laws.
+    Not affiliated with any company or product named on this site; names are used only to describe compatibility and detection.
+    No cookies, no analytics, no trackers on this site.</p>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>
