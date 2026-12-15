@@ -23,7 +23,7 @@
 <meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=d44a0384">
+<link rel="stylesheet" href="assets/style.css?v=5e552030">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "External hardware", "description": "Use an RTL-SDR, HackRF, USB WiFi adapter in monitor mode, USB Bluetooth dongle, ESP32 (OUI-Spy, Marauder, Flipper BFFB) or Meshtastic radio with Android in RF Sentinel. No root.", "url": "https://cis-c0.github.io/RFSentinel/hardware.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "External hardware", "item": "https://cis-c0.github.io/RFSentinel/hardware.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which ESP32 board should I buy?", "acceptedAnswer": {"@type": "Answer", "text": "RF Sentinel works with any board the firmware supports: XIAO ESP32-S3, ESP32-S3 DevKitC, LilyGO T-Dongle-S3 and others are targets of OUI-Spy. An external antenna connector (u.FL / IPEX) is worth having for range."}}, {"@type": "Question", "name": "How do I flash OUI-Spy?", "acceptedAnswer": {"@type": "Answer", "text": "Follow the firmware's own README (PlatformIO or its flash script). RF Sentinel's own firmware flashes from the browser in a minute: how ."}}]}]}</script>
 </head>
 <body>
@@ -54,7 +54,8 @@
 <div class="table-wrap"><table>
 <thead><tr><th>Firmware</th><th>Link</th><th>What RF Sentinel gets</th></tr></thead>
 <tbody>
-<tr><td><a href="esp32-firmware.html">RF Sentinel firmware</a> (Meshtastic + relay)</td><td>Bluetooth</td><td>Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app</td></tr>
+<tr><td><a href="esp32-firmware.html">RF Sentinel firmware</a> (Meshtastic + relay)</td><td>Bluetooth</td><td>Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser</td></tr>
+<tr><td><a href="esp32-firmware.html">RF Sentinel relay</a> (ESP32-C5)</td><td>Bluetooth</td><td>The same relay on 2.4 and 5 GHz, without Meshtastic</td></tr>
 <tr><td><a href="https://github.com/colonelpanichacks/oui-spy-unified-blue" rel="noopener">OUI-Spy</a> (recommended)</td><td>USB OTG</td><td>Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position</td></tr>
 <tr><td><a href="https://github.com/lukeswitz/oui-spy-unified-blue" rel="noopener">OUI-SPY App-Controlled</a></td><td>Bluetooth</td><td>Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines</td></tr>
 <tr><td><a href="https://github.com/GhostESP-Revival/GhostESP" rel="noopener">GhostESP</a></td><td>USB OTG</td><td>The WiFi networks it scans, about every 10 s (no Bluetooth over USB)</td></tr>

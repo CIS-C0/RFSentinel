@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel</title>
-<meta name="description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<meta name="description" content="Web flasher for RF Sentinel&#x27;s ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a 2.4 + 5 GHz relay for any ESP32-C5. Flash from Chrome, even on Android.">
 <link rel="canonical" href="https://cis-c0.github.io/RFSentinel/esp32-firmware.html">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#050507">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="RF Sentinel">
 <meta property="og:title" content="ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel">
-<meta property="og:description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<meta property="og:description" content="Web flasher for RF Sentinel&#x27;s ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a 2.4 + 5 GHz relay for any ESP32-C5. Flash from Chrome, even on Android.">
 <meta property="og:url" content="https://cis-c0.github.io/RFSentinel/esp32-firmware.html">
 <meta property="og:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
 <meta property="og:image:width" content="1280">
@@ -19,12 +19,12 @@
 <meta property="og:image:alt" content="RF Sentinel - BLE and WiFi police scanner for Android">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="ESP32 Firmware: Meshtastic + WiFi &amp; Bluetooth Relay for Android | RF Sentinel">
-<meta name="twitter:description" content="Flash RF Sentinel&#x27;s ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.">
+<meta name="twitter:description" content="Web flasher for RF Sentinel&#x27;s ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a 2.4 + 5 GHz relay for any ESP32-C5. Flash from Chrome, even on Android.">
 <meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=d44a0384">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "ESP32 firmware: Meshtastic + relay", "description": "Flash RF Sentinel's ESP32 firmware from the browser: a normal Meshtastic node that also relays the WiFi and Bluetooth it hears to the RF Sentinel app. Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3. Chosen from the app, no reflashing.", "url": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "ESP32 firmware", "item": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I go back to stock Meshtastic?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Flash stock Meshtastic with the Meshtastic web flasher . Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio."}}, {"@type": "Question", "name": "Is this the same as OUI-Spy?", "acceptedAnswer": {"@type": "Answer", "text": "No. OUI-Spy runs its own detection engines on the board; this firmware relays raw WiFi and Bluetooth to the phone, where RF Sentinel's own detection, watchlist and rules decide, and keeps Meshtastic on the same board. Both work with RF Sentinel: ESP32 boards ."}}, {"@type": "Question", "name": "Does it drain the battery faster?", "acceptedAnswer": {"@type": "Answer", "text": "Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic."}}, {"@type": "Question", "name": "Where is the source?", "acceptedAnswer": {"@type": "Answer", "text": "In the RF Sentinel repository, firmware/ : one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic."}}]}]}</script>
+<link rel="stylesheet" href="assets/style.css?v=5e552030">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "ESP32 firmware: Meshtastic + relay", "description": "Web flasher for RF Sentinel's ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a 2.4 + 5 GHz relay for any ESP32-C5. Flash from Chrome, even on Android.", "url": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "ESP32 firmware", "item": "https://cis-c0.github.io/RFSentinel/esp32-firmware.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I go back to stock Meshtastic?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Flash stock Meshtastic with the Meshtastic web flasher . Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio."}}, {"@type": "Question", "name": "Can I flash the board from my phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use Connect and flash . Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it."}}, {"@type": "Question", "name": "Is this the same as OUI-Spy?", "acceptedAnswer": {"@type": "Answer", "text": "No. OUI-Spy runs its own detection engines on the board; this firmware relays raw WiFi and Bluetooth to the phone, where RF Sentinel's own detection, watchlist and rules decide, and keeps Meshtastic on the same board. Both work with RF Sentinel: ESP32 boards ."}}, {"@type": "Question", "name": "Does it drain the battery faster?", "acceptedAnswer": {"@type": "Answer", "text": "Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic."}}, {"@type": "Question", "name": "Where is the source?", "acceptedAnswer": {"@type": "Answer", "text": "In the RF Sentinel repository, firmware/ : one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic."}}]}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -42,48 +42,75 @@
 <div class="page-head">
   <p class="crumbs"><a href="./">rf_sentinel</a> / guides / esp32-firmware</p>
   <h1>ESP32 firmware: Meshtastic + relay</h1>
-  <p class="lead">One firmware for one board: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would, but over Bluetooth and from wherever the board sits. What it relays is chosen in the app, so you never reflash to change it.</p>
+  <p class="lead">One firmware for one board: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would: over Bluetooth from wherever the board sits, or over a USB-C cable. What it relays is chosen in the app, so you never reflash to change it. ESP32-C5 boards get a relay-only version that also hears 5 GHz.</p>
   <div class="cta">
-    <a class="btn primary" href="https://github.com/CIS-C0/RFSentinel/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Firmware on GitHub</a>
-    <a class="btn" href="#flash">How to flash</a>
+    <a class="btn primary" href="#flash">Flash from the browser</a>
+    <a class="btn" href="https://github.com/CIS-C0/RFSentinel/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Firmware on GitHub</a>
   </div>
 </div>
 
 <h2 id="what">What it does</h2>
 <ul>
 <li><b>Meshtastic, unchanged</b>: messages, the Meshtastic app and <a href="sentinel-link-setup.html">Sentinel Link</a> over LoRa all work as on stock Meshtastic.</li>
-<li><b>WiFi</b>: listens on channels 1–13 and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the <b>ESP32</b> badge.</li>
+<li><b>WiFi</b>: listens on channels 1–13 (and the 5 GHz channels on an ESP32-C5) and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the <b>ESP32</b> badge.</li>
 <li><b>Bluetooth</b>: a passive scan from the board's own antenna, usually further out than the phone's.</li>
 <li><b>Only while linked</b>: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.</li>
 <li><b>Locked like Meshtastic</b>: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.</li>
 </ul>
 
 <h2 id="boards">Boards</h2>
-<p>ESP32-S3 boards: Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected. <a href="hardware.html#buy">Where to buy</a>.</p>
+<p><b>Meshtastic + relay</b>: Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.</p>
+<p><b>Relay only, 2.4 + 5 GHz</b>: any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. <a href="hardware.html#buy">Where to buy</a>.</p>
 
-<h2 id="flash">Flash it</h2>
-<ol>
-<li>Download <code>rfsentinel-mesh-&lt;board&gt;-&lt;version&gt;.factory.bin</code> for your board from the <a href="https://github.com/CIS-C0/RFSentinel/releases/latest">GitHub release</a>.</li>
-<li>On a computer, open <a href="https://espressif.github.io/esptool-js/" rel="noopener">esptool-js</a> in Chrome or Edge and plug the board in with a data USB cable.</li>
-<li>Press <b>Connect</b> and pick the board's port. If none shows, hold the board's <b>BOOT</b> button while plugging it in.</li>
-<li>Set the address to <code>0x0</code>, choose the file and press <b>Program</b>. It takes about a minute.</li>
-<li>Press the board's <b>RESET</b> button. Meshtastic settings already on the board are kept.</li>
-</ol>
-<p>With Python instead: <code>esptool --chip auto write_flash 0x0 &lt;file&gt;</code>. To update later, flash the newer factory file the same way.</p>
+<h2 id="flash">Flash it from this page</h2>
+<p>Works in Chrome or Edge on a computer, and in Chrome on an Android phone with a USB OTG cable. Use a USB cable that carries data, not a charge-only one.</p>
+<div class="flasher">
+  <select id="fw-board" aria-label="Board"><option>Loading the boards…</option></select>
+  <esp-web-install-button id="fw-install">
+    <button slot="activate" class="btn primary">Connect and flash</button>
+    <span slot="unsupported" class="note">This browser can't reach USB devices. Open the page in Chrome or Edge on a computer, or Chrome on Android.</span>
+    <span slot="not-allowed" class="note">The flasher needs the page opened over https.</span>
+  </esp-web-install-button>
+</div>
+<p class="note" id="fw-note">Pick your board, press <b>Connect and flash</b>, choose the board's port, then <b>Install</b>. Leave <b>Erase device</b> unticked to keep Meshtastic settings. If no port shows, hold the board's <b>BOOT</b> button while plugging it in. It takes about a minute; press <b>RESET</b> afterwards.</p>
+<script type="module" src="flasher/esp-web-tools/install-button.js"></script>
+<script>
+(function () {
+  var pick = document.getElementById("fw-board"), button = document.getElementById("fw-install");
+  fetch("firmware/boards.json").then(function (r) { return r.json(); }).then(function (boards) {
+    pick.innerHTML = "";
+    boards.forEach(function (b) {
+      var o = document.createElement("option");
+      o.value = "firmware/" + b.manifest;
+      o.textContent = b.name + " · " + b.version;
+      pick.appendChild(o);
+    });
+    var set = function () { button.setAttribute("manifest", pick.value); };
+    pick.addEventListener("change", set);
+    set();
+  }).catch(function () {
+    pick.innerHTML = "<option>Boards unavailable: download the firmware from GitHub</option>";
+  });
+})();
+</script>
+<p>Offline or another browser: download <code>rfsentinel-&lt;mesh|relay&gt;-&lt;board&gt;-&lt;version&gt;.factory.bin</code> from the <a href="https://github.com/CIS-C0/RFSentinel/releases/latest">GitHub release</a> and run <code>esptool --chip auto write_flash 0x0 &lt;file&gt;</code>. Flash a newer version the same way to update.</p>
 
-<h2 id="pair">Pair it with RF Sentinel</h2>
+<h2 id="pair">Connect it to RF Sentinel</h2>
+<p><b>Over USB-C</b>: plug the board into the phone with a USB OTG cable and allow RF Sentinel on Android's prompt. Nothing to pair; the board is recognised within about 10 seconds and the relay starts on its own. The ESP32 line in Settings → External hardware then reads <code>Board relay · …</code>.</p>
+<p><b>Over Bluetooth</b>:</p>
 <ol>
 <li>Close the Meshtastic app if it's connected: the board serves one app at a time.</li>
 <li>RF Sentinel: Settings → External hardware → <b>Pair mesh radio</b> → pick the board.</li>
 <li>Enter the PIN from the board's screen, or <code>123456</code> on boards without a screen.</li>
 <li>Start scanning. A <b>Board relay</b> button appears under the mesh radio once the board answered.</li>
+<li>An ESP32-C5 relay shows up as <code>RFS-Relay-xxxx</code> in the same list, with PIN <code>123456</code>. It takes the mesh radio's place: one or the other.</li>
 </ol>
 
 <h2 id="check">Check that it works</h2>
-<p>The mesh radio line in Settings → External hardware reads <code>Board relay · WiFi ch 6 · Bluetooth · 1200 frames, 340 adverts</code> and the numbers grow. New devices carry the <b>ESP32</b> badge, and the <b>ESP32</b> filter chip lists only what the board heard.</p>
+<p>The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External hardware reads <code>Board relay · WiFi ch 6 · Bluetooth · 1200 frames, 340 adverts</code> and the numbers grow. New devices carry the <b>ESP32</b> badge, and the <b>ESP32</b> filter chip lists only what the board heard.</p>
 <ul>
 <li><b>No Board relay button</b>: the board runs stock Meshtastic, or an older RF Sentinel firmware that asks to be updated. Flash it as above.</li>
-<li><b>"WiFi off: the board's WiFi or Paxcounter is on"</b>: Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.</li>
+<li><b>"WiFi off: the board's WiFi or Paxcounter is on"</b> (Meshtastic boards only): Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.</li>
 <li><b>Numbers stay at 0</b>: Settings → External hardware → export the mesh radio log and attach it to a <a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, names or positions.</li>
 </ul>
 
@@ -94,6 +121,10 @@
 <details class="faq" id="q-fw-stock">
 <summary>Can I go back to stock Meshtastic?</summary>
 <div><p>Yes. Flash stock Meshtastic with the <a href="https://flasher.meshtastic.org" rel="noopener">Meshtastic web flasher</a>. Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio.</p></div>
+</details>
+<details class="faq" id="q-fw-phone">
+<summary>Can I flash the board from my phone?</summary>
+<div><p>Yes, with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use <b>Connect and flash</b>. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.</p></div>
 </details>
 <details class="faq" id="q-fw-ouispy">
 <summary>Is this the same as OUI-Spy?</summary>
