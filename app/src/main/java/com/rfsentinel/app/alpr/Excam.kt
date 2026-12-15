@@ -48,7 +48,7 @@ object Excam {
 
     /** Reads a whole database; throws [IllegalArgumentException] when it isn't one. */
     fun read(reader: BufferedReader): Db {
-        val first = reader.readLine()?.trim()?.removePrefix("﻿") ?: throw IllegalArgumentException("The file is empty")
+        val first = reader.readLine()?.trim()?.removePrefix("\uFEFF") ?: throw IllegalArgumentException("The file is empty")
         val meta = obj(first)?.getAsJsonObject("_meta")
             ?: throw IllegalArgumentException(if (obj(first)?.has("_link") == true) "This is an ExCam link, not the database: import it as a link"
                 else "Not an ExCam camera file (no _meta line)")
@@ -110,7 +110,7 @@ object Excam {
 
     /** An ExCam link page, or null when [text] isn't one. */
     fun link(text: String): Link? {
-        val l = obj(text.trim().removePrefix("﻿"))?.getAsJsonObject("_link") ?: return null
+        val l = obj(text.trim().removePrefix("\uFEFF"))?.getAsJsonObject("_link") ?: return null
         val url = l.text("dataUrl")?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
         return Link(url, l.text("date") ?: "", l.int("revision") ?: 0)
     }
