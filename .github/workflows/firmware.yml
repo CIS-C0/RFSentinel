@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [seeed-xiao-s3, heltec-v3, heltec-v4, tlora-t3s3-v1, tbeam-s3-core, tbeam]
+        env: [seeed-xiao-s3, heltec-v3, heltec-v4, tlora-t3s3-v1, tbeam-s3-core, tbeam, esp32c5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +28,7 @@ jobs:
         with:
           path: ~/.platformio
           key: pio-${{ matrix.env }}-${{ hashFiles('firmware/build.py') }}
-      - run: pip install platformio
+      - run: pip install platformio esptool
       - run: python firmware/build.py ${{ matrix.env }} --work "$RUNNER_TEMP/meshtastic" --out out
       - uses: actions/upload-artifact@v4
         with:

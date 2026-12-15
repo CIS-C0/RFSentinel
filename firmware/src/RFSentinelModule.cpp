@@ -6,6 +6,7 @@
 
 #include "NodeDB.h"
 #include "RfsWire.h"
+#include "concurrency/LockGuard.h"
 #include "detect/LoRaRadioType.h"
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
 #include <NimBLEDevice.h>
@@ -29,6 +30,9 @@ constexpr uint16_t WIFI_CAP = 500;       // longest 802.11 frame kept; longer on
 constexpr uint16_t DATA_CAP = 32;        // data frames: the addresses are all the app needs
 constexpr int MIN_FREE_MBUFS = 7;        // leave room for Meshtastic's own Bluetooth traffic
 constexpr uint16_t NO_CONN = 0xffff;
+constexpr uint16_t MAX_FRAME = 512;           // largest record batch in one notification or USB frame
+constexpr uint32_t SERIAL_KEEP_MS = 45000;   // the app repeats its config every 15 s over USB
+constexpr uint32_t SERIAL_BYTES_PER_MS = 8;  // 70 % of 115200 baud: a UART bridge blocks while it sends
 
 // ---- Shared state. Writers: NimBLE host task (control), WiFi task (frames), main loop (the rest).
 RingbufHandle_t ring;                        // whole records, ready to send
@@ -38,7 +42,7 @@ std::atomic<uint8_t> channel{1};
 std::atomic<uint16_t> connHandle{NO_CONN};
 
 // What the phone asked for; the main loop applies it.
-std::atomic<bool> configDirty, wantActive, statusNow;
+std::atomic<bool> configDirty, wantActive, statusNow, infoNow;
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
 std::atomic<uint8_t> dwell10ms{15};         // 150 ms per channel: one and a half beacon intervals
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
@@ -51,6 +55,11 @@ NimBLEServer *server;
 NimBLECharacteristic *framesChr;
 TimerHandle_t hopTimer;
 uint32_t lastStatusMs, lastBleTryMs;
+// USB: the app sends [0x94 0xc5 length u16 BE][command] on Meshtastic's serial console (StreamAPI hook);
+// records go back framed the same way, between Meshtastic's own frames. Main loop only.
+Stream *serialOut;
+concurrency::Lock *serialLock;
+uint32_t serialUntil, serialBudgetAt, serialBudget;
 
 // ---- Duplicate filter: the air repeats itself (beacons ten times a second), the link is narrow.
 struct Seen {
@@ -286,6 +295,13 @@ void stopBle()
     bleOn = false;
 }
 
+size_t infoText(char *text, size_t cap)
+{
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;", (unsigned)PROTOCOL, FW_VERSION, optstr(APP_VERSION_SHORT),
+             optstr(APP_ENV), radioType != NO_RADIO, !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled));
+    return strlen(text);
+}
+
 void sendStatus()
 {
     Status st;
@@ -342,21 +358,53 @@ void apply(bool linked)
         sendStatus();
 }
 
-// Packs whole records into notifications as large as the link allows.
-void drain()
+// Bytes the USB link takes now without stalling the main loop: 0 while the host isn't reading.
+size_t serialRoom()
 {
-    static uint8_t out[512];
+    if (serialOut->availableForWrite() <= 0)
+        return 0;
+    uint32_t now = millis();
+    serialBudget += (now - serialBudgetAt) * SERIAL_BYTES_PER_MS;
+    serialBudgetAt = now;
+    if (serialBudget > 4 + MAX_FRAME)
+        serialBudget = 4 + MAX_FRAME;
+    return serialBudget > 4 ? serialBudget - 4 : 0;
+}
+
+void serialSend(uint8_t *frame, size_t used)
+{
+    frame[0] = 0x94;
+    frame[1] = 0xc5;
+    frame[2] = used >> 8;
+    frame[3] = used & 0xff;
+    {
+        concurrency::LockGuard guard(serialLock); // not inside a Meshtastic frame
+        serialOut->write(frame, 4 + used);
+    }
+    serialBudget = serialBudget > 4 + used ? serialBudget - 4 - used : 0;
+}
+
+// Packs whole records into notifications / USB frames as large as the links allow.
+void drain(bool ble, bool usb)
+{
+    static uint8_t frame[4 + MAX_FRAME];
+    uint8_t *out = frame + 4;
     for (int k = 0; k < 3; k++) {
-        if (os_msys_num_free() < MIN_FREE_MBUFS)
+        if (ble && os_msys_num_free() < MIN_FREE_MBUFS)
             return; // the Bluetooth stack is still sending; try again next turn
         size_t used = 0, room = maxRecord;
+        if (usb) {
+            size_t r = serialRoom();
+            if (r < room)
+                room = r;
+        }
         while (true) {
             if (!held && !(held = (uint8_t *)xRingbufferReceive(ring, &heldLen, 0)))
                 break;
-            if (used + heldLen > room) {
-                if (used)
-                    break;
-                dropped++; // too big even alone: the link shrank after it was queued
+            if (heldLen > maxRecord) {
+                dropped++; // too big for the link: it shrank after the record was queued
+            } else if (used + heldLen > room) {
+                break; // next turn
             } else {
                 memcpy(out + used, held, heldLen);
                 used += heldLen;
@@ -366,7 +414,39 @@ void drain()
         }
         if (!used)
             return;
-        framesChr->notify(out, used);
+        if (ble)
+            framesChr->notify(out, used);
+        if (usb)
+            serialSend(frame, used);
+    }
+}
+
+// A command from the app, over Bluetooth (NimBLE host task) or USB (main loop): record the wish, the main loop acts on it.
+void command(const uint8_t *b, size_t n)
+{
+    if (n < 1)
+        return;
+    switch (b[0]) {
+    case CMD_CONFIG:
+        if (n >= 2)
+            wantFlags = b[1];
+        if (n >= 3)
+            dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
+        if (n >= 5)
+            channelMask = (b[3] | (b[4] << 8)) & 0x1fff;
+        wantActive = (wantFlags & (CFG_WIFI | CFG_BLE)) != 0;
+        configDirty = true;
+        break;
+    case CMD_PAUSE:
+        wantActive = false;
+        configDirty = true;
+        break;
+    case CMD_STATUS:
+        statusNow = true;
+        break;
+    case CMD_INFO:
+        infoNow = true;
+        break;
     }
 }
 
@@ -376,9 +456,7 @@ class InfoCallbacks : public NimBLECharacteristicCallbacks
     void onRead(NimBLECharacteristic *c) override
     {
         char text[160];
-        snprintf(text, sizeof text, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;", (unsigned)PROTOCOL, FW_VERSION, optstr(APP_VERSION_SHORT),
-                 optstr(APP_ENV), radioType != NO_RADIO, !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled));
-        c->setValue((const uint8_t *)text, strlen(text));
+        c->setValue((const uint8_t *)text, infoText(text, sizeof text));
     }
 } infoCallbacks;
 
@@ -387,30 +465,10 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks
     void onWrite(NimBLECharacteristic *c, ble_gap_conn_desc *desc) override
     {
         NimBLEAttValue v = c->getValue();
-        const uint8_t *b = v.data();
-        size_t n = v.length();
-        if (n < 1)
+        if (v.length() < 1)
             return;
         connHandle = desc->conn_handle;
-        switch (b[0]) {
-        case CMD_CONFIG:
-            if (n >= 2)
-                wantFlags = b[1];
-            if (n >= 3)
-                dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
-            if (n >= 5)
-                channelMask = (b[3] | (b[4] << 8)) & 0x1fff;
-            wantActive = (wantFlags & (CFG_WIFI | CFG_BLE)) != 0;
-            configDirty = true;
-            break;
-        case CMD_PAUSE:
-            wantActive = false;
-            configDirty = true;
-            break;
-        case CMD_STATUS:
-            statusNow = true;
-            break;
-        }
+        command(v.data(), v.length());
     }
 } controlCallbacks;
 
@@ -437,10 +495,18 @@ int32_t RFSentinelModule::runOnce()
         LOG_ERROR("RFSentinel: no memory for the relay buffer, relay off");
         return disable();
     }
-    bool linked = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0;
-    if (linked) {
+    bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0;
+    bool usb = serialOut && (int32_t)(serialUntil - millis()) > 0;
+    bool linked = ble || usb;
+    if (ble) {
         uint16_t c = connHandle, mtu = c == NO_CONN ? 0 : server->getPeerMTU(c);
-        maxRecord = mtu > 23 ? (mtu - 3 > 512 ? 512 : mtu - 3) : 20;
+        maxRecord = mtu > 23 ? (mtu - 3 > MAX_FRAME ? MAX_FRAME : mtu - 3) : 20;
+    } else if (usb) {
+        maxRecord = MAX_FRAME;
+    }
+    if (infoNow.exchange(false) && linked) {
+        char text[160];
+        push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text), nullptr, 0);
     }
     if (!linked && linkedBefore) {
         stopAll(); // the phone left: stop listening, keep nothing
@@ -457,14 +523,14 @@ int32_t RFSentinelModule::runOnce()
         if (statusNow.exchange(false) && linked)
             sendStatus();
         if (linked)
-            drain(); // notes and status
-        return 250;
+            drain(ble, usb); // notes, status, details
+        return usb ? 50 : 250;
     }
     if (wantActive && (wantFlags & CFG_BLE) && !bleOn && millis() - lastBleTryMs > 5000)
         bleOn = startBle();
     if (statusNow.exchange(false) || millis() - lastStatusMs > 5000)
         sendStatus();
-    drain();
+    drain(ble, usb);
     return wifiOn || bleOn ? 20 : 250;
 }
 
@@ -483,6 +549,20 @@ void rfsentinelBleSetup(NimBLEServer *s)
     framesChr->setCallbacks(&framesCallbacks);
     svc->start();
     LOG_INFO("RFSentinel: relay service ready (firmware %s)", FW_VERSION);
+}
+
+void rfsentinelSerialIn(Stream *s, concurrency::Lock *lock, const uint8_t *b, size_t n)
+{
+    if (!s || !lock)
+        return;
+    if (serialOut != s) {
+        serialOut = s;
+        serialBudget = 0;
+        serialBudgetAt = millis();
+    }
+    serialLock = lock;
+    serialUntil = millis() + SERIAL_KEEP_MS;
+    command(b, n);
 }
 
 void rfsentinelBleTeardown()

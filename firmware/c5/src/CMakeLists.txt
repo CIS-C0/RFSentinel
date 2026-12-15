@@ -1,0 +1,3 @@
+idf_component_register(SRCS "main.c"
+                       INCLUDE_DIRS "../../src"
+                       REQUIRES bt esp_driver_uart esp_driver_usb_serial_jtag esp_wifi esp_event esp_timer nvs_flash)

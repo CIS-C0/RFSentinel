@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Builds the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module.
+"""Builds the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module, and the
+relay-only firmware for ESP32-C5 boards (c5/, no Meshtastic).
 
-    python firmware/build.py seeed-xiao-s3 [more envs...] [--work DIR] [--out DIR]
+    python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [--work DIR] [--out DIR]
 
-Fetches the pinned Meshtastic release into --work (once), adds src/ as a module, patches two
+Fetches the pinned Meshtastic release into --work (once), adds src/ as a module, patches three
 Meshtastic files at exact anchors (the build stops if an anchor moved), and runs PlatformIO.
 Images land in --out as rfsentinel-mesh-<env>.factory.bin (whole flash) and .bin (update).
 """
 import argparse
 import glob
+import json
 import os
 import re
 import shutil
@@ -19,7 +21,7 @@ import sys
 MESHTASTIC_REPO = "https://github.com/meshtastic/firmware.git"
 MESHTASTIC_TAG = "v2.7.26.54e0d8d"  # latest Meshtastic beta; move together with a test on a real board
 HERE = os.path.dirname(os.path.abspath(__file__))
-PATCHED = ["src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp"]
+PATCHED = ["src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
 # More Bluetooth buffers so the relay and Meshtastic's own link do not starve each other (about 3 KB RAM).
 EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24"
 
@@ -35,6 +37,18 @@ PATCHES = [
      '#include "modules/esp32/RFSentinelModule.h"\n'),
     ("src/modules/Modules.cpp", "        paxcounterModule = new PaxcounterModule();\n    }\n#endif\n",
      "#if !MESHTASTIC_EXCLUDE_BLUETOOTH\n    rfSentinelModule = new RFSentinelModule(); // RF Sentinel relay\n#endif\n"),
+    # USB: frames that start 0x94 0xc5 go to the relay; weak, so a build without the module just ignores them.
+    ("src/mesh/StreamAPI.cpp", "#define HEADER_LEN 4\n",
+     "#define RFS_START2 0xc5 // RF Sentinel relay commands\n"
+     "void rfsentinelSerialIn(Stream *s, concurrency::Lock *lock, const uint8_t *b, size_t n) __attribute__((weak));\n"),
+]
+
+# (file, text, replacement, times it must occur): the two copies of StreamAPI's frame reader.
+REPLACES = [
+    ("src/mesh/StreamAPI.cpp", "if (c != START2)", "if (c != START2 && !(c == RFS_START2 && rfsentinelSerialIn))", 2),
+    ("src/mesh/StreamAPI.cpp", "handleToRadio(rxBuf + HEADER_LEN, len);",
+     "if (rxBuf[1] == RFS_START2)\n                        rfsentinelSerialIn(stream, &streamLock, rxBuf + HEADER_LEN, len);\n"
+     "                    else\n                        handleToRadio(rxBuf + HEADER_LEN, len);", 2),
 ]
 
 
@@ -67,6 +81,40 @@ def patch(work):
                      f"Meshtastic changed; update PATCHES in build.py.")
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(body.replace(a, a + t))
+    for rel, old, new, times in REPLACES:
+        path = os.path.join(work, rel)
+        with open(path, encoding="utf-8", newline="") as f:
+            body = f.read()
+        if "\r\n" in body:
+            new = new.replace("\n", "\r\n")
+        if body.count(old) != times:
+            sys.exit(f"Patch text found {body.count(old)} times in {rel}, expected {times}: {old!r}. "
+                     f"Meshtastic changed; update REPLACES in build.py.")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(body.replace(old, new))
+
+
+def version():
+    return re.search(r'FW_VERSION = "([^"]+)"', open(os.path.join(HERE, "src", "RfsWire.h"), encoding="utf-8").read()).group(1)
+
+
+def build_c5(work, out):
+    """ESP-IDF build of c5/, then one image for the whole flash (offset 0) from PlatformIO's own offsets."""
+    project = os.path.join(HERE, "c5")
+    env = dict(os.environ)
+    env["PLATFORMIO_WORKSPACE_DIR"] = os.path.join(os.path.dirname(work), "c5-build")  # outside the repository
+    pio = [sys.executable, "-m", "platformio"]
+    run(pio + ["run", "-d", project, "-e", "esp32c5"], env=env)
+    meta = json.loads(subprocess.run(pio + ["project", "metadata", "-d", project, "-e", "esp32c5", "--json-output"],
+                                     env=env, check=True, capture_output=True, text=True).stdout)["esp32c5"]
+    extra = meta["extra"]
+    app = meta["prog_path"].replace(".elf", ".bin")
+    parts = [x for img in extra["flash_images"] for x in (img["offset"], img["path"])] + [extra["application_offset"], app]
+    os.makedirs(out, exist_ok=True)
+    dst = os.path.join(out, f"rfsentinel-relay-esp32c5-{version()}.factory.bin")
+    run([sys.executable, "-m", "esptool", "--chip", "esp32c5", "merge-bin", "-o", dst,
+         "--flash-mode", "dio", "--flash-size", "4MB"] + parts)
+    print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
 
 def build(work, env_name, out):
@@ -78,25 +126,29 @@ def build(work, env_name, out):
     if len(factory) != 1:
         sys.exit(f"Expected one factory image in {built}, found {len(factory)}")
     update = factory[0].replace(".factory.bin", ".bin")
-    version = re.search(r'FW_VERSION = "([^"]+)"', open(os.path.join(HERE, "src", "RfsWire.h"), encoding="utf-8").read()).group(1)
     os.makedirs(out, exist_ok=True)
     for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin")):
-        dst = os.path.join(out, f"rfsentinel-mesh-{env_name}-{version}{suffix}")
+        dst = os.path.join(out, f"rfsentinel-mesh-{env_name}-{version()}{suffix}")
         shutil.copy(src, dst)
         print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3")
+    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or esp32c5")
     p.add_argument("--work", default=os.path.join(HERE, "..", "build", "meshtastic"), help="Meshtastic checkout")
     p.add_argument("--out", default=os.path.join(HERE, "..", "build", "firmware"), help="where the images go")
     a = p.parse_args()
     work = os.path.abspath(a.work)
-    fetch(work)
-    patch(work)
-    for e in a.envs:
-        build(work, e, os.path.abspath(a.out))
+    out = os.path.abspath(a.out)
+    mesh = [e for e in a.envs if e != "esp32c5"]
+    if "esp32c5" in a.envs:
+        build_c5(work, out)
+    if mesh:
+        fetch(work)
+        patch(work)
+    for e in mesh:
+        build(work, e, out)
 
 
 if __name__ == "__main__":

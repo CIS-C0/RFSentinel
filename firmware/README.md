@@ -16,14 +16,28 @@ hears to the RF Sentinel app, like a USB adapter would. Choose what it relays in
 Boards: Seeed XIAO ESP32-S3 (with or without the Wio-SX1262 LoRa kit), Heltec V3 / V4, LilyGO T3-S3, T-Beam S3 Core,
 T-Beam. Without a LoRa radio Meshtastic shows a "no radio" error and keeps running; the relay works.
 
+**ESP32-C5** (`c5/`): Meshtastic does not run on the C5, so it gets a relay-only firmware (ESP-IDF 5.5, NimBLE) with
+the same service and records, listening on 2.4 and 5 GHz. It advertises as `RFS-Relay-xxxx`, bonds with PIN `123456`,
+and pairs in the app like a mesh radio (one or the other).
+
+**USB-C**: every board also relays over its USB port. The app sends `[0x94 0xC5 length u16 BE][command]` (Meshtastic's
+framing with a second byte of its own; `build.py` patches Meshtastic's StreamAPI to hand those frames to the module)
+and gets record batches back framed the same way, between Meshtastic's own frames. CMD_INFO (0x04) answers with an
+INFO record (0x05). The app repeats CMD_CONFIG every 15 s; the board stops 45 s after the last command. A Meshtastic
+board paces its USB output to 8 KB/s (a UART bridge at 115200 baud blocks the main loop while it sends). The C5 listens
+on UART0 (its USB-serial bridge) and on its own USB port.
+
 ## Flash
 
-1. Download `rfsentinel-mesh-<board>-<version>.factory.bin` from the GitHub release (or a build of this workflow).
-2. Open <https://espressif.github.io/esptool-js/> in Chrome or Edge, connect the board by USB, add the file at address
-   `0x0`, and press **Program**. From a computer with Python: `esptool --chip auto write_flash 0x0 <file>`.
-3. Meshtastic settings and Bluetooth pairing survive the flash (the settings area is not written).
+From the browser: <https://cis-c0.github.io/RFSentinel/esp32-firmware.html#flash> (ESP Web Tools; Chrome or Edge on a
+computer, Chrome on Android with an OTG cable). Or download `rfsentinel-<mesh|relay>-<board>-<version>.factory.bin`
+from the GitHub release and run `esptool --chip auto write_flash 0x0 <file>`.
 
-Update later with the `.bin` (no `factory`) through Meshtastic's own update, or flash the factory image again.
+Meshtastic settings and Bluetooth pairing survive the flash unless you erase (the settings area is not written).
+Meshtastic boards can also update with the `.bin` (no `factory`) through Meshtastic's own update.
+
+`python tools/firmware_site.py <folder with the images>` puts the newest image of each board, its flasher manifest and
+`boards.json` in `docs/firmware/` for the site.
 
 ## Pair with RF Sentinel
 
@@ -36,12 +50,13 @@ Working when the mesh radio line reads `Board relay · WiFi ch … · Bluetooth 
 ## Build
 
 ```
-pip install platformio
-python firmware/build.py seeed-xiao-s3 heltec-v3 --work <empty folder> --out <folder>
+pip install platformio esptool
+python firmware/build.py seeed-xiao-s3 heltec-v3 esp32c5 --work <empty folder> --out <folder>
 ```
 
 `build.py` fetches the pinned Meshtastic release, copies `src/` into it as a module, inserts the two hooks at exact
-anchors (and stops if Meshtastic moved them), and runs PlatformIO. `.github/workflows/firmware.yml` builds every board
+anchors (and stops if Meshtastic moved them), and runs PlatformIO. `esp32c5` builds `c5/` instead and merges one image
+for offset 0. `.github/workflows/firmware.yml` builds every board
 on each change and attaches the images to published releases.
 
 ## Protocol

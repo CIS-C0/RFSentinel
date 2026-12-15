@@ -1,0 +1,793 @@
+// RF Sentinel relay for ESP32-C5 boards (no Meshtastic): the WiFi (2.4 and 5 GHz) and Bluetooth the board hears,
+// sent to the RF Sentinel app over Bluetooth or USB. Same service, records and USB framing as the Meshtastic module
+// (../src): over USB, on the board's USB-serial bridge (UART0) or its own USB port (USB Serial/JTAG).
+// SPDX-License-Identifier: GPL-3.0-only
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/ringbuf.h"
+#include "freertos/task.h"
+#include "freertos/timers.h"
+#include "host/ble_hs.h"
+#include "host/util/util.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "nvs_flash.h"
+#include "os/os_mbuf.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+
+#include "RfsWire.h"
+
+void ble_store_config_init(void);
+
+static const char *TAG = "rfs";
+
+#define RING_BYTES (16 * 1024) // about two seconds of a busy street
+#define WIFI_CAP 500           // longest 802.11 frame kept; longer ones are cut and flagged
+#define DATA_CAP 32            // data frames: the addresses are all the app needs
+#define MIN_FREE_MBUFS 4       // leave the stack room for its own replies
+#define NO_CONN 0xffff
+#define PASSKEY 123456 // the board has no screen: a fixed PIN, like Meshtastic's default on screenless boards
+#define MAX_FRAME 512          // largest record batch in one notification or USB frame
+#define SERIAL_KEEP_MS 45000   // the app repeats its config every 15 s over USB
+#define PORT_UART 1            // USB-serial bridge chip on UART0
+#define PORT_USJ 2             // the C5's own USB port
+
+// 2.4 GHz, then 5 GHz. Channels the driver refuses are dropped at the first start.
+static const uint8_t ALL_CHANNELS[] = {1,   2,   3,   4,   5,   6,   7,   8,   9,   10,  11,  12,  13,  36,
+                                       40,  44,  48,  52,  56,  60,  64,  100, 104, 108, 112, 116, 120, 124,
+                                       128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177};
+
+// ---- Shared state. Writers: NimBLE host task (link, control, adverts), WiFi task (frames), main task (the rest).
+static RingbufHandle_t ring;
+static atomic_uint maxRecord = 20;
+static atomic_uint bleMax = 20; // peer MTU - 3
+static atomic_uint wifiHeard, wifiSent, bleHeard, bleSent, dropped;
+static atomic_uchar channel = 1;
+static atomic_uint connHandle = NO_CONN;
+static atomic_bool subscribed, secure;
+static atomic_bool configDirty, wantActive, statusNow, infoNow;
+static atomic_uchar serialPort; // where the last USB command came from: PORT_UART, PORT_USJ or 0
+static atomic_uint serialUntil;
+static atomic_uchar wantFlags = CFG_WIFI | CFG_BLE | CFG_DATA;
+static atomic_uchar dwell10ms = 15;      // 150 ms per channel: one and a half beacon intervals
+static atomic_uint channelMask = 0x1fff; // 2.4 GHz channels 1 to 13; 5 GHz always on
+
+// Main task only.
+static bool wifiReady, wifiOn, linkedBefore, usbBefore;
+static atomic_bool bleOn; // the host task clears it if the scan ends
+static uint8_t usable[sizeof ALL_CHANNELS], usableCount, hopAt;
+static uint8_t *held; // a record taken from the ring that did not fit the last notification
+static size_t heldLen;
+static TimerHandle_t hopTimer;
+static uint32_t lastStatusMs, lastBleTryMs;
+static uint8_t ownAddrType;
+static uint16_t infoHandle, controlHandle, framesHandle;
+static char deviceName[20];
+
+static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+// ---- Duplicate filter: the air repeats itself (beacons ten times a second), the link is narrow.
+typedef struct {
+    uint32_t key, at;
+} Seen;
+static Seen seenWifi[512], seenBle[512]; // one table per writer task, so no lock
+
+static uint32_t mix(const uint8_t *p, size_t n, uint32_t h)
+{
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+#define FNV 2166136261u
+
+// True when [key] went through less than [windowMs] ago; otherwise remembers it and lets it through.
+static bool repeat(Seen *table, uint32_t key, uint32_t now, uint32_t windowMs)
+{
+    Seen *s = &table[(key ^ (key >> 9)) & 511];
+    if (s->key == key && now - s->at < windowMs)
+        return true;
+    s->key = key;
+    s->at = now;
+    return false;
+}
+
+static bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body, size_t bodyLen)
+{
+    size_t len = 3 + headLen + bodyLen;
+    uint8_t *p = NULL;
+    if (!ring || len > maxRecord || xRingbufferSendAcquire(ring, (void **)&p, len, 0) != pdTRUE || !p) {
+        dropped++;
+        return false;
+    }
+    p[0] = type;
+    p[1] = (headLen + bodyLen) & 0xff;
+    p[2] = (headLen + bodyLen) >> 8;
+    memcpy(p + 3, head, headLen);
+    if (bodyLen)
+        memcpy(p + 3 + headLen, body, bodyLen);
+    xRingbufferSendComplete(ring, p);
+    return true;
+}
+
+// A line for the app's hardware log and the serial log. Never addresses, names or places.
+static void note(const char *fmt, ...)
+{
+    char text[96];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    ESP_LOGI(TAG, "%s", text);
+    push(REC_NOTE, (const uint8_t *)text, strlen(text), NULL, 0);
+}
+
+// ---- WiFi. The callback runs in the WiFi driver task: filter, copy, return.
+static bool hasRemoteIdIe(const uint8_t *f, size_t n)
+{
+    static const uint8_t astm[] = {0xfa, 0x0b, 0xbc, 0x0d}; // ASTM F3411 vendor element
+    for (size_t i = 36; i + 2 <= n;) {
+        uint8_t id = f[i], len = f[i + 1];
+        if (id == 221 && len >= 4 && i + 6 <= n && !memcmp(f + i + 2, astm, 4))
+            return true;
+        i += 2 + len;
+    }
+    return false;
+}
+
+static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
+{
+    const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
+    size_t n = pkt->rx_ctrl.sig_len;
+    n = n > 4 ? n - 4 : 0; // sig_len counts the 4-byte checksum
+    const uint8_t *f = pkt->payload;
+    if (n < 24)
+        return;
+    wifiHeard++;
+    uint8_t fc = f[0], ftype = (fc >> 2) & 3, sub = fc >> 4;
+    uint32_t now = millis(), window = 5000;
+    uint32_t key = mix(f + 10, 6, fc * 2654435761u); // sender + frame kind
+    if (ftype == 0 && (sub == 10 || sub == 12)) {
+        key = mix(f + 4, 6, mix(f + 16, 6, key)); // the app counts deauth floods: up to ten a second per pair
+        window = 100;
+    } else if (ftype == 0 && (sub == 13 || (sub == 8 && hasRemoteIdIe(f, n)))) {
+        window = 1000; // drone Remote ID: a position a second
+    } else if (ftype == 2) {
+        if (!(wantFlags & CFG_DATA))
+            return;
+        key = mix(f + 4, 6, key); // a client talking to its router
+    } else if (ftype != 0) {
+        return;
+    }
+    if (repeat(seenWifi, key, now, window))
+        return;
+    uint8_t head[3] = {channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
+    size_t cap = ftype == 2 ? DATA_CAP : WIFI_CAP;
+    if (cap > (size_t)maxRecord - 6)
+        cap = maxRecord - 6;
+    if (n > cap) {
+        n = cap;
+        head[2] = 1;
+    }
+    if (push(REC_WIFI, head, 3, f, n))
+        wifiSent++;
+}
+
+static TickType_t dwellTicks(void)
+{
+    TickType_t t = pdMS_TO_TICKS(dwell10ms * 10u);
+    return t ? t : 1;
+}
+
+static bool wanted(uint8_t ch)
+{
+    uint32_t m = channelMask & 0x1fff;
+    return ch > 13 || ((m ? m : 0x1fff) & (1u << (ch - 1)));
+}
+
+static void hop(TimerHandle_t t)
+{
+    for (int i = 0; i < usableCount; i++) {
+        hopAt = (hopAt + 1) % usableCount;
+        if (wanted(usable[hopAt]))
+            break;
+    }
+    if (usable[hopAt] != channel && esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE) == ESP_OK)
+        channel = usable[hopAt];
+}
+
+static void stopWifi(void)
+{
+    if (hopTimer)
+        xTimerStop(hopTimer, 0);
+    esp_wifi_set_promiscuous(false);
+    esp_wifi_stop();
+    esp_wifi_deinit();
+    wifiOn = false;
+}
+
+static bool failWifi(const char *step, esp_err_t e)
+{
+    note("WiFi could not start at step %s: %s", step, esp_err_to_name(e));
+    stopWifi();
+    return false;
+}
+
+static bool startWifi(void)
+{
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    cfg.nvs_enable = 0; // nothing of ours is stored
+    wifi_promiscuous_filter_t filter = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA};
+    esp_err_t e;
+    if ((e = esp_wifi_init(&cfg)) != ESP_OK)
+        return failWifi("init", e);
+    if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK)
+        return failWifi("storage", e);
+    if ((e = esp_wifi_set_mode(WIFI_MODE_NULL)) != ESP_OK)
+        return failWifi("mode", e);
+    // Listening only: the board never sends on WiFi. "01" is the driver's region-free setting.
+    wifi_country_t country = {.cc = "01", .schan = 1, .nchan = 13, .policy = WIFI_COUNTRY_POLICY_MANUAL};
+    if ((e = esp_wifi_set_country(&country)) != ESP_OK)
+        note("WiFi channels 12 and 13 unavailable: %s", esp_err_to_name(e));
+    if ((e = esp_wifi_start()) != ESP_OK)
+        return failWifi("start", e);
+    if ((e = esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)) != ESP_OK)
+        note("WiFi 5 GHz unavailable: %s", esp_err_to_name(e));
+    if ((e = esp_wifi_set_promiscuous_filter(&filter)) != ESP_OK)
+        return failWifi("filter", e);
+    if ((e = esp_wifi_set_promiscuous_rx_cb(&onWifiFrame)) != ESP_OK)
+        return failWifi("callback", e);
+    if ((e = esp_wifi_set_promiscuous(true)) != ESP_OK)
+        return failWifi("listen", e);
+    if (!wifiReady) { // first start: keep the channels the driver accepts
+        int g5 = 0;
+        for (size_t i = 0; i < sizeof ALL_CHANNELS; i++)
+            if (esp_wifi_set_channel(ALL_CHANNELS[i], WIFI_SECOND_CHAN_NONE) == ESP_OK) {
+                usable[usableCount++] = ALL_CHANNELS[i];
+                g5 += ALL_CHANNELS[i] > 14;
+            }
+        if (!usableCount)
+            return failWifi("channels", ESP_ERR_NOT_SUPPORTED);
+        note("WiFi channels: %d at 2.4 GHz, %d at 5 GHz", usableCount - g5, g5);
+        wifiReady = true;
+    }
+    hopAt = 0;
+    while (hopAt + 1 < usableCount && !wanted(usable[hopAt]))
+        hopAt++;
+    if ((e = esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE)) != ESP_OK)
+        return failWifi("channel", e);
+    channel = usable[hopAt];
+    if (!hopTimer)
+        hopTimer = xTimerCreate("rfsHop", dwellTicks(), pdTRUE, NULL, hop);
+    else
+        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
+    if (!hopTimer || xTimerStart(hopTimer, 0) != pdPASS)
+        note("WiFi channel hopping unavailable, staying on channel %d", channel);
+    note("WiFi listening: %d ms per channel", dwell10ms * 10);
+    wifiOn = true;
+    return true;
+}
+
+// ---- Bluetooth scan: passive, so the board never asks anyone for more. Runs in the host task.
+static int onScan(struct ble_gap_event *ev, void *arg)
+{
+    if (ev->type == BLE_GAP_EVENT_DISC_COMPLETE) {
+        bleOn = false; // the main task starts it again
+        return 0;
+    }
+    if (ev->type != BLE_GAP_EVENT_DISC)
+        return 0;
+    const struct ble_gap_disc_desc *d = &ev->disc;
+    bleHeard++;
+    const uint8_t *addr = d->addr.val; // least significant byte first, as HCI sends it
+    uint32_t now = millis(), byAddr = mix(addr, 6, FNV);
+    // At most four a second per device, and the same advert once every two seconds.
+    if (repeat(seenBle, byAddr, now, 250) || repeat(seenBle, mix(d->data, d->length_data, byAddr), now, 2000))
+        return 0;
+    uint8_t head[9];
+    head[0] = d->addr.type;
+    memcpy(head + 1, addr, 6);
+    head[7] = (uint8_t)d->rssi;
+    head[8] = d->event_type;
+    if (push(REC_BLE, head, sizeof head, d->data, d->length_data))
+        bleSent++;
+    return 0;
+}
+
+static bool startBle(void)
+{
+    struct ble_gap_disc_params p = {
+        .itvl = 160, // listen half the time: the board also keeps its own link and the WiFi radio
+        .window = 80,
+        .filter_policy = 0,
+        .limited = 0,
+        .passive = 1,
+        .filter_duplicates = 0,
+    };
+    lastBleTryMs = millis();
+    int rc = ble_gap_disc_active() ? 0 : ble_gap_disc(ownAddrType, BLE_HS_FOREVER, &p, onScan, NULL);
+    if (rc == 0) {
+        note("Bluetooth listening");
+        return true;
+    }
+    note("Bluetooth scan could not start (%d), retrying in 5 s", rc);
+    return false;
+}
+
+static void stopBle(void)
+{
+    if (ble_gap_disc_active())
+        ble_gap_disc_cancel();
+    bleOn = false;
+}
+
+static void sendStatus(void)
+{
+    Status st;
+    st.uptimeS = millis() / 1000;
+    st.wifiHeard = wifiHeard;
+    st.wifiSent = wifiSent;
+    st.bleHeard = bleHeard;
+    st.bleSent = bleSent;
+    st.dropped = dropped;
+    st.freeHeapKb = esp_get_free_heap_size() / 1024;
+    st.channel = channel;
+    st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | ST_5GHZ;
+    push(REC_STATUS, (const uint8_t *)&st, sizeof st, NULL, 0);
+    lastStatusMs = millis();
+}
+
+// Stops listening and forgets what was queued for the phone.
+static void stopAll(void)
+{
+    if (wifiOn)
+        stopWifi();
+    if (bleOn)
+        stopBle();
+    if (held)
+        vRingbufferReturnItem(ring, held);
+    held = NULL;
+    size_t n;
+    void *p;
+    while ((p = xRingbufferReceive(ring, &n, 0)))
+        vRingbufferReturnItem(ring, p);
+}
+
+static void apply(bool linked)
+{
+    bool active = linked && wantActive;
+    uint8_t flags = wantFlags;
+    bool wantWifi = active && (flags & CFG_WIFI), wantBle = active && (flags & CFG_BLE);
+    if (wantWifi && !wifiOn)
+        startWifi();
+    else if (!wantWifi && wifiOn)
+        stopWifi();
+    else if (wifiOn && hopTimer)
+        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
+    if (wantBle && !bleOn)
+        bleOn = startBle();
+    else if (!wantBle && bleOn)
+        stopBle();
+    if (linked)
+        sendStatus();
+}
+
+// Bytes the USB link takes now without waiting.
+static size_t serialRoom(void)
+{
+    size_t free = 0;
+    if (serialPort == PORT_UART)
+        uart_get_tx_buffer_free_size(UART_NUM_0, &free);
+    else if (serialPort == PORT_USJ && usb_serial_jtag_is_connected())
+        free = 4 + MAX_FRAME; // its writes are all or nothing (below)
+    return free > 4 ? free - 4 : 0;
+}
+
+static void serialSend(uint8_t *frame, size_t used)
+{
+    frame[0] = RFS_SERIAL_START1;
+    frame[1] = RFS_SERIAL_START2;
+    frame[2] = used >> 8;
+    frame[3] = used & 0xff;
+    bool sent = serialPort == PORT_UART ? uart_write_bytes(UART_NUM_0, frame, 4 + used) == (int)(4 + used)
+                                        : usb_serial_jtag_write_bytes(frame, 4 + used, pdMS_TO_TICKS(50)) == (int)(4 + used);
+    if (!sent) {
+        dropped++;
+        serialUntil = millis(); // the host stopped reading: stop until it asks again
+    }
+}
+
+// Packs whole records into notifications / USB frames as large as the links allow.
+static void drain(bool ble, bool usb)
+{
+    static uint8_t frame[4 + MAX_FRAME];
+    uint8_t *out = frame + 4;
+    for (int k = 0; k < 3; k++) {
+        if (ble && os_msys_num_free() < MIN_FREE_MBUFS)
+            return; // the stack is still sending; try again next turn
+        size_t used = 0, room = maxRecord;
+        if (usb) {
+            size_t r = serialRoom();
+            if (r < room)
+                room = r;
+        }
+        while (true) {
+            if (!held && !(held = (uint8_t *)xRingbufferReceive(ring, &heldLen, 0)))
+                break;
+            if (heldLen > maxRecord) {
+                dropped++; // too big for the link: it shrank after the record was queued
+            } else if (used + heldLen > room) {
+                break; // next turn
+            } else {
+                memcpy(out + used, held, heldLen);
+                used += heldLen;
+            }
+            vRingbufferReturnItem(ring, held);
+            held = NULL;
+        }
+        if (!used)
+            return;
+        if (usb)
+            serialSend(frame, used);
+        if (ble) {
+            struct os_mbuf *om = ble_hs_mbuf_from_flat(out, used);
+            if (!om || ble_gatts_notify_custom(connHandle, framesHandle, om) != 0) {
+                dropped++;
+                return;
+            }
+        }
+    }
+}
+
+// A command from the app, over Bluetooth (host task) or USB (serial task): record the wish, the main task acts on it.
+static void command(const uint8_t *b, size_t n)
+{
+    if (n < 1)
+        return;
+    switch (b[0]) {
+    case CMD_CONFIG:
+        if (n >= 2)
+            wantFlags = b[1];
+        if (n >= 3)
+            dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
+        if (n >= 5)
+            channelMask = (b[3] | (b[4] << 8)) & 0x1fff;
+        wantActive = (wantFlags & (CFG_WIFI | CFG_BLE)) != 0;
+        configDirty = true;
+        break;
+    case CMD_PAUSE:
+        wantActive = false;
+        configDirty = true;
+        break;
+    case CMD_STATUS:
+        statusNow = true;
+        break;
+    case CMD_INFO:
+        infoNow = true;
+        break;
+    }
+}
+
+static size_t infoText(char *text, size_t cap)
+{
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=esp32c5;lora=0;wifi=1;bands=2.4+5;", (unsigned)PROTOCOL, FW_VERSION);
+    return strlen(text);
+}
+
+// ---- USB: [0x94 0xc5 length u16 BE][command] frames from the app, on either port.
+typedef struct {
+    uint8_t buf[4 + 32];
+    size_t at;
+} Parser;
+
+static void serialFeed(Parser *p, uint8_t port, const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        uint8_t c = b[i];
+        if ((p->at == 0 && c != RFS_SERIAL_START1) || (p->at == 1 && c != RFS_SERIAL_START2)) {
+            p->at = c == RFS_SERIAL_START1; // a real start may follow a false one
+            p->buf[0] = c;
+            continue;
+        }
+        p->buf[p->at++] = c;
+        if (p->at < 4)
+            continue;
+        size_t len = (p->buf[2] << 8) | p->buf[3];
+        if (len == 0 || len > sizeof p->buf - 4) {
+            p->at = 0;
+            continue;
+        }
+        if (p->at == 4 + len) {
+            p->at = 0;
+            if (port == PORT_UART)
+                esp_log_level_set("*", ESP_LOG_NONE); // log lines would land inside our frames
+            serialPort = port;
+            serialUntil = millis() + SERIAL_KEEP_MS;
+            command(p->buf + 4, len);
+        }
+    }
+}
+
+static bool uartOk, usjOk;
+
+static void serialTask(void *arg)
+{
+    static Parser uart, usj;
+    uint8_t b[64];
+    while (true) {
+        int n = uartOk ? uart_read_bytes(UART_NUM_0, b, sizeof b, pdMS_TO_TICKS(10)) : 0;
+        if (n > 0)
+            serialFeed(&uart, PORT_UART, b, n);
+        n = usjOk ? usb_serial_jtag_read_bytes(b, sizeof b, pdMS_TO_TICKS(10)) : 0;
+        if (n > 0)
+            serialFeed(&usj, PORT_USJ, b, n);
+        if (!uartOk && !usjOk)
+            vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+static void startSerial(void)
+{
+    // UART0 keeps the console's speed (115200); logs go through the driver so they never cut a frame in two.
+    uartOk = uart_driver_install(UART_NUM_0, 1024, 4096, 0, NULL, 0) == ESP_OK;
+    if (uartOk)
+        uart_vfs_dev_use_driver(UART_NUM_0);
+    usb_serial_jtag_driver_config_t usj = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    usj.tx_buffer_size = 4096;
+    usjOk = usb_serial_jtag_driver_install(&usj) == ESP_OK;
+    if (!uartOk || !usjOk)
+        ESP_LOGW(TAG, "USB link: bridge %s, own port %s", uartOk ? "ok" : "unavailable", usjOk ? "ok" : "unavailable");
+    xTaskCreate(serialTask, "rfs-usb", 3072, NULL, 5, NULL);
+}
+
+// ---- GATT: the same service as the Meshtastic module. Only a bonded, encrypted link reads or steers it.
+static ble_uuid128_t svcUuid, infoUuid, controlUuid, framesUuid;
+
+static void uuidFrom(const char *s, ble_uuid128_t *u)
+{
+    uint8_t b[16];
+    int n = 0;
+    for (const char *p = s; *p && n < 16; p++) {
+        if (*p == '-')
+            continue;
+        unsigned v;
+        sscanf(p, "%2x", &v);
+        b[n++] = (uint8_t)v;
+        p++;
+    }
+    u->u.type = BLE_UUID_TYPE_128;
+    for (int i = 0; i < 16; i++)
+        u->value[i] = b[15 - i]; // NimBLE keeps UUIDs least significant byte first
+}
+
+static int onAccess(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR && attr == infoHandle) {
+        char text[96];
+        return os_mbuf_append(ctxt->om, text, infoText(text, sizeof text)) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
+    }
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR)
+        return 0; // FRAMES: nothing to read, it notifies
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || attr != controlHandle)
+        return BLE_ATT_ERR_UNLIKELY;
+    uint8_t b[32];
+    uint16_t n = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, b, sizeof b, &n) || n < 1)
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    command(b, n);
+    return 0;
+}
+
+#define LOCKED_READ (BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN)
+#define LOCKED_WRITE (BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN)
+
+static struct ble_gatt_chr_def chars[] = {
+    {.uuid = &infoUuid.u, .access_cb = onAccess, .flags = LOCKED_READ, .val_handle = &infoHandle},
+    {.uuid = &controlUuid.u, .access_cb = onAccess, .flags = LOCKED_WRITE, .val_handle = &controlHandle},
+    {.uuid = &framesUuid.u, .access_cb = onAccess, .flags = BLE_GATT_CHR_F_NOTIFY | LOCKED_READ, .val_handle = &framesHandle},
+    {0},
+};
+
+static const struct ble_gatt_svc_def services[] = {
+    {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &svcUuid.u, .characteristics = chars},
+    {0},
+};
+
+// ---- Link: advertise until the phone connects; bond with the fixed PIN.
+static int onGap(struct ble_gap_event *ev, void *arg);
+
+static void advertise(void)
+{
+    struct ble_hs_adv_fields adv = {0}, rsp = {0};
+    adv.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    adv.uuids128 = &svcUuid;
+    adv.num_uuids128 = 1;
+    adv.uuids128_is_complete = 1;
+    rsp.name = (const uint8_t *)deviceName;
+    rsp.name_len = strlen(deviceName);
+    rsp.name_is_complete = 1;
+    struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
+    int rc;
+    if ((rc = ble_gap_adv_set_fields(&adv)) || (rc = ble_gap_adv_rsp_set_fields(&rsp)) ||
+        (rc = ble_gap_adv_start(ownAddrType, NULL, BLE_HS_FOREVER, &p, onGap, NULL)))
+        ESP_LOGW(TAG, "advertising failed: %d", rc);
+}
+
+static void checkSecurity(uint16_t conn)
+{
+    struct ble_gap_conn_desc d;
+    secure = ble_gap_conn_find(conn, &d) == 0 && d.sec_state.encrypted && d.sec_state.authenticated;
+}
+
+static int onGap(struct ble_gap_event *ev, void *arg)
+{
+    switch (ev->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (ev->connect.status != 0) {
+            advertise();
+            break;
+        }
+        connHandle = ev->connect.conn_handle;
+        checkSecurity(connHandle);
+        ESP_LOGI(TAG, "phone connected");
+        break;
+    case BLE_GAP_EVENT_DISCONNECT:
+        connHandle = NO_CONN;
+        subscribed = false;
+        secure = false;
+        bleMax = 20;
+        configDirty = true;
+        ESP_LOGI(TAG, "phone left (reason %d)", ev->disconnect.reason);
+        advertise();
+        break;
+    case BLE_GAP_EVENT_ADV_COMPLETE:
+        if (connHandle == NO_CONN)
+            advertise();
+        break;
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (ev->subscribe.attr_handle == framesHandle) {
+            subscribed = ev->subscribe.cur_notify;
+            if (!subscribed) {
+                wantActive = false;
+                configDirty = true;
+            }
+        }
+        break;
+    case BLE_GAP_EVENT_MTU: {
+        uint16_t mtu = ev->mtu.value;
+        bleMax = mtu > 23 ? (mtu - 3 > MAX_FRAME ? MAX_FRAME : mtu - 3) : 20;
+        break;
+    }
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        checkSecurity(ev->enc_change.conn_handle);
+        ESP_LOGI(TAG, "link %s", secure ? "encrypted" : "not encrypted");
+        break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (ev->passkey.params.action == BLE_SM_IOACT_DISP) {
+            struct ble_sm_io pk = {.action = BLE_SM_IOACT_DISP, .passkey = PASSKEY};
+            ble_sm_inject_io(ev->passkey.conn_handle, &pk);
+        }
+        break;
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        // The phone forgot the board (or was reset): drop the old bond and pair again.
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(ev->repeat_pairing.conn_handle, &d) == 0)
+            ble_store_util_delete_peer(&d.peer_id_addr);
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
+    }
+    return 0;
+}
+
+static void onSync(void)
+{
+    ble_hs_util_ensure_addr(0);
+    ble_hs_id_infer_auto(0, &ownAddrType);
+    uint8_t mac[6] = {0};
+    ble_hs_id_copy_addr(ownAddrType, mac, NULL);
+    snprintf(deviceName, sizeof deviceName, "RFS-Relay-%02X%02X", mac[1], mac[0]);
+    ble_svc_gap_device_name_set(deviceName);
+    advertise();
+    ESP_LOGI(TAG, "advertising as %s", deviceName);
+}
+
+static void onReset(int reason) { ESP_LOGW(TAG, "Bluetooth reset (%d)", reason); }
+
+static void hostTask(void *arg)
+{
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+static void startBluetooth(void)
+{
+    ESP_ERROR_CHECK(nimble_port_init());
+    ble_hs_cfg.sync_cb = onSync;
+    ble_hs_cfg.reset_cb = onReset;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    uuidFrom(RFS_SERVICE_UUID, &svcUuid);
+    uuidFrom(RFS_INFO_UUID, &infoUuid);
+    uuidFrom(RFS_CONTROL_UUID, &controlUuid);
+    uuidFrom(RFS_FRAMES_UUID, &framesUuid);
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    ESP_ERROR_CHECK(ble_gatts_count_cfg(services));
+    ESP_ERROR_CHECK(ble_gatts_add_svcs(services));
+    ble_att_set_preferred_mtu(517); // whole beacons fit in one notification
+    ble_store_config_init();
+    nimble_port_freertos_init(hostTask);
+}
+
+void app_main(void)
+{
+    esp_err_t e = nvs_flash_init(); // bonds only
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        e = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(e);
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    ring = xRingbufferCreate(RING_BYTES, RINGBUF_TYPE_NOSPLIT);
+    if (!ring)
+        esp_restart();
+    startBluetooth();
+    startSerial();
+    ESP_LOGI(TAG, "RF Sentinel relay %s ready", FW_VERSION);
+
+    while (true) {
+        bool ble = connHandle != NO_CONN && subscribed && secure;
+        bool usb = serialPort && (int32_t)(serialUntil - millis()) > 0;
+        bool linked = ble || usb;
+        maxRecord = ble ? bleMax : MAX_FRAME;
+        if (!usb && usbBefore)
+            esp_log_level_set("*", ESP_LOG_WARN); // the app left the USB link: logs back on
+        usbBefore = usb;
+        if (infoNow && linked) {
+            infoNow = false;
+            char text[96];
+            push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text), NULL, 0);
+        }
+        if (!linked && linkedBefore) {
+            stopAll(); // the phone left: stop listening, keep nothing
+            wantActive = false;
+            ESP_LOGI(TAG, "relay paused");
+        }
+        if (linked && !linkedBefore && wantActive)
+            configDirty = true; // the phone asked before it subscribed
+        linkedBefore = linked;
+        if (atomic_exchange(&configDirty, false))
+            apply(linked);
+        uint32_t wait = 250;
+        if (linked && wantActive) {
+            if ((wantFlags & CFG_BLE) && !bleOn && millis() - lastBleTryMs > 5000)
+                bleOn = startBle();
+            if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 5000)
+                sendStatus();
+            wait = wifiOn || bleOn ? 20 : 250;
+        } else if (linked && atomic_exchange(&statusNow, false)) {
+            sendStatus();
+        }
+        if (linked)
+            drain(ble, usb); // records, notes, status, details
+        vTaskDelay(pdMS_TO_TICKS(usb && wait > 50 ? 50 : wait));
+    }
+}

@@ -1,0 +1,3 @@
+.pio/
+sdkconfig.esp32c5
+sdkconfig.esp32c5.old
