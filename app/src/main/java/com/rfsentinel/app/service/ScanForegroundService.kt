@@ -599,7 +599,7 @@ class ScanForegroundService : Service() {
                 pipeline.post { list.forEach(::processEsp) }
             }
         } ?: com.rfsentinel.app.esp.OuiSpyBle.stop()
-        // A board running RF Sentinel firmware relays the WiFi and Bluetooth it hears (SentinelBoard), over Bluetooth
+        // A board running RFS-32 firmware relays the WiFi and Bluetooth it hears (SentinelBoard), over Bluetooth
         // (MeshBle) or USB (EspBoards).
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
         com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
@@ -1081,7 +1081,7 @@ class ScanForegroundService : Service() {
         if (before == null || before.second != hits || now - before.first >= ESP_HIT_TTL_MS) classified.remove(mac)
     }
 
-    /** One device a USB WiFi adapter heard, or a mesh radio's RF Sentinel firmware relayed ([board]). */
+    /** One device a USB WiFi adapter heard, or a mesh radio's RFS-32 firmware relayed ([board]). */
     private fun processUsbWifi(m: com.rfsentinel.app.usb.MonitorSighting, board: Boolean = false) {
         val now = System.currentTimeMillis()
         val mac = com.rfsentinel.app.util.MacUtil.normalize(m.mac)
@@ -1105,7 +1105,7 @@ class ScanForegroundService : Service() {
     }
 
     /**
-     * A USB Bluetooth adapter's advertising report, or one a mesh radio's RF Sentinel firmware relayed ([board]):
+     * A USB Bluetooth adapter's advertising report, or one a mesh radio's RFS-32 firmware relayed ([board]):
      * the same as one the phone's Bluetooth heard, badged USB BT or ESP32.
      */
     private fun processUsbBt(r: com.rfsentinel.app.usb.UsbBluetooth.Report, board: Boolean = false) {

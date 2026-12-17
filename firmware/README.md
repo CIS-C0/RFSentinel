@@ -1,6 +1,6 @@
-# RF Sentinel board firmware
+# RFS-32, the RF Sentinel board firmware
 
-Meshtastic with one module added: the board stays a normal Meshtastic node and also passes the WiFi and Bluetooth it
+**RFS-32 Mesh** is Meshtastic with one module added: the board stays a normal Meshtastic node and also passes the WiFi and Bluetooth it
 hears to the RF Sentinel app, like a USB adapter would. Choose what it relays in the app (Settings → External hardware
 → **Board relay**); no reflashing.
 
@@ -16,7 +16,7 @@ hears to the RF Sentinel app, like a USB adapter would. Choose what it relays in
 Boards: Seeed XIAO ESP32-S3 (with or without the Wio-SX1262 LoRa kit), Heltec V3 / V4, LilyGO T3-S3, T-Beam S3 Core,
 T-Beam. Without a LoRa radio Meshtastic shows a "no radio" error and keeps running; the relay works.
 
-**ESP32-C5** (`c5/`): Meshtastic does not run on the C5, so it gets a relay-only firmware (ESP-IDF 5.5, NimBLE) with
+**ESP32-C5** (`c5/`): Meshtastic does not run on the C5, so it gets **RFS-32 Relay**, a relay-only firmware (ESP-IDF 5.5, NimBLE) with
 the same service and records, listening on 2.4 and 5 GHz. It advertises as `RFS-Relay-xxxx`, bonds with PIN `123456`,
 and pairs in the app like a mesh radio (one or the other).
 

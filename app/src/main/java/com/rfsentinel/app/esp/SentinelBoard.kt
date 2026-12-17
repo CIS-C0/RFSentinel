@@ -11,7 +11,7 @@ import com.rfsentinel.app.util.HwLogs
 import com.rfsentinel.app.util.Prefs
 
 /**
- * The relay of a mesh radio running RF Sentinel's board firmware (firmware/ in this repository): the WiFi frames and
+ * The relay of a mesh radio running RFS-32, RF Sentinel's board firmware (firmware/ in this repository): the WiFi frames and
  * Bluetooth adverts the board hears go through the same parsers as a USB WiFi or Bluetooth adapter's. [MeshBle] holds
  * the Bluetooth link and [EspReader] the USB one, and feed it; decoding runs on a thread of its own, off the
  * Bluetooth, USB and main threads.
@@ -52,13 +52,13 @@ object SentinelBoard {
         val fw = info["fw"] ?: "?"
         if (remember) Prefs.setBoardFirmware(context, fw)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
-        log.log("RF Sentinel firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
+        log.log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
             "build ${info["env"] ?: "?"}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +
             (if (mesh != null) ", LoRa ${if (info["lora"] == "1") "found" else "not found"}" else "") + ", " +
             "WiFi relay ${if (info["wifi"] == "0") "unavailable: the board's WiFi or Paxcounter uses the radio" else "available"}")
         val wifi = Prefs.boardRelayWifi(context); val ble = Prefs.boardRelayBle(context)
         log.log("Board relay: asking for " + listOfNotNull("WiFi".takeIf { wifi }, "Bluetooth".takeIf { ble }).joinToString(" and ").ifEmpty { "nothing (both off in Settings)" })
-        setStatus(if (wifi || ble) "RF Sentinel firmware $fw: starting the relay…" else "RF Sentinel firmware $fw: relay off in Settings")
+        setStatus(if (wifi || ble) "RFS-32 firmware $fw: starting the relay…" else "RFS-32 firmware $fw: relay off in Settings")
     }
 
     /** Settings changed what to relay: tell the board, over Bluetooth and / or USB. */

@@ -1,6 +1,6 @@
 • Valentine One radar detector alerts over Bluetooth (read-only).
 • Average-speed sections; ExCam camera import.
-• ESP32 firmware: Meshtastic + WiFi/Bluetooth relay, or an ESP32-C5 relay on 2.4 + 5 GHz, over Bluetooth or USB-C; flash it from the website.
+• RFS-32 ESP32 firmware: Meshtastic + WiFi/Bluetooth relay, or an ESP32-C5 relay on 2.4 + 5 GHz, over Bluetooth or USB-C; flash it from the website.
 • USB WiFi: unlisted adapters recognised by their chip; RTL8832AU driver (experimental).
 • Calmer alerts: Undo, why a match made no sound, TalkBack.
 • Waze reports stay under Flagged; TETRA hop options for one SDR.

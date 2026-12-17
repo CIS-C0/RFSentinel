@@ -52,7 +52,7 @@ object MeshBle {
     private var fromRadio: BluetoothGattCharacteristic? = null
     private var meshtastic: MeshtasticLog? = null
     private var meshCore: MeshCoreLog? = null
-    // RF Sentinel board firmware: its relay service, when the radio has it ([SentinelBoard]).
+    // RFS-32 board firmware: its relay service, when the radio has it ([SentinelBoard]).
     private var relayInfo: BluetoothGattCharacteristic? = null
     private var relayControl: BluetoothGattCharacteristic? = null
     private var relayFrames: BluetoothGattCharacteristic? = null
@@ -119,7 +119,7 @@ object MeshBle {
         relayInfo = null; relayControl = null; relayFrames = null; relayWrites.clear()
     }
 
-    /** Sends the relay choices from Settings to the board, if the linked radio runs RF Sentinel firmware. */
+    /** Sends the relay choices from Settings to the board, if the linked radio runs RFS-32 firmware. */
     fun applyRelay() = main.post {
         val g = gatt ?: return@post
         val ctx = appContext ?: return@post

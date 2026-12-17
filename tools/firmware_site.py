@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Puts the built firmware on the site for the web flasher (docs/firmware/, served by GitHub Pages).
 
-    python tools/firmware_site.py <folder with rfsentinel-*.factory.bin>
+    python tools/firmware_site.py <folder with rfs32-*.factory.bin>
 
 Copies the newest factory image of each board, writes one ESP Web Tools manifest per board and
 boards.json for the board picker, and removes images of older versions.
@@ -26,7 +26,7 @@ BOARDS = {
     "tbeam": ("LilyGO T-Beam", "ESP32"),
     "esp32c5": ("Any ESP32-C5 board: relay only, 2.4 + 5 GHz, no Meshtastic", "ESP32-C5"),
 }
-NAME = re.compile(r"rfsentinel-(mesh|relay)-(.+)-(\d+\.\d+\.\d+)\.factory\.bin$")
+NAME = re.compile(r"rfs32-(mesh|relay)-(.+)-(\d+\.\d+\.\d+)\.factory\.bin$")
 
 
 def vkey(v):
@@ -37,7 +37,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     newest = {}
-    for path in glob.glob(os.path.join(sys.argv[1], "rfsentinel-*.factory.bin")):
+    for path in glob.glob(os.path.join(sys.argv[1], "rfs32-*.factory.bin")):
         m = NAME.search(os.path.basename(path))
         if not m or m.group(2) not in BOARDS:
             continue
@@ -45,7 +45,7 @@ def main():
         if env not in newest or vkey(ver) > vkey(newest[env][1]):
             newest[env] = (path, ver, m.group(1))
     if not newest:
-        sys.exit("No rfsentinel-*.factory.bin for a known board in " + sys.argv[1])
+        sys.exit("No rfs32-*.factory.bin for a known board in " + sys.argv[1])
     os.makedirs(DEST, exist_ok=True)
     keep = {"boards.json"}
     boards = []
@@ -56,7 +56,7 @@ def main():
         image = os.path.basename(path)
         shutil.copy(path, os.path.join(DEST, image))
         manifest = f"manifest-{env}.json"
-        what = "RF Sentinel relay" if kind == "relay" else "RF Sentinel Meshtastic + relay"
+        what = "RFS-32 Relay" if kind == "relay" else "RFS-32 Mesh (Meshtastic + relay)"
         with open(os.path.join(DEST, manifest), "w", encoding="utf-8", newline="\n") as f:
             json.dump({
                 "name": f"{what} for {label.split(':')[0]}",

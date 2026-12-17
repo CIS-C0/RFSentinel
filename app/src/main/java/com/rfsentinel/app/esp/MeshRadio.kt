@@ -157,7 +157,7 @@ class MeshCoreLog(private val nowMs: () -> Long = System::currentTimeMillis) {
 
 /**
  * Frames on a mesh radio's USB serial line, between its log text: Meshtastic's or MeshCore's framing. With [relay],
- * RF Sentinel board firmware frames (0x94 0xC5, whole relay records) on the same line go there.
+ * RFS-32 board firmware frames (0x94 0xC5, whole relay records) on the same line go there.
  */
 class MeshFrames(private val meshtastic: Boolean, private val relay: ((ByteArray) -> Unit)? = null) {
     private var buf = ByteArray(0)

@@ -649,6 +649,7 @@ merges into the list with a blue **ESP32** badge.
 
 | Firmware | Link | What RF Sentinel gets |
 |---|---|---|
+| [RFS-32](https://cis-c0.github.io/RFSentinel/esp32-firmware.html) (ours, experimental) | Bluetooth or USB-C | **RFS-32 Mesh** keeps a Meshtastic board a normal node and relays every WiFi network, client device and Bluetooth device it hears; **RFS-32 Relay** does the same on any ESP32-C5, 2.4 + 5 GHz. Flash it from the browser |
 | [OUI-Spy](https://github.com/colonelpanichacks/oui-spy-unified-blue) (recommended) | USB | Flock-You, Detector, Sky Spy and AXEOFF detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position, Axon equipment |
 | [OUI-SPY App-Controlled](https://github.com/lukeswitz/oui-spy-unified-blue) | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
 | [GhostESP](https://github.com/GhostESP-Revival/GhostESP) | USB | The WiFi networks it scans, about every 10 s |

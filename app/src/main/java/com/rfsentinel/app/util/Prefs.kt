@@ -625,14 +625,14 @@ object Prefs {
     /** Have the OUI-SPY board relay every network and Bluetooth device it hears (its Wardrive engine). */
     fun ouiSpyRelayAll(context: Context): Boolean = bool(context, "ouispy_relay_all", true)
     fun setOuiSpyRelayAll(context: Context, value: Boolean) = setBool(context, "ouispy_relay_all", value)
-    /** What a mesh radio running RF Sentinel firmware relays: WiFi it hears, Bluetooth it hears, WiFi clients' traffic. */
+    /** What a mesh radio running RFS-32 firmware relays: WiFi it hears, Bluetooth it hears, WiFi clients' traffic. */
     fun boardRelayWifi(context: Context): Boolean = bool(context, "board_relay_wifi", true)
     fun setBoardRelayWifi(context: Context, value: Boolean) = setBool(context, "board_relay_wifi", value)
     fun boardRelayBle(context: Context): Boolean = bool(context, "board_relay_ble", true)
     fun setBoardRelayBle(context: Context, value: Boolean) = setBool(context, "board_relay_ble", value)
     fun boardRelayClients(context: Context): Boolean = bool(context, "board_relay_clients", true)
     fun setBoardRelayClients(context: Context, value: Boolean) = setBool(context, "board_relay_clients", value)
-    /** RF Sentinel firmware version last seen on the paired mesh radio (null = not seen: plain Meshtastic or MeshCore). */
+    /** RFS-32 firmware version last seen on the paired mesh radio (null = not seen: plain Meshtastic or MeshCore). */
     fun boardFirmware(context: Context): String? = sp(context).getString("board_firmware", null)
     fun setBoardFirmware(context: Context, version: String?) = sp(context).edit {
         if (version == null) remove("board_firmware") else putString("board_firmware", version)

@@ -1,4 +1,4 @@
-# Builds the RF Sentinel board firmware (Meshtastic + relay module, see firmware/README.md) for each board.
+# Builds RFS-32, the RF Sentinel board firmware (Meshtastic + relay module, see firmware/README.md) for each board.
 # Images are kept as workflow artifacts, and attached to a GitHub release when one is published.
 name: Board firmware
 

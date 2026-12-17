@@ -3,7 +3,7 @@ package com.rfsentinel.app.esp
 import java.util.UUID
 
 /**
- * What the RF Sentinel board firmware (Meshtastic plus the relay module, or the ESP32-C5 relay; firmware/ in this
+ * What the RFS-32 board firmware (Meshtastic plus the relay module, or the ESP32-C5 relay; firmware/ in this
  * repository) sends over Bluetooth or USB. Keep in step with firmware/src/RfsWire.h.
  *
  * Each notification or USB frame holds whole records: [type u8][length u16 LE][payload]. Over USB, commands and

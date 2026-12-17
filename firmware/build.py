@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Builds the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module, and the
+"""Builds RFS-32, the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module, and the
 relay-only firmware for ESP32-C5 boards (c5/, no Meshtastic).
 
     python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [--work DIR] [--out DIR]
 
 Fetches the pinned Meshtastic release into --work (once), adds src/ as a module, patches three
 Meshtastic files at exact anchors (the build stops if an anchor moved), and runs PlatformIO.
-Images land in --out as rfsentinel-mesh-<env>.factory.bin (whole flash) and .bin (update).
+Images land in --out as rfs32-mesh-<env>.factory.bin (whole flash) and .bin (update).
 """
 import argparse
 import glob
@@ -111,7 +111,7 @@ def build_c5(work, out):
     app = meta["prog_path"].replace(".elf", ".bin")
     parts = [x for img in extra["flash_images"] for x in (img["offset"], img["path"])] + [extra["application_offset"], app]
     os.makedirs(out, exist_ok=True)
-    dst = os.path.join(out, f"rfsentinel-relay-esp32c5-{version()}.factory.bin")
+    dst = os.path.join(out, f"rfs32-relay-esp32c5-{version()}.factory.bin")
     run([sys.executable, "-m", "esptool", "--chip", "esp32c5", "merge-bin", "-o", dst,
          "--flash-mode", "dio", "--flash-size", "4MB"] + parts)
     print("built", dst, os.path.getsize(dst), "bytes", flush=True)
@@ -128,7 +128,7 @@ def build(work, env_name, out):
     update = factory[0].replace(".factory.bin", ".bin")
     os.makedirs(out, exist_ok=True)
     for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin")):
-        dst = os.path.join(out, f"rfsentinel-mesh-{env_name}-{version()}{suffix}")
+        dst = os.path.join(out, f"rfs32-mesh-{env_name}-{version()}{suffix}")
         shutil.copy(src, dst)
         print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 

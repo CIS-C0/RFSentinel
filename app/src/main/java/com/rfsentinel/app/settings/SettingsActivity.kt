@@ -696,7 +696,7 @@ class SettingsActivity : AppCompatActivity() {
     private var boardRelayButton: android.widget.Button? = null
 
     /**
-     * What a mesh radio running RF Sentinel firmware relays; shown once the paired radio answered with the firmware.
+     * What a mesh radio running RFS-32 firmware relays; shown once the paired radio answered with the firmware.
      * Built here, not in the XML: the Settings binding is at Java's parameter limit.
      */
     private fun setupBoardRelay() {
@@ -705,7 +705,7 @@ class SettingsActivity : AppCompatActivity() {
         val button = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle)
         box.addView(button, box.indexOfChild(binding.meshRadioButton) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
         boardRelayButton = button
-        info(button, "A mesh radio flashed with RF Sentinel firmware stays a normal Meshtastic node and also passes on the WiFi " +
+        info(button, "A mesh radio flashed with RFS-32 firmware stays a normal Meshtastic node and also passes on the WiFi " +
             "and Bluetooth it hears, like a USB adapter would. An ESP32-C5 relay board does only that, on 2.4 and 5 GHz. " +
             "Either connects over Bluetooth or a USB cable, listens only while RF Sentinel is connected to it and keeps nothing. " +
             "Changes apply at once, no reflashing.")

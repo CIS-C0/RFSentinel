@@ -13,7 +13,7 @@ import com.rfsentinel.app.link.MeshProto
  * only gets its console's WiFi-menu keys and its access-point scan. An ESP32-C5 with the
  * V2X2MAP firmware streams on its own and is never sent anything that changes it ([pollV2x]).
  * A Meshtastic or MeshCore radio is asked for its node list and left listening ([probeMesh]). A board running
- * RF Sentinel firmware is asked for its details and its relay ([BoardLink]), the same as over Bluetooth.
+ * RFS-32 firmware is asked for its details and its relay ([BoardLink]), the same as over Bluetooth.
  */
 /** V2X frames carry no signal strength (the board sends the frame only); its position is what counts. */
 private const val V2X_NOMINAL_RSSI = -70
@@ -81,7 +81,7 @@ class EspReader(
     private val probeText = StringBuilder()
 
     /**
-     * RF Sentinel board firmware on this line: asked for its details (Meshtastic ignores the request), then for the
+     * RFS-32 board firmware on this line: asked for its details (Meshtastic ignores the request), then for the
      * relay chosen in Settings, repeated every 15 s; the board stops relaying 45 s after the last one.
      */
     private inner class BoardLink(var info: Map<String, String>? = null) {
@@ -109,7 +109,7 @@ class EspReader(
                 started = true
                 SentinelBoard.usbControl = { changed = true }
                 SentinelBoard.found(ctx, info!!, remember = false)
-                com.rfsentinel.app.util.HwLogs.esp.log("RF Sentinel firmware over USB")
+                com.rfsentinel.app.util.HwLogs.esp.log("RFS-32 firmware over USB")
             }
             if (changed || now - configAt >= 15_000) { changed = false; configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }
         }
