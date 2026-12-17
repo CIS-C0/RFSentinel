@@ -30,7 +30,7 @@ on UART0 (its USB-serial bridge) and on its own USB port.
 ## Flash
 
 From the browser: <https://cis-c0.github.io/RFSentinel/esp32-firmware.html#flash> (ESP Web Tools; Chrome or Edge on a
-computer, Chrome on Android with an OTG cable). Or download `rfsentinel-<mesh|relay>-<board>-<version>.factory.bin`
+computer, Chrome on Android with an OTG cable). Or download `rfs32-<mesh|relay>-<board>-<version>.factory.bin`
 from the GitHub release and run `esptool --chip auto write_flash 0x0 <file>`.
 
 Meshtastic settings and Bluetooth pairing survive the flash unless you erase (the settings area is not written).
