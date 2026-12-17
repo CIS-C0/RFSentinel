@@ -941,7 +941,7 @@ class MainActivity : AppCompatActivity() {
         adapter.size = Prefs.listSize(this)
         // The banner and radar alert only for flagged devices still in range.
         val flagged = all.filter { com.rfsentinel.app.ui.LiveWindow.alerting(it, now) }
-        // The status's count is the Flagged chip's, aircraft included (the banner and radar still alert only for those in range).
+        // The status's count: flagged devices and aircraft (the Flagged chip adds the Waze reports; the banner and radar still alert only for those in range).
         val aircraft = currentAircraft(now)
         flaggedCount = all.count { com.rfsentinel.app.ui.DeviceFilter.FLAGGED.matches(it) } + aircraft.count { it.hit != null }
         updateBanner(flagged, threshold)
@@ -957,7 +957,7 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.ui.DeviceFilter.CELLS -> liveCellCount(now)
                 com.rfsentinel.app.ui.DeviceFilter.WAZE -> currentWaze(now).size
                 com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT -> aircraft.size
-                com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> all.count { f.matches(it) } + aircraft.count { it.hit != null }
+                com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size // Waze police reports stay under Flagged (issue #29)
                 com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) com.rfsentinel.app.sdr.RadioLog.current(now).size else 0
                 com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> currentTalkgroups(now).size
                 else -> all.count { f.matches(it) }
@@ -1141,12 +1141,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The Waze reports in range, nearest first, under the All and Waze filters. One that reaches the alert
+     * The Waze reports in range, nearest first, under the All, Flagged and Waze filters. One that reaches the alert
      * threshold (and is not silenced for its type, nor behind you when only reports ahead count) is tinted,
      * flashes, and is pinned to the top.
      */
     private fun wazeRows(now: Long, threshold: Int): List<DeviceRow> {
-        if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.WAZE) return emptyList()
+        if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.WAZE && filter != com.rfsentinel.app.ui.DeviceFilter.FLAGGED) return emptyList()
         val aheadOnly = Prefs.wazeAheadOnly(this)
         return currentWaze(now)
             // With "only ahead" on, the ones on your way come first; the others stay listed, quiet, below them.

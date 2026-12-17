@@ -1412,6 +1412,7 @@ class MapFragment : Fragment() {
                     com.rfsentinel.app.online.PoliceAircraft.all().size + if (Prefs.showCellTowers(act)) rf?.towerCount ?: 0 else 0
                 DeviceFilter.CELLS -> rf?.towerCount ?: 0
                 DeviceFilter.WAZE -> com.rfsentinel.app.online.WazePolice.latest.size
+                DeviceFilter.FLAGGED -> placed.count { f.matches(it) } + com.rfsentinel.app.online.WazePolice.latest.size
                 DeviceFilter.AIRCRAFT -> com.rfsentinel.app.online.PoliceAircraft.all().size
                 DeviceFilter.RADIO, DeviceFilter.TALKGROUPS -> 0
                 else -> placed.count { f.matches(it) }

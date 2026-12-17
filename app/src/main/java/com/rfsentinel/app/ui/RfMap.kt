@@ -324,7 +324,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         val shown = MapPins.live(activity, devices, filter)
         drawPins(shown)
 
-        val waze = if (filter == DeviceFilter.ALL || filter == DeviceFilter.WAZE) WazePolice.latest else emptyList()
+        val waze = if (filter == DeviceFilter.ALL || filter == DeviceFilter.WAZE || filter == DeviceFilter.FLAGGED) WazePolice.latest else emptyList()
         wazeShown = waze.associateBy { it.report.id }
         set(WAZE, waze.map { w ->
             GeoJson.feature(GeoJson.point(w.report.lat, w.report.lon), "id" to w.report.id, "color" to hex(w.report.type.color))
