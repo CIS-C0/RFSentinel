@@ -28,6 +28,11 @@ class TetraWatchTest {
         assertEquals(listOf(listOf(TetraWatch.LOW, TetraWatch.HIGH)), TetraWatch.split(1))
         assertEquals(listOf(listOf(TetraWatch.LOW), listOf(TetraWatch.HIGH)), TetraWatch.split(2))
         assertEquals(emptyList<Long>(), TetraWatch.split(3)[2])
+        // Three hops: one dongle also watches the gap between the halves; two dongles are unchanged.
+        assertEquals(listOf(listOf(TetraWatch.LOW, TetraWatch.MID, TetraWatch.HIGH)), TetraWatch.split(1, three = true))
+        assertEquals(TetraWatch.split(2), TetraWatch.split(2, three = true))
+        assertTrue(TetraWatch.MID - TetraWatch.USABLE_HZ < TetraWatch.LOW + TetraWatch.USABLE_HZ)
+        assertTrue(TetraWatch.MID + TetraWatch.USABLE_HZ > TetraWatch.HIGH - TetraWatch.USABLE_HZ)
         // Both halves reach the band's edges.
         assertTrue(TetraWatch.LOW - TetraWatch.USABLE_HZ <= RadioWatch.TETRA_BAND.startHz)
         assertTrue(TetraWatch.HIGH + TetraWatch.USABLE_HZ >= RadioWatch.TETRA_BAND.endHz)

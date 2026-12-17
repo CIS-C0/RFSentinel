@@ -112,6 +112,7 @@ object SdrRadio {
     private val tetraOn get() = appContext?.let { com.rfsentinel.app.util.Prefs.radioTetraOn(it) } == true
     /** Settings › TETRA only: every dongle on the TETRA band, the other scans paused. */
     private val tetraOnly get() = tetraOn && appContext?.let { com.rfsentinel.app.util.Prefs.radioTetraOnly(it) } == true
+    private val tetraHops get() = appContext?.let { com.rfsentinel.app.util.Prefs.radioTetraHops(it) } ?: TetraWatch.Hops()
     /** Extra dongles cover the TETRA band: the sweep leaves it to them. */
     val tetraWatched get() = extras.isNotEmpty()
     /** ADS-B messages decoded since the app started, for the main screen's messages-per-second line. */
@@ -586,7 +587,7 @@ object SdrRadio {
                 val sdr = device(conn, d)
                 if (!sdr.open()) { com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: $rx (${labelOf(d)}) couldn't start (see the USB log)"); return@Thread }
                 val w = TetraWatch(sdr, { centersFor(name) }, rx, { config }, { stop || extras[name] !== me || !tetraOn || gone(name) },
-                    { e -> onEvent?.invoke(e) }, com.rfsentinel.app.util.HwLogs.sdr::log)
+                    { e -> onEvent?.invoke(e) }, com.rfsentinel.app.util.HwLogs.sdr::log, hops = { tetraHops })
                 tetraWatches[name] = w
                 w.run()
                 if (!sdr.lost && !gone(name)) sdr.close()
@@ -679,7 +680,7 @@ object SdrRadio {
     private fun centersFor(key: String): List<Long> {
         val order = (if (tetraOnly && runningDevice != null) listOf(MAIN) else emptyList()) + extras.keys.sorted()
         val i = order.indexOf(key)
-        return if (i < 0) emptyList() else TetraWatch.split(order.size)[i]
+        return if (i < 0) emptyList() else TetraWatch.split(order.size, tetraHops.three)[i]
     }
 
     /** Detect TETRA radios or TETRA only changed: extra dongles start (or stop on their own). */
@@ -692,7 +693,7 @@ object SdrRadio {
         status = deviceLabel
         val w = TetraWatch(sdr, { centersFor(MAIN) }, "RX1", { config },
             { halted || sdr.lost || !tetraOnly || tuneHz != null || finder != null || antennaCheck != null || reapply },
-            { e -> onEvent?.invoke(e) }, com.rfsentinel.app.util.HwLogs.sdr::log)
+            { e -> onEvent?.invoke(e) }, com.rfsentinel.app.util.HwLogs.sdr::log, hops = { tetraHops })
         tetraWatches[MAIN] = w
         try { w.run() } finally { tetraWatches.remove(MAIN) }
         status = "$deviceLabel · live"

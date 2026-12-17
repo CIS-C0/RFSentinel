@@ -2185,6 +2185,18 @@ class SettingsActivity : AppCompatActivity() {
             "splitter each watches half of the band, so no burst is missed; one alone swaps halves every 2 s. Needs Detect TETRA radios.") {
             Prefs.setRadioTetraOnly(this, it); com.rfsentinel.app.sdr.SdrRadio.tetraSettingsChanged()
         }
+        val hops = Prefs.radioTetraHops(this)
+        box.toggle("Three hops", hops.three,
+            "One SDR alone: hops 381.2, 382.5 and 383.8 MHz instead of two halves, so 382.4-382.6 MHz is watched too. Each hop " +
+            "gets a look a third of the time instead of half.") { Prefs.setRadioTetraHop(this, "three", it) }
+        box.toggle("Fast hops", hops.fast,
+            "One SDR alone: hops every ${com.rfsentinel.app.sdr.TetraWatch.FAST_SWAP_MS} ms instead of every 2 s, still several " +
+            "TETRA frames per hop. Catches a short burst on the other hop sooner.") { Prefs.setRadioTetraHop(this, "fast", it) }
+        box.toggle("Hold on a burst", hops.hold,
+            "One SDR alone: stays on a hop while a TETRA radio keeps sending there, so hopping doesn't cut it off. Hops on after " +
+            "${com.rfsentinel.app.sdr.TetraWatch.MAX_HOLD_MS / 1000} s at most, so the rest of the band still gets a look.") {
+            Prefs.setRadioTetraHop(this, "hold", it)
+        }
         box.toggle("City mode", Prefs.radioTetraCity(this),
             "TETRA counts only stronger bursts, so radios streets away stay quiet in town. Off: Highway, the most sensitive, " +
             "for open roads (up to about 1 km with a roof antenna).") {

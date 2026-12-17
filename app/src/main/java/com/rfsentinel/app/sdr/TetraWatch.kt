@@ -19,8 +19,13 @@ class TetraWatch(
     private val stop: () -> Boolean,
     private val onEvent: (RadioWatch.Event) -> Unit,
     private val log: (String) -> Unit = {},
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val hops: () -> Hops = { Hops() }
 ) {
+
+    /** One dongle's hopping options (Settings, all off by default): [fast] swaps every [FAST_SWAP_MS]; [hold] stays on a hop
+     *  while its bursts keep coming (up to [MAX_HOLD_MS]); [three] is used by [split]. */
+    data class Hops(val three: Boolean = false, val fast: Boolean = false, val hold: Boolean = false)
 
     var looks = 0; private set
     var reported = 0; private set
@@ -36,14 +41,17 @@ class TetraWatch(
         val iq = ByteArray(XFER * READS)
         val sent = HashMap<Long, Long>()
         var center = 0L; var swapAt = 0L; var turn = 0; var learnAt = clock(); var logAt = clock()
-        var failed = 0; var unlocked = 0
+        var failed = 0; var unlocked = 0; var burstAt = Long.MIN_VALUE / 2
         log("$label: TETRA watch, ${sdr.sampleRate} S/s, gain ${GAIN_TENTHS_DB / 10.0} dB")
         while (!stop() && !sdr.lost) {
             val mine = centers()
             if (mine.isEmpty()) { note = "$label idle"; Thread.sleep(500); center = 0L; continue }
             val now0 = clock()
-            if (center !in mine || (mine.size > 1 && now0 - swapAt >= SWAP_MS)) {
-                center = mine[turn++ % mine.size]; swapAt = now0
+            val h = hops()
+            // Hold: a radio still talking on this hop keeps the dongle here, never longer than MAX_HOLD_MS so the other hops get a look.
+            val holding = h.hold && now0 - burstAt < HOLD_ON_MS && now0 - swapAt < MAX_HOLD_MS
+            if (center !in mine || (mine.size > 1 && now0 - swapAt >= (if (h.fast) FAST_SWAP_MS else SWAP_MS) && !holding)) {
+                center = mine[turn++ % mine.size]; swapAt = now0; burstAt = Long.MIN_VALUE / 2
                 if (!sdr.tune(center)) { unlocked++; center = 0L; Thread.sleep(50); continue }
                 repeat(sdr.settleReads) { sdr.read(buf) }
                 note = "$label " + mine.joinToString(" + ") { half(it) }
@@ -62,6 +70,7 @@ class TetraWatch(
             val now = clock()
             for (e in watch.analyze(center, bursts.psd, sdr.sampleRate, now, bursts, USABLE_HZ)) {
                 if (!e.tdma) continue
+                burstAt = now
                 // The same radio many times a second: a few updates a second keep the bar and the list live.
                 if (e.repeat && now - (sent[e.freqHz] ?: Long.MIN_VALUE / 2) < REPEAT_EVERY_MS) continue
                 sent[e.freqHz] = now
@@ -82,15 +91,22 @@ class TetraWatch(
     companion object {
         /** Each dongle sees ±[USABLE_HZ] at this rate: two cover the band. */
         const val RATE = 2_560_000
-        /** shortcut: 380.0-382.4 and 382.6-385.0 MHz leave 382.4-382.6 unwatched; a third half would close it if radios show up there. */
+        /** 380.0-382.4 and 382.6-385.0 MHz leave 382.4-382.6 unwatched; [MID] closes it for one dongle with three hops on. */
         const val USABLE_HZ = 1_200_000.0
         const val LOW = 381_200_000L
+        const val MID = 382_500_000L
         const val HIGH = 383_800_000L
         private const val XFER = 16_384
         /** 20 × 8192 samples at [RATE]: 64 ms, more than one 56.7 ms TETRA frame. */
         private const val READS = 20
         /** One dongle for both halves: each this long (a radio sends every few seconds, so both get a chance). */
         const val SWAP_MS = 2_000L
+        /** Fast hops: still several 64 ms looks per hop. */
+        const val FAST_SWAP_MS = 450L
+        /** Hold: a burst this recent keeps the dongle on its hop... */
+        const val HOLD_ON_MS = 1_500L
+        /** ...for at most this long. */
+        const val MAX_HOLD_MS = 10_000L
         /** Warm-up steps: alerts start after 6 of these. */
         private const val LEARN_MS = 3_000L
         /** A channel's busy history steps this slowly so a radio's long call (a minute or more) isn't learned as always busy.
@@ -99,9 +115,9 @@ class TetraWatch(
         private const val REPEAT_EVERY_MS = 1_000L
         private const val GAIN_TENTHS_DB = 297
 
-        /** The halves each of [n] dongles watches: one alone takes both in turn, two take one each, more stay idle. */
-        fun split(n: Int): List<List<Long>> = List(n) { i ->
-            when { n == 1 -> listOf(LOW, HIGH); i == 0 -> listOf(LOW); i == 1 -> listOf(HIGH); else -> emptyList() }
+        /** The halves each of [n] dongles watches: one alone takes both in turn ([three]: and the middle), two take one each, more stay idle. */
+        fun split(n: Int, three: Boolean = false): List<List<Long>> = List(n) { i ->
+            when { n == 1 -> if (three) listOf(LOW, MID, HIGH) else listOf(LOW, HIGH); i == 0 -> listOf(LOW); i == 1 -> listOf(HIGH); else -> emptyList() }
         }
 
         fun half(center: Long) = "%.1f-%.1f MHz".format(java.util.Locale.US, (center - USABLE_HZ) / 1e6, (center + USABLE_HZ) / 1e6)

@@ -786,6 +786,10 @@ object Prefs {
     /** TETRA City mode: only stronger bursts count (off: Highway, the most sensitive). */
     fun radioTetraCity(context: Context): Boolean = bool(context, "radio_tetra_city", false)
     fun setRadioTetraCity(context: Context, value: Boolean) = setBool(context, "radio_tetra_city", value)
+    /** One SDR on TETRA: three hops, fast hops, hold on a burst (all off by default). */
+    fun radioTetraHops(context: Context) = com.rfsentinel.app.sdr.TetraWatch.Hops(
+        bool(context, "radio_tetra_three", false), bool(context, "radio_tetra_fast", false), bool(context, "radio_tetra_hold", false))
+    fun setRadioTetraHop(context: Context, key: String, value: Boolean) = setBool(context, "radio_tetra_$key", value)
     /** Beeps while a TETRA radio is heard, faster as it gets stronger (on by default). */
     fun radioTetraBeep(context: Context): Boolean = bool(context, "radio_tetra_beep", true)
     fun setRadioTetraBeep(context: Context, value: Boolean) = setBool(context, "radio_tetra_beep", value)
@@ -1001,6 +1005,9 @@ object Prefs {
     /** Scan Bluetooth with a USB adapter's Bluetooth part (dongle or combo adapter). */
     fun usbBluetooth(context: Context): Boolean = bool(context, "usb_bluetooth", true)
     fun setUsbBluetooth(context: Context, value: Boolean) = setBool(context, "usb_bluetooth", value)
+    /** Unlisted USB WiFi adapters whose chip was recognised ([com.rfsentinel.app.usb.WifiProbe]): "0bda:1234=DRIVER|name". */
+    fun usbWifiProbed(context: Context): Set<String> = sp(context).getStringSet("usb_wifi_probed", emptySet()).orEmpty()
+    fun setUsbWifiProbed(context: Context, value: Set<String>) = sp(context).edit { putStringSet("usb_wifi_probed", value) }
     /** The USB ID of the adapter picked for [kind] ("wifi", "bt", "sdr"), null for Auto ([com.rfsentinel.app.usb.UsbPick]). */
     fun usbPick(context: Context, kind: String): String? = sp(context).getString("usb_pick_$kind", null)
     /** Its name, shown while it's unplugged. */
