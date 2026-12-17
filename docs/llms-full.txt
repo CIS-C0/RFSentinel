@@ -1670,7 +1670,7 @@ Attach the file to a GitHub issue with the hardware's model and what you expecte
 Q: Which ESP32 board should I buy?
 A:
 
-For the simplest setup, a board that runs RFS-32, flashed from the browser: a Heltec V3 / V4, XIAO ESP32-S3 or T-Beam if you also want Meshtastic, or any ESP32-C5 for 2.4 + 5 GHz. For OUI-Spy, any board that firmware supports: XIAO ESP32-S3, ESP32-S3 DevKitC, LilyGO T-Dongle-S3 and others are targets of OUI-Spy. An external antenna connector (u.FL / IPEX) is worth having for range.
+For the simplest setup with RF Sentinel, a board that runs RFS-32, flashed from the browser: a Heltec V3 / V4, XIAO ESP32-S3 or T-Beam if you also want Meshtastic, or any ESP32-C5 for 2.4 + 5 GHz. For OUI-Spy, any board that firmware supports: XIAO ESP32-S3, ESP32-S3 DevKitC, LilyGO T-Dongle-S3 and others are targets of OUI-Spy. An external antenna connector (u.FL / IPEX) is worth having for range.
 
 Q: How do I flash OUI-Spy?
 A:
