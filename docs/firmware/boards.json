@@ -1,0 +1,51 @@
+[
+  {
+    "env": "seeed-xiao-s3",
+    "name": "Seeed XIAO ESP32-S3, with or without the Wio-SX1262 kit",
+    "version": "0.1.0",
+    "manifest": "manifest-seeed-xiao-s3.json",
+    "image": "rfs32-mesh-seeed-xiao-s3-0.1.0.factory.bin"
+  },
+  {
+    "env": "heltec-v3",
+    "name": "Heltec WiFi LoRa 32 V3",
+    "version": "0.1.0",
+    "manifest": "manifest-heltec-v3.json",
+    "image": "rfs32-mesh-heltec-v3-0.1.0.factory.bin"
+  },
+  {
+    "env": "heltec-v4",
+    "name": "Heltec WiFi LoRa 32 V4",
+    "version": "0.1.0",
+    "manifest": "manifest-heltec-v4.json",
+    "image": "rfs32-mesh-heltec-v4-0.1.0.factory.bin"
+  },
+  {
+    "env": "tlora-t3s3-v1",
+    "name": "LilyGO T3-S3",
+    "version": "0.1.0",
+    "manifest": "manifest-tlora-t3s3-v1.json",
+    "image": "rfs32-mesh-tlora-t3s3-v1-0.1.0.factory.bin"
+  },
+  {
+    "env": "tbeam-s3-core",
+    "name": "LilyGO T-Beam Supreme (S3 Core)",
+    "version": "0.1.0",
+    "manifest": "manifest-tbeam-s3-core.json",
+    "image": "rfs32-mesh-tbeam-s3-core-0.1.0.factory.bin"
+  },
+  {
+    "env": "tbeam",
+    "name": "LilyGO T-Beam",
+    "version": "0.1.0",
+    "manifest": "manifest-tbeam.json",
+    "image": "rfs32-mesh-tbeam-0.1.0.factory.bin"
+  },
+  {
+    "env": "esp32c5",
+    "name": "Any ESP32-C5 board: relay only, 2.4 + 5 GHz, no Meshtastic",
+    "version": "0.1.0",
+    "manifest": "manifest-esp32c5.json",
+    "image": "rfs32-relay-esp32c5-0.1.0.factory.bin"
+  }
+]
