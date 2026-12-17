@@ -737,6 +737,7 @@ Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
 | AR9271 | 2.4 GHz, experimental | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
+| RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
 
 Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, AR7010.
 
@@ -848,6 +849,7 @@ catches few of them. To hunt them:
   watches 380-385 MHz nonstop while the first keeps sweeping everything else. With two
   extra dongles, each takes half of the band (380-382.4 and 382.6-385 MHz). Two
   RTL-SDR Blog V3s work: they're told apart by their USB port.
+- **One SDR**: with a single dongle the TETRA band is watched in two halves, taking turns. Three switches in Settings, all off by default, tune that: **Three hops** (381.2, 382.5 and 383.8 MHz, so the gap in the middle is watched too), **Fast hops** (a turn every 0.45 s instead of 2 s) and **Hold on a burst** (stays on a half while a radio keeps sending there, 10 s at most).
 - **TETRA only** (Settings): every dongle, the first one too, watches the TETRA band
   and the other scans pause.
 - A **TETRA bar** on the main screen while one is heard: how strong, Far / Closer /

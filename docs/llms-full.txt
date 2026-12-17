@@ -116,7 +116,7 @@ An RTL-SDR dongle or a HackRF One on OTG notices two-way radios transmitting nea
 
 #### ESP32 boards
 
-OUI-Spy over USB OTG or Bluetooth, GhostESP and Marauder over USB (dual-band on ESP32-C5, or through a Flipper Zero with a BFFB). The board's detections merge into the app. Details
+Our RFS-32 firmware over Bluetooth or USB-C, OUI-Spy over USB OTG or Bluetooth, GhostESP and Marauder over USB (dual-band on ESP32-C5, or through a Flipper Zero with a BFFB). The board's detections merge into the app. Details
 
 #### Device details
 
@@ -232,9 +232,9 @@ Power USB adapters from one port, place the antennas, keep Android Auto.
 
 USB adapters on Android: probe requests, client devices, .pcap capture.
 
-#### ESP32 firmware
+#### RFS-32 ESP32 firmware
 
-Meshtastic that also relays the WiFi and Bluetooth it hears, flashed from the browser.
+Our own board firmware: Meshtastic that also relays the WiFi and Bluetooth it hears, or a 2.4 + 5 GHz ESP32-C5 relay. Flash it from the browser in a minute.
 
 #### RTL-SDR on Android
 
@@ -780,27 +780,13 @@ rf_sentinel / guides / esp32-firmware
 
 RFS-32 is RF Sentinel's own board firmware, in two versions. RFS-32 Mesh: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would: over Bluetooth from wherever the board sits, or over a USB-C cable. What it relays is chosen in the app, so you never reflash to change it. RFS-32 Relay: a relay-only version for ESP32-C5 boards that also hears 5 GHz.
 
-### What it does
+### Flash it in three steps
 
-- Meshtastic, unchanged: messages, the Meshtastic app and Sentinel Link over LoRa all work as on stock Meshtastic.
+- Plug the board in with a USB cable that carries data (a charge-only cable shows no port). In Chrome or Edge on a computer, or Chrome on Android with a USB OTG cable.
 
-- WiFi: listens on channels 1–13 (and the 5 GHz channels on an ESP32-C5) and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the ESP32 badge.
+- Pick your board below and press Connect and flash, choose the board's port, then Install. Leave Erase device unticked to keep your Meshtastic settings.
 
-- Bluetooth: a passive scan from the board's own antenna, usually further out than the phone's.
-
-- Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
-
-- Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
-
-### Boards
-
-RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.
-
-RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. Where to buy.
-
-### Flash it from this page
-
-Works in Chrome or Edge on a computer, and in Chrome on an Android phone with a USB OTG cable. Use a USB cable that carries data, not a charge-only one.
+- Press RESET when it says done (about a minute), then connect it to RF Sentinel.
 
 Loading the boards…
 
@@ -808,9 +794,9 @@ Connect and flash
 This browser can't reach USB devices. Open the page in Chrome or Edge on a computer, or Chrome on Android.
 The flasher needs the page opened over https.
 
-Pick your board, press Connect and flash, choose the board's port, then Install. Leave Erase device unticked to keep Meshtastic settings. If no port shows, hold the board's BOOT button while plugging it in. It takes about a minute; press RESET afterwards.
+No port in the list? Hold the board's BOOT button while plugging it in, then try again. Not sure which board? See the list.
 
-Offline or another browser: download rfsentinel-<mesh|relay>-<board>-<version>.factory.bin from the GitHub release and run esptool --chip auto write_flash 0x0 <file>. Flash a newer version the same way to update.
+Offline or another browser: download rfs32-<mesh|relay>-<board>-<version>.factory.bin from the GitHub release and run esptool --chip auto write_flash 0x0 <file>. To update, flash a newer version the same way; your settings stay.
 
 ### Connect it to RF Sentinel
 
@@ -837,6 +823,24 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 - "WiFi off: the board's WiFi or Paxcounter is on" (Meshtastic boards only): Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.
 
 - Numbers stay at 0: Settings → External hardware → export the mesh radio log and attach it to a GitHub issue. The log holds no addresses, names or positions.
+
+### Which boards
+
+RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.
+
+RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. Where to buy.
+
+### What it does
+
+- Meshtastic, unchanged: messages, the Meshtastic app and Sentinel Link over LoRa all work as on stock Meshtastic.
+
+- WiFi: listens on channels 1–13 (and the 5 GHz channels on an ESP32-C5) and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the ESP32 badge.
+
+- Bluetooth: a passive scan from the board's own antenna, usually further out than the phone's.
+
+- Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
+
+- Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
 ### Choose what it relays
 
@@ -1439,9 +1443,9 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | Firmware | Link | What RF Sentinel gets |
 
-| RFS-32 firmware (Meshtastic + relay) | Bluetooth | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser |
+| RFS-32 Mesh (our firmware: Meshtastic + relay) | Bluetooth or USB-C | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser |
 
-| RF Sentinel relay (ESP32-C5) | Bluetooth | The same relay on 2.4 and 5 GHz, without Meshtastic |
+| RFS-32 Relay (our firmware, ESP32-C5) | Bluetooth or USB-C | The same relay on 2.4 and 5 GHz, without Meshtastic |
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
@@ -1499,9 +1503,17 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 
+| RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
+
+| MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
+
 | AR9271 | 2.4 GHz, experimental | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 
-Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, RT5370, MT7610U, AR7010.
+| RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
+
+Not in the list? An adapter missing from it, such as a rebranded dongle, still works if its chip is in the table (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. It only reads; nothing is written to the adapter.
+
+Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, AR7010.
 
 - Firmware: the GitHub build includes each chip's firmware. The F-Droid build asks once before downloading the non-free files from linux-firmware and checks each one's SHA-256; the AR9271's free firmware is built in.
 
@@ -1533,7 +1545,7 @@ An RTL-SDR dongle (R820T / R820T2 / R860 tuner, e.g. RTL-SDR Blog V3 or V4) or a
 
 - Cellular transmitters (experimental, off by default): a rise on the LTE uplink bands, such as a vehicle modem travelling with you.
 
-- TETRA handsets (Europe and elsewhere): spots their burst rhythm on 380-385 MHz. A second (and third) RTL-SDR on a powered USB hub watches that band nonstop, with a TETRA bar on the main screen (Far / Closer / Very close) and beeps that speed up as one gets closer. Antenna: a vertical whip about 19.5 cm long, on the roof if you can; two dongles can share it through a 2-way splitter.
+- TETRA handsets (Europe and elsewhere): spots their burst rhythm on 380-385 MHz. A second (and third) RTL-SDR on a powered USB hub watches that band nonstop, with a TETRA bar on the main screen (Far / Closer / Very close) and beeps that speed up as one gets closer. Antenna: a vertical whip about 19.5 cm long, on the roof if you can; two dongles can share it through a 2-way splitter. With one dongle, Three hops, Fast hops and Hold on a burst (Settings, off by default) tune how it takes turns across the band.
 
 - ADS-B aircraft (Settings → RTL-SDR radio): decodes aircraft on 1090 MHz with no internet, for the police-aircraft check.
 
@@ -1658,12 +1670,12 @@ Attach the file to a GitHub issue with the hardware's model and what you expecte
 Q: Which ESP32 board should I buy?
 A:
 
-RF Sentinel works with any board the firmware supports: XIAO ESP32-S3, ESP32-S3 DevKitC, LilyGO T-Dongle-S3 and others are targets of OUI-Spy. An external antenna connector (u.FL / IPEX) is worth having for range.
+For the simplest setup, a board that runs RFS-32, flashed from the browser: a Heltec V3 / V4, XIAO ESP32-S3 or T-Beam if you also want Meshtastic, or any ESP32-C5 for 2.4 + 5 GHz. For OUI-Spy, any board that firmware supports: XIAO ESP32-S3, ESP32-S3 DevKitC, LilyGO T-Dongle-S3 and others are targets of OUI-Spy. An external antenna connector (u.FL / IPEX) is worth having for range.
 
 Q: How do I flash OUI-Spy?
 A:
 
-Follow the firmware's own README (PlatformIO or its flash script). RF Sentinel's own firmware flashes from the browser in a minute: how.
+Follow the firmware's own README (PlatformIO or its flash script). RFS-32, RF Sentinel's own firmware, flashes from the browser in a minute: how.
 
 ---
 
