@@ -360,16 +360,70 @@ object UsbWifi {
     }
 
 
-    fun chipOf(d: UsbDevice): Chip? = SUPPORTED[d.vendorId to d.productId]
+    fun chipOf(d: UsbDevice): Chip? = chipOf(d.vendorId, d.productId)
 
-    /** The chip behind a USB ID, for tests and the status line. */
-    fun chipOf(vendorId: Int, productId: Int): Chip? = SUPPORTED[vendorId to productId]
-    private fun knownOnly(d: UsbDevice): String? = KNOWN[d.vendorId to d.productId]
+    /** The chip behind a USB ID (listed, or recognised earlier by [WifiProbe]), for tests and the status line. */
+    fun chipOf(vendorId: Int, productId: Int): Chip? = SUPPORTED[vendorId to productId] ?: probed[vendorId to productId]
+    private fun knownOnly(d: UsbDevice): String? = KNOWN[d.vendorId to d.productId] ?: probedUnsupported[d.deviceName]
+
+    /** Unlisted adapters whose chip [WifiProbe] recognised, by USB ID (kept in Prefs). */
+    @Volatile private var probed: Map<Pair<Int, Int>, Chip> = emptyMap()
+    /** Plugged-in unlisted adapters whose chip has no driver here, by device path: the chip's name. */
+    private val probedUnsupported = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Unlisted adapters probed (or being probed) or asked about since they were plugged in, by device path. */
+    private val probedPaths: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val askedPaths: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Unlisted adapters that look like WiFi ([WifiProbe.looksLikeWifi]): asks for USB access once per plug-in, then asks
+     * the chip what it is on its own thread and tries again once it's known. Returns true when it asked for access.
+     */
+    private fun probeUnlisted(app: Context, mgr: UsbManager, all: List<UsbDevice>, ask: Boolean): Boolean {
+        var asked = false
+        for (d in all) {
+            if (chipOf(d) != null || KNOWN.containsKey(d.vendorId to d.productId) || d.deviceName in probedPaths) continue
+            if (com.rfsentinel.app.sdr.SdrRadio.isSdr(d) || !WifiProbe.looksLikeWifi(d)) continue
+            val id = "%04x:%04x".format(d.vendorId, d.productId)
+            if (!mgr.hasPermission(d)) {
+                if (ask && !asked && askedPaths.add(d.deviceName)) {
+                    asked = true
+                    log("$id: unlisted USB device that may be a WiFi adapter - asking for USB access to read its chip")
+                    idle = "USB device found that may be a WiFi adapter - allow USB access to check its chip"
+                    val pi = PendingIntent.getBroadcast(app, 1, Intent(ACTION_PERMISSION).setPackage(app.packageName), PendingIntent.FLAG_MUTABLE)
+                    runCatching { mgr.requestPermission(d, pi) }
+                }
+                continue
+            }
+            probedPaths += d.deviceName
+            Thread({
+                val found = runCatching {
+                    val conn = mgr.openDevice(d) ?: run { log("$id: couldn't open it to read its chip"); return@runCatching null }
+                    try { WifiProbe.identify(conn, d.vendorId) { log("$id $it") } } finally { conn.close() }
+                }.onFailure { log("$id: chip probe failed: ${describe(it)}") }.getOrNull()
+                when {
+                    found == null -> log("$id: no WiFi chip this app knows answered; send this log if it is a WiFi adapter")
+                    found.chip == null -> {
+                        log("$id: ${found.name} - this chip isn't supported yet")
+                        probedUnsupported[d.deviceName] = found.name
+                        main.post { if (receiver != null) connect(app, ask = false) }
+                    }
+                    else -> {
+                        log("$id: recognised as ${found.chip.name}; starting it like a listed adapter")
+                        WifiProbe.remember(app, d.vendorId, d.productId, found.chip)
+                        probed = probed + ((d.vendorId to d.productId) to found.chip)
+                        main.post { if (receiver != null) connect(app) }
+                    }
+                }
+            }, "usb-wifi-probe").start()
+        }
+        return asked
+    }
 
     @Synchronized
     fun start(context: Context, sightings: (List<MonitorSighting>) -> Unit) {
         val app = context.applicationContext
         onSightings = sightings
+        probed = WifiProbe.remembered(app)
         if (receiver == null) {
             val r = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
@@ -382,6 +436,7 @@ object UsbWifi {
                         ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> connect(app)
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             val d = deviceOf(intent)
+                            d?.deviceName?.let { probedPaths -= it; askedPaths -= it; probedUnsupported -= it }
                             if (d != null && sessions.any { it.device == d.deviceName }) {
                                 log("%04x:%04x (%s): Android reports the adapter unplugged (off the USB bus)".format(d.vendorId, d.productId, chipOf(d)?.name))
                                 stopAdapter(d.deviceName, "USB WiFi adapter unplugged")
@@ -441,18 +496,20 @@ object UsbWifi {
     private fun connect(context: Context, ask: Boolean = true) {
         val mgr = context.getSystemService(UsbManager::class.java) ?: return
         val all = runCatching { mgr.deviceList.values.toList() }.getOrDefault(emptyList())
+        val askedUnlisted = probeUnlisted(context.applicationContext, mgr, all, ask)
         val saved = com.rfsentinel.app.util.Prefs.usbPick(context, UsbPick.Kind.WIFI.key)
         val wanted = UsbPick.candidates(UsbPick.Kind.WIFI, all).filter { saved == null || UsbPick.id(it) == saved }
         if (wanted.isEmpty()) {
             if (sessions.isNotEmpty()) return
             UsbPick.waitingFor(context, UsbPick.Kind.WIFI, all)?.let { idle = "USB WiFi: waiting for $it, picked in Settings"; return }
+            if (askedUnlisted) return
             val known = all.firstOrNull { knownOnly(it) != null }
             val newStatus = known?.let { "USB WiFi adapter (${knownOnly(it)}) found - this chip isn't supported yet" }.orEmpty()
             if (known != null && newStatus != idle) log("%04x:%04x (%s) plugged in: not supported yet".format(known.vendorId, known.productId, knownOnly(known)))
             idle = newStatus
             return
         }
-        var asked = false
+        var asked = askedUnlisted
         for (d in wanted) {
             if (sessions.any { it.device == d.deviceName }) continue
             if (!mgr.hasPermission(d)) {

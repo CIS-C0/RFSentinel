@@ -1,0 +1,40 @@
+package com.rfsentinel.app.usb
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Unlisted USB WiFi adapters: each chip id maps to the driver the listed IDs of that chip use. */
+class WifiProbeTest {
+
+    @Test
+    fun chipIdsPickTheListedDriver() {
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x8812)!!.driver, WifiProbe.realtek(0x04)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x0811)!!.driver, WifiProbe.realtek(0x05)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x8813)!!.driver, WifiProbe.realtek(0x08)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0xb812)!!.driver, WifiProbe.realtek(0x0A)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x8832)!!.driver, WifiProbe.realtek(0x50)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0e8d, 0x7612)!!.driver, WifiProbe.mediatek(0x76120044)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x148f, 0x7610)!!.driver, WifiProbe.mediatek(0x76100044)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x148f, 0x3070)!!.driver, WifiProbe.ralink(0x30700201)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x148f, 0x5370)!!.driver, WifiProbe.ralink(0x53920242)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0e8d, 0x7961)!!.driver, WifiProbe.mt7921(0x00007961)!!.chip!!.driver)
+    }
+
+    @Test
+    fun knownChipsWithoutADriverAreNamedOnly() {
+        assertEquals("RTL8811CU / 8821CU", WifiProbe.realtek(0x09)!!.name)
+        assertNull(WifiProbe.realtek(0x09)!!.chip)
+        assertNull(WifiProbe.ralink(0x35720000)!!.chip)
+        assertNull(WifiProbe.mediatek(0x76010000)!!.chip)
+    }
+
+    @Test
+    fun unknownAnswersAreNotGuessed() {
+        assertNull(WifiProbe.realtek(0x00))
+        assertNull(WifiProbe.realtek(0xEA)) // halmac's "powered down" marker
+        assertNull(WifiProbe.mediatek(0))
+        assertNull(WifiProbe.ralink(-1))
+        assertNull(WifiProbe.mt7921(0x7902))
+    }
+}

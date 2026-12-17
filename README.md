@@ -739,6 +739,8 @@ Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
 
 Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, AR7010.
 
+An adapter missing from the lists, such as a rebranded dongle, still works if its chip is in the table above (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. Reads only, nothing is written to the adapter. If its chip isn't recognised, send the USB WiFi log.
+
 Confirmed working by testers: MT7921AU WiFi and Bluetooth, an RTL8761BU USB Bluetooth dongle and an RTL-SDR; OUI-SPY App-Controlled connects over Bluetooth.
 
 <details>
