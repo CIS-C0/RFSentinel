@@ -772,13 +772,13 @@ Yes. RF Sentinel decodes FAA and EU Remote ID over Bluetooth, WiFi beacons and W
 # RFS-32: ESP32 Firmware, Meshtastic + WiFi & Bluetooth Relay for Android | RF Sentinel
 URL: https://cis-c0.github.io/RFSentinel/esp32-firmware.html
 
-Web flasher for RFS-32, RF Sentinel's ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a 2.4 + 5 GHz relay for any ESP32-C5. Flash from Chrome, even on Android.
+Web flasher for RFS-32, RF Sentinel's ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a relay-only firmware for any ESP32-C5 (2.4 + 5 GHz) or ESP32-S3. Flash from Chrome, even on Android.
 
 rf_sentinel / guides / esp32-firmware
 
 ## RFS-32: ESP32 firmware, Meshtastic + relay
 
-RFS-32 is RF Sentinel's own board firmware, in two versions. RFS-32 Mesh: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would: over Bluetooth from wherever the board sits, or over a USB-C cable. What it relays is chosen in the app, so you never reflash to change it. RFS-32 Relay: a relay-only version for ESP32-C5 boards that also hears 5 GHz.
+RFS-32 is RF Sentinel's own board firmware, in two versions. RFS-32 Mesh: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would: over Bluetooth from wherever the board sits, or over a USB-C cable. What it relays is chosen in the app, so you never reflash to change it. RFS-32 Relay: a relay-only version for any ESP32-C5 board (2.4 + 5 GHz) or any ESP32-S3 board (2.4 GHz).
 
 ### Flash it in three steps
 
@@ -828,7 +828,9 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 
 RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.
 
-RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. Where to buy.
+RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses.
+
+RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, such as an ESP32-S3 DevKitC or a no-name S3 board with 4 MB of flash or more. Where to buy.
 
 ### What it does
 
@@ -1445,7 +1447,7 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | RFS-32 Mesh (our firmware: Meshtastic + relay) | Bluetooth or USB-C | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser |
 
-| RFS-32 Relay (our firmware, ESP32-C5) | Bluetooth or USB-C | The same relay on 2.4 and 5 GHz, without Meshtastic |
+| RFS-32 Relay (our firmware, any ESP32-C5 or ESP32-S3) | Bluetooth or USB-C | The same relay without Meshtastic: 2.4 + 5 GHz on a C5, 2.4 GHz on an S3 |
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
@@ -1615,7 +1617,7 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | LilyGo T-Dongle C5: dual-band ESP32-C5 | ~$20 | Amazon US | Amazon Canada |
 
-| ESP32-S3 DevKitC-1 N16R8: for OUI-Spy / GhostESP | ~$15 | Amazon US | Amazon Canada |
+| ESP32-S3 DevKitC-1 N16R8: for RFS-32 Relay, OUI-Spy or GhostESP | ~$15 | Amazon US | Amazon Canada |
 
 | Meshtastic (LoRa) |
 

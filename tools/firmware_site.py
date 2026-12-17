@@ -25,6 +25,7 @@ BOARDS = {
     "tbeam-s3-core": ("LilyGO T-Beam Supreme (S3 Core)", "ESP32-S3"),
     "tbeam": ("LilyGO T-Beam", "ESP32"),
     "esp32c5": ("Any ESP32-C5 board: relay only, 2.4 + 5 GHz, no Meshtastic", "ESP32-C5"),
+    "esp32s3": ("Any ESP32-S3 board: relay only, 2.4 GHz, no Meshtastic", "ESP32-S3"),
 }
 NAME = re.compile(r"rfs32-(mesh|relay)-(.+)-(\d+\.\d+\.\d+)\.factory\.bin$")
 

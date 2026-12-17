@@ -1,4 +1,4 @@
-// RF Sentinel relay for ESP32-C5 boards (no Meshtastic): the WiFi (2.4 and 5 GHz) and Bluetooth the board hears,
+// RFS-32 Relay for ESP32-C5 and ESP32-S3 boards (no Meshtastic): the WiFi (2.4 GHz, and 5 GHz on the C5) and Bluetooth the board hears,
 // sent to the RF Sentinel app over Bluetooth or USB. Same service, records and USB framing as the Meshtastic module
 // (../src): over USB, on the board's USB-serial bridge (UART0) or its own USB port (USB Serial/JTAG).
 // SPDX-License-Identifier: GPL-3.0-only
@@ -23,6 +23,10 @@
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
+#include "soc/soc_caps.h"
+#ifndef SOC_WIFI_SUPPORT_5G
+#define SOC_WIFI_SUPPORT_5G 0 // ESP32-S3: 2.4 GHz only
+#endif
 #include "nimble/nimble_port_freertos.h"
 #include "nvs_flash.h"
 #include "os/os_mbuf.h"
@@ -244,8 +248,10 @@ static bool startWifi(void)
         note("WiFi channels 12 and 13 unavailable: %s", esp_err_to_name(e));
     if ((e = esp_wifi_start()) != ESP_OK)
         return failWifi("start", e);
+#if SOC_WIFI_SUPPORT_5G
     if ((e = esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)) != ESP_OK)
         note("WiFi 5 GHz unavailable: %s", esp_err_to_name(e));
+#endif
     if ((e = esp_wifi_set_promiscuous_filter(&filter)) != ESP_OK)
         return failWifi("filter", e);
     if ((e = esp_wifi_set_promiscuous_rx_cb(&onWifiFrame)) != ESP_OK)
@@ -345,7 +351,7 @@ static void sendStatus(void)
     st.dropped = dropped;
     st.freeHeapKb = esp_get_free_heap_size() / 1024;
     st.channel = channel;
-    st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | ST_5GHZ;
+    st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | (SOC_WIFI_SUPPORT_5G ? ST_5GHZ : 0);
     push(REC_STATUS, (const uint8_t *)&st, sizeof st, NULL, 0);
     lastStatusMs = millis();
 }
@@ -483,7 +489,8 @@ static void command(const uint8_t *b, size_t n)
 
 static size_t infoText(char *text, size_t cap)
 {
-    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=esp32c5;lora=0;wifi=1;bands=2.4+5;", (unsigned)PROTOCOL, FW_VERSION);
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;", (unsigned)PROTOCOL, FW_VERSION,
+             CONFIG_IDF_TARGET, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4");
     return strlen(text);
 }
 

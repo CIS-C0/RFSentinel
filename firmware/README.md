@@ -18,7 +18,8 @@ T-Beam. Without a LoRa radio Meshtastic shows a "no radio" error and keeps runni
 
 **ESP32-C5** (`c5/`): Meshtastic does not run on the C5, so it gets **RFS-32 Relay**, a relay-only firmware (ESP-IDF 5.5, NimBLE) with
 the same service and records, listening on 2.4 and 5 GHz. It advertises as `RFS-Relay-xxxx`, bonds with PIN `123456`,
-and pairs in the app like a mesh radio (one or the other).
+and pairs in the app like a mesh radio (one or the other). The same firmware builds for any ESP32-S3 board (`esp32s3`, 2.4 GHz only),
+for S3 boards that have no Meshtastic build.
 
 **USB-C**: every board also relays over its USB port. The app sends `[0x94 0xC5 length u16 BE][command]` (Meshtastic's
 framing with a second byte of its own; `build.py` patches Meshtastic's StreamAPI to hand those frames to the module)

@@ -3,7 +3,7 @@
 """Builds RFS-32, the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module, and the
 relay-only firmware for ESP32-C5 boards (c5/, no Meshtastic).
 
-    python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [--work DIR] [--out DIR]
+    python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [esp32s3] [--work DIR] [--out DIR]
 
 Fetches the pinned Meshtastic release into --work (once), adds src/ as a module, patches three
 Meshtastic files at exact anchors (the build stops if an anchor moved), and runs PlatformIO.
@@ -98,21 +98,24 @@ def version():
     return re.search(r'FW_VERSION = "([^"]+)"', open(os.path.join(HERE, "src", "RfsWire.h"), encoding="utf-8").read()).group(1)
 
 
-def build_c5(work, out):
+RELAYS = {"esp32c5": "esp32c5", "esp32s3": "esp32s3"}  # relay-only env -> esptool chip
+
+
+def build_relay(work, out, target):
     """ESP-IDF build of c5/, then one image for the whole flash (offset 0) from PlatformIO's own offsets."""
     project = os.path.join(HERE, "c5")
     env = dict(os.environ)
     env["PLATFORMIO_WORKSPACE_DIR"] = os.path.join(os.path.dirname(work), "c5-build")  # outside the repository
     pio = [sys.executable, "-m", "platformio"]
-    run(pio + ["run", "-d", project, "-e", "esp32c5"], env=env)
-    meta = json.loads(subprocess.run(pio + ["project", "metadata", "-d", project, "-e", "esp32c5", "--json-output"],
-                                     env=env, check=True, capture_output=True, text=True).stdout)["esp32c5"]
+    run(pio + ["run", "-d", project, "-e", target], env=env)
+    meta = json.loads(subprocess.run(pio + ["project", "metadata", "-d", project, "-e", target, "--json-output"],
+                                     env=env, check=True, capture_output=True, text=True).stdout)[target]
     extra = meta["extra"]
     app = meta["prog_path"].replace(".elf", ".bin")
     parts = [x for img in extra["flash_images"] for x in (img["offset"], img["path"])] + [extra["application_offset"], app]
     os.makedirs(out, exist_ok=True)
-    dst = os.path.join(out, f"rfs32-relay-esp32c5-{version()}.factory.bin")
-    run([sys.executable, "-m", "esptool", "--chip", "esp32c5", "merge-bin", "-o", dst,
+    dst = os.path.join(out, f"rfs32-relay-{target}-{version()}.factory.bin")
+    run([sys.executable, "-m", "esptool", "--chip", RELAYS[target], "merge-bin", "-o", dst,
          "--flash-mode", "dio", "--flash-size", "4MB"] + parts)
     print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
@@ -135,15 +138,15 @@ def build(work, env_name, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or esp32c5")
+    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or the relay-only esp32c5 / esp32s3")
     p.add_argument("--work", default=os.path.join(HERE, "..", "build", "meshtastic"), help="Meshtastic checkout")
     p.add_argument("--out", default=os.path.join(HERE, "..", "build", "firmware"), help="where the images go")
     a = p.parse_args()
     work = os.path.abspath(a.work)
     out = os.path.abspath(a.out)
-    mesh = [e for e in a.envs if e != "esp32c5"]
-    if "esp32c5" in a.envs:
-        build_c5(work, out)
+    mesh = [e for e in a.envs if e not in RELAYS]
+    for target in [e for e in a.envs if e in RELAYS]:
+        build_relay(work, out, target)
     if mesh:
         fetch(work)
         patch(work)
