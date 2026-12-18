@@ -47,5 +47,12 @@
     "version": "0.1.0",
     "manifest": "manifest-esp32c5.json",
     "image": "rfs32-relay-esp32c5-0.1.0.factory.bin"
+  },
+  {
+    "env": "esp32s3",
+    "name": "Any ESP32-S3 board: relay only, 2.4 GHz, no Meshtastic",
+    "version": "0.1.0",
+    "manifest": "manifest-esp32s3.json",
+    "image": "rfs32-relay-esp32s3-0.1.0.factory.bin"
   }
 ]
