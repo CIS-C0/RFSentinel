@@ -23,6 +23,7 @@ object V2x {
     private const val HEADER_LEN = 14
     private const val MAX_PAYLOAD = 4096
     private const val ETHERTYPE_GN = 0x8947
+    private const val ETHERTYPE_WSMP = 0x88DC
     /** The ITS-G5 control channel the firmware listens on (for .pcap recordings). */
     const val CCH_MHZ = 5900
 
@@ -60,7 +61,8 @@ object V2x {
         return false
     }
 
-    enum class Kind { CAM, DENM, OTHER }
+    /** SRM / SSM: North American traffic-light priority (SAE J2735 over DSRC): a vehicle asking for green, the light answering. */
+    enum class Kind { CAM, DENM, SRM, SSM, OTHER }
 
     /** One decoded frame. Position: the CAM's or DENM's own (the sender's GPS), else the GeoNetworking one. */
     data class Message(
@@ -93,6 +95,7 @@ object V2x {
             if (p[hdr] != 0xAA.toByte() || p[hdr + 1] != 0xAA.toByte() || p[hdr + 2] != 0x03.toByte() ||
                 p[hdr + 3] != 0.toByte() || p[hdr + 4] != 0.toByte() || p[hdr + 5] != 0.toByte()) continue
             val et = ((p[hdr + 6].toInt() and 0xff) shl 8) or (p[hdr + 7].toInt() and 0xff)
+            if (et == ETHERTYPE_WSMP) return j2735(p, hdr + 8)?.let { Message(mac, it, null, null, null) }
             if (et != ETHERTYPE_GN) return null
             val basic = hdr + 8
             val common = basic + 4
@@ -282,6 +285,10 @@ object V2x {
      * strongest; a DENM "emergency vehicle approaching" is the vehicle's own warning to traffic ahead.
      */
     fun hit(m: Message): Hit? {
+        if (m.kind == Kind.SRM) return Hit(Category.V2X, "Traffic light priority requested", 85,
+            "V2X signal request (SAE J2735 SRM): a vehicle nearby is asking a traffic light for green, as emergency vehicles and some buses do.", "V2X")
+        if (m.kind == Kind.SSM) return Hit(Category.V2X, "Traffic light giving priority", 75,
+            "V2X signal status (SAE J2735 SSM): a traffic light nearby is answering a priority request.", "V2X")
         if (!isEmergency(m)) return null
         val active = m.lightBar == true || m.siren == true
         val what = when {
@@ -313,6 +320,23 @@ object V2x {
             else -> 85
         }
         return Hit(Category.V2X, what + state, confidence, evidence, "V2X")
+    }
+
+    /**
+     * The J2735 message in a WAVE short message: SRM, SSM, or null for anything else. A MessageFrame starts with
+     * its extension bit and 15-bit id, so byte 0x00 then the id, then its length: right after the WSMP header when
+     * unsigned, or after a 1609.2 signed envelope's unsecured-data tag (`80`, its length) when signed.
+     */
+    internal fun j2735(p: ByteArray, from: Int): Kind? {
+        for (i in from until p.size - 4) {
+            if (p[i] != 0.toByte()) continue
+            val kind = when (p[i + 1].toInt() and 0xff) { 0x1D -> Kind.SRM; 0x1E -> Kind.SSM; 0x12, 0x13, 0x14 -> Kind.OTHER; else -> continue }
+            val len = p[i + 2].toInt() and 0xff
+            if (len < 4 || len >= 0x80 || i + 3 + len > p.size) continue
+            val signed = i >= 2 && p[i - 2] == 0x80.toByte() && (p[i - 1].toInt() and 0xff) == len + 3
+            if (signed || i - from <= 12) return kind
+        }
+        return null
     }
 
     // ---- Unaligned PER bit reader --------------------------------------------------------------------

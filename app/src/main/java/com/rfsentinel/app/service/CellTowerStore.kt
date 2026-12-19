@@ -61,11 +61,10 @@ object CellTowerStore {
         return towers.values.map { it.copy() }
     }
 
-    /** Adds one snapshot. Cells without an ID (most neighbours) are only shown live. */
+    /** Adds one snapshot. Cells without an ID (most neighbours) are only shown live. [live] false: heard by other gear, not the phone's own list. */
     @Synchronized
-    fun record(context: Context, cells: List<CellAnalyzer.Cell>, fix: Location?, now: Long = System.currentTimeMillis()) {
-        current = cells
-        currentAt = now
+    fun record(context: Context, cells: List<CellAnalyzer.Cell>, fix: Location?, now: Long = System.currentTimeMillis(), live: Boolean = true) {
+        if (live) { current = cells; currentAt = now }
         ensureLoaded(context)
         val place = fix?.takeIf {
             now - it.time <= MAX_FIX_AGE_MS && (!it.hasAccuracy() || it.accuracy <= MAX_FIX_ACCURACY_M)

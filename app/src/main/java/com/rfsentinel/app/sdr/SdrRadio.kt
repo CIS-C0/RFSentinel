@@ -1860,12 +1860,21 @@ object SdrRadio {
      * ([WifiSpectrum]), a row a second. The SDR idles meanwhile, like on the zoomed-in view.
      */
     private fun phoneWifiBand(name: String) {
+        phoneBand = true
+        try { phoneWifiBandLoop(name) } finally { phoneBand = false }
+    }
+
+    /** True while [phoneWifiBand] runs: an ESP32 SDR ([com.rfsentinel.app.esp.EspSdr]) draws the band instead when plugged in. */
+    @Volatile var phoneBand = false
+
+    private fun phoneWifiBandLoop(name: String) {
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view from the phone's Wi-Fi and Bluetooth scans (the SDR can't tune there)")
         status = "2.4 GHz from the phone's Wi-Fi and Bluetooth scans · $deviceLabel stops near 1.7 GHz, a HackRF shows every signal"
         var lastCheck = System.currentTimeMillis()
         while (!halted && !reapplyNow && wifiBand && tuneHz == null && finder == null && antennaCheck == null) {
             val now = System.currentTimeMillis()
             if (now - lastCheck >= 2_000L) { lastCheck = now; if (gone(name)) break }
+            if (com.rfsentinel.app.esp.EspSdr.connected) { Thread.sleep(500); continue }
             val heard = com.rfsentinel.app.service.DeviceRegistry.band24(now, 120_000L, 10_000L)
             SdrWaterfall.listener?.invoke(SdrWaterfall.Row(listOf(WifiSpectrum.segment(heard)), tuned = false, at = now, sweep = ++sweepLines))
             Thread.sleep(1_000L)

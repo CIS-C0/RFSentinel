@@ -574,6 +574,10 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
+        com.rfsentinel.app.esp.CellScan.listener = { cells -> pipeline.post {
+            CellTowerStore.record(this, cells, lastFix, live = false)
+            cells.mapNotNull(com.rfsentinel.app.esp.CellScan::testNetwork).forEach(::onCellAnomaly)
+        } }
         com.rfsentinel.app.usb.UsbWifi.linkShare = linkShare@{
             val link = com.rfsentinel.app.link.LinkStore
             if (!Prefs.linkWifiShare(this) || !sharing() || !link.hasGroup(this)) return@linkShare null

@@ -46,8 +46,10 @@ class WaterfallActivity : AppCompatActivity() {
         if (posted.compareAndSet(false, true)) binding.waterfall.post(drain)
     }
     private val demoFeed by lazy { WaterfallDemo(onRow) }
-    private val running get() = demo || SdrRadio.running
-    private val status get() = if (demo) "Demo: a made-up SDR, no radio used" else SdrRadio.status
+    private val running get() = demo || SdrRadio.running || espOnly
+    /** Only an ESP32 SDR: the 2.4 GHz view, nothing to tune (its radio stops near 2.2 GHz). */
+    private val espOnly get() = !demo && !SdrRadio.running && com.rfsentinel.app.esp.EspSdr.connected
+    private val status get() = if (demo) "Demo: a made-up SDR, no radio used" else if (espOnly) com.rfsentinel.app.esp.EspSdr.status else SdrRadio.status
     private var tuneHz: Long?
         get() = if (demo) demoFeed.tuneHz else SdrRadio.tuneHz
         set(v) { if (demo) demoFeed.tuneHz = v else SdrRadio.tuneHz = v }
@@ -226,6 +228,8 @@ class WaterfallActivity : AppCompatActivity() {
             !running -> "Plug in an RTL-SDR or HackRF and start scanning to see the radio bands live."
             tuned != null -> (PRESETS.firstOrNull { it.hz == tuned }?.look ?: "Zoomed in on about 2 MHz.") +
                 " Pinch to zoom; tap or use the arrow keys to move; Tune › Listen plays it; Back to sweep starts the radio sweep again."
+            espOnly -> "2400 to 2484 MHz from the ESP32, a row per sweep. Wide blocks are Wi-Fi, scattered dots Bluetooth, " +
+                "a steady wide block a video sender or a drone's video link. Plug in an RTL-SDR or HackRF to see your other bands."
             SdrRadio.p25Hold != null -> "The SDR is holding a P25 talkgroup. Tune to look at a frequency."
             SdrRadio.wifiBand -> "2400 to 2496 MHz, a row per sweep. Wide blocks are Wi-Fi (channels 1, 6 and 11 most), " +
                 "scattered dots Bluetooth, a steady wide block a video sender or a drone's video link. Tap to look closer; Back to sweep returns to your bands."
@@ -234,8 +238,8 @@ class WaterfallActivity : AppCompatActivity() {
         }
         // Always in place, so the buttons never move; usable only while zoomed in on a frequency.
         binding.sweepButton.isEnabled = running && (tuned != null || SdrRadio.wifiBand)
-        binding.tuneButton.isEnabled = running
-        binding.antennaButton.isEnabled = running && !checking
+        binding.tuneButton.isEnabled = running && !espOnly
+        binding.antennaButton.isEnabled = running && !espOnly && !checking
         binding.antennaButton.text = if (checking) "Checking…" else "Antenna check"
         // What the screen reader says about the waterfall itself: which view it shows.
         androidx.core.view.ViewCompat.setStateDescription(binding.waterfall, when {

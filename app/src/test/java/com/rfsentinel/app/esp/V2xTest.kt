@@ -162,4 +162,22 @@ class V2xTest {
             V2x.decode(b); V2x.cam(b, 0); V2x.denm(b, 0)
         }
     }
+
+    /** 802.11 data header (24 bytes) + LLC/SNAP with ethertype 0x88DC (WSMP), then [body]. */
+    private fun wsm(body: ByteArray) = ByteArray(24) + byteArrayOf(0xAA.toByte(), 0xAA.toByte(), 3, 0, 0, 0, 0x88.toByte(), 0xDC.toByte()) + body
+
+    @Test fun signedSrmIsATrafficLightPriorityRequest() {
+        // WSMP header (version, TPID, PSID, length), 1609.2 signed envelope, unsecuredData 0x80 + len, MessageFrame 00 1D len ...
+        val frame = byteArrayOf(0, 0x1D, 6, 1, 2, 3, 4, 5, 6)
+        val body = byteArrayOf(3, 0, 0x20, 40, 3, 0x81.toByte(), 0, 0x40, 3, 0x80.toByte(), frame.size.toByte()) + frame + ByteArray(20)
+        val m = V2x.decode(wsm(body))!!
+        assertEquals(V2x.Kind.SRM, m.kind)
+        assertEquals("Traffic light priority requested", V2x.hit(m)!!.label)
+    }
+
+    @Test fun unsignedSsmAndBsm() {
+        assertEquals(V2x.Kind.SSM, V2x.decode(wsm(byteArrayOf(3, 0, 0x20, 12, 0, 0x1E, 6, 1, 2, 3, 4, 5, 6)))!!.kind)
+        val bsm = V2x.decode(wsm(byteArrayOf(3, 0, 0x20, 12, 0, 0x14, 6, 1, 2, 3, 4, 5, 6)))!!
+        assertEquals(V2x.Kind.OTHER, bsm.kind); assertNull(V2x.hit(bsm))
+    }
 }

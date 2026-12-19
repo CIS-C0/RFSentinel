@@ -66,7 +66,14 @@ class EspReader(
                 return
             }
             heard += banner
-            // 5. RF Sentinel's relay-only firmware (ESP32-C5) answers in its own framing.
+            // 4b. ESP-SDR firmware answers `INFO` with its chip family.
+            port.write("INFO\n")
+            val sdrInfo = readFor(buf, 1_500) { EspSdr.recognises(it) }
+            if (EspSdr.recognises(sdrInfo)) { pollEspSdr(buf); return }
+            // 5. NoModem's LTE cell scanner answers `xtal` (its stored crystal value).
+            port.write("xtal\n")
+            if (CellScan.recognises(readFor(buf, 1_500) { CellScan.recognises(it) })) { pollCellScan(buf); return }
+            // 5b. RF Sentinel's relay-only firmware (ESP32-C5) answers in its own framing.
             if (probeRelay(buf)) return
             // 6. A mesh radio answers only in its own framing.
             if (probeMesh(buf)) return
@@ -203,6 +210,104 @@ class EspReader(
             onStatus("MeshCore radio · live · ${core.heard.size} nodes heard")
         }
         return true
+    }
+
+    /**
+     * ESP-SDR: while the waterfall wants it ([EspSdr.wanted]), snapshots across 2.4 GHz, a row per sweep. One reply
+     * line per command, CAP16's binary samples after its DATA line, checked by CRC32 (protocol.md).
+     */
+    private fun pollEspSdr(buf: ByteArray) {
+        var have = ByteArray(0)
+        fun fill(ms: Long): Boolean {
+            val n = port.read(buf, ms.toInt())
+            if (n > 0) have += buf.copyOf(n)
+            return n > 0
+        }
+        fun line(ms: Long): String? {
+            val until = System.currentTimeMillis() + ms
+            while (!stopped) {
+                val nl = have.indexOf('\n'.code.toByte())
+                if (nl >= 0) { val l = String(have, 0, nl, Charsets.US_ASCII); have = have.copyOfRange(nl + 1, have.size); return l }
+                if (System.currentTimeMillis() > until) return null
+                fill(200)
+            }
+            return null
+        }
+        fun bytes(n: Int, ms: Long): ByteArray? {
+            val until = System.currentTimeMillis() + ms
+            while (!stopped && have.size < n) { if (System.currentTimeMillis() > until) return null; fill(200) }
+            if (have.size < n) return null
+            return have.copyOf(n).also { have = have.copyOfRange(n, have.size) }
+        }
+        fun ask(cmd: String, ms: Long = 2_000): String? { port.write(cmd + "\n"); return line(ms) }
+        // A port that resets the board on opening: resynchronise first, dropping whatever came before.
+        val nonce = System.nanoTime() % 1_000_000
+        port.write("SYNC $nonce\n")
+        val until = System.currentTimeMillis() + 3_000
+        while (!stopped && System.currentTimeMillis() < until) if (line(500)?.trim() == "SYNC $nonce") break
+        val (code, rate) = EspSdr.pickRate(ask("LIMITS?").orEmpty())
+        com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR over USB, ${rate / 1_000_000} MS/s")
+        EspSdr.connected = true
+        var sweeps = 0L; var bad = 0
+        try {
+            while (!stopped) {
+                if (!EspSdr.wanted) {
+                    EspSdr.status = "ESP32 SDR (ESP-SDR) · ready: Radio waterfall shows 2.4 GHz"
+                    onStatus(EspSdr.status); Thread.sleep(500); continue
+                }
+                val segments = EspSdr.CENTERS_MHZ.map { mhz ->
+                    val center = mhz * 1_000_000L
+                    val peak = if (ask("FREQ $mhz")?.trim() != "OK") null else (0 until 3).mapNotNull {
+                        val h = EspSdr.header(ask("CAP16 ${EspSdr.SAMPLES} $code").orEmpty()) ?: return@mapNotNull null
+                        val data = bytes(h.first * 2, 3_000) ?: return@mapNotNull null
+                        val crc = java.util.zip.CRC32().apply { update(data) }.value
+                        if (crc != h.second) { bad++; null } else EspSdr.spectrum(data, h.first)
+                    }.reduceOrNull { a, b -> FloatArray(a.size) { maxOf(a[it], b[it]) } } // peak hold: a hop is shorter than a snapshot
+                    if (peak == null) com.rfsentinel.app.sdr.SdrWaterfall.blank(center, rate, EspSdr.HALF_HZ, "2.4 GHz")
+                    else com.rfsentinel.app.sdr.SdrWaterfall.segment(center, peak, rate, EspSdr.HALF_HZ, "2.4 GHz")
+                }
+                com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(segments, tuned = false, at = System.currentTimeMillis(), sweep = ++sweeps))
+                EspSdr.status = "ESP32 SDR (ESP-SDR) · 2.4 GHz · snapshots, short bursts between them can be missed"
+                onStatus(EspSdr.status)
+            }
+        } finally {
+            EspSdr.connected = false
+            com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR closed after $sweeps sweeps" + if (bad > 0) ", $bad bad CRC" else "")
+        }
+    }
+
+    /**
+     * NoModem's cell scanner: a full `scan` (every band it reaches, about 7 minutes), again and again. Each finished
+     * scan's cells go to [CellScan.listener]; the board sends nothing over the air.
+     */
+    private fun pollCellScan(buf: ByteArray) {
+        com.rfsentinel.app.util.HwLogs.esp.log("NoModem cell scanner over USB")
+        val line = StringBuilder()
+        var scans = 0; var lastCells = 0
+        while (!stopped) {
+            onStatus("LTE cell scanner (NoModem) · scanning, about 7 min" + (if (scans > 0) " · $lastCells cells last time" else ""))
+            port.write("scan\n")
+            val cells = ArrayList<com.rfsentinel.app.detect.CellAnalyzer.Cell>()
+            val until = System.currentTimeMillis() + 12 * 60_000L
+            var done = false
+            while (!stopped && !done && System.currentTimeMillis() < until) {
+                val n = port.read(buf, 500)
+                if (n <= 0) continue
+                for (ch in text.decode(buf, n)) {
+                    if (ch != '\n') { if (line.length < 2_048) line.append(ch); continue }
+                    val l = line.toString().trim(); line.setLength(0)
+                    CellScan.parse(l)?.let { cells += it }
+                    if (l.startsWith("scan: ") && l.contains(" cells, ")) onStatus("LTE cell scanner (NoModem) · " + l.removePrefix("scan: "))
+                    else if (l.startsWith("scan: band")) onStatus("LTE cell scanner (NoModem) · " + l.removePrefix("scan: "))
+                    // The table ends with a blank line, then the JSON lines and the crystal line.
+                    if (l.startsWith("crystal:") || l.startsWith("lte>")) done = cells.isNotEmpty() || l.startsWith("lte>")
+                }
+            }
+            scans++; lastCells = cells.size
+            // Counts only: cell identities say where you are.
+            com.rfsentinel.app.util.HwLogs.esp.log("cell scan $scans: ${cells.size} cells" + if (done) "" else " (no end line)")
+            if (cells.isNotEmpty()) CellScan.listener?.invoke(cells)
+        }
     }
 
     private fun readOuiSpy(already: String, buf: ByteArray) {
