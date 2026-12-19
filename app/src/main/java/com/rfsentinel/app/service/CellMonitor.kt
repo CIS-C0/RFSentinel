@@ -83,8 +83,12 @@ class CellMonitor(private val context: Context) {
             simOperator = runCatching { tm.simOperator }.getOrNull()?.takeIf { it.length >= 5 },
             roaming = runCatching { tm.isNetworkRoaming }.getOrDefault(false),
             stationary = stationary(now),
-            inCall = now - lastCallAt < CALL_GRACE_MS
+            inCall = now - lastCallAt < CALL_GRACE_MS,
+            lat = lastFix()?.latitude,
+            lon = lastFix()?.longitude,
+            towerDb = { c -> lastFix()?.let { CellDb.look(c, it.latitude, it.longitude) } }
         )
+        lastFix()?.let { CellDb.ensure(context, it.latitude, it.longitude) }
         return synchronized(knownAreas) {
             if (forgetCells) { knownAreas.clear(); forgetCells = false }
             analyzer.analyze(cells, ctx).also { if (++checks % SAVE_EVERY == 0) saveKnownAreas() }

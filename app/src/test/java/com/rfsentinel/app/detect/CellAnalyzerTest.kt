@@ -173,4 +173,22 @@ class CellAnalyzerTest {
         border.analyze(mixed, ctx(0))
         assertTrue(border.analyze(mixed, ctx(15_000)).of("odd-area").isEmpty())
     }
+
+    @Test
+    fun towerDatabaseFlagsAFarTowerAndAnUnknownOne() {
+        // Tile with 60 LTE cells of 208-01 near 45.5, 0.5; cell 1 sits 50 km north.
+        val lines = (2..61).joinToString("") { "L,208,1,100,$it,455000,5000,1000\n" } + "L,208,1,100,1,460000,5000,1000\n"
+        val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(lines.toByteArray()) } }.toByteArray()
+        com.rfsentinel.app.service.CellDb.parseForTest(gz, com.rfsentinel.app.service.CellDb.tileName(45.5, 0.5))
+        fun run(id: Long): List<CellAnalyzer.Anomaly> {
+            val a = CellAnalyzer()
+            fun c(t: Long) = CellAnalyzer.Context(t, "20801", false, null, false, 45.5, 0.5) { cell ->
+                com.rfsentinel.app.service.CellDb.look(cell, 45.5, 0.5) }
+            a.analyze(listOf(modern(id = id)), c(0))
+            return a.analyze(listOf(modern(id = id)), c(10_000))
+        }
+        assertEquals(60, run(1).of("far-tower").single().confidence)
+        assertEquals(30, run(999).of("unknown-tower").single().confidence)
+        assertTrue(run(5).of("far-tower").isEmpty() && run(5).of("unknown-tower").isEmpty())
+    }
 }

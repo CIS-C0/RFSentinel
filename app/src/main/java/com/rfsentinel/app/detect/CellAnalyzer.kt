@@ -62,7 +62,11 @@ class CellAnalyzer(private val knownAreas: MutableMap<String, Int> = LinkedHashM
         /** True when GPS shows you haven't moved (speed < ~1 m/s, < 50 m over a few minutes). */
         val stationary: Boolean?,
         /** A phone call is going on (or just ended): networks without 4G calling drop to 2G/3G for it. */
-        val inCall: Boolean = false
+        val inCall: Boolean = false,
+        /** Where you are and what the tower database says about the serving cell there (null: no data). */
+        val lat: Double? = null,
+        val lon: Double? = null,
+        val towerDb: ((Cell) -> com.rfsentinel.app.service.CellDb.Look?)? = null
     )
 
     data class Anomaly(val key: String, val title: String, val detail: String, val confidence: Int)
@@ -99,6 +103,7 @@ class CellAnalyzer(private val knownAreas: MutableMap<String, Int> = LinkedHashM
             clonedIdentity(serving)?.let { raw += it to false }
             strongNewCell(serving, window)?.let { raw += it to false }
             oddAreaAmongNeighbours(serving, cells)?.let { raw += it to false }
+            towerDatabase(serving, ctx)?.let { raw += it to false }
         }
         learnAreas(cells, ctx.time)
 
@@ -120,6 +125,34 @@ class CellAnalyzer(private val knownAreas: MutableMap<String, Int> = LinkedHashM
     }
 
     // ---- The signs ----------------------------------------------------------------
+
+    /**
+     * The serving cell against OpenCelliD: a known tower far from you (a fake station copying a real identity), or
+     * an identity no tower of that network has here although the database knows many of theirs. New real cells
+     * aren't in it yet either, so the second weighs little.
+     */
+    private fun towerDatabase(serving: Cell, ctx: Context): Anomaly? {
+        val lat = ctx.lat ?: return null; val lon = ctx.lon ?: return null
+        val look = ctx.towerDb?.invoke(serving) ?: return null
+        if (look.lat != null && look.lon != null) {
+            val km = distKm(lat, lon, look.lat, look.lon)
+            val limit = maxOf(FAR_TOWER_KM, 3.0 * look.rangeM / 1000)
+            if (km < limit) return null
+            return Anomaly("far-tower:${serving.key}", "Your cell's tower is somewhere else",
+                "The tower database (OpenCelliD) puts ${serving.key} about ${kotlin.math.round(km).toInt()} km from you. A fake station " +
+                    "often copies a real cell's identity from elsewhere. A wrongly mapped tower looks the same.", 60)
+        }
+        if (look.operatorCells < MIN_OPERATOR_CELLS || com.rfsentinel.app.service.CellDb.nearEdge(lat, lon)) return null
+        return Anomaly("unknown-tower:${serving.key}", "Your cell isn't in the tower database",
+            "OpenCelliD knows ${look.operatorCells} cells of this network around here but not ${serving.key}. A fake " +
+                "station's made-up identity isn't in it; neither is a newly built real cell.", 30)
+    }
+
+    private fun distKm(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
+        val dy = (bLat - aLat) * 111.32
+        val dx = (bLon - aLon) * 111.32 * kotlin.math.cos(Math.toRadians(aLat))
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
 
     /** Test / reserved network codes: never used by real public networks. */
     private fun testNetwork(serving: Cell): Anomaly? {
@@ -314,6 +347,10 @@ class CellAnalyzer(private val knownAreas: MutableMap<String, Int> = LinkedHashM
     }
 
     companion object {
+        /** A known tower this far away (or 3x its mapped range) isn't the one your phone hears. */
+        const val FAR_TOWER_KM = 20.0
+        /** "Not in the database" counts only where it knows this many cells of the network. */
+        const val MIN_OPERATOR_CELLS = 50
         /** Memory for "recently" (downgrade, area change, neighbours). */
         const val WINDOW_MS = 10 * 60_000L
         /** A switch counts as sudden when the snapshots on either side are this close. */
