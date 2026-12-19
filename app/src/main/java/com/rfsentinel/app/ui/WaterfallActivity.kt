@@ -78,7 +78,7 @@ class WaterfallActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (demo) demoFeed.start() else {
-            SdrWaterfall.listener = onRow
+            SdrWaterfall.listener = { row -> com.rfsentinel.app.sdr.SignalLog.add(applicationContext, row); onRow(row) }
             SdrRadio.screenOpened()
             // So a log lines up with what the person saw (and screenshots of it).
             com.rfsentinel.app.util.HwLogs.sdr.log("Radio waterfall screen opened")
