@@ -175,20 +175,20 @@ class CellAnalyzerTest {
     }
 
     @Test
-    fun towerDatabaseFlagsAFarTowerAndAnUnknownOne() {
-        // Tile with 60 LTE cells of 208-01 near 45.5, 0.5; cell 1 sits 50 km north.
-        val lines = (2..61).joinToString("") { "L,208,1,100,$it,455000,5000,1000\n" } + "L,208,1,100,1,460000,5000,1000\n"
-        val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(lines.toByteArray()) } }.toByteArray()
-        com.rfsentinel.app.service.CellDb.parseForTest(gz, com.rfsentinel.app.service.CellDb.tileName(45.5, 0.5))
+    fun towerDatabaseFlagsAFarTower() {
+        val db = com.rfsentinel.app.service.CellDb
+        db.putForTest(modern(id = 1), db.parse("""{"location":{"lat":46.0,"lng":0.5},"accuracy":1000}"""))
+        db.putForTest(modern(id = 5), com.rfsentinel.app.service.CellDb.Look(45.51, 0.5, 1000))
+        db.putForTest(modern(id = 7), null) // not in the database
         fun run(id: Long): List<CellAnalyzer.Anomaly> {
             val a = CellAnalyzer()
-            fun c(t: Long) = CellAnalyzer.Context(t, "20801", false, null, false, 45.5, 0.5) { cell ->
-                com.rfsentinel.app.service.CellDb.look(cell, 45.5, 0.5) }
+            fun c(t: Long) = CellAnalyzer.Context(t, "20801", false, null, false, 45.5, 0.5) { cell -> db.look(cell) }
             a.analyze(listOf(modern(id = id)), c(0))
             return a.analyze(listOf(modern(id = id)), c(10_000))
         }
         assertEquals(60, run(1).of("far-tower").single().confidence)
-        assertEquals(30, run(999).of("unknown-tower").single().confidence)
-        assertTrue(run(5).of("far-tower").isEmpty() && run(5).of("unknown-tower").isEmpty())
+        assertTrue(run(5).of("far-tower").isEmpty())
+        assertTrue(run(7).of("far-tower").isEmpty())
+        assertTrue(db.request(modern(id = 9))!!.contains("\"considerIp\":false"))
     }
 }

@@ -1074,10 +1074,8 @@ class SettingsActivity : AppCompatActivity() {
                 "2G has no network authentication, which is what IMSI catchers exploit.\n\n" +
                 "Android 15+ (e.g. Pixel 8+) can itself warn you when a network asks for your SIM's identity or turns " +
                 "encryption off: Security & privacy > More security & privacy > Cellular security > Network notifications.\n\n" +
-                "Tower database: your cell is checked against OpenCelliD's map of real towers. The map of the ~100 km " +
-                "square around you downloads from our site once a month (the request shows which square, nothing more " +
-                "precise). Cell tower data from OpenCelliD (opencellid.org), CC BY-SA 4.0, coordinates rounded. " +
-                "Crowd-sourced: provided as is, may be incomplete or wrong."),
+                "Tower database: your cell is checked against beaconDB's public map of real towers (beaconDB.net). Only your " +
+                "cell's ID is sent, once a day per cell, never your position. Crowd-sourced: provided as is, may be incomplete or wrong."),
         Section("alerts", binding.headerAlerts, binding.sectionAlerts,
             "Threshold: \"Weak\" alerts on every match (more false alarms); \"Strong only\" on near-certain ones.\n\n" +
                 "Vibration: 1 pulse weak, 2 probable, 3 strong.\n\n" +

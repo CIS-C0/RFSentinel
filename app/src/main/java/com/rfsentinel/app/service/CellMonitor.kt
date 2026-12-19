@@ -86,9 +86,8 @@ class CellMonitor(private val context: Context) {
             inCall = now - lastCallAt < CALL_GRACE_MS,
             lat = lastFix()?.latitude,
             lon = lastFix()?.longitude,
-            towerDb = { c -> lastFix()?.let { CellDb.look(c, it.latitude, it.longitude) } }
+            towerDb = { c -> CellDb.look(c) }
         )
-        lastFix()?.let { CellDb.ensure(context, it.latitude, it.longitude) }
         return synchronized(knownAreas) {
             if (forgetCells) { knownAreas.clear(); forgetCells = false }
             analyzer.analyze(cells, ctx).also { if (++checks % SAVE_EVERY == 0) saveKnownAreas() }
