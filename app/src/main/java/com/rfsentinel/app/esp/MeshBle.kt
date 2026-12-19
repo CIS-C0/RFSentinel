@@ -47,6 +47,8 @@ object MeshBle {
     private var onSightings: ((List<EspSighting>) -> Unit)? = null
     private var active = false
     private var live = false
+    /** Sentinel Link holds this radio's Meshtastic service (MeshNode): use only its RFS-32 relay service, if it has one. */
+    private var relayOnly = false
 
     private var toRadio: BluetoothGattCharacteristic? = null
     private var fromRadio: BluetoothGattCharacteristic? = null
@@ -91,13 +93,14 @@ object MeshBle {
         }, ms)
     }
 
-    /** Starts (or keeps) the link to the radio at [radio] while scanning. */
-    fun start(context: Context, radio: String, sightings: (List<EspSighting>) -> Unit) = main.post {
+    /** Starts (or keeps) the link to the radio at [radio] while scanning; [relayOnly]: see the field. */
+    fun start(context: Context, radio: String, relayOnly: Boolean = false, sightings: (List<EspSighting>) -> Unit) = main.post {
         onSightings = sightings
-        if (active && address == radio) return@post
+        if (active && address == radio && this.relayOnly == relayOnly) return@post
         stopNow()
         appContext = context.applicationContext
         address = radio
+        this.relayOnly = relayOnly
         active = true
         connect()
     }
@@ -223,7 +226,8 @@ object MeshBle {
                     }
                 }
                 val rf = relayFrames
-                if (mt == null && nus == null && rf != null) {
+                if (relayOnly && rf == null) { stopNow(); return@post } // a plain Meshtastic node: Sentinel Link has it all
+                if ((relayOnly || mt == null && nus == null) && rf != null) {
                     // A relay-only board (ESP32-C5): no mesh, only the relay. Reading its details asks for the PIN.
                     setStatus("Relay board: connected, setting up…")
                     if (enableNotify(g, rf)) busy = true else { SentinelBoard.failed("could not subscribe"); relayControl = null }

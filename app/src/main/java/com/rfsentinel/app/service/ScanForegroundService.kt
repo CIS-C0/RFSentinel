@@ -603,10 +603,12 @@ class ScanForegroundService : Service() {
         // (MeshBle) or USB (EspBoards).
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
         com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
-        // A Meshtastic or MeshCore radio paired over Bluetooth, unless Sentinel Link already holds it (see startMesh).
+        // A Meshtastic or MeshCore radio paired over Bluetooth. If Sentinel Link already holds it (see startMesh),
+        // only its RFS-32 relay is used, so what the board hears still reaches the group.
         val link = com.rfsentinel.app.link.LinkStore
-        Prefs.meshRadio(this)?.takeUnless { link.meshOn(this) && it.equals(link.meshNode(this), ignoreCase = true) }?.let { addr ->
-            com.rfsentinel.app.esp.MeshBle.start(this, addr) { list -> pipeline.post { list.forEach(::processEsp) } }
+        Prefs.meshRadio(this)?.let { addr ->
+            val held = link.meshOn(this) && addr.equals(link.meshNode(this), ignoreCase = true)
+            com.rfsentinel.app.esp.MeshBle.start(this, addr, relayOnly = held) { list -> pipeline.post { list.forEach(::processEsp) } }
         } ?: com.rfsentinel.app.esp.MeshBle.stop()
         Prefs.valentineOne(this)?.let { com.rfsentinel.app.esp.ValentineOne.start(this, it) } ?: com.rfsentinel.app.esp.ValentineOne.stop()
         updateLink()
