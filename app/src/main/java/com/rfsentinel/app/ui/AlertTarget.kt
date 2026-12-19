@@ -13,6 +13,7 @@ object AlertTarget {
         MapActivity.onlineIntent(context, key, lat, lon)?.let { return it }
         return when {
             key.startsWith("tpmsbt:") -> device(key.removePrefix("tpmsbt:"))
+            key.startsWith("vehicle:") && !key.startsWith("vehicle:tpms:") -> device(key.removePrefix("vehicle:"))
             key.startsWith("p25") -> of(P25Activity::class.java)
             key.startsWith("pager:") -> of(PagerActivity::class.java)
             key.startsWith("cell") -> of(CellTowersActivity::class.java)

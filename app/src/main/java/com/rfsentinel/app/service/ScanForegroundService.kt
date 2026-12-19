@@ -85,6 +85,8 @@ class ScanForegroundService : Service() {
         private const val TPMS_LEARN_MS = 60 * 60_000L
         /** One tire-sensor follow alert this often: a car has four sensors. */
         private const val TPMS_ALERT_GAP_MS = 10 * 60_000L
+        /** How often to look for vehicles travelling with you. */
+        private const val VEHICLE_CHECK_MS = 60_000L
         private const val TPMS_CONFIDENCE = 60
         /** Same vehicle as a flagged Bluetooth device: likely, two sightings apart can still be two cars that keep your hours. */
         private const val TPMS_BT_CONFIDENCE = 65
@@ -1004,6 +1006,7 @@ class ScanForegroundService : Service() {
         }
 
         if (via == null) remoteId?.let { info -> if (loc != null) maybeAlertDroneOverhead(a, info, loc, now) }
+        if (via == null && loc != null) vehicleHeard(mac, DeviceRegistry.linkedFrom(mac), now, loc.latitude, loc.longitude)
 
         val best = c.hits.firstOrNull() ?: return
         // Ignored trackers (their address changes, so they can't be whitelisted); this is
@@ -2320,6 +2323,54 @@ class ScanForegroundService : Service() {
             "P25 radio $near", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
+    /** Everything heard along your way, to recognise one vehicle from what it carries (memory only). */
+    private val vehicles = com.rfsentinel.app.detect.VehicleGraph()
+    private var vehiclesAt = 0L
+    /** Each vehicle's devices, once alerted: not again for [com.rfsentinel.app.detect.VehicleGraph.WINDOW_MS]. */
+    private val vehicleAlerted = HashMap<String, Long>()
+
+    private fun vehicleHeard(key: String, previous: String?, now: Long, lat: Double, lon: Double) {
+        vehicles.moved(now, lat, lon)
+        vehicles.heard(key, previous, now, lat, lon)
+        if (now - vehiclesAt < VEHICLE_CHECK_MS || !Prefs.followerAlerts(this)) return
+        vehiclesAt = now
+        val followMs = Prefs.followMinMinutes(this) * 60_000L
+        val followM = Prefs.followMinMeters(this).toDouble()
+        val own = Prefs.tpmsOwn(this)
+        vehicleAlerted.entries.removeIf { now - it.value > com.rfsentinel.app.detect.VehicleGraph.WINDOW_MS }
+        for (v in vehicles.vehicles(now, PlaceFollow.MIN_PLACES, followMs, followM) { it in own || WhitelistCache.contains(it) }) {
+            if (v.members.any { it in vehicleAlerted }) continue
+            v.members.forEach { vehicleAlerted[it] = now }
+            onVehicle(v, now)
+        }
+    }
+
+    /** Two or more devices travelling together with you: one vehicle, alerted like any follower. */
+    private fun onVehicle(v: com.rfsentinel.app.detect.VehicleGraph.Vehicle, now: Long) {
+        val snaps = v.members.associateWith { if (it.startsWith("tpms:")) null else DeviceRegistry.get(it) }
+        val flagged = snaps.values.mapNotNull { it?.best }.maxByOrNull { it.confidence }
+        val tpms = v.members.count { it.startsWith("tpms:") }
+        fun label(k: String) = if (k.startsWith("tpms:")) "tire sensor" else snaps[k]?.let { s ->
+            (s.best?.label ?: s.name?.takeIf { it.isNotBlank() } ?: s.vendor ?: "unnamed device") +
+                (if (com.rfsentinel.app.detect.Advert.Source.WIFI in s.sources) " (WiFi)" else " (Bluetooth)")
+        } ?: "device"
+        val confidence = (45 + 5 * (v.members.size - 2).coerceAtMost(3) + (if (tpms > 0) 10 else 0) +
+            (if (flagged != null) 15 else 0) + 5 * (v.places - PlaceFollow.MIN_PLACES).coerceIn(0, 2)).coerceAtMost(85)
+        val minutes = v.spanMs / 60_000
+        val km = com.rfsentinel.app.util.Units.distance(v.spreadM)
+        val detail = "${v.members.size} devices have been with you together at ${v.places} places over $minutes min ($km apart): " +
+            v.members.groupingBy(::label).eachCount().entries.joinToString(", ") { (l, n) -> if (n > 1) "$n× $l" else l } + ". " +
+            "Things in one vehicle travel together whatever their addresses do, so this is one vehicle going your way. " +
+            "Could also be a car in the same traffic. What was with you before you set off counts as yours and is left out."
+        val hit = Hit(flagged?.category ?: Category.TRACKER, "Vehicle travelling with you", confidence, detail,
+            "RF Sentinel co-travel analysis (devices heard together at several places)")
+        val rep = v.members.firstOrNull { snaps[it] != null } ?: v.members.first()
+        val loc = lastLocation
+        logDetection(rep, "FOLLOW", hit, now, loc?.latitude, loc?.longitude)
+        if (confidence < Prefs.alertThreshold(this, hit.category)) return
+        placeAlert("vehicle:$rep", hit, "Vehicle travelling with you", alertsOff(hit.category))
+    }
+
     /** Tire sensors heard along your way (memory only, like [placeFollow]). */
     private val tpmsFollow = PlaceFollow()
     private var tpmsAlertAt = 0L
@@ -2335,6 +2386,7 @@ class ScanForegroundService : Service() {
         val now = System.currentTimeMillis()
         val key = "tpms:" + r.key
         tpmsFollow.heard(key, null, now, loc.latitude, loc.longitude)
+        vehicleHeard(key, null, now, loc.latitude, loc.longitude)
         if (key !in Prefs.tpmsOwn(this)) matchTpmsBt(r, key, now, loc.latitude, loc.longitude)
         if (!Prefs.followerAlerts(this) || key in Prefs.tpmsOwn(this)) return
         val followMs = Prefs.followMinMinutes(this) * 60_000L
