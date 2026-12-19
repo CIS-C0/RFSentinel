@@ -33,6 +33,8 @@ object SdrRadio {
     private const val WIFI_RATE = 20_000_000
     private const val WIFI_HALF_HZ = 8_000_000.0
     private val WIFI_CENTERS = (0 until 6).map { 2_408_000_000L + it * 16_000_000L }
+    /** 4940-4988 MHz public-safety band, checked in the same sweep (not drawn). */
+    private val PS49_CENTERS = listOf(4_948_000_000L, 4_964_000_000L, 4_980_000_000L)
     private const val WIFI_READS = 6
     private const val NET = "net:"             // runningDevice of a network SDR
     private const val NET_RETRY_MS = 10_000L
@@ -1114,7 +1116,7 @@ object SdrRadio {
     private fun sweepConfig() = config.let { c -> if (tetraWatched) c.copy(bands = c.bands - RadioWatch.TETRA_BAND) else c }
 
     /** Worth a P25 check: a two-way radio band (not cellular, not TETRA), and no time slots (P25 Phase 1 is continuous). */
-    private fun identifies(e: RadioWatch.Event) = !e.tdma && e.band.kind != RadioWatch.Kind.CELLULAR_UPLINK && e.band.kind != RadioWatch.Kind.TETRA
+    private fun identifies(e: RadioWatch.Event) = !e.tdma && e.band.kind != RadioWatch.Kind.CELLULAR_UPLINK && e.band.kind != RadioWatch.Kind.FIRSTNET && e.band.kind != RadioWatch.Kind.TETRA
 
     /**
      * Is [e] a P25 radio? The sweep's channel grid is 12.5 kHz, so the peak in [psd] (tuned to [center]) near it gives the
@@ -1834,25 +1836,29 @@ object SdrRadio {
         sdr.setGain(GAIN_TENTHS_DB)
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view on, ${sdr.sampleRate / 1_000_000} MS/s")
         status = "$deviceLabel · 2.4 GHz view · Wi-Fi, Bluetooth, drones, video senders"
-        var lastCheck = System.currentTimeMillis(); var sweeps = 0; var empty = 0
+        var lastCheck = System.currentTimeMillis(); var sweeps = 0; var empty = 0; var found = 0
+        RawSignatures.reset()
         while (!halted && !sdr.lost && !reapplyNow && wifiBand && tuneHz == null && finder == null && antennaCheck == null) {
             if (System.currentTimeMillis() - lastCheck >= 2_000L) { lastCheck = System.currentTimeMillis(); if (gone(name)) break }
             val line = ++sweepLines
-            val segments = WIFI_CENTERS.map { c ->
+            val peaks = ArrayList<SdrWaterfall.Segment>(); val steadies = ArrayList<SdrWaterfall.Segment>()
+            for (c in WIFI_CENTERS + PS49_CENTERS) {
+                val band = if (c > 4_000_000_000L) "4.9 GHz" else "2.4 GHz"
                 val reads = spectra(sdr, c, WIFI_READS)
-                if (reads.isNullOrEmpty()) { empty++; SdrWaterfall.blank(c, sdr.sampleRate, WIFI_HALF_HZ, "2.4 GHz") }
-                else {
-                    // Peak hold over the reads: a Bluetooth hop or a Wi-Fi beacon is shorter than one read.
-                    val peak = reads[0].copyOf()
-                    for (k in 1 until reads.size) for (i in peak.indices) if (reads[k][i] > peak[i]) peak[i] = reads[k][i]
-                    SdrWaterfall.segment(c, peak, sdr.sampleRate, WIFI_HALF_HZ, "2.4 GHz")
-                }
+                if (reads.isNullOrEmpty()) { empty++; peaks += SdrWaterfall.blank(c, sdr.sampleRate, WIFI_HALF_HZ, band); continue }
+                // Peak hold over the reads: a Bluetooth hop or a Wi-Fi beacon is shorter than one read. Min hold: what stayed on.
+                val peak = reads[0].copyOf(); val low = reads[0].copyOf()
+                for (k in 1 until reads.size) for (i in peak.indices) { if (reads[k][i] > peak[i]) peak[i] = reads[k][i]; if (reads[k][i] < low[i]) low[i] = reads[k][i] }
+                peaks += SdrWaterfall.segment(c, peak, sdr.sampleRate, WIFI_HALF_HZ, band)
+                steadies += SdrWaterfall.segment(c, low, sdr.sampleRate, WIFI_HALF_HZ, band)
             }
             sweeps++
-            SdrWaterfall.listener?.invoke(SdrWaterfall.Row(segments, tuned = false, at = System.currentTimeMillis(), sweep = line))
+            val now = System.currentTimeMillis()
+            RawSignatures.feed(peaks, steadies.takeIf { it.size == peaks.size }, now).also { found += it.size }.forEach { RawSignatures.onFound?.invoke(it) }
+            SdrWaterfall.listener?.invoke(SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = line))
         }
         // Counts only: no frequencies of anyone's devices.
-        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps" + (if (empty > 0) ", $empty hops without samples" else ""))
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps, $found raw-signal matches" + (if (empty > 0) ", $empty hops without samples" else ""))
     }
 
     /**

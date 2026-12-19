@@ -92,7 +92,8 @@ class CellUplinkTest {
         // Downlinks (towers) are never watched: 850 MHz 869-894, Band 13 746-756, Band 14 758-768.
         for (downlink in listOf(881_000_000L, 751_000_000L, 763_000_000L))
             assertTrue(RadioWatch.LTE_UPLINK_BANDS.none { downlink in it.startHz..it.endHz })
-        // Band 14's uplink (788-798 MHz, the public-safety broadband block) is.
-        assertTrue(RadioWatch.LTE_UPLINK_BANDS.any { 793_000_000L in it.startHz..it.endHz })
+        // Band 14's uplink (788-798 MHz, the public-safety broadband block) is, as its own default-on band.
+        assertTrue(793_000_000L in RadioWatch.FIRSTNET_BAND.startHz..RadioWatch.FIRSTNET_BAND.endHz)
+        assertTrue(RadioSettings.BUILT_IN.any { it.second == RadioWatch.FIRSTNET_BAND }) // on by default
     }
 }

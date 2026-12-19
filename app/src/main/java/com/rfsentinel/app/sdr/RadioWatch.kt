@@ -34,7 +34,7 @@ class RadioWatch(
     private val learnEveryMs: Long = 0
 ) {
 
-    enum class Kind { PUBLIC_SAFETY_MOBILE, SHARED, CUSTOM, TARGET, CELLULAR_UPLINK, TETRA }
+    enum class Kind { PUBLIC_SAFETY_MOBILE, SHARED, CUSTOM, TARGET, CELLULAR_UPLINK, TETRA, FIRSTNET }
 
     data class Band(val label: String, val startHz: Long, val endHz: Long, val kind: Kind)
 
@@ -126,7 +126,7 @@ class RadioWatch(
         val found = ArrayList<Event>()
         val cfg = config
         for (band in cfg.bands) {
-            if (band.kind == Kind.CELLULAR_UPLINK) { widebandScan(band, centerHz, psdDb, sampleRate, now, cfg, found); continue }
+            if (band.kind == Kind.CELLULAR_UPLINK || band.kind == Kind.FIRSTNET) { widebandScan(band, centerHz, psdDb, sampleRate, now, cfg, found); continue }
             var f = ((maxOf(band.startHz, centerHz - usableHz.toLong()) + STEP_HZ - 1) / STEP_HZ) * STEP_HZ
             val last = minOf(band.endHz, centerHz + usableHz.toLong())
             while (f <= last) {
@@ -236,7 +236,8 @@ class RadioWatch(
         // Learn the quiet level only while nothing is transmitting, so a passing device isn't learned away.
         if (!active) cell.baseline = cell.baseline * (1 - CELL_ALPHA) + level * CELL_ALPHA
         if (cell.visits < LEARN_SWEEPS || !active) return
-        val confidence = if (rise >= CELL_RISE_DB * 3) 55 else 40
+        val firstNet = band.kind == Kind.FIRSTNET
+        val confidence = if (rise >= CELL_RISE_DB * 3) (if (firstNet) 65 else 55) else (if (firstNet) 50 else 40)
         found += Event(centerHz, rise, band, confidence, repeat = now - cell.lastEvent < REPEAT_MS)
     }
 
@@ -302,8 +303,6 @@ class RadioWatch(
             Band("Cellular uplink - 600 MHz (Band 71)", 663_000_000L, 698_000_000L, Kind.CELLULAR_UPLINK),
             Band("Cellular uplink - 700 MHz lower (Band 12/17)", 698_000_000L, 716_000_000L, Kind.CELLULAR_UPLINK),
             Band("Cellular uplink - 700 MHz upper (Band 13)", 776_000_000L, 788_000_000L, Kind.CELLULAR_UPLINK),
-            // Band 14: the public-safety broadband block (FirstNet in the US; AT&T phones may use spare capacity).
-            Band("Cellular uplink - 700 MHz public-safety broadband (Band 14, FirstNet)", 788_000_000L, 798_000_000L, Kind.CELLULAR_UPLINK),
             Band("Cellular uplink - 850 MHz (Band 5/26)", 814_000_000L, 849_000_000L, Kind.CELLULAR_UPLINK),
             Band("Cellular uplink - AWS 1700 MHz (Band 4/66, partial)", 1_710_000_000L, 1_766_000_000L, Kind.CELLULAR_UPLINK)
         )
@@ -312,6 +311,8 @@ class RadioWatch(
          * The TETRA handset (uplink) band used by emergency services across Europe and beyond; the
          * base stations send on 390-395 MHz, left out so a mast never looks like a radio.
          */
+        /** Band 14 uplink: the public-safety LTE block (FirstNet in the US; AT&T phones may use spare capacity). On by default. */
+        val FIRSTNET_BAND = Band("FirstNet public-safety LTE uplink (Band 14)", 788_000_000L, 798_000_000L, Kind.FIRSTNET)
         val TETRA_BAND = Band("TETRA emergency-services radio band", 380_000_000L, 385_000_000L, Kind.TETRA)
 
         /** A TETRA slot: ~14.2 ms on air in a ~56.7 ms frame. */

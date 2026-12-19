@@ -213,7 +213,7 @@ class EspReader(
     }
 
     /**
-     * ESP-SDR: while the waterfall wants it ([EspSdr.wanted]), snapshots across 2.4 GHz, a row per sweep. One reply
+     * ESP-SDR: snapshots across 2.4 GHz (and 4.9 GHz on a C5) for the raw-signal checks and the waterfall. One reply
      * line per command, CAP16's binary samples after its DATA line, checked by CRC32 (protocol.md).
      */
     private fun pollEspSdr(buf: ByteArray) {
@@ -248,31 +248,42 @@ class EspReader(
         val (code, rate) = EspSdr.pickRate(ask("LIMITS?").orEmpty())
         com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR over USB, ${rate / 1_000_000} MS/s")
         EspSdr.connected = true
-        var sweeps = 0L; var bad = 0
+        var sweeps = 0L; var bad = 0; var ps49: Boolean? = null; var found = 0
+        com.rfsentinel.app.sdr.RawSignatures.reset()
         try {
+            // Always sweeping while plugged in (it's charging): the raw-signal checks run in the background too.
             while (!stopped) {
-                if (!EspSdr.wanted) {
-                    EspSdr.status = "ESP32 SDR (ESP-SDR) · ready: Radio waterfall shows 2.4 GHz"
-                    onStatus(EspSdr.status); Thread.sleep(500); continue
-                }
-                val segments = EspSdr.CENTERS_MHZ.map { mhz ->
+                val peaks = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
+                val steadies = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
+                val centers = EspSdr.CENTERS_MHZ.toList() + if (ps49 != false) EspSdr.PS49_CENTERS_MHZ.toList() else emptyList()
+                for (mhz in centers) {
                     val center = mhz * 1_000_000L
-                    val peak = if (ask("FREQ $mhz")?.trim() != "OK") null else (0 until 3).mapNotNull {
+                    val band = if (mhz > 4_000) "4.9 GHz" else "2.4 GHz"
+                    val tuned = ask("FREQ $mhz")?.trim() == "OK"
+                    // An S3 or other 2.4 GHz-only board refuses 4.9 GHz: ask once, then leave it out.
+                    if (mhz > 4_000 && ps49 == null) { ps49 = tuned; if (!tuned) continue }
+                    val caps = if (!tuned) emptyList() else (0 until 3).mapNotNull {
                         val h = EspSdr.header(ask("CAP16 ${EspSdr.SAMPLES} $code").orEmpty()) ?: return@mapNotNull null
                         val data = bytes(h.first * 2, 3_000) ?: return@mapNotNull null
                         val crc = java.util.zip.CRC32().apply { update(data) }.value
                         if (crc != h.second) { bad++; null } else EspSdr.spectrum(data, h.first)
-                    }.reduceOrNull { a, b -> FloatArray(a.size) { maxOf(a[it], b[it]) } } // peak hold: a hop is shorter than a snapshot
-                    if (peak == null) com.rfsentinel.app.sdr.SdrWaterfall.blank(center, rate, EspSdr.HALF_HZ, "2.4 GHz")
-                    else com.rfsentinel.app.sdr.SdrWaterfall.segment(center, peak, rate, EspSdr.HALF_HZ, "2.4 GHz")
+                    }
+                    if (caps.isEmpty()) { peaks += com.rfsentinel.app.sdr.SdrWaterfall.blank(center, rate, EspSdr.HALF_HZ, band); continue }
+                    // Peak hold: a hop is shorter than a snapshot. Min hold: only what stayed on through all of them.
+                    val peak = caps.reduce { a, b -> FloatArray(a.size) { maxOf(a[it], b[it]) } }
+                    peaks += com.rfsentinel.app.sdr.SdrWaterfall.segment(center, peak, rate, EspSdr.HALF_HZ, band)
+                    if (caps.size >= 2) steadies += com.rfsentinel.app.sdr.SdrWaterfall.segment(center, caps.reduce { a, b -> FloatArray(a.size) { minOf(a[it], b[it]) } }, rate, EspSdr.HALF_HZ, band)
                 }
-                com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(segments, tuned = false, at = System.currentTimeMillis(), sweep = ++sweeps))
-                EspSdr.status = "ESP32 SDR (ESP-SDR) · 2.4 GHz · snapshots, short bursts between them can be missed"
+                val now = System.currentTimeMillis()
+                com.rfsentinel.app.sdr.RawSignatures.feed(peaks, steadies.takeIf { it.size == peaks.count { s -> s.db.any { d -> d > com.rfsentinel.app.sdr.SdrWaterfall.NO_DATA } } }, now)
+                    .also { found += it.size }.forEach { com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(it) }
+                com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = ++sweeps))
+                EspSdr.status = "ESP32 SDR (ESP-SDR) · 2.4 GHz" + (if (ps49 == true) " + 4.9 GHz" else "") + " · raw-signal checks on"
                 onStatus(EspSdr.status)
             }
         } finally {
             EspSdr.connected = false
-            com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR closed after $sweeps sweeps" + if (bad > 0) ", $bad bad CRC" else "")
+            com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR closed after $sweeps sweeps, $found raw-signal matches, 4.9 GHz ${ps49 ?: "untried"}" + if (bad > 0) ", $bad bad CRC" else "")
         }
     }
 

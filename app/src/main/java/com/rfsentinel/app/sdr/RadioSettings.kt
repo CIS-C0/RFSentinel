@@ -13,7 +13,7 @@ object RadioSettings {
     /** Built-in bands, by Settings key. */
     val BUILT_IN = listOf(
         "700" to RadioWatch.BANDS[0], "800" to RadioWatch.BANDS[1],
-        "vhf" to RadioWatch.BANDS[2], "uhf" to RadioWatch.BANDS[3]
+        "vhf" to RadioWatch.BANDS[2], "uhf" to RadioWatch.BANDS[3], "firstnet" to RadioWatch.FIRSTNET_BAND
     )
 
     /** The RTL-SDR tunes about 24 - 1766 MHz; more than this much custom spectrum makes a sweep crawl. */

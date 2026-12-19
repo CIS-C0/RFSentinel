@@ -13,11 +13,10 @@ object EspSdr {
     @Volatile var connected = false
     @Volatile var status = ""
 
-    /** The waterfall is open and no SDR draws 2.4 GHz itself (none running, or one that can't tune there). */
-    val wanted get() = SdrWaterfall.listener != null && (!SdrRadio.running || SdrRadio.phoneBand)
-
     /** Snapshot centres (MHz): 16 MS/s, the middle ±8 MHz of each kept, 2404-2484 MHz. */
     val CENTERS_MHZ = intArrayOf(2412, 2428, 2444, 2460, 2476)
+    /** 4940-4988 MHz public-safety band: ESP32-C5 (dual band) only. */
+    val PS49_CENTERS_MHZ = intArrayOf(4948, 4964, 4980)
     const val HALF_HZ = 8e6
     const val SAMPLES = 4096
 

@@ -574,6 +574,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
+        com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> pipeline.post { onRawSignal(f) } }
         com.rfsentinel.app.esp.CellScan.listener = { cells -> pipeline.post {
             CellTowerStore.record(this, cells, lastFix, live = false)
             cells.mapNotNull(com.rfsentinel.app.esp.CellScan::testNetwork).forEach(::onCellAnomaly)
@@ -2161,7 +2162,8 @@ class ScanForegroundService : Service() {
         }
         val threshold = Prefs.alertThreshold(this, Category.RADIO)
         val trend = com.rfsentinel.app.sdr.RadioLog.observe(e, name, Prefs.radioTrendDb(this), now)
-        val cell = e.band.kind == com.rfsentinel.app.sdr.RadioWatch.Kind.CELLULAR_UPLINK
+        val firstNet = e.band.kind == com.rfsentinel.app.sdr.RadioWatch.Kind.FIRSTNET
+        val cell = firstNet || e.band.kind == com.rfsentinel.app.sdr.RadioWatch.Kind.CELLULAR_UPLINK
         if (trend != null && e.confidence >= threshold && via == null) {
             AlertPlayer.callout(this, (if (cell) "Cellular signal " else "Radio ${spokenMhz(e.freqHz)} ") +
                 if (trend == com.rfsentinel.app.sdr.RadioLog.Trend.CLOSER) "getting closer" else "moving away")
@@ -2187,12 +2189,17 @@ class ScanForegroundService : Service() {
                 else -> (if (e.tdma) "It came in time-slot bursts like a DMR handset's (a P25 Phase 2 radio looks the same). Nothing decoded. " else "") +
                     if (e.p25Nac != null) "" else "Police use this band, but so do businesses, schools and transit; a weak sign on its own."
             } + (e.p25Nac?.let { " It decoded as P25, the digital radio police, fire and EMS use (network access code %03X): a P25 radio, not just any transmitter. Voice not decoded; not proof of who it is.".format(it) } ?: "")
-        val cellDetail = heardBy + "A cellular transmitter is on the air nearby on ${e.mhz} MHz (${e.band.label}), " +
+        val cellDetail = if (firstNet) heardBy + "Something is transmitting on Band 14 (${e.mhz} MHz), " +
+            "${e.snrDb} dB above the quiet level - $near. Band 14 is the public-safety LTE block: FirstNet phones, car routers " +
+            "and body cameras of police, fire and EMS. AT&T phones can use it when it has room, so it's a sign, not proof. " +
+            "Signal strength only, nothing decoded. It matters most when it travels with you."
+        else heardBy + "A cellular transmitter is on the air nearby on ${e.mhz} MHz (${e.band.label}), " +
             "${e.snrDb} dB above the quiet level - $near. Something is transmitting on the phone / modem side of an " +
             "LTE band: a phone, but also a vehicle modem, a Cradlepoint-style router or a camera with a SIM. Signal " +
             "strength only, nothing decoded - it can't tell devices or carriers apart. On its own it means little " +
             "(phones are everywhere); it matters most when it travels with you or lines up with a device flagged over Wi-Fi / Bluetooth."
         val label = when {
+            firstNet -> "FirstNet transmitter nearby (Band 14)"
             cell -> "Cellular transmitter nearby (LTE uplink)"
             name != null -> "Radio transmitting: $name"
             tetra -> "TETRA radio transmitting · $proximity"
@@ -2433,6 +2440,22 @@ class ScanForegroundService : Service() {
     }
 
     private var jammerAt = 0L
+    /** Per raw-signal kind and frequency (1 MHz), when it last made a list entry. */
+    private val rawSignalAt = HashMap<String, Long>()
+
+    /** A non-Wi-Fi / non-Bluetooth signal shape in raw 2.4 / 4.9 GHz spectrum (HackRF 2.4 GHz view, ESP32 raw radio). */
+    private fun onRawSignal(f: com.rfsentinel.app.sdr.RawSignatures.Found) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val now = System.currentTimeMillis()
+        val key = "raw:${f.kind}:${if (f.kind == com.rfsentinel.app.sdr.RawSignatures.Kind.HOPPER) 0 else f.centerHz / 1_000_000}"
+        if (now - (rawSignalAt[key] ?: 0L) < TPMS_ALERT_GAP_MS) return
+        rawSignalAt[key] = now
+        if (rawSignalAt.size > 200) rawSignalAt.values.removeAll { now - it >= TPMS_ALERT_GAP_MS }
+        val mhz = "%.1f MHz".format(java.util.Locale.US, f.centerHz / 1e6)
+        val hit = Hit(Category.RADIO, f.kind.label, f.kind.confidence, com.rfsentinel.app.sdr.RawSignatures.detail(f), "Raw radio spectrum (SDR / ESP32)")
+        val alert = f.kind.confidence >= Prefs.alertThreshold(this, Category.RADIO)
+        radioDetection(hit, "${f.kind.label} $mhz", 0, now, key, f.kind.label, alert)
+    }
 
     /** A 315 / 433 MHz band drowned out: what a key-fob jammer does to stop a car locking (or its alarm hearing the fob). */
     private fun onJammer(mhz: Double, db: Double) {

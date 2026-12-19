@@ -1198,7 +1198,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Hits show in the main list (Radio filter). Closer / moving away: called out when the signal changes by the set " +
                 "amount - a rough guide only.\n\n" +
                 "Cellular transmitters (LTE uplink, off by default): also watches the phone / modem side of the in-range LTE " +
-                "bands (600 / 700 / 850 / 1700 MHz, including Band 14, the US public-safety broadband band FirstNet uses) for a transmitter close to you. Energy only, nothing decoded or identified. " +
+                "bands (600 / 700 / 850 / 1700 MHz) for a transmitter close to you. Band 14 (FirstNet) has its own switch under Bands to sweep. Energy only, nothing decoded or identified. " +
                 "Few things drive around with a mobile router always transmitting, so a cellular signal that travels with you - or " +
                 "that lines up with a device flagged over Wi-Fi / Bluetooth - is a useful sign; a phone alone is not. It adds time to " +
                 "each sweep while it's on.\n\n" +
