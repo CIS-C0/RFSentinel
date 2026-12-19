@@ -61,7 +61,12 @@ class WaterfallActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.waterfall.onTap = { hz -> zoom(hz) }
         binding.tuneButton.setOnClickListener { askFrequency() }
-        binding.sweepButton.setOnClickListener { SdrRadio.listen = false; tuneHz = null; refresh() }
+        // Zoomed in: back to the sweep it came from (the 2.4 GHz one if on); on the 2.4 GHz view: back to your bands.
+        binding.sweepButton.setOnClickListener {
+            SdrRadio.listen = false
+            if (tuneHz != null) tuneHz = null else SdrRadio.wifiBand = false
+            refresh()
+        }
         binding.antennaButton.setOnClickListener { antennaCheck() }
         // Opened from a radio transmission's Locate: straight to its frequency (not again after a rotation).
         if (savedInstanceState == null) intent.getLongExtra(EXTRA_TUNE_HZ, 0L).takeIf { it > 0 }?.let { zoom(it) }
@@ -87,7 +92,7 @@ class WaterfallActivity : AppCompatActivity() {
         queue.clear()
         finderDialog?.dismiss()
         // Radio detection never stays paused behind a closed screen (a redraw for a new theme comes straight back).
-        if (!isChangingConfigurations) { if (!demo) SdrRadio.screenClosed(); SdrRadio.listen = false; tuneHz = null }
+        if (!isChangingConfigurations) { if (!demo) SdrRadio.screenClosed(); SdrRadio.listen = false; tuneHz = null; SdrRadio.wifiBand = false }
     }
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
@@ -124,14 +129,16 @@ class WaterfallActivity : AppCompatActivity() {
             else String.format(Locale.US, "Listen to %.4f MHz\n%s, at the phone's media volume", hz / 1e6,
                 AudioDemod.modeFor(hz).label.replaceFirstChar { it.uppercase() })
         }
-        val items = listOfNotNull(listenItem) + FINDER_ITEM + PRESETS.map { "${it.name}\n${it.about}" } + "Type a frequency…"
+        val wifiItem = if (SdrRadio.wifiBand) "Leave the 2.4 GHz view\nBack to your bands" else WIFI_ITEM
+        val items = listOfNotNull(listenItem) + FINDER_ITEM + wifiItem + PRESETS.map { "${it.name}\n${it.about}" } + "Type a frequency…"
         MaterialAlertDialogBuilder(this)
             .setTitle("What to look at")
             .setItems(items.toTypedArray()) { _, picked ->
                 if (listenItem != null && picked == 0) { SdrRadio.listen = !SdrRadio.listen; refresh(); return@setItems }
                 val i = if (listenItem != null) picked - 1 else picked
                 if (i == 0) { findRemote(); return@setItems }
-                PRESETS.getOrNull(i - 1)?.let { zoom(it.hz) } ?: typeFrequency()
+                if (i == 1) { wifiView(); return@setItems }
+                PRESETS.getOrNull(i - 2)?.let { SdrRadio.wifiBand = false; zoom(it.hz) } ?: typeFrequency()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -167,6 +174,14 @@ class WaterfallActivity : AppCompatActivity() {
                 dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled = true
             }
         }
+    }
+
+    /** The 2.4 GHz view on or off: a HackRF sweeps Wi-Fi's band; an RTL-SDR can't reach it, the status line then says so. */
+    private fun wifiView() {
+        if (demo) { Toast.makeText(this, "Needs a real SDR", Toast.LENGTH_SHORT).show(); return }
+        SdrRadio.wifiBand = !SdrRadio.wifiBand
+        SdrRadio.listen = false; tuneHz = null
+        refresh()
     }
 
     private fun typeFrequency() {
@@ -212,11 +227,13 @@ class WaterfallActivity : AppCompatActivity() {
             tuned != null -> (PRESETS.firstOrNull { it.hz == tuned }?.look ?: "Zoomed in on about 2 MHz.") +
                 " Pinch to zoom; tap or use the arrow keys to move; Tune › Listen plays it; Back to sweep starts the radio sweep again."
             SdrRadio.p25Hold != null -> "The SDR is holding a P25 talkgroup. Tune to look at a frequency."
+            SdrRadio.wifiBand -> "2400 to 2496 MHz, a row per sweep. Wide blocks are Wi-Fi (channels 1, 6 and 11 most), " +
+                "scattered dots Bluetooth, a steady wide block a video sender or a drone's video link. Tap to look closer; Back to sweep returns to your bands."
             else -> "A row per sweep of your bands, newest on top; ADS-B, P25 and pagers wait while this screen is open. " +
                 "Bright marks are signals: tap or pinch to look closer, tap again at 8× to tune to one, or tap Tune to pick from a list."
         }
         // Always in place, so the buttons never move; usable only while zoomed in on a frequency.
-        binding.sweepButton.isEnabled = running && tuned != null
+        binding.sweepButton.isEnabled = running && (tuned != null || SdrRadio.wifiBand)
         binding.tuneButton.isEnabled = running
         binding.antennaButton.isEnabled = running && !checking
         binding.antennaButton.text = if (checking) "Checking…" else "Antenna check"
@@ -224,6 +241,7 @@ class WaterfallActivity : AppCompatActivity() {
         androidx.core.view.ViewCompat.setStateDescription(binding.waterfall, when {
             !running -> "No SDR running"
             tuned != null -> String.format(Locale.US, "Zoomed in on %.3f MHz", tuned / 1e6)
+            SdrRadio.wifiBand -> "Sweep of the 2.4 GHz band"
             else -> "Sweep of your watched bands"
         })
     }
@@ -255,6 +273,7 @@ class WaterfallActivity : AppCompatActivity() {
             Preset("Aircraft transponders", "ADS-B, 1090 MHz", 1_090_000_000L,
                 "Planes' transponders show as speckles in the middle; more with planes overhead.")
         )
+        private const val WIFI_ITEM = "2.4 GHz band (HackRF)\nWi-Fi, Bluetooth, drones and video senders, 2400 to 2484 MHz"
         private const val FINDER_ITEM = "Find a remote's frequency\nPress your remote, see where it sends, then tune there"
         /** A weaker signal replaces the strongest one heard only after this long: the next press may be another remote. */
         private const val FINDER_HOLD_MS = 3_000L

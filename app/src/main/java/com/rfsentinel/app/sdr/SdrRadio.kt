@@ -29,6 +29,11 @@ object SdrRadio {
     private const val ACTION_PERMISSION = "com.rfsentinel.app.SDR_PERMISSION"
     private const val SAMPLE_RATE = 2_048_000
     private const val GAIN_TENTHS_DB = 297
+    /** The 2.4 GHz view: 16 MHz used of each 20 MHz hop (the edges roll off), 2400 to 2496 MHz. */
+    private const val WIFI_RATE = 20_000_000
+    private const val WIFI_HALF_HZ = 8_000_000.0
+    private val WIFI_CENTERS = (0 until 6).map { 2_408_000_000L + it * 16_000_000L }
+    private const val WIFI_READS = 6
     private const val NET = "net:"             // runningDevice of a network SDR
     private const val NET_RETRY_MS = 10_000L
     private const val ERROR_RETRY_MS = 30_000L
@@ -167,7 +172,7 @@ object SdrRadio {
     /** The waterfall screen is open: the sweep keeps the SDR so it always draws (a held P25 talkgroup still wins). */
     private val sweepHeld get() = SdrWaterfall.listening && p25Hold == null
     /** [m] keeps the SDR: its turn, still ticked (or the waterfall holds the sweep), and the waterfall not zoomed in. */
-    private fun keeps(m: Mode) = mode == m && tuneHz == null && antennaCheck == null && finder == null && !reapplyNow &&
+    private fun keeps(m: Mode) = mode == m && tuneHz == null && antennaCheck == null && finder == null && !wifiBand && !reapplyNow &&
         if (sweepHeld) m == Mode.SWEEP else m in active && (active.size == 1 || System.currentTimeMillis() < turnEnd)
 
     /** Bias-tee or frequency correction changed: applied by the worker between turns ([reapplyNow]: cut this one short). */
@@ -383,6 +388,12 @@ object SdrRadio {
      * and how far above the noise (dB); (0, 0) once, when it's ready for the button to be pressed. Called on the SDR's thread.
      */
     @Volatile var finder: ((Long, Int) -> Unit)? = null
+    /**
+     * The Radio waterfall's 2.4 GHz view (like a Flipper's or a Wi-Fi analyzer's): while set, a HackRF sweeps 2400-2496 MHz
+     * in [WIFI_CENTERS] hops at 20 MS/s, a row per sweep (peak hold, so short Wi-Fi, Bluetooth and drone bursts show).
+     * An RTL-SDR can't reach it: set back to false, the status says why.
+     */
+    @Volatile var wifiBand = false
     /**
      * The strongest FM station and weather channel, and how far each stands above the noise; [ok] false when the tuner
      * or the samples failed.
@@ -792,6 +803,7 @@ object SdrRadio {
             if (reapply) { applyDeviceSettings(sdr, start = false); tuned = true }
             antennaCheck?.let { ask -> antennaCheck = null; ask(runCatching { checkAntenna(sdr) }.getOrDefault(AntennaReading(0, 0, 0, 0, ok = false))); tuned = true }
             if (finder != null) { runFinder(sdr, name); tuned = true; continue }
+            if (wifiBand) { runWifiBand(sdr, name); tuned = true; continue }
             if (tuneHz != null) { runTuned(sdr, name); tuned = true; continue }
             if (tetraOnly) { runTetra(sdr); tuned = true; continue }
             val held = sweepHeld
@@ -1813,6 +1825,39 @@ object SdrRadio {
         val buf = ByteArray(XFER)
         repeat(sdr.settleReads) { sdr.read(buf) }
         return (0 until reads).mapNotNull { sdr.read(buf).takeIf { it >= 2 * 1024 }?.let { n -> RadioWatch.powerSpectrum(buf, n / 2) } }
+    }
+
+    /** The 2.4 GHz view ([wifiBand]): HackRF only; the SDR's other scans wait until it's turned off or the screen closes. */
+    private fun runWifiBand(sdr: SdrDevice, name: String) {
+        if (sdr !is HackRf) {
+            com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view needs a HackRF")
+            status = "$deviceLabel · 2.4 GHz needs a HackRF (an RTL-SDR stops near 1.7 GHz)"
+            wifiBand = false
+            return
+        }
+        sdr.setSampleRate(WIFI_RATE)
+        sdr.setGain(GAIN_TENTHS_DB)
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view on, ${sdr.sampleRate / 1_000_000} MS/s")
+        status = "$deviceLabel · 2.4 GHz view · Wi-Fi, Bluetooth, drones, video senders"
+        var lastCheck = System.currentTimeMillis(); var sweeps = 0; var empty = 0
+        while (!halted && !sdr.lost && !reapplyNow && wifiBand && tuneHz == null && finder == null && antennaCheck == null) {
+            if (System.currentTimeMillis() - lastCheck >= 2_000L) { lastCheck = System.currentTimeMillis(); if (gone(name)) break }
+            val line = ++sweepLines
+            val segments = WIFI_CENTERS.map { c ->
+                val reads = spectra(sdr, c, WIFI_READS)
+                if (reads.isNullOrEmpty()) { empty++; SdrWaterfall.blank(c, sdr.sampleRate, WIFI_HALF_HZ, "2.4 GHz") }
+                else {
+                    // Peak hold over the reads: a Bluetooth hop or a Wi-Fi beacon is shorter than one read.
+                    val peak = reads[0].copyOf()
+                    for (k in 1 until reads.size) for (i in peak.indices) if (reads[k][i] > peak[i]) peak[i] = reads[k][i]
+                    SdrWaterfall.segment(c, peak, sdr.sampleRate, WIFI_HALF_HZ, "2.4 GHz")
+                }
+            }
+            sweeps++
+            SdrWaterfall.listener?.invoke(SdrWaterfall.Row(segments, tuned = false, at = System.currentTimeMillis(), sweep = line))
+        }
+        // Counts only: no frequencies of anyone's devices.
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps" + (if (empty > 0) ", $empty hops without samples" else ""))
     }
 
     /** The power spectrum with the SDR tuned to [center]; null when the tuner or the samples failed. */
