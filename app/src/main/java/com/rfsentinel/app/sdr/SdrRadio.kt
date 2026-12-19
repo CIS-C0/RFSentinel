@@ -391,7 +391,7 @@ object SdrRadio {
     /**
      * The Radio waterfall's 2.4 GHz view (like a Flipper's or a Wi-Fi analyzer's): while set, a HackRF sweeps 2400-2496 MHz
      * in [WIFI_CENTERS] hops at 20 MS/s, a row per sweep (peak hold, so short Wi-Fi, Bluetooth and drone bursts show).
-     * An RTL-SDR can't reach it: set back to false, the status says why.
+     * An RTL-SDR can't reach it: the view is then drawn from the phone's own Wi-Fi and Bluetooth scans instead.
      */
     @Volatile var wifiBand = false
     /**
@@ -1829,12 +1829,7 @@ object SdrRadio {
 
     /** The 2.4 GHz view ([wifiBand]): HackRF only; the SDR's other scans wait until it's turned off or the screen closes. */
     private fun runWifiBand(sdr: SdrDevice, name: String) {
-        if (sdr !is HackRf) {
-            com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view needs a HackRF")
-            status = "$deviceLabel · 2.4 GHz needs a HackRF (an RTL-SDR stops near 1.7 GHz)"
-            wifiBand = false
-            return
-        }
+        if (sdr !is HackRf) { phoneWifiBand(name); return }
         sdr.setSampleRate(WIFI_RATE)
         sdr.setGain(GAIN_TENTHS_DB)
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view on, ${sdr.sampleRate / 1_000_000} MS/s")
@@ -1858,6 +1853,23 @@ object SdrRadio {
         }
         // Counts only: no frequencies of anyone's devices.
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps" + (if (empty > 0) ", $empty hops without samples" else ""))
+    }
+
+    /**
+     * The 2.4 GHz view on an SDR that can't tune there: drawn from the phone's own Wi-Fi and Bluetooth scans
+     * ([WifiSpectrum]), a row a second. The SDR idles meanwhile, like on the zoomed-in view.
+     */
+    private fun phoneWifiBand(name: String) {
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view from the phone's Wi-Fi and Bluetooth scans (the SDR can't tune there)")
+        status = "2.4 GHz from the phone's Wi-Fi and Bluetooth scans · $deviceLabel stops near 1.7 GHz, a HackRF shows every signal"
+        var lastCheck = System.currentTimeMillis()
+        while (!halted && !reapplyNow && wifiBand && tuneHz == null && finder == null && antennaCheck == null) {
+            val now = System.currentTimeMillis()
+            if (now - lastCheck >= 2_000L) { lastCheck = now; if (gone(name)) break }
+            val heard = com.rfsentinel.app.service.DeviceRegistry.band24(now, 120_000L, 10_000L)
+            SdrWaterfall.listener?.invoke(SdrWaterfall.Row(listOf(WifiSpectrum.segment(heard)), tuned = false, at = now, sweep = ++sweepLines))
+            Thread.sleep(1_000L)
+        }
     }
 
     /** The power spectrum with the SDR tuned to [center]; null when the tuner or the samples failed. */

@@ -413,6 +413,21 @@ object DeviceRegistry {
     }
 
     /** Light snapshots for the live list; pruned first. */
+    /**
+     * What the phone hears on 2.4 GHz, for the waterfall's 2.4 GHz view without a HackRF: (MHz, dBm) per Wi-Fi network
+     * heard in [wifiMs] (Android scans every 30 s or so), and (0, dBm) per Bluetooth device heard in [bleMs].
+     */
+    fun band24(now: Long, wifiMs: Long, bleMs: Long): List<Pair<Int, Int>> = tracks.values.mapNotNull { t ->
+        synchronized(t) {
+            val f = t.advert?.wifi?.frequencyMhz
+            when {
+                f != null -> (f to t.rssi).takeIf { f in 2400..2500 && now - t.lastSeen <= wifiMs }
+                t.advert?.source == Advert.Source.BLE && now - t.lastSeen <= bleMs -> 0 to t.rssi
+                else -> null
+            }
+        }
+    }
+
     fun snapshot(now: Long = System.currentTimeMillis()): List<Snapshot> {
         // Per key and atomic with report's lookup: a device heard right now is never dropped mid-update.
         for (mac in tracks.keys) tracks.computeIfPresent(mac) { _, t -> t.takeIf { now - maxOf(t.lastSeen, t.touchedAt) <= PRUNE_AFTER_MS || com.rfsentinel.app.esp.HeardBy.peerMesh.recent(mac, now) } }

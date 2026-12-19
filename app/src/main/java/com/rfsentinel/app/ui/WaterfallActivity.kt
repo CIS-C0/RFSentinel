@@ -176,7 +176,7 @@ class WaterfallActivity : AppCompatActivity() {
         }
     }
 
-    /** The 2.4 GHz view on or off: a HackRF sweeps Wi-Fi's band; an RTL-SDR can't reach it, the status line then says so. */
+    /** The 2.4 GHz view on or off: a HackRF sweeps Wi-Fi's band; other SDRs draw it from the phone's Wi-Fi and Bluetooth scans. */
     private fun wifiView() {
         if (demo) { Toast.makeText(this, "Needs a real SDR", Toast.LENGTH_SHORT).show(); return }
         SdrRadio.wifiBand = !SdrRadio.wifiBand
@@ -273,7 +273,7 @@ class WaterfallActivity : AppCompatActivity() {
             Preset("Aircraft transponders", "ADS-B, 1090 MHz", 1_090_000_000L,
                 "Planes' transponders show as speckles in the middle; more with planes overhead.")
         )
-        private const val WIFI_ITEM = "2.4 GHz band (HackRF)\nWi-Fi, Bluetooth, drones and video senders, 2400 to 2484 MHz"
+        private const val WIFI_ITEM = "2.4 GHz band\nWi-Fi, Bluetooth, drones and video senders; every signal with a HackRF, the phone's scans otherwise"
         private const val FINDER_ITEM = "Find a remote's frequency\nPress your remote, see where it sends, then tune there"
         /** A weaker signal replaces the strongest one heard only after this long: the next press may be another remote. */
         private const val FINDER_HOLD_MS = 3_000L
