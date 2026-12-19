@@ -599,7 +599,7 @@ class MapFragment : Fragment() {
             // Mapbox: its logo and info button at the very top, the credit line beside them, the scale under them.
             val rowH = (brandH * d).toInt()
             engine?.placeBranding(y, false)
-            if (b.root.width > 0) b.osmCredit.maxWidth = (b.root.width - 84 * d - brandW * d).toInt().coerceAtLeast((100 * d).toInt())
+            if (b.root.width > 0) setCreditWidth(b, (b.root.width - 84 * d - brandW * d).toInt().coerceAtLeast((100 * d).toInt()))
             b.osmCredit.translationX = brandW * d - b.osmCredit.left
             b.osmCredit.translationY = (y + (rowH - b.osmCredit.height) / 2).toFloat()
             b.scaleBar.translationY = (y + maxOf(rowH, b.osmCredit.height) + gap / 2).toFloat()
@@ -607,13 +607,18 @@ class MapFragment : Fragment() {
             return
         }
         b.scaleBar.translationY = y.toFloat()
-        if (b.root.width > 0) b.osmCredit.maxWidth = (b.root.width - 84 * d).toInt().coerceAtLeast((140 * d).toInt())
+        if (b.root.width > 0) setCreditWidth(b, (b.root.width - 84 * d).toInt().coerceAtLeast((140 * d).toInt()))
         val scaleH = if (b.scaleBar.visibility == View.GONE) 0 else b.scaleBar.height
         b.osmCredit.translationY = (y + scaleH).toFloat()
         b.osmCredit.translationX = if (atEnd && b.osmCredit.width > 0) (b.root.width - b.osmCredit.width - b.osmCredit.left - gap).toFloat() else 0f
         // Mapbox's logo and info button just under the credit line.
         engine?.placeBranding(y + scaleH + b.osmCredit.height + gap / 2, atEnd)
         placeGauge()
+    }
+
+    /** TextView.setMaxWidth asks for a layout pass even when the width is the same: set it only when it changes (this runs from layout listeners). */
+    private fun setCreditWidth(b: ActivityMapBinding, px: Int) {
+        if (b.osmCredit.maxWidth != px) b.osmCredit.maxWidth = px
     }
 
     /** The CCTV line on one short line for the small pane: "CCTV 7/8 · 60 found". */
@@ -1477,8 +1482,10 @@ class MapFragment : Fragment() {
         val offlineGps = if (ScanForegroundService.isRunning) GpsDot.offlineLine(act) else null
         val lines = listOfNotNull(status, offlineGps, cctv?.let { if (embedded) shortCctv(it) else it })
         val text = lines.joinToString("\n")
-        binding.statusText.text = text
-        binding.statusText.maxLines = if (embedded) lines.size.coerceAtLeast(1) else Int.MAX_VALUE
+        // Each of these asks for a layout pass even unchanged, and the status box's layout listener places the credit again.
+        if (binding.statusText.text.toString() != text) binding.statusText.text = text
+        val maxLines = if (embedded) lines.size.coerceAtLeast(1) else Int.MAX_VALUE
+        if (binding.statusText.maxLines != maxLines) binding.statusText.maxLines = maxLines
         binding.statusText.ellipsize = if (embedded) android.text.TextUtils.TruncateAt.END else null
         // A small pane dragged very short: the round buttons stay usable, the status line gives way.
         val noRoom = embedded && rowCrowdsStatus(lines.size)
