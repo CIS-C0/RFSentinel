@@ -37,6 +37,24 @@ object MapIcons {
         return bmp
     }
 
+    const val GUNSHOT_COLOR = 0xFFC62828.toInt()
+    const val POLICE_COLOR = 0xFF1565C0.toInt()
+
+    /** A round marker with a white letter: gunshot detectors (G), police stations (P). */
+    fun letterIcon(dp: Float, color: Int, letter: String): Bitmap {
+        val s = (16 * dp).toInt()
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = color
+        c.drawCircle(s / 2f, s / 2f, s / 2f - 1 * dp, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * dp; p.color = Color.WHITE
+        c.drawCircle(s / 2f, s / 2f, s / 2f - 1 * dp, p)
+        p.style = Paint.Style.FILL; p.textSize = 10 * dp; p.textAlign = Paint.Align.CENTER; p.isFakeBoldText = true
+        c.drawText(letter, s / 2f, s / 2f - (p.descent() + p.ascent()) / 2, p)
+        return bmp
+    }
+
     /** osmdroid: identify ourselves to the tile server (OSM tile policy), cache tiles privately. */
     fun configureOsm(context: Context) {
         Configuration.getInstance().apply {

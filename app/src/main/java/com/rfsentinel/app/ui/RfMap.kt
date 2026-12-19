@@ -45,6 +45,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
 
         private const val PRECISION = "rf-precision"; private const val CONES = "rf-cctv-cones"
         private const val CAM_CONES = "rf-camera-cones"
+        private const val TFR = "rf-tfr"
         private const val TRACE = "rf-trace"; private const val DRONE_LINES = "rf-drone-lines"
         private const val TOWERS = "rf-towers"; private const val CCTV = "rf-cctv"; private const val CAMERAS = "rf-cameras"
         private const val DEVICES = "rf-devices"; private const val DOTS = "rf-device-dots"; private const val LABELS = "rf-device-labels"
@@ -91,6 +92,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
     private var drones: Map<String, DeviceRegistry.Snapshot> = emptyMap()
     private var cameras: Map<String, KnownCamera> = emptyMap()
     private var cctvs: Map<String, com.rfsentinel.app.alpr.CctvCamera> = emptyMap()
+    private var tfrs: Map<String, com.rfsentinel.app.online.FaaTfr.Tfr> = emptyMap()
     private var towers: Map<String, CellTowerStore.Tower> = emptyMap()
     private var wigle: Map<String, WiglePins.Pin> = emptyMap()
     /** What the WiGLE layer was drawn for (pins' version, filter, trace mode): redrawn only when it changes. */
@@ -142,6 +144,8 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         KnownCamera.Kind.entries.forEach { map.addImage("rf-cam-${it.name}", MapIcons.cameraIcon(dp, it)) }
         map.addImage("rf-cctv-public", MapIcons.cctvIcon(dp, false))
         map.addImage("rf-cctv-private", MapIcons.cctvIcon(dp, true))
+        map.addImage("rf-cctv-gunshot", MapIcons.letterIcon(dp, MapIcons.GUNSHOT_COLOR, "G"))
+        map.addImage("rf-cctv-police", MapIcons.letterIcon(dp, MapIcons.POLICE_COLOR, "P"))
         map.addImage("rf-plane-police", MapIcons.planeIcon(dp, true))
         map.addImage("rf-plane", MapIcons.planeIcon(dp, false))
         map.addImage("rf-plane-clear", MapIcons.planeIcon(dp, false, clear = true))
@@ -151,7 +155,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
 
     /** Every layer, as map style JSON (the same on both engines). */
     private fun addLayers(dark: Boolean) {
-        listOf(NAV_ROUTES, NAV_PLACES, PRECISION, CONES, CAM_CONES, TRACE, DRONE_LINES, TOWERS, CCTV, CAMERAS, PINGS, DEVICES, WIGLE, ASKED, WAZE, DRONE_OPS, DRONES, AIRCRAFT)
+        listOf(NAV_ROUTES, NAV_PLACES, TFR, PRECISION, CONES, CAM_CONES, TRACE, DRONE_LINES, TOWERS, CCTV, CAMERAS, PINGS, DEVICES, WIGLE, ASKED, WAZE, DRONE_OPS, DRONES, AIRCRAFT)
             .forEach { map.addSource(it) }
         fun get(k: String) = a("get", k)
         val color = a("to-color", get("color"))
@@ -185,6 +189,9 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
                 paint = o("line-color" to "#FFFFFF", "line-width" to 11.0)),
             layer("$NAV_ROUTES-line", "line", NAV_ROUTES, filter = a("==", get("sel"), true), layout = routeLine,
                 paint = o("line-color" to NAV_ROUTE_COLOR, "line-width" to 7.0)),
+            // US flight restrictions: red for VIP / security ones, amber for the rest.
+            layer("$TFR-fill", "fill", TFR, paint = o("fill-color" to color, "fill-opacity" to 0.10)),
+            layer("$TFR-line", "line", TFR, paint = o("line-color" to color, "line-width" to 1.5, "line-dasharray" to JSONArray(listOf(3, 2)))),
             // Pinpointed devices: the circle each is very likely in, in its colour.
             layer("$PRECISION-fill", "fill", PRECISION, paint = o("fill-color" to color, "fill-opacity" to 0.18)),
             layer("$PRECISION-line", "line", PRECISION, paint = o("line-color" to color, "line-width" to 1.5, "line-opacity" to 0.7)),
@@ -449,7 +456,11 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             onScreenFirst(CctvStore.cameras.filter { (private || !it.isPrivate) && inside(it.lat, it.lon) }, 3000, { it.lat }, { it.lon }) else emptyList()
         cctvs = cctv.associateBy { it.osmId }
         set(CCTV, cctv.map { c ->
-            GeoJson.feature(GeoJson.point(c.lat, c.lon), "id" to c.osmId, "icon" to if (c.isPrivate) "rf-cctv-private" else "rf-cctv-public")
+            GeoJson.feature(GeoJson.point(c.lat, c.lon), "id" to c.osmId, "icon" to when {
+                c.kind != null -> "rf-cctv-${c.kind}"
+                c.isPrivate -> "rf-cctv-private"
+                else -> "rf-cctv-public"
+            })
         })
         set(CONES, cctv.mapNotNull { c ->
             val color = hex(if (c.isPrivate) MapIcons.CCTV_PRIVATE_COLOR else MapIcons.CCTV_PUBLIC_COLOR)
@@ -472,13 +483,30 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             GeoJson.feature(GeoJson.point(t.bestLat!!, t.bestLon!!), "id" to t.key)
         })
 
+        drawTfrs(view)
         maybeFetchCameras(view)
         val took = android.os.SystemClock.elapsedRealtime() - drawStart
         if (took > 100) android.util.Log.i("RfMap", "Cameras, CCTV and towers drawn in $took ms (${cameras.size} + ${cctvs.size} + ${towers.size})")
     }
 
+    /** US flight restrictions in view; fetched (ids only) when the view is over the US. */
+    private fun drawTfrs(view: MapEngine.Box) {
+        val on = Prefs.showTfr(activity)
+        if (on && com.rfsentinel.app.online.FaaTfr.covers(view.south, view.west, view.north, view.east)) {
+            activity.lifecycleScope.launch {
+                val changed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.rfsentinel.app.online.FaaTfr.refresh() }
+                if (changed) safe("static") { maybeRedrawStatic(force = true) }
+            }
+        }
+        val list = if (on) com.rfsentinel.app.online.FaaTfr.shown else emptyList()
+        tfrs = list.associateBy { it.id }
+        set(TFR, list.flatMap { t ->
+            t.areas.map { GeoJson.feature(GeoJson.polygon(it), "id" to t.id, "color" to if (t.security) "#C62828" else "#E08A00") }
+        })
+    }
+
     private fun clearStatic() {
-        listOf(CAMERAS, CAM_CONES, CCTV, CONES, TOWERS).forEach { set(it, emptyList()) }
+        listOf(CAMERAS, CAM_CONES, CCTV, CONES, TOWERS, TFR).forEach { set(it, emptyList()) }
         cameras = emptyMap(); cctvs = emptyMap(); towers = emptyMap(); staticBox = null
     }
 
@@ -547,7 +575,8 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         val r = 22f * activity.resources.displayMetrics.density
         val box = RectF(x - r, y - r, x + r, y + r)
         val asked = listOf(AIRCRAFT to "hex", WAZE to "id", DRONES to "mac", DRONE_OPS to "mac", DOTS to "mac",
-            CAMERAS to "id", CCTV to "id", TOWERS to "id", WIGLE to "id", ASKED to "id", PINGS to "mac", "$PRECISION-fill" to "mac")
+            CAMERAS to "id", CCTV to "id", TOWERS to "id", WIGLE to "id", ASKED to "id", PINGS to "mac", "$PRECISION-fill" to "mac",
+            "$TFR-fill" to "id")
         map.query(box, asked) { found ->
             if (activity.isFinishing || activity.isDestroyed) return@query
             safe("tap") { showTapped(found, me) }
@@ -576,7 +605,8 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         cctv.firstNotNullOfOrNull { cctvs[it] }?.let { MapDialogs.showCctv(activity, it); return }
         tower.firstNotNullOfOrNull { towers[it] }?.let { MapDialogs.showTower(activity, it); return }
         // Inside a pinpointed device's circle, with nothing else under the finger.
-        found[11].distinct().mapNotNull { pins[it] }.takeIf { it.isNotEmpty() }?.let { MapDialogs.showPins(activity, it) }
+        found[11].distinct().mapNotNull { pins[it] }.takeIf { it.isNotEmpty() }?.let { MapDialogs.showPins(activity, it); return }
+        found[12].firstNotNullOfOrNull { tfrs[it] }?.let { MapDialogs.showTfr(activity, it) }
     }
 
     private operator fun <T> List<T>.component6() = this[5]

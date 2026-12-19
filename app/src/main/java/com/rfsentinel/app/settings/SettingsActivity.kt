@@ -1065,7 +1065,8 @@ class SettingsActivity : AppCompatActivity() {
                 "CCTV cameras: ordinary surveillance cameras volunteers mapped in OpenStreetMap (street, shop, building cameras). " +
                 "Everything within the download radius around you is fetched in the background; they show from city zoom, with a " +
                 "shaded area where their direction is mapped when you zoom in close. Most are wired, so the scan can't detect them. " +
-                "Public ones by default; private outdoor and indoor ones on request. Map only, no alerts.\n\n" +
+                "Public ones by default; private outdoor and indoor ones on request. The same layer shows gunshot detectors (G) and " +
+                "police stations (P). Map only, no alerts.\n\n" +
                 "Delete downloaded cameras: removes the saved plate, speed, red-light and CCTV cameras (they download again as you use the map)."),
         Section("cell", binding.headerCell, binding.sectionCell,
             "Tower change alerts are frequent while driving; most useful when parked.\n\n" +
@@ -1586,6 +1587,16 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.mapSpeedLimitLiveSwitch, "Shows the posted limit with no destination too, by asking the route server (Valhalla, OpenStreetMap data) about the road you're on. Your position is sent to it.")
         info(binding.autoCamerasSwitch, "Fetches the known cameras (OpenStreetMap) for the area the map shows, as you move it.")
         info(binding.mapCctvSwitch, "Surveillance cameras mapped in OpenStreetMap.")
+        // Built here, not in the layout: its binding class is at Java's 255-parameter limit.
+        val tfrSwitch = SwitchMaterial(this).apply { text = "Show US flight restrictions" }
+        (binding.mapCctvPrivateSwitch.parent as android.view.ViewGroup).let { p ->
+            p.addView(tfrSwitch, p.indexOfChild(binding.mapCctvPrivateSwitch) + 1, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        tfrSwitch.bindLive(Prefs.showTfr(this)) { Prefs.setShowTfr(this, it) }
+        info(tfrSwitch, "FAA temporary flight restrictions: VIP visits, security areas, big events. Red ones (VIP, " +
+            "security) often mean a motorcade or heavy police on the ground. Downloaded from tfr.faa.gov only while the map " +
+            "shows the US; no position is sent.")
         info(binding.deflockButton, "Every plate-reader camera in the US and Canada, from DeFlock's OpenStreetMap snapshot. Works offline and refreshes weekly on Wi-Fi.")
         info(binding.disable2gLabel, "2G doesn't check that a tower is real. Turning it off is the best protection against fake cell towers (IMSI catchers).")
         info(binding.cellSecurityLabel, "Android 15 and newer can warn you when a network asks for your phone's identity or turns encryption off.")

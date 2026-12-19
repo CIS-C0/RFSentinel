@@ -34,8 +34,12 @@ data class CctvCamera(
     /** `camera:mount`: pole, wall, ceiling... */
     val mount: String?,
     /** `surveillance:zone`: town, traffic, shop, parking... */
-    val area: String?
+    val area: String?,
+    /** Null: a camera. [GUNSHOT] or [POLICE] otherwise. */
+    val kind: String? = null
 ) {
+    companion object { const val GUNSHOT = "gunshot"; const val POLICE = "police" }
+
     /** Public street cameras, or unmapped (shown by default); private outdoor / indoor ones only on request. */
     val isPrivate get() = zone.equals("outdoor", true) || zone.equals("indoor", true)
 }
@@ -46,7 +50,9 @@ object Cctv {
     fun query(south: Double, west: Double, north: Double, east: Double): String {
         val b = "($south,$west,$north,$east)"
         return "[out:json][timeout:60];" +
-            "nwr[\"man_made\"=\"surveillance\"][\"surveillance:type\"=\"camera\"]$b;" +
+            "(nwr[\"man_made\"=\"surveillance\"][\"surveillance:type\"=\"camera\"]$b;" +
+            "nwr[\"surveillance:type\"=\"gunshot_detector\"]$b;" +
+            "nwr[\"amenity\"=\"police\"]$b;);" +
             "out tags center qt;"
     }
 
@@ -71,7 +77,12 @@ object Cctv {
                 height = tag("height", "camera:height")?.let(::parseHeight),
                 operator = tag("operator", "surveillance:operator"),
                 mount = tag("camera:mount")?.lowercase(),
-                area = tag("surveillance:zone")?.lowercase()
+                area = tag("surveillance:zone")?.lowercase(),
+                kind = when {
+                    tag("surveillance:type") == "gunshot_detector" -> CctvCamera.GUNSHOT
+                    tag("amenity") == "police" -> CctvCamera.POLICE
+                    else -> null
+                }
             )
         }
     }
@@ -95,6 +106,8 @@ object Cctv {
 
     /** A short title for the tap dialog: "Public dome camera", "Private camera (facing outside)"... */
     fun title(c: CctvCamera): String {
+        if (c.kind == CctvCamera.GUNSHOT) return "Gunshot detector"
+        if (c.kind == CctvCamera.POLICE) return "Police station"
         val kind = when (c.cameraType) { "dome" -> "dome camera"; "panning" -> "panning camera"; "fixed" -> "fixed camera"; else -> "camera" }
         return when (c.zone) {
             "public" -> "Public $kind"
@@ -114,7 +127,8 @@ object Cctv {
 object CctvStore {
 
     private const val FILE = "cctv.json"
-    private const val AREAS_FILE = "cctv_areas.json"
+    // v2: gunshot detectors and police stations added, so every area downloads again.
+    private const val AREAS_FILE = "cctv_areas_v2.json"
     /** Largest box one request covers (degrees, ~55 km): city regions hold tens of thousands of cameras. */
     const val MAX_SPAN_DEG = 0.5
     private const val MIN_SPAN_DEG = 0.1

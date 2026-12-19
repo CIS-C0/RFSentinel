@@ -76,4 +76,15 @@ class CctvTest {
         assertEquals(all to listOf(old, new), CctvStore.capped(all, listOf(old, new), max = 3)) // under the cap nothing moves
         assertEquals(listOf("new"), CctvStore.capped(all, listOf(old, mid, new), max = 1).first.map { it.osmId })
     }
+
+    @Test
+    fun gunshotDetectorsAndPoliceStationsAreTheirOwnKind() {
+        val cams = Cctv.parse("""{"elements":[
+            {"type":"node","id":1,"lat":1,"lon":2,"tags":{"man_made":"surveillance","surveillance:type":"gunshot_detector"}},
+            {"type":"way","id":2,"center":{"lat":1,"lon":2},"tags":{"amenity":"police","name":"Station"}},
+            {"type":"node","id":3,"lat":1,"lon":2,"tags":{"man_made":"surveillance","surveillance:type":"camera"}}]}""")
+        assertEquals(listOf(CctvCamera.GUNSHOT, CctvCamera.POLICE, null), cams.map { it.kind })
+        assertEquals("Gunshot detector", Cctv.title(cams[0]))
+        assertEquals("Police station", Cctv.title(cams[1]))
+    }
 }

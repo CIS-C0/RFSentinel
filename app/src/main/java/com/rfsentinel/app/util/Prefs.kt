@@ -678,6 +678,9 @@ object Prefs {
     /** Map layer: ordinary CCTV cameras mapped in OpenStreetMap (off by default); private ones on request. */
     fun showCctv(context: Context): Boolean = bool(context, "show_cctv", false)
     fun setShowCctv(context: Context, value: Boolean) = setBool(context, "show_cctv", value)
+    /** US temporary flight restrictions (FAA) on the map; downloads only while the map shows the US. */
+    fun showTfr(context: Context): Boolean = bool(context, "show_tfr", true)
+    fun setShowTfr(context: Context, value: Boolean) = setBool(context, "show_tfr", value)
     fun cctvPrivate(context: Context): Boolean = bool(context, "cctv_private", false)
     fun setCctvPrivate(context: Context, value: Boolean) = setBool(context, "cctv_private", value)
 

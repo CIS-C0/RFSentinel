@@ -185,8 +185,34 @@ internal object MapDialogs {
             .show()
     }
 
-    fun showCctv(a: AppCompatActivity, c: com.rfsentinel.app.alpr.CctvCamera) {
+    fun showTfr(a: AppCompatActivity, t: com.rfsentinel.app.online.FaaTfr.Tfr) {
         val text = buildString {
+            append(if (t.security) "A VIP or security flight restriction: often a motorcade or a heavy police presence on the ground.\n\n"
+                else "A temporary flight restriction (${t.type.lowercase()}).\n\n")
+            t.from?.let { append("From: ${it.replace('T', ' ')} UTC\n") }
+            t.until?.let { append("Until: ${it.replace('T', ' ')} UTC\n") }
+            t.upper?.let { append("Up to: $it\n") }
+            append("NOTAM: ${t.id}\n\nSource: FAA (tfr.faa.gov).")
+        }
+        MaterialAlertDialogBuilder(a)
+            .setTitle(t.name)
+            .setMessage(text)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Open at the FAA") { _, _ ->
+                runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://tfr.faa.gov/tfr3/?page=detail_${t.id.replace('/', '_')}"))) }
+            }
+            .show()
+    }
+
+    fun showCctv(a: AppCompatActivity, c: com.rfsentinel.app.alpr.CctvCamera) {
+        val text = if (c.kind != null) buildString {
+            append(if (c.kind == com.rfsentinel.app.alpr.CctvCamera.GUNSHOT)
+                "Microphones on poles or roofs that listen for gunshots and locate them together (ShotSpotter and similar). " +
+                    "They also pick up loud street sounds, and some have recorded voices.\n\n"
+            else "A police station or office.\n\n")
+            c.operator?.let { append("Operator: $it\n") }
+            append("OSM: ${c.osmId}\n\nMap data © OpenStreetMap contributors (ODbL).")
+        } else buildString {
             append(when (c.zone) {
                 "public" -> "Watches a public space (street, square, station...).\n"
                 "outdoor" -> "A private camera that watches outside (an entrance, a car park...).\n"
