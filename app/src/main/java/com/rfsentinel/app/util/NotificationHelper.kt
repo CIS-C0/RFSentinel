@@ -202,11 +202,8 @@ object NotificationHelper {
      */
     fun sendMapAlert(
         context: Context, key: String, hit: Hit,
-        target: Class<out android.app.Activity> = com.rfsentinel.app.ui.MapActivity::class.java,
-        /** Where the thing is (a camera); else where you were. */
+        /** Where the thing is (a camera); else where you were. Tapping opens [com.rfsentinel.app.ui.AlertTarget]. */
         lat: Double? = null, lon: Double? = null,
-        /** An internet alert's key ("air:..." aircraft, "waze:..." report): tapping opens the map on it ([lat] / [lon] where it was). */
-        online: String? = null,
         /** False: only logged (its category's banner is turned off). */
         banner: Boolean = true,
         /** Shown in place of the evidence on this notification only, never logged (a page's text). */
@@ -221,8 +218,7 @@ object NotificationHelper {
         if (toCar(context, if (discreet) "New alert" else "${hit.label}. $evidence", null)) return
         val open = PendingIntent.getActivity(
             context, key.hashCode(),
-            (online?.let { com.rfsentinel.app.ui.MapActivity.onlineIntent(context, it, lat, lon) } ?: Intent(context, target))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            com.rfsentinel.app.ui.AlertTarget.intent(context, key, null, lat, lon).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)

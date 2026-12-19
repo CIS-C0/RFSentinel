@@ -1620,9 +1620,7 @@ class ScanForegroundService : Service() {
                     ". Mapped in OpenStreetMap" + (if (alpr) " - it may not broadcast any signal." else "."),
                 "OpenStreetMap (" + (if (alpr) "surveillance:type=ALPR" else "highway=speed_camera / enforcement") + "), ODbL"
             )
-            val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, "alpr:" + cam.osmId, hit, lat = cam.lat, lon = cam.lon, banner = AlertKind.BANNER !in off)
-            AlertPlayer.play(this, hit.tier, com.rfsentinel.app.util.Spoken.camera(this, cam), off = off)
+            placeAlert("alpr:" + cam.osmId, hit, com.rfsentinel.app.util.Spoken.camera(this, cam), lat = cam.lat, lon = cam.lon)
             // The same camera from another source (OpenStreetMap and an ExCam file) mustn't warn again.
             for ((other, _) in near) if (other.type == cam.type &&
                 DeviceRegistry.metersBetween(cam.lat, cam.lon, other.lat, other.lon) < 100) alprLastAlert[other.osmId] = now
@@ -1649,9 +1647,7 @@ class ScanForegroundService : Service() {
                     "Your average since the section started is ${v(e.averageKmh)} $unit; the limit is ${v(e.limit)} $unit. " +
                         "Average-speed cameras check the time between the start and the end of the section.",
                     "Average-speed section (OpenStreetMap enforcement=average_speed / ExCam)")
-                val off = alertsOff(hit.category)
-                NotificationHelper.sendMapAlert(this, "avgspeed", hit, lat = loc.latitude, lon = loc.longitude, banner = AlertKind.BANNER !in off)
-                AlertPlayer.play(this, hit.tier, "Average speed ${v(e.averageKmh)}, limit ${v(e.limit)}", off = off)
+                placeAlert("avgspeed", hit, "Average speed ${v(e.averageKmh)}, limit ${v(e.limit)}", lat = loc.latitude, lon = loc.longitude)
             }
             is com.rfsentinel.app.alpr.AverageSpeed.Event.Ended -> {
                 Log.i(TAG, "Average-speed section ended")
@@ -2121,9 +2117,7 @@ class ScanForegroundService : Service() {
             (serving.operator?.let { " on $it" } ?: "") + (serving.dbm?.let { ", $it dBm" } ?: "") +
             ". Normal while moving; a change while you're parked is worth a look."
         val hit = Hit(Category.CELL_ANOMALY, "Cell tower changed", 30, detail, "Android cell info")
-        val off = alertsOff(hit.category)
-        NotificationHelper.sendMapAlert(this, "cellchange", hit, com.rfsentinel.app.ui.CellTowersActivity::class.java, banner = AlertKind.BANNER !in off)
-        AlertPlayer.play(this, hit.tier, "Cell tower changed", off = off)
+        placeAlert("cellchange", hit, "Cell tower changed")
         val loc = lastLocation
         logDetection("CELL " + serving.key, "CELL", hit, now, loc?.latitude, loc?.longitude,
             rssi = serving.dbm ?: 0)
@@ -2215,11 +2209,20 @@ class ScanForegroundService : Service() {
         if (via == null || Prefs.saveLinked(this))
             logDetection(mac, "SDR", hit, now, loc?.latitude, loc?.longitude, rssi = rssi, heardBy = via?.let { "via $it" })
         // Dismissed from the list (swiped left): logged, no alert.
-        if (!alert || com.rfsentinel.app.data.AlertMutes.isMuted(this, key, now)) return
-        val off = alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet())
-        NotificationHelper.sendMapAlert(this, key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java,
-            banner = AlertKind.BANNER !in off)
-        AlertPlayer.play(this, hit.tier, spoken, off = off)
+        if (!alert) return
+        placeAlert(key, hit, spoken, alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet()))
+    }
+
+    /**
+     * Every alert that isn't about a device heard now goes through here, so all of them behave alike: muted or
+     * swiped away from the list means quiet, the same banner and card, the same place to open
+     * ([com.rfsentinel.app.ui.AlertTarget]), listed under Alerts on the main screen, then [spoken] as its chips allow.
+     */
+    private fun placeAlert(key: String, hit: Hit, spoken: String?, off: Set<AlertKind> = alertsOff(hit.category),
+                           lat: Double? = null, lon: Double? = null, shown: String? = null) {
+        if (com.rfsentinel.app.data.AlertMutes.isMuted(this, key)) return
+        NotificationHelper.sendMapAlert(this, key, hit, lat = lat, lon = lon, banner = AlertKind.BANNER !in off, shown = shown)
+        if (spoken != null) AlertPlayer.play(this, hit.tier, spoken, off = off)
     }
 
     /** A call started on a P25 talkgroup: reported when it is one you watch (Settings > RTL-SDR radio). */
@@ -2261,10 +2264,8 @@ class ScanForegroundService : Service() {
         val called = watch.name.ifEmpty { "capcode ${watch.capcode}" }
         val hit = Hit(Category.RADIO, "Pager watch: $called", P25_CONFIDENCE,
             "A page matched your watch. Read it in Tools › Pager messages.", "Pager messages")
-        val off = alertsOff(hit.category) + Prefs.pagerAlertsOff(this)
-        NotificationHelper.sendMapAlert(this, key, hit, com.rfsentinel.app.ui.PagerActivity::class.java, banner = AlertKind.BANNER !in off,
+        placeAlert(key, hit, "Pager watch $called", alertsOff(hit.category) + Prefs.pagerAlertsOff(this),
             shown = page.text.takeIf { it.isNotEmpty() && Prefs.pagerAlertText(this) })
-        AlertPlayer.play(this, hit.tier, "Pager watch $called", off = off)
     }
 
     /** A call's radio heard strongly on the site's input: it is keying up close to you. */
@@ -2483,12 +2484,8 @@ class ScanForegroundService : Service() {
             // A circling aircraft you asked to hear about (Settings) alerts below the threshold: it's never strong.
             (hit.confidence >= Prefs.alertThreshold(this, hit.category) || hit.label == com.rfsentinel.app.online.PoliceAircraft.CIRCLING) &&
             !com.rfsentinel.app.data.AlertMutes.isMuted(this, alert.key, now)) {
-            val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, alert.key, hit, lat = alert.lat, lon = alert.lon, online = alert.key,
-                banner = AlertKind.BANNER !in off)
-            if (alert.level == com.rfsentinel.app.online.WazePolice.Level.LOUD) {
-                AlertPlayer.play(this, hit.tier, alert.spoken ?: com.rfsentinel.app.util.Spoken.shortWord(hit), off = off)
-            }
+            placeAlert(alert.key, hit, (alert.spoken ?: com.rfsentinel.app.util.Spoken.shortWord(hit))
+                .takeIf { alert.level == com.rfsentinel.app.online.WazePolice.Level.LOUD }, lat = alert.lat, lon = alert.lon)
         }
     }
 
@@ -2512,9 +2509,7 @@ class ScanForegroundService : Service() {
         val loc = lastLocation
         logDetection("GNSS " + a.key, "GNSS", hit, now, loc?.latitude, loc?.longitude)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
-            val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, "gnss:" + a.key, hit, com.rfsentinel.app.ui.GnssActivity::class.java, banner = AlertKind.BANNER !in off)
-            AlertPlayer.play(this, hit.tier, a.title, off = off)
+            placeAlert("gnss:" + a.key, hit, a.title)
         }
     }
 
@@ -2572,9 +2567,7 @@ class ScanForegroundService : Service() {
         val loc = lastLocation
         logDetection(mac, source, hit, now, loc?.latitude, loc?.longitude, deviceName = name, heardBy = heardBy)
         if (hit.confidence >= Prefs.alertThreshold(this, hit.category)) {
-            val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java, banner = AlertKind.BANNER !in off)
-            AlertPlayer.play(this, hit.tier, spoken, off = off)
+            placeAlert(key, hit, spoken)
         }
     }
 
@@ -2587,9 +2580,7 @@ class ScanForegroundService : Service() {
         val loc = lastLocation
         logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now, loc?.latitude, loc?.longitude)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
-            val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, "cell:" + a.key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java, banner = AlertKind.BANNER !in off)
-            AlertPlayer.play(this, hit.tier, "Cell network warning", off = off)
+            placeAlert("cell:" + a.key, hit, "Cell network warning")
         }
     }
 
