@@ -970,6 +970,12 @@ class ScanForegroundService : Service() {
 
         // Every tracker advert counts toward a fake-tracker flood (HackerWatch).
         if (a.isBle) com.rfsentinel.app.detect.HackerWatch.tagFlood(a, now)?.let { onTagFlood(it) }
+        // A Find My tag hopping addresses while it travels with you (FindMyChain).
+        if (a.isBle && via == null) com.rfsentinel.app.detect.FindMyChain.status(a)?.let { st ->
+            lastLocation?.takeIf { usableForPlacing(it) }?.let { l ->
+                findMyChain.heard(mac, st, a.rssi, now, l.latitude, l.longitude)?.let { onFindMyClone(it, a) }
+            }
+        }
 
         val prev = classified[mac]
         // A newly heard address counts toward a Bluetooth spam flood (HackerWatch).
@@ -2596,6 +2602,21 @@ class ScanForegroundService : Service() {
         val hit = Hit(Category.HACKER, "Fake WiFi access point (Karma / PineAP)", 80, detail,
             "802.11 beacons and probe responses (USB WiFi adapter, receive-only); SignalSweep research (GPL-3.0; facts only)")
         reportAttack(a.transmitter, "WIFI", hit, a.names.firstOrNull(), "karma:" + a.transmitter, "WiFi attack nearby", now, "USB WiFi")
+    }
+
+    private val findMyChain = com.rfsentinel.app.detect.FindMyChain()
+
+    /** One Find My tag that keeps changing its address while it travels with you (FindMyChain). */
+    private fun onFindMyClone(c: com.rfsentinel.app.detect.FindMyChain.Clone, a: Advert) {
+        if (!Prefs.categoryEnabled(this, Category.TRACKER)) return
+        val detail = "${c.addresses.size} Find My tag addresses, each taking over right as the one before went quiet, about as " +
+            "strong, heard at ${c.places} places over ${c.spanMs / 60_000} min while you moved. A real AirTag keeps one address " +
+            "for a day; a clone (OpenHaystack, ESP32 or Flipper firmware) hops between keys so iPhones and Android never " +
+            "warn \"tracker moving with you\". Addresses: ${c.addresses.takeLast(6).joinToString()}"
+        val hit = Hit(Category.TRACKER, "Hidden tracker: Find My clone changing its address", 70, detail,
+            "Bluetooth adverts, receive-only")
+        reportAttack(a.mac, "BLE", hit, null, "findmyclone:" + c.addresses.first(), "Hidden tracker following you",
+            System.currentTimeMillis(), com.rfsentinel.app.esp.HeardBy.tag(a.mac, Advert.Source.BLE))
     }
 
     /** A flood of fake trackers on throwaway addresses (HackerWatch.tagFlood). */
