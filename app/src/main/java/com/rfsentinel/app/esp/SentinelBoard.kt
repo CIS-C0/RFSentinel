@@ -64,7 +64,8 @@ object SentinelBoard {
         val key = com.rfsentinel.app.link.LinkStore.groupKey(context) ?: return BoardAlone.OFF // no group to send to
         val list = com.rfsentinel.app.oui.OuiWatchlist
         if (list.allEntries().isEmpty()) list.load(context)
-        return BoardAlone.setup(key, "${com.rfsentinel.app.link.LinkStore.myName(context)} board", list.allEntries())
+        return BoardAlone.setup(key, "${com.rfsentinel.app.link.LinkStore.myName(context)} board", list.allEntries(),
+            BoardAlone.ignoreRules(context))
     }
 
     /**

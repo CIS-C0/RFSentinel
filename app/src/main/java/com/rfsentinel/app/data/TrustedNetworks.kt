@@ -49,6 +49,9 @@ object TrustedNetworks {
 
     fun contains(mac: String): Boolean = trusted.containsKey(mac)
 
+    /** Access points trusted now. */
+    fun macs(): Set<String> = trusted.keys.toSet()
+
     /** The name [mac] was trusted under: it may be out of range now, or hidden. */
     fun ssidOf(mac: String): String? = trusted[mac]
 

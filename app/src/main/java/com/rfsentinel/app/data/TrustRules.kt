@@ -70,6 +70,9 @@ object TrustRules {
 
     fun contains(mac: String): Boolean = trusted.containsKey(mac)
 
+    /** Devices a rule trusts now. */
+    fun macs(): Set<String> = trusted.keys.toSet()
+
     /** The rule [mac] is trusted by, if any. */
     fun ruleOf(mac: String): Rule? = trusted[mac]
 

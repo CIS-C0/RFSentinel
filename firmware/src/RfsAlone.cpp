@@ -37,7 +37,7 @@ constexpr const char *SETUP_FILE = "/prefs/rfsalone.bin";
 constexpr const char *COUNTER_FILE = "/prefs/rfsalone.ctr";
 constexpr const char *CHANNEL = "RFSentinel";
 
-enum Kind : uint8_t { PREFIX = 1, CONTAINS = 2, STARTS = 3, PROBE = 4 };
+enum Kind : uint8_t { PREFIX = 1, CONTAINS = 2, STARTS = 3, PROBE = 4, EXACT = 5, IGNORE = 0x80 };
 
 struct Rule {
     uint8_t kind, conf, cat, patLen, labelLen;
@@ -168,7 +168,7 @@ bool parse(uint8_t *b, size_t n)
         r.cat = b[p + 2];
         r.patLen = b[p + 3];
         p += 4;
-        if (!need(r.patLen + 1) || r.cat >= nc || !r.patLen) {
+        if (!need(r.patLen + 1) || (!(r.kind & IGNORE) && r.cat >= nc) || !r.patLen) {
             free(rs);
             return false;
         }
@@ -290,26 +290,28 @@ Seen *slot(const uint8_t *mac, uint32_t now)
 // One heard device: [mac] most significant byte first; [nm] its network or device name; [probe] a network it asked for.
 void check(const uint8_t *mac, bool wifi, int8_t rssi, const char *nm, size_t nmLen, const char *probe, size_t probeLen)
 {
-    uint16_t hit[2];
-    uint8_t hits = 0;
-    for (uint16_t i = 0; i < nrules && hits < 2; i++) {
-        const Rule &r = rules[i];
-        bool m = false;
-        switch (r.kind) {
+    auto matches = [&](const Rule &r) {
+        switch (r.kind & ~IGNORE) {
         case PREFIX:
-            m = prefixMatch(r, mac);
-            break;
+            return prefixMatch(r, mac);
         case CONTAINS:
         case STARTS:
-            m = nmLen && containsNoCase(nm, nmLen, r.pat, r.patLen, r.kind == STARTS);
-            break;
+            return nmLen && containsNoCase(nm, nmLen, r.pat, r.patLen, (r.kind & ~IGNORE) == STARTS);
+        case EXACT:
+            return nmLen == r.patLen && !strncasecmp(nm, r.pat, nmLen);
         case PROBE:
-            m = probeLen == r.patLen && !strncasecmp(probe, r.pat, probeLen);
-            break;
+            return probeLen == r.patLen && !strncasecmp(probe, r.pat, probeLen);
         }
-        if (m)
+        return false;
+    };
+    for (uint16_t i = 0; i < nrules; i++) // your whitelist first: a trusted device is never sent
+        if ((rules[i].kind & IGNORE) && matches(rules[i]))
+            return;
+    uint16_t hit[2];
+    uint8_t hits = 0;
+    for (uint16_t i = 0; i < nrules && hits < 2; i++)
+        if (!(rules[i].kind & IGNORE) && matches(rules[i]))
             hit[hits++] = i;
-    }
     if (!hits)
         return;
     uint32_t now = millis();

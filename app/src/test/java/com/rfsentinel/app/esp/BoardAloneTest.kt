@@ -44,6 +44,20 @@ class BoardAloneTest {
         assertEquals(listOf(1, 75, "BODY_CAM", "0025DF", "Axon"), rules[2])
     }
 
+    @Test fun whitelistGoesFirstAndIsNeverLeftOut() {
+        val many = (0 until 2000).map { OuiEntry("name:" + "x".repeat(40) + it, "label".repeat(10)) }
+        val ignore = listOf(BoardAlone.Ignore(1, "AABBCCDDEEFF"), BoardAlone.Ignore(5, "Home WiFi"))
+        val b = BoardAlone.setup(key, "n", many, ignore)
+        assertTrue(b.size <= BoardAlone.MAX_SETUP)
+        var p = 70
+        p += 1 + u8(b, p)
+        repeat(u8(b, p++)) { p += 1 + u8(b, p) }
+        p += 2
+        assertEquals(0x81, u8(b, p)); assertEquals("AABBCCDDEEFF", String(b, p + 4, u8(b, p + 3))); p += 4 + u8(b, p + 3)
+        assertEquals(0, u8(b, p)); p++ // no label
+        assertEquals(0x85, u8(b, p)); assertEquals("Home WiFi", String(b, p + 4, u8(b, p + 3)))
+    }
+
     @Test fun staysUnderTheSizeTheBoardTakes() {
         val many = (0 until 5000).map { OuiEntry("name:" + "x".repeat(40) + it, "label".repeat(10), score = it % 100) }
         val b = BoardAlone.setup(key, "n", many)

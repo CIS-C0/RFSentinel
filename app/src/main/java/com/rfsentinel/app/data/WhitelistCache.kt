@@ -19,6 +19,9 @@ object WhitelistCache {
      */
     fun contains(mac: String): Boolean = mac in macs || TrackerMutes.isMuted(mac) || TrustedNetworks.contains(mac) || TrustRules.contains(mac)
 
+    /** The whitelist table's addresses. */
+    fun macs(): Set<String> = macs
+
     /** Only the user's whitelist table (not ignored trackers). */
     fun inTable(mac: String): Boolean = mac in macs
 

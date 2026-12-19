@@ -8,7 +8,8 @@
 //   [name len u8][name][category count u8]([len u8][category name])...
 //   [rule count u16]([kind u8][confidence u8][category u8][pattern len u8][pattern][label len u8][label])...
 // Rule kinds: 1 address prefix (uppercase hex, 6 to 12 digits), 2 name contains, 3 name starts with,
-// 4 probe request for exactly this network. Names compare without case (ASCII).
+// 4 probe request for exactly this network, 5 name is exactly. Names compare without case (ASCII).
+// Kind | 0x80: your whitelist, checked first; a device it matches is never sent (category and label unused).
 // The blob is kept on the board's flash (it holds the group key: the user turns this on knowing that).
 #pragma once
 

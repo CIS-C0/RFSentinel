@@ -24,6 +24,8 @@ object BoardAlone {
     private const val CONTAINS = 2
     private const val STARTS = 3
     private const val PROBE = 4
+    private const val EXACT = 5
+    private const val IGNORE = 0x80
     private const val PATTERN_MAX = 64
     private const val LABEL_MAX = 32
     private const val NAME_MAX = 24
@@ -31,8 +33,39 @@ object BoardAlone {
     /** The setup that switches it off on the board. */
     val OFF = byteArrayOf(1, 0)
 
-    /** The setup for [groupKey]'s Sentinel Link group, the board named [name], watching for [entries]. */
-    fun setup(groupKey: ByteArray, name: String, entries: List<OuiEntry>): ByteArray {
+    /** Your whitelist as the board checks it: (kind, pattern) pairs from [ignoreRules]. */
+    class Ignore(val kind: Int, val pattern: String)
+
+    /**
+     * What the board must never send: whitelisted and trusted addresses, trusted network names, and whitelist rules on
+     * addresses or names. Rules on makers, labels, adverts or fingerprints are covered by the devices they trust now.
+     */
+    fun ignoreRules(context: android.content.Context): List<Ignore> {
+        val out = ArrayList<Ignore>()
+        val macs = sortedSetOf<String>()
+        com.rfsentinel.app.data.WhitelistCache.macs().mapTo(macs) { MacUtil.hex(it).uppercase() }
+        com.rfsentinel.app.data.TrustedNetworks.macs().mapTo(macs) { MacUtil.hex(it).uppercase() }
+        com.rfsentinel.app.data.TrustRules.macs().mapTo(macs) { MacUtil.hex(it).uppercase() }
+        for (m in macs) if (m.length == 12) out += Ignore(PREFIX, m)
+        for (r in com.rfsentinel.app.data.TrustedNetworks.rules) out += Ignore(when (r.how) {
+            com.rfsentinel.app.data.TrustedNetworks.Match.STARTS -> STARTS
+            com.rfsentinel.app.data.TrustedNetworks.Match.CONTAINS -> CONTAINS
+            com.rfsentinel.app.data.TrustedNetworks.Match.EXACT -> EXACT
+        }, r.text)
+        for (r in com.rfsentinel.app.data.TrustRules.rules) when (r.kind) {
+            com.rfsentinel.app.data.TrustRules.Kind.PREFIX -> MacUtil.hex(r.text).uppercase().takeIf { it.length in 6..12 }?.let { out += Ignore(PREFIX, it) }
+            com.rfsentinel.app.data.TrustRules.Kind.STARTS -> out += Ignore(STARTS, r.text)
+            com.rfsentinel.app.data.TrustRules.Kind.CONTAINS -> out += Ignore(CONTAINS, r.text)
+            else -> {}
+        }
+        return out.filter { it.pattern.isNotBlank() }
+    }
+
+    /**
+     * The setup for [groupKey]'s Sentinel Link group, the board named [name], watching for [entries] except what
+     * [ignore] matches. The whitelist goes first: when space runs out, watchlist rules are left out, never it.
+     */
+    fun setup(groupKey: ByteArray, name: String, entries: List<OuiEntry>, ignore: List<Ignore> = emptyList()): ByteArray {
         val key = MeshCodec.messageKey(groupKey)
         val head = ByteArrayOutputStream()
         head.write(1); head.write(1)
@@ -43,6 +76,12 @@ object BoardAlone {
         val cats = ArrayList<String>()
         val rules = ByteArrayOutputStream()
         var count = 0
+        for (i in ignore) {
+            val p = MeshCodec.utf8(i.pattern, PATTERN_MAX)
+            if (count == MAX_RULES || head.size() + 3 + rules.size() + 5 + p.size > MAX_SETUP) break
+            rules.write(i.kind or IGNORE); rules.write(0); rules.write(0); rules.write(p.size); rules.write(p); rules.write(0)
+            count++
+        }
         val ordered = entries.sortedWith(compareBy<OuiEntry>({ !it.isCustom }, { -it.effectiveScore }, { it.prefix }))
         for (e in ordered) {
             val (kind, pattern) = rule(e) ?: continue

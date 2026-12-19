@@ -710,7 +710,8 @@ class SettingsActivity : AppCompatActivity() {
             "Either connects over Bluetooth or a USB cable, listens only while RF Sentinel is connected to it and keeps nothing. " +
             "Changes apply at once, no reflashing.\n\nKeep watching without the phone (RFS-32 Mesh): when the phone leaves, the " +
             "board keeps listening, checks what it hears against your watchlist (addresses, names, networks asked for; your own " +
-            "entries first) and sends matches to your Sentinel Link group over LoRa. Needs a Sentinel Link group. The board then " +
+            "entries first), skips everything you trust (whitelist, trusted networks, whitelist rules on addresses or names) " +
+            "and sends matches to your Sentinel Link group over LoRa. Needs a Sentinel Link group. The board then " +
             "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
