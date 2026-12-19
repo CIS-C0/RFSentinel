@@ -2123,7 +2123,9 @@ class SettingsActivity : AppCompatActivity() {
             "Experimental. Listens on 315 and 433.92 MHz for the tire-pressure sensors every car's wheels send while driving. " +
             "The same sensor heard with you at three places or more (the follow settings) is a car following you. The first " +
             "sensors to do that are taken as your own car's and never alert: use Forget my car's tire sensors after new tires " +
-            "or another car. Sensor IDs stay on this phone, out of logs and backups, except a following car's in its alert. Needs Two-way radio " +
+            "or another car. Also lists the remotes, key fobs and weather sensors heard on those bands (Remotes & sensors), " +
+            "links key fobs to the cars around you, and warns when a band is drowned out the way a key-fob jammer does. " +
+            "Sensor IDs stay on this phone, out of logs and backups, except a following car's in its alert. Needs Two-way radio " +
             "turned on.") { Prefs.setSdrTpms(this, it) }
         scan("Stay on activity", Prefs.sdrStay(this),
             "With more than one scan ticked, a scan that hears something keeps the SDR instead of handing it to the next one: " +

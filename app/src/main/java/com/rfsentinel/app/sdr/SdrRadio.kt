@@ -69,6 +69,8 @@ object SdrRadio {
     private const val TPMS_OFFSET_HZ = 512_000L
     /** Tire sensors stay in the main list this long after they were last heard. */
     const val TPMS_LIST_MS = 5 * 60_000L
+    /** A key-fob jammer: the band's floor (gain taken out) this far over its usual level, while the other band's isn't. */
+    private const val JAM_DB = 15.0
     private const val TPMS_DWELL_MS = 10_000L   // each band this long: a sensor sends about every 15-60 s while driving
     /** An FM station fills at least this much. */
     private const val FM_WIDTH_HZ = 100_000L
@@ -297,6 +299,13 @@ object SdrRadio {
     @Volatile var onPagerPage: ((PagerLog.Page) -> Unit)? = null
     /** A tire-pressure sensor heard (Settings › RTL-SDR radio › Tire sensors): kept in memory only, for the follow check. */
     @Volatile var onTpms: ((Tpms.Reading) -> Unit)? = null
+    /** Remotes, key fobs and weather sensors heard on the tire-sensor bands. */
+    @Volatile var onSubGhz: ((SubGhz.Message) -> Unit)? = null
+    /** A band whose floor jumped [JAM_DB]+ over its usual level for two turns in a row: MHz, dB over. */
+    @Volatile var onJammer: ((Double, Double) -> Unit)? = null
+    class SubSeen(val message: SubGhz.Message, val mhz: Double, val firstSeen: Long, val lastSeen: Long, val count: Int)
+    /** Remotes, key fobs and sensors of the last [TPMS_LIST_MS] (the main list), by protocol and ID. */
+    val subGhzRecent = java.util.concurrent.ConcurrentHashMap<String, SubSeen>()
     /** Tire-sensor messages decoded since the app started. */
     @Volatile var tpmsMessages = 0L; private set
     /** Tire sensors decoded since the app started (keys only, never logged): shown in the status so a working decoder is visible. */
@@ -1658,6 +1667,9 @@ object SdrRadio {
         // this doesn't decode, or too faint; no bursts: nothing reached the antenna).
         val bursts = IntArray(Tpms.CHANNELS.size); val heard = IntArray(Tpms.CHANNELS.size); val peak = DoubleArray(Tpms.CHANNELS.size)
         var next = 0
+        // Per band: its usual floor with the gain taken out (-99: not yet), the last turn's, turns over in a row.
+        val usual = DoubleArray(Tpms.CHANNELS.size) { -99.0 }; val lastFloor = DoubleArray(Tpms.CHANNELS.size)
+        val over = IntArray(Tpms.CHANNELS.size); val remotes = HashSet<String>()
         while (!stop()) {
             val band = next++ % Tpms.CHANNELS.size
             val hz = Tpms.CHANNELS[band]
@@ -1671,6 +1683,16 @@ object SdrRadio {
                 }
                 if (tpmsRecent.size > 300) tpmsRecent.values.removeIf { now - it.lastSeen > TPMS_LIST_MS }
                 onTpms?.invoke(r)
+            }
+            demod.pulses = SubGhz.Pulses(Tpms.RATE) { h, l ->
+                for (m in SubGhz.decode(h, l)) {
+                    val now = System.currentTimeMillis()
+                    val key = "${m.protocol}:${m.id}"
+                    remotes += key
+                    subGhzRecent.compute(key) { _, o -> SubSeen(m, hz / 1e6, o?.firstSeen ?: now, now, (o?.count ?: 0) + 1) }
+                    if (subGhzRecent.size > 300) subGhzRecent.values.removeIf { now - it.lastSeen > TPMS_LIST_MS }
+                    onSubGhz?.invoke(m)
+                }
             }
             val until = System.currentTimeMillis() + TPMS_DWELL_MS
             var fails = 0
@@ -1690,9 +1712,10 @@ object SdrRadio {
                 }
             }
             bursts[band] += demod.bursts; peak[band] = maxOf(peak[band], demod.peakDb)
+            if (!stop()) jamCheck(band, demod.floorDb - gain / 10.0, usual, lastFloor, over)
             // Every sensor heard shows here: alerts only come for one that follows you, so this is how to see it works.
             if (!halted) status = "$deviceLabel · tire sensors · " + when {
-                tpmsSensors.isNotEmpty() -> "${tpmsSensors.size} heard since start, ${sensors.size} this turn"
+                tpmsSensors.isNotEmpty() || remotes.isNotEmpty() -> "${tpmsSensors.size} tire sensors, ${remotes.size} remotes / sensors heard since start"
                 bursts.sum() > 0 -> "none decoded yet, ${bursts.sum()} signals heard on 315 / 433 MHz"
                 else -> "nothing heard yet on 315 / 433 MHz"
             } + turnNote()
@@ -1702,8 +1725,31 @@ object SdrRadio {
             "%.2f MHz: %d bursts".format(java.util.Locale.US, Tpms.CHANNELS[b] / 1e6, bursts[b]) +
                 (if (bursts[b] > 0) ", strongest %.0f dB over the noise".format(java.util.Locale.US, peak[b]) else "") + ", ${heard[b]} messages"
         }
-        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: tire sensors turn over: $bands; ${sensors.size} sensors, gain ${gain / 10.0} dB" +
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: tire sensors turn over: $bands; ${sensors.size} sensors, ${remotes.size} remotes / sensors, gain ${gain / 10.0} dB" +
             (if (unlocked > 0) ", PLL unlocked $unlocked" else ""))
+    }
+
+    /**
+     * Key-fob jammer: a band's floor (gain taken out) [JAM_DB]+ over its usual level for two turns in a row, while the
+     * other band's isn't (the gain's own effect moves both). A jammer on before the first turns is missed (logged).
+     */
+    private fun jamCheck(band: Int, floor: Double, usual: DoubleArray, last: DoubleArray, over: IntArray) {
+        last[band] = floor
+        if (usual[band] < -98) { usual[band] = floor; return }
+        val rise = floor - usual[band]
+        val other = (band + 1) % usual.size
+        val otherRise = if (usual[other] < -98) 0.0 else last[other] - usual[other]
+        if (rise >= JAM_DB && otherRise < JAM_DB / 2) {
+            if (++over[band] == 2) {
+                val mhz = Tpms.CHANNELS[band] / 1e6
+                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: %.2f MHz floor %.0f dB over its usual level two turns in a row: jammer?".format(java.util.Locale.US, mhz, rise))
+                onJammer?.invoke(mhz, rise)
+            }
+        } else {
+            over[band] = 0
+            // The usual level follows slowly (quickly down), never while raised.
+            if (rise < JAM_DB) usual[band] += if (rise < 0) rise / 2 else rise / 8
+        }
     }
 
     /** One look at FM radio, chunk by chunk, then at the weather channels, all inside one tuned chunk away from the centre spike. */

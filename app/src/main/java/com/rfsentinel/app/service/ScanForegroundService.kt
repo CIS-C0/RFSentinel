@@ -88,6 +88,7 @@ class ScanForegroundService : Service() {
         /** How often to look for vehicles travelling with you. */
         private const val VEHICLE_CHECK_MS = 60_000L
         private const val TPMS_CONFIDENCE = 60
+        private const val JAMMER_CONFIDENCE = 60
         /** Same vehicle as a flagged Bluetooth device: likely, two sightings apart can still be two cars that keep your hours. */
         private const val TPMS_BT_CONFIDENCE = 65
         private const val TPMS_BT_CHECK_MS = 30_000L
@@ -571,6 +572,8 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onP25Input = { call, hz, snr -> pipeline.post { onP25Input(call, hz, snr) } }
         com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> pipeline.post { onP25Nearby(msg, snr, tg) } }
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
+        com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
+        com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
         com.rfsentinel.app.usb.UsbWifi.linkShare = linkShare@{
             val link = com.rfsentinel.app.link.LinkStore
             if (!Prefs.linkWifiShare(this) || !sharing() || !link.hasGroup(this)) return@linkShare null
@@ -2416,6 +2419,29 @@ class ScanForegroundService : Service() {
         val alert = TPMS_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO) && now - tpmsAlertAt >= TPMS_ALERT_GAP_MS
         if (alert) tpmsAlertAt = now
         radioDetection(hit, "TPMS ${r.protocol} ${r.id}", 0, now, key, "Vehicle following you", alert)
+    }
+
+    /** Key fobs and remotes join the co-travel graph like tire sensors: one heard at your places with a car's sensors is that car's. */
+    private fun onSubGhz(m: com.rfsentinel.app.sdr.SubGhz.Message) {
+        if (m.kind == com.rfsentinel.app.sdr.SubGhz.Kind.SENSOR || !Prefs.categoryEnabled(this, Category.RADIO)) return
+        val loc = lastLocation ?: lastFix ?: return
+        vehicleHeard("subghz:${m.protocol}:${m.id}", null, System.currentTimeMillis(), loc.latitude, loc.longitude)
+    }
+
+    private var jammerAt = 0L
+
+    /** A 315 / 433 MHz band drowned out: what a key-fob jammer does to stop a car locking (or its alarm hearing the fob). */
+    private fun onJammer(mhz: Double, db: Double) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val now = System.currentTimeMillis()
+        val band = "%.2f MHz".format(java.util.Locale.US, mhz)
+        val detail = "The $band band, where car key fobs, garage remotes and alarms talk, is drowned out: its noise floor is " +
+            "%.0f dB over its usual level, steadily. A key-fob jammer does this so a car doesn't lock when its owner presses the fob. ".format(java.util.Locale.US, db) +
+            "Check your car is locked by hand. Could also be a nearby transmitter stuck on, or interference from something plugged in."
+        val hit = Hit(Category.RADIO, "Key-fob jammer nearby", JAMMER_CONFIDENCE, detail, "SDR noise floor on the key-fob band (315 / 433 MHz)")
+        val alert = JAMMER_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO) && now - jammerAt >= TPMS_ALERT_GAP_MS
+        if (alert) jammerAt = now
+        radioDetection(hit, "Jammer $band", 0, now, "jammer:$band", "Key-fob jammer nearby", alert)
     }
 
     private val tpmsBt by lazy {

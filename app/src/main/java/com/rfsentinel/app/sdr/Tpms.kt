@@ -43,6 +43,10 @@ object Tpms {
      * on a null of the integrate-and-dump.
      */
     class Demod(sampleRate: Int, offsetHz: Double, private val onReading: (Reading) -> Unit) {
+        /** Remotes, key fobs and weather sensors on the same channel ([SubGhz]): on/off over the floor, per sample. */
+        var pulses: SubGhz.Pulses? = null
+        /** The noise floor in dB (for the jammer check); meaningful after the first 4 ms. */
+        val floorDb get() = 10 * kotlin.math.log10(noise.coerceAtLeast(1e-9))
         private val decim = sampleRate / RATE
         init { require(decim >= 1 && decim * RATE == sampleRate) { "sample rate $sampleRate is not a multiple of $RATE" } }
         private var pr = 1.0; private var pi = 0.0
@@ -85,6 +89,7 @@ object Tpms {
             // The first 4 ms: the floor is the plain average (one sample alone can be far under it).
             if (warm < WARM) { warm++; noise += (p - noise) / warm; return }
             val on = smooth > noise * ON
+            pulses?.sample(on)
             if (!inBurst) {
                 // The floor follows the quiet signal (slowly, and quickly down).
                 noise = if (smooth < noise) noise + (smooth - noise) / 64 else noise + (smooth - noise) / 4096

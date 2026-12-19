@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
         private const val AIRCRAFT_ROW = "air:"
         private const val TG_ROW = "tg:"
         private const val TPMS_ROW = "tpms:"
+        private const val SUBGHZ_ROW = "subghz:"
         /** Alerts that aren't about a device heard now (talkgroup, pager, camera, cell...) stay listed this long. */
         private const val ALERT_ROW_MS = 15 * 60_000L
         /** ...pulsing for this long, then a steady tint. */
@@ -167,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                 else if (it.mac.startsWith(CELL_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.CellTowersActivity::class.java))
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
                 else if (it.mac.startsWith(TG_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.P25Activity::class.java))
-                else if (it.mac.startsWith(TPMS_ROW)) Unit
+                else if (it.mac.startsWith(TPMS_ROW) || it.mac.startsWith(SUBGHZ_ROW)) Unit
                 else if (it.mac.startsWith(AIRCRAFT_ROW)) {
                     val hex = it.mac.removePrefix(AIRCRAFT_ROW)
                     currentAircraft(System.currentTimeMillis()).firstOrNull { a -> a.plane.hex == hex }?.let { a ->
@@ -183,7 +184,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else DeviceActions.openDetails(this, it.mac)
             },
-            onLongPress = { if (it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
+            onLongPress = { if (it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
             onMute = { row, forever -> toggleMute(row, forever) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -1028,8 +1029,9 @@ class MainActivity : AppCompatActivity() {
             val talkgroups = talkgroupRows(now, Prefs.alertThreshold(this, Category.RADIO))
             val air = aircraftRows(now, Prefs.alertThreshold(this, Category.AIRCRAFT))
             val tpms = tpmsRows(now)
+            val sub = subGhzRows(now)
             val alertRows = alertRows(now, (sections.flatMap { s -> s.items.map { it.mac } } +
-                (cells + waze + radio + talkgroups + air + tpms).map { it.mac }).toSet())
+                (cells + waze + radio + talkgroups + air + tpms + sub).map { it.mac }).toSet())
             // Waze reports, radios on the air and aircraft that meet the alert threshold rank with the flagged devices;
             // the rest follow the devices.
             val (urgent, quiet) = waze.partition { it.flashing }
@@ -1047,7 +1049,7 @@ class MainActivity : AppCompatActivity() {
                 val (alerting, others) = devices.partition { it.best != null && !WhitelistCache.contains(it.mac) }
                 submitRows(yours.map { toRow(it, now, threshold) } +
                     ranked(alertRows + airUrgent + tgLive + radioLive + urgent + alerting.map { toRow(it, now, threshold) }) +
-                    others.map { toRow(it, now, threshold) } + airQuiet + tgOld + radioOld + tpms + cells + quiet)
+                    others.map { toRow(it, now, threshold) } + airQuiet + tgOld + radioOld + tpms + sub + cells + quiet)
             } else {
                 // Grouped: everything the list shows has a group, not only Bluetooth and WiFi devices. What's
                 // urgent (Waze, radio, aircraft) joins the flagged devices in Alerts, at the top.
@@ -1061,10 +1063,11 @@ class MainActivity : AppCompatActivity() {
                         sections.filter { it.header != alerts }.flatMap { sec -> block(sec.header.orEmpty(), sec.header.orEmpty(), sec.items.map { toRow(it, now, threshold) }) } +
                         block("x:aircraft", "Aircraft", airQuiet) + block("x:talkgroups", "Talkgroups", tgOld) +
                         block("x:radio", "Radio transmissions", radioOld) + block("x:tpms", "Tire sensors", tpms) +
+                        block("x:subghz", "Remotes & sensors", sub) +
                         block("x:waze", "Waze reports", quiet) + block("x:cells", "Cell towers", cells)
                 )
             }
-            shownCells = cells.size + waze.size + radio.size + talkgroups.size + air.size + tpms.size + alertRows.size
+            shownCells = cells.size + waze.size + radio.size + talkgroups.size + air.size + tpms.size + sub.size + alertRows.size
         }
         binding.emptyState.visibility = if (visible.isEmpty() && (!panes.listShown || shownCells == 0) &&
             (!panes.radarShown || radioBlips == 0)) View.VISIBLE else View.GONE
@@ -1254,6 +1257,44 @@ class MainActivity : AppCompatActivity() {
                     meta = (if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}") +
                         " · first ${time.format(java.util.Date(t.firstSeen))}",
                     tag = "TPMS",
+                    tagColor = color,
+                    highlight = null,
+                    flashing = false,
+                    bold = now - t.lastSeen <= RADIO_LIVE_MS
+                )
+            }
+    }
+
+    /**
+     * Remotes, key fobs and weather sensors heard in the last 5 minutes on the tire-sensor bands, every one, alert or not,
+     * named for what it is. Under All and Radio.
+     */
+    private fun subGhzRows(now: Long): List<DeviceRow> {
+        if ((filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO) ||
+            !ScanForegroundService.isRunning) return emptyList()
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        return com.rfsentinel.app.sdr.SdrRadio.subGhzRecent.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+            .sortedByDescending { it.value.lastSeen }
+            .mapNotNull { (key, t) ->
+                val m = t.message
+                val what = when (m.kind) { com.rfsentinel.app.sdr.SubGhz.Kind.REMOTE -> "Remote"; com.rfsentinel.app.sdr.SubGhz.Kind.KEY_FOB -> "Key fob"; else -> "Weather sensor" }
+                val title = "$what · ${m.protocol} ${m.id}"
+                if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
+                val ago = (now - t.lastSeen) / 1000
+                DeviceRow(
+                    mac = SUBGHZ_ROW + key,
+                    title = title,
+                    subtitle = listOfNotNull(
+                        m.tempC?.let { "%.1f °C".format(java.util.Locale.US, it) },
+                        m.humidity?.let { "$it% humidity" },
+                        m.button?.let { "button $it" },
+                        "%.2f MHz".format(java.util.Locale.US, t.mhz),
+                        "heard ${t.count}×"
+                    ).joinToString(" · "),
+                    meta = (if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}") +
+                        " · first ${time.format(java.util.Date(t.firstSeen))}",
+                    tag = when (m.kind) { com.rfsentinel.app.sdr.SubGhz.Kind.REMOTE -> "REMOTE"; com.rfsentinel.app.sdr.SubGhz.Kind.KEY_FOB -> "KEY FOB"; else -> "SENSOR" },
                     tagColor = color,
                     highlight = null,
                     flashing = false,
