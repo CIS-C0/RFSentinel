@@ -58,6 +58,7 @@ enum Command {
     CMD_STATUS = 0x03, // send a status record now
     CMD_INFO = 0x04,   // send an info record now
     CMD_ALONE = 0x05,  // Meshtastic boards: one chunk of the "works without the phone" setup (RfsAlone.h)
+    CMD_FLASH = 0x06,  // the app raised an alert on something the board heard: flash the board's LEDs
 };
 
 // USB serial: each command and each batch of records is framed [0x94][0xc5][length u16 BE][...], Meshtastic's own

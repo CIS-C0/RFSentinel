@@ -48,8 +48,18 @@ object SentinelBoard {
     fun config(context: Context): ByteArray =
         P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context))
 
+    @Volatile private var flashWanted = false
+
+    /** An alert on something the board heard: flash its LEDs, over Bluetooth and / or USB. */
+    fun flash() {
+        if (status.isEmpty()) return
+        flashWanted = true
+        applyRelay()
+    }
+
     /** [config], then the "works without the phone" setup when the board's differs from what Settings want. */
     fun commands(context: Context): List<ByteArray> {
+        if (flashWanted) { flashWanted = false; return listOf(P.FLASH) + commands(context) }
         val have = boardAlone ?: return listOf(config(context))
         val setup = aloneSetup(context)
         val want = BoardAlone.hash(setup)

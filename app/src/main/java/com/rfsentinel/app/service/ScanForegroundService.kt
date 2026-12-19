@@ -1565,6 +1565,7 @@ class ScanForegroundService : Service() {
         // The ways your watchlist entry for it says not to alert.
         val off = alertsOff(best.category, a.mac, hits)
         NotificationHelper.sendAlert(this, a.mac, best, a.rssi, via = via, banner = AlertKind.BANNER !in off)
+        if (com.rfsentinel.app.esp.HeardBy.esp.within(a.mac, 60_000, now)) com.rfsentinel.app.esp.SentinelBoard.flash()
         // Spoken once per access point, not once per phrase: patrol cars sharing one network name are each said
         // (a router's 2.4 and 5 GHz radios still count as one, under the first of them to alert).
         val ap = a.isWifi && a.wifi?.client != true

@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "driver/gpio.h"
+#include "driver/rmt_tx.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "driver/usb_serial_jtag.h"
@@ -458,6 +460,65 @@ static void drain(bool ble, bool usb)
     }
 }
 
+// ---- Alert LED. A relay runs on any board, so it flashes every usual LED pin of its chip: an addressable
+// (WS2812) LED gets red, a plain LED on the same pin lights while the line is low. Pins used by flash, PSRAM
+// or USB are never touched; nothing else on these pins matters to the relay.
+#if CONFIG_IDF_TARGET_ESP32C5
+static const int LED_PINS[] = {27}; // ESP32-C5-DevKitC-1 RGB LED
+#elif CONFIG_IDF_TARGET_ESP32S3
+static const int LED_PINS[] = {48, 38, 21}; // DevKitC-1 v1.0 and Super Mini, DevKitC-1 v1.1, S3-Zero and XIAO S3
+#else
+static const int LED_PINS[] = {2};
+#endif
+static TaskHandle_t ledTask;
+
+// One colour to the WS2812 on [pin] (GRB), then holds the line low so a plain active-low LED lights too.
+static void ledShow(int pin, uint8_t r, uint8_t g, uint8_t b)
+{
+    rmt_channel_handle_t ch = NULL;
+    rmt_encoder_handle_t enc = NULL;
+    rmt_tx_channel_config_t cc = {.gpio_num = pin, .clk_src = RMT_CLK_SRC_DEFAULT, .resolution_hz = 10000000,
+                                  .mem_block_symbols = 48, .trans_queue_depth = 1};
+    rmt_bytes_encoder_config_t ec = {.bit0 = {.level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9},
+                                     .bit1 = {.level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3},
+                                     .flags.msb_first = 1};
+    if (rmt_new_tx_channel(&cc, &ch) == ESP_OK && rmt_new_bytes_encoder(&ec, &enc) == ESP_OK &&
+        rmt_enable(ch) == ESP_OK) {
+        const uint8_t grb[3] = {g, r, b};
+        rmt_transmit_config_t tc = {0};
+        if (rmt_transmit(ch, enc, grb, sizeof grb, &tc) == ESP_OK)
+            rmt_tx_wait_all_done(ch, 50);
+        rmt_disable(ch);
+    }
+    if (enc)
+        rmt_del_encoder(enc);
+    if (ch)
+        rmt_del_channel(ch);
+    if (r | g | b) {
+        gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+        gpio_set_level(pin, 0);
+    } else {
+        gpio_reset_pin(pin);
+        gpio_pullup_dis(pin);
+    }
+}
+
+static void ledMain(void *arg)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        for (int i = 0; i < 3; i++) {
+            for (size_t p = 0; p < sizeof LED_PINS / sizeof LED_PINS[0]; p++)
+                ledShow(LED_PINS[p], 40, 0, 0);
+            vTaskDelay(pdMS_TO_TICKS(150));
+            for (size_t p = 0; p < sizeof LED_PINS / sizeof LED_PINS[0]; p++)
+                ledShow(LED_PINS[p], 0, 0, 0);
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+        ulTaskNotifyTake(pdTRUE, 0); // alerts during the flash don't queue more
+    }
+}
+
 // A command from the app, over Bluetooth (host task) or USB (serial task): record the wish, the main task acts on it.
 static void command(const uint8_t *b, size_t n)
 {
@@ -483,6 +544,10 @@ static void command(const uint8_t *b, size_t n)
         break;
     case CMD_INFO:
         infoNow = true;
+        break;
+    case CMD_FLASH:
+        if (ledTask)
+            xTaskNotifyGive(ledTask);
         break;
     }
 }
@@ -558,6 +623,7 @@ static void startSerial(void)
     if (!uartOk || !usjOk)
         ESP_LOGW(TAG, "USB link: bridge %s, own port %s", uartOk ? "ok" : "unavailable", usjOk ? "ok" : "unavailable");
     xTaskCreate(serialTask, "rfs-usb", 3072, NULL, 5, NULL);
+    xTaskCreate(ledMain, "rfs-led", 2560, NULL, 2, &ledTask);
 }
 
 // ---- GATT: the same service as the Meshtastic module. Only a bonded, encrypted link reads or steers it.

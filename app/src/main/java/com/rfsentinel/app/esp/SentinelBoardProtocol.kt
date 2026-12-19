@@ -82,6 +82,8 @@ object SentinelBoardProtocol {
 
     val PAUSE = byteArrayOf(0x02)
     val INFO_REQUEST = byteArrayOf(0x04)
+    /** Flash the board's LEDs: an alert on something it heard. Older firmware ignores it. */
+    val FLASH = byteArrayOf(0x06)
 
     /** USB: one command framed for the serial line. */
     fun serial(command: ByteArray) =

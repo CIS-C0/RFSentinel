@@ -9,6 +9,7 @@
 #include "FSCommon.h"
 #include "MeshService.h"
 #include "NodeDB.h"
+#include "RfsLed.h"
 #include "RfsWire.h"
 #include "Router.h"
 #include "SPILock.h"
@@ -316,6 +317,8 @@ void check(const uint8_t *mac, bool wifi, int8_t rssi, const char *nm, size_t nm
         return;
     uint32_t now = millis();
     Seen *s = slot(mac, now);
+    if (!s->lastMs) // newly seen: flash like the app's alert would
+        rfsled::flash();
     s->wifi = wifi;
     s->rssi = rssi;
     s->lastMs = now;

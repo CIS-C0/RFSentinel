@@ -6,6 +6,7 @@
 
 #include "NodeDB.h"
 #include "RfsAlone.h"
+#include "RfsLed.h"
 #include "RfsWire.h"
 #include "gps/RTC.h"
 #include "concurrency/LockGuard.h"
@@ -459,6 +460,9 @@ void command(const uint8_t *b, size_t n)
         break;
     case CMD_ALONE:
         rfsalone::chunk(b + 1, n - 1);
+        break;
+    case CMD_FLASH:
+        rfsled::flash();
         break;
     }
 }
