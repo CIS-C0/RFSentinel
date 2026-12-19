@@ -28,6 +28,7 @@ class MapActivity : AppCompatActivity() {
         const val EXTRA_NAV_ADDRESS = MapFragment.EXTRA_NAV_ADDRESS
         const val EXTRA_NAV_LAT = MapFragment.EXTRA_NAV_LAT
         const val EXTRA_NAV_LON = MapFragment.EXTRA_NAV_LON
+        const val EXTRA_NAV_PLAN = MapFragment.EXTRA_NAV_PLAN
 
         /**
          * The map on what an internet alert is about - [key] "air:<ICAO address>" or "waze:<report id>" -

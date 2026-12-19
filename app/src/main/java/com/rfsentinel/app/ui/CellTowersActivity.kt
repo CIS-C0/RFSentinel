@@ -246,7 +246,8 @@ class CellTowersActivity : AppCompatActivity() {
         b.macText.text = ids(c.rat, c.area, c.cellId, c.pci, c.channel)
         b.metaText.text = listOfNotNull(network(c.mcc, c.mnc, c.operator).ifEmpty { null }, c.dbm?.let { "$it dBm" })
             .joinToString(" · ")
-        b.root.setOnClickListener(null)
+        // Neighbours report only a physical ID: nothing to look up.
+        b.root.setOnClickListener(if (c.cellId != null && c.area != null) View.OnClickListener { liveDetails(c) } else null)
     }
 
     private fun bindSeen(b: ItemDetectionBinding, t: CellTowerStore.Tower) {
@@ -274,9 +275,10 @@ class CellTowersActivity : AppCompatActivity() {
             append("\nThe map position is where your phone was when this tower's signal was strongest - ")
             append("an estimate, usually within a few hundred metres to a few km of the real tower.")
         }
-        MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(t.ratLabel)
             .setMessage(text)
+            .setNeutralButton("Real tower on map", null)
             .apply {
                 if (t.bestLat != null) setPositiveButton("Show on map") { _, _ ->
                     startActivity(Intent(this@CellTowersActivity, MapActivity::class.java)
@@ -287,6 +289,26 @@ class CellTowersActivity : AppCompatActivity() {
             }
             .setNegativeButton("Close", null)
             .show()
+        // Shown once beaconDB knows the tower.
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.visibility = android.view.View.GONE
+        TowerLookup.attach(this, dialog, text, TowerLookup.cell(t.rat, t.mcc, t.mnc, t.area, t.cellId), t.bestLat, t.bestLon,
+            "where your phone heard it strongest")
+    }
+
+    /** A cell heard now: its IDs and where beaconDB puts it, against where you are. */
+    private fun liveDetails(c: CellAnalyzer.Cell) {
+        val text = network(c.mcc, c.mnc, c.operator).ifEmpty { "Unknown network" } + "\n" +
+            ids(c.rat, c.area, c.cellId, c.pci, c.channel) + (c.dbm?.let { "\nSignal: $it dBm" } ?: "") +
+            (if (c.registered) "\nServing your phone now" else "\nA neighbour cell")
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(c.rat.label)
+            .setMessage(text)
+            .setNeutralButton("Real tower on map", null)
+            .setNegativeButton("Close", null)
+            .show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.visibility = android.view.View.GONE
+        val fix = com.rfsentinel.app.service.ScanForegroundService.lastFix
+        TowerLookup.attach(this, dialog, text, c, fix?.latitude, fix?.longitude, "where you are")
     }
 
     companion object {

@@ -88,6 +88,8 @@ class MapFragment : Fragment() {
         const val EXTRA_NAV_ADDRESS = "nav_address"
         const val EXTRA_NAV_LAT = "nav_lat"
         const val EXTRA_NAV_LON = "nav_lon"
+        /** False: the place shows with its card, no route asked for until Go (default true). */
+        const val EXTRA_NAV_PLAN = "nav_plan"
         /** Inside the main screen (its chips drive the filter; the menu is a button on the map). */
         const val ARG_EMBEDDED = "embedded"
         /**
@@ -459,7 +461,7 @@ class MapFragment : Fragment() {
             if (!navArgsHandled && args.containsKey(EXTRA_NAV_LAT) && !Navigator.active) {
                 navArgsHandled = true
                 nav?.showPlace(Place(args.getString(EXTRA_NAV_NAME).orEmpty(), args.getString(EXTRA_NAV_ADDRESS).orEmpty(),
-                    args.getDouble(EXTRA_NAV_LAT), args.getDouble(EXTRA_NAV_LON)), plan = true)
+                    args.getDouble(EXTRA_NAV_LAT), args.getDouble(EXTRA_NAV_LON)), plan = args.getBoolean(EXTRA_NAV_PLAN, true))
             }
         }
     }

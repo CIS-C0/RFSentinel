@@ -1,0 +1,6 @@
+• Sub-GHz with an RTL-SDR: car remotes, key fobs and weather sensors listed, key-fob jammer alert.
+• 2.4 GHz band view: every signal with a HackRF, the phone's Wi-Fi/Bluetooth scans otherwise.
+• Fake towers checked against beaconDB (no key); tower details show where the real tower is.
+• Hidden Find My clones that change address while following you.
+• Map: gunshot detectors, police stations, US flight restrictions.
+• Faster main screen: the map no longer redraws 90 times a second.

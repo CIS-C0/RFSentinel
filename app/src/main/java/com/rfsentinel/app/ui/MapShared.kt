@@ -300,15 +300,20 @@ internal object MapDialogs {
     fun showTower(a: AppCompatActivity, t: com.rfsentinel.app.service.CellTowerStore.Tower) {
         val net = listOfNotNull(t.operator, "${t.mcc ?: "?"}-${t.mnc ?: "?"}").joinToString(" · ")
         val dateFmt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
-        MaterialAlertDialogBuilder(a)
+        val text = "$net\nArea ${t.area ?: "?"} · Cell ${t.cellId}" +
+            (t.bestDbm?.let { "\nStrongest signal $it dBm" } ?: "") +
+            "\nSeen ${t.timesSeen}×, last ${dateFmt.format(java.util.Date(t.lastSeen))}" +
+            "\n\nPlaced where your phone heard it strongest: an estimate, not the tower's exact position."
+        val dialog = MaterialAlertDialogBuilder(a)
             .setTitle(t.ratLabel)
-            .setMessage("$net\nArea ${t.area ?: "?"} · Cell ${t.cellId}" +
-                (t.bestDbm?.let { "\nStrongest signal $it dBm" } ?: "") +
-                "\nSeen ${t.timesSeen}×, last ${dateFmt.format(java.util.Date(t.lastSeen))}" +
-                "\n\nPlaced where your phone heard it strongest: an estimate, not the tower's exact position.")
+            .setMessage(text)
             .setPositiveButton("All towers") { _, _ -> a.startActivity(Intent(a, CellTowersActivity::class.java)) }
+            .setNeutralButton("Real tower on map", null)
             .setNegativeButton("Close", null)
             .show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.visibility = android.view.View.GONE
+        TowerLookup.attach(a, dialog, text, TowerLookup.cell(t.rat, t.mcc, t.mnc, t.area, t.cellId), t.bestLat, t.bestLon,
+            "where your phone heard it strongest")
     }
 }
 

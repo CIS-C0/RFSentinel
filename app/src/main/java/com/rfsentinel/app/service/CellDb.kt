@@ -42,6 +42,19 @@ object CellDb {
         return null
     }
 
+    /**
+     * The answer for [c] now, asking beaconDB on this thread when it isn't cached (call off the main thread): the
+     * tower details' lookup, on a tap. Null: not in the database. Throws when beaconDB can't be reached.
+     */
+    fun lookupNow(c: CellAnalyzer.Cell): Look? {
+        val body = request(c) ?: return null
+        val now = System.currentTimeMillis()
+        synchronized(cache) { cache[c.key]?.let { (at, l) -> if (now - at < KEEP_MS) return l } }
+        val l = ask(body)
+        synchronized(cache) { cache[c.key] = now to l; while (cache.size > MAX_CACHED) cache.remove(cache.keys.first()) }
+        return l
+    }
+
     /** The request for one cell, IP and area fallbacks off so the answer is that cell's or nothing. */
     internal fun request(c: CellAnalyzer.Cell): String? {
         val radio = radio(c.rat) ?: return null
