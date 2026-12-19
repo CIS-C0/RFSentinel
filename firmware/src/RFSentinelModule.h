@@ -4,8 +4,9 @@
 // Lets the board hear WiFi and Bluetooth for the RF Sentinel app while it stays a normal Meshtastic node:
 // - WiFi: promiscuous receive on a channel hop (management frames, plus data frame headers), raw 802.11 bytes.
 // - Bluetooth: passive LE scan, raw advertising data (the board never sends a scan request).
-// Both run only while the phone is subscribed to the frames characteristic, or talks to the board over USB;
-// nothing is stored on the board.
+// Both run while the phone is subscribed to the frames characteristic, or talks to the board over USB. With
+// "works without the phone" on (RfsAlone.h), the board also listens on its own and sends matches over LoRa; only that
+// setup is kept on flash, never what it hears.
 // Wire format: see RfsWire.h and the app's SentinelBoardProtocol.kt.
 #pragma once
 

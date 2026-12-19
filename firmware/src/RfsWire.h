@@ -13,11 +13,11 @@ namespace rfs
 
 // GATT service and characteristics (random base, fixed forever).
 #define RFS_SERVICE_UUID "e5f0b000-5246-5345-4e54-494e454c0000"
-#define RFS_INFO_UUID "e5f0b001-5246-5345-4e54-494e454c0000"    // read: "rfs=1;fw=..;mesh=..;hw=..;lora=0|1;wifi=0|1"
-#define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below
+#define RFS_INFO_UUID "e5f0b001-5246-5345-4e54-494e454c0000"    // read: "rfs=1;fw=..;mesh=..;hw=..;lora=0|1;wifi=0|1;alone=<hash hex>|0"
+#define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below, up to 512 bytes
 #define RFS_FRAMES_UUID "e5f0b003-5246-5345-4e54-494e454c0000"  // notify: records below
 
-static const char *const FW_VERSION = "0.1.0";
+static const char *const FW_VERSION = "0.2.0";
 static const uint8_t PROTOCOL = 1;
 
 // Each notification holds whole records: [type u8][length u16 LE][payload].
@@ -35,6 +35,7 @@ enum StatusFlag {
     ST_WIFI_BLOCKED = 0x04, // Meshtastic's own WiFi or the Paxcounter holds the WiFi radio
     ST_LORA = 0x08,         // a LoRa radio answered at boot
     ST_5GHZ = 0x10,         // the board also listens on 5 GHz (ESP32-C5)
+    ST_ALONE = 0x20,        // the board keeps watching and sends matches over LoRa when no phone is linked
 };
 
 #pragma pack(push, 1)
@@ -52,9 +53,11 @@ typedef struct Status {
 // Control commands (first byte).
 enum Command {
     CMD_CONFIG = 0x01, // [flags u8: bit0 WiFi, bit1 Bluetooth, bit2 WiFi data frames][dwell u8, x10 ms][channels u16 LE, bit0 = ch 1]
+                       // [unix time u32 LE, optional: sets the clock when the board has none]
     CMD_PAUSE = 0x02,  // stop listening, stay connected
     CMD_STATUS = 0x03, // send a status record now
     CMD_INFO = 0x04,   // send an info record now
+    CMD_ALONE = 0x05,  // Meshtastic boards: one chunk of the "works without the phone" setup (RfsAlone.h)
 };
 
 // USB serial: each command and each batch of records is framed [0x94][0xc5][length u16 BE][...], Meshtastic's own

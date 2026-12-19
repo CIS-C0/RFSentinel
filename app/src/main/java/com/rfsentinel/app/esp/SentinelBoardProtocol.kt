@@ -27,6 +27,7 @@ object SentinelBoardProtocol {
     const val ST_WIFI_BLOCKED = 0x04
     const val ST_LORA = 0x08
     const val ST_5GHZ = 0x10 // the board also hears 5 GHz (ESP32-C5 relay)
+    const val ST_ALONE = 0x20 // the board keeps watching on its own when no phone is linked ([BoardAlone])
 
     sealed class Record
     /** One 802.11 frame (no checksum) in [b] from [at] to [end]; [cut] when the board kept only its start. */
@@ -67,11 +68,16 @@ object SentinelBoardProtocol {
         return out
     }
 
-    /** Listen for WiFi and/or Bluetooth; [data] adds WiFi clients talking to their router; [channels] bit 0 = channel 1. */
-    fun config(wifi: Boolean, ble: Boolean, data: Boolean = true, dwellMs: Int = 150, channels: Int = 0x1fff): ByteArray {
+    /**
+     * Listen for WiFi and/or Bluetooth; [data] adds WiFi clients talking to their router; [channels] bit 0 = channel 1;
+     * [unixS] the phone's clock, for a board that has none (older firmware ignores it).
+     */
+    fun config(wifi: Boolean, ble: Boolean, data: Boolean = true, dwellMs: Int = 150, channels: Int = 0x1fff,
+               unixS: Long = System.currentTimeMillis() / 1000): ByteArray {
         val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0)
         return byteArrayOf(0x01, flags.toByte(), (dwellMs / 10).coerceIn(5, 100).toByte(),
-            (channels and 0xff).toByte(), ((channels shr 8) and 0x1f).toByte())
+            (channels and 0xff).toByte(), ((channels shr 8) and 0x1f).toByte(),
+            unixS.toByte(), (unixS shr 8).toByte(), (unixS shr 16).toByte(), (unixS shr 24).toByte())
     }
 
     val PAUSE = byteArrayOf(0x02)

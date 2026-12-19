@@ -111,7 +111,8 @@ class EspReader(
                 SentinelBoard.found(ctx, info!!, remember = false)
                 com.rfsentinel.app.util.HwLogs.esp.log("RFS-32 firmware over USB")
             }
-            if (changed || now - configAt >= 15_000) { changed = false; configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }
+            if (changed || configAt == 0L) { changed = false; configAt = now; SentinelBoard.commands(ctx).forEach { port.write(P.serial(it)) } }
+            else if (now - configAt >= 15_000) { configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }
         }
 
         fun status() = if (started) " · " + SentinelBoard.status.ifEmpty { "board relay starting…" } else ""

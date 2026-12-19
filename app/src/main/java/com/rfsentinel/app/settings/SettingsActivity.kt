@@ -708,19 +708,30 @@ class SettingsActivity : AppCompatActivity() {
         info(button, "A mesh radio flashed with RFS-32 firmware stays a normal Meshtastic node and also passes on the WiFi " +
             "and Bluetooth it hears, like a USB adapter would. An ESP32-C5 relay board does only that, on 2.4 and 5 GHz. " +
             "Either connects over Bluetooth or a USB cable, listens only while RF Sentinel is connected to it and keeps nothing. " +
-            "Changes apply at once, no reflashing.")
+            "Changes apply at once, no reflashing.\n\nKeep watching without the phone (RFS-32 Mesh): when the phone leaves, the " +
+            "board keeps listening, checks what it hears against your watchlist (addresses, names, networks asked for; your own " +
+            "entries first) and sends matches to your Sentinel Link group over LoRa. Needs a Sentinel Link group. The board then " +
+            "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
     }
 
     private fun chooseBoardRelay() {
-        val labels = arrayOf("WiFi networks and devices", "Bluetooth devices", "Devices connected to WiFi networks")
-        val checked = booleanArrayOf(Prefs.boardRelayWifi(this), Prefs.boardRelayBle(this), Prefs.boardRelayClients(this))
+        val alone = Prefs.boardAloneCapable(this)
+        val labels = arrayOf("WiFi networks and devices", "Bluetooth devices", "Devices connected to WiFi networks") +
+            (if (alone) arrayOf("Keep watching without the phone") else emptyArray())
+        val checked = booleanArrayOf(Prefs.boardRelayWifi(this), Prefs.boardRelayBle(this), Prefs.boardRelayClients(this)) +
+            (if (alone) booleanArrayOf(Prefs.boardAlone(this)) else BooleanArray(0))
         MaterialAlertDialogBuilder(this)
             .setTitle("What the board relays")
             .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
             .setPositiveButton("Apply") { _, _ ->
                 Prefs.setBoardRelayWifi(this, checked[0]); Prefs.setBoardRelayBle(this, checked[1]); Prefs.setBoardRelayClients(this, checked[2])
+                if (alone) {
+                    Prefs.setBoardAlone(this, checked[3])
+                    if (checked[3] && com.rfsentinel.app.link.LinkStore.groupKey(this) == null)
+                        Toast.makeText(this, "Watching without the phone starts once you link up a Sentinel (Sentinel Link)", Toast.LENGTH_LONG).show()
+                }
                 com.rfsentinel.app.esp.SentinelBoard.applyRelay()
                 updateEspStatus()
             }

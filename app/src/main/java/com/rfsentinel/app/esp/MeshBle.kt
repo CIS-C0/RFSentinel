@@ -127,7 +127,7 @@ object MeshBle {
         val g = gatt ?: return@post
         val ctx = appContext ?: return@post
         if (relayControl == null) return@post
-        relayWrites.addLast(SentinelBoard.config(ctx)); pump(g)
+        relayWrites.addAll(SentinelBoard.commands(ctx)); pump(g)
     }
 
     private fun enableNotify(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean {
@@ -274,7 +274,7 @@ object MeshBle {
             val ctx = appContext
             if (st != BluetoothGatt.GATT_SUCCESS || ctx == null) { SentinelBoard.failed("could not read the firmware details (GATT status $st)"); relayControl = null }
             else {
-                SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addLast(SentinelBoard.config(ctx))
+                SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addAll(SentinelBoard.commands(ctx))
                 if (meshtastic == null && meshCore == null) { live = true; main.removeCallbacks(stall); setStatus("Relay board · connected") }
             }
             pump(g)

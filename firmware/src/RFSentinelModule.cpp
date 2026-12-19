@@ -5,7 +5,9 @@
 #if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_BLUETOOTH
 
 #include "NodeDB.h"
+#include "RfsAlone.h"
 #include "RfsWire.h"
+#include "gps/RTC.h"
 #include "concurrency/LockGuard.h"
 #include "detect/LoRaRadioType.h"
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
@@ -48,7 +50,7 @@ std::atomic<uint8_t> dwell10ms{15};         // 150 ms per channel: one and a hal
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
 
 // What runs now (main loop only).
-bool wifiOn, bleOn, wifiBlocked, linkedBefore;
+bool wifiOn, bleOn, wifiBlocked, linkedBefore, begun;
 uint8_t *held; // a record taken from the ring that did not fit the last notification
 size_t heldLen;
 NimBLEServer *server;
@@ -297,8 +299,9 @@ void stopBle()
 
 size_t infoText(char *text, size_t cap)
 {
-    snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;", (unsigned)PROTOCOL, FW_VERSION, optstr(APP_VERSION_SHORT),
-             optstr(APP_ENV), radioType != NO_RADIO, !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled));
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;alone=%x;", (unsigned)PROTOCOL, FW_VERSION,
+             optstr(APP_VERSION_SHORT), optstr(APP_ENV), radioType != NO_RADIO,
+             !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled), (unsigned)rfsalone::setupHash());
     return strlen(text);
 }
 
@@ -314,7 +317,7 @@ void sendStatus()
     st.freeHeapKb = esp_get_free_heap_size() / 1024;
     st.channel = channel;
     st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | (wifiBlocked ? ST_WIFI_BLOCKED : 0) |
-               (radioType != NO_RADIO ? ST_LORA : 0);
+               (radioType != NO_RADIO ? ST_LORA : 0) | (rfsalone::on() ? ST_ALONE : 0);
     push(REC_STATUS, (const uint8_t *)&st, sizeof st, nullptr, 0);
     lastStatusMs = millis();
 }
@@ -334,10 +337,13 @@ void stopAll()
         vRingbufferReturnItem(ring, p);
 }
 
+// With no phone linked and "works without the phone" on, the board listens for itself (RfsAlone).
+bool alone(bool linked) { return !linked && rfsalone::on(); }
+
 void apply(bool linked)
 {
-    bool active = linked && wantActive;
-    uint8_t flags = wantFlags;
+    bool active = (linked && wantActive) || alone(linked);
+    uint8_t flags = alone(linked) ? CFG_WIFI | CFG_BLE | CFG_DATA : (uint8_t)wantFlags;
     // The WiFi radio cannot listen while Meshtastic uses it (network or Paxcounter).
     wifiBlocked = config.network.wifi_enabled || moduleConfig.paxcounter.enabled;
     bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked;
@@ -434,6 +440,10 @@ void command(const uint8_t *b, size_t n)
             dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
         if (n >= 5)
             channelMask = (b[3] | (b[4] << 8)) & 0x1fff;
+        if (n >= 9 && !getValidTime(RTCQualityFromNet)) { // the phone's clock, for the times in what goes over LoRa
+            struct timeval tv = {(time_t)(b[5] | (b[6] << 8) | (b[7] << 16) | ((uint32_t)b[8] << 24)), 0};
+            perhapsSetRTC(RTCQualityFromNet, &tv);
+        }
         wantActive = (wantFlags & (CFG_WIFI | CFG_BLE)) != 0;
         configDirty = true;
         break;
@@ -446,6 +456,9 @@ void command(const uint8_t *b, size_t n)
         break;
     case CMD_INFO:
         infoNow = true;
+        break;
+    case CMD_ALONE:
+        rfsalone::chunk(b + 1, n - 1);
         break;
     }
 }
@@ -498,11 +511,18 @@ int32_t RFSentinelModule::runOnce()
     bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0;
     bool usb = serialOut && (int32_t)(serialUntil - millis()) > 0;
     bool linked = ble || usb;
+    if (!begun) {
+        begun = true;
+        rfsalone::begin();
+        configDirty = true; // starts listening on its own when the setup says so
+    }
+    if (rfsalone::loop(linked))
+        configDirty = true;
     if (ble) {
         uint16_t c = connHandle, mtu = c == NO_CONN ? 0 : server->getPeerMTU(c);
         maxRecord = mtu > 23 ? (mtu - 3 > MAX_FRAME ? MAX_FRAME : mtu - 3) : 20;
-    } else if (usb) {
-        maxRecord = MAX_FRAME;
+    } else {
+        maxRecord = MAX_FRAME; // USB, or the board's own matching
     }
     if (infoNow.exchange(false) && linked) {
         char text[160];
@@ -512,13 +532,24 @@ int32_t RFSentinelModule::runOnce()
         stopAll(); // the phone left: stop listening, keep nothing
         wantActive = false;
         connHandle = NO_CONN;
+        configDirty = true; // works without the phone: listens again for itself
         LOG_INFO("RFSentinel: phone left, relay paused");
     }
-    if (linked && !linkedBefore && wantActive)
-        configDirty = true; // the phone asked before it subscribed
+    if (linked && !linkedBefore)
+        configDirty = true; // the phone asked before it subscribed, or the board was listening for itself
     linkedBefore = linked;
     if (configDirty.exchange(false))
         apply(linked);
+    if (alone(linked)) {
+        if (!bleOn && millis() - lastBleTryMs > 5000)
+            bleOn = startBle();
+        size_t n;
+        while (void *p = xRingbufferReceive(ring, &n, 0)) {
+            rfsalone::record((const uint8_t *)p, n);
+            vRingbufferReturnItem(ring, p);
+        }
+        return 50;
+    }
     if (!linked || !wantActive) {
         if (statusNow.exchange(false) && linked)
             sendStatus();
@@ -528,7 +559,7 @@ int32_t RFSentinelModule::runOnce()
     }
     if (wantActive && (wantFlags & CFG_BLE) && !bleOn && millis() - lastBleTryMs > 5000)
         bleOn = startBle();
-    if (statusNow.exchange(false) || millis() - lastStatusMs > 5000)
+    if (statusNow.exchange(false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
         sendStatus();
     drain(ble, usb);
     return wifiOn || bleOn ? 20 : 250;
@@ -544,7 +575,7 @@ void rfsentinelBleSetup(NimBLEServer *s)
     uint32_t wr = NIMBLE_PROPERTY::WRITE | (pin ? NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN : 0);
     NimBLEService *svc = s->createService(RFS_SERVICE_UUID);
     svc->createCharacteristic(RFS_INFO_UUID, rd)->setCallbacks(&infoCallbacks);
-    svc->createCharacteristic(RFS_CONTROL_UUID, wr, 32)->setCallbacks(&controlCallbacks);
+    svc->createCharacteristic(RFS_CONTROL_UUID, wr, 512)->setCallbacks(&controlCallbacks);
     framesChr = svc->createCharacteristic(RFS_FRAMES_UUID, NIMBLE_PROPERTY::NOTIFY | rd, 512);
     framesChr->setCallbacks(&framesCallbacks);
     svc->start();

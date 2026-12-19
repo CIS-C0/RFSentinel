@@ -787,7 +787,7 @@ void app_main(void)
         if (linked && wantActive) {
             if ((wantFlags & CFG_BLE) && !bleOn && millis() - lastBleTryMs > 5000)
                 bleOn = startBle();
-            if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 5000)
+            if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
                 sendStatus();
             wait = wifiOn || bleOn ? 20 : 250;
         } else if (linked && atomic_exchange(&statusNow, false)) {

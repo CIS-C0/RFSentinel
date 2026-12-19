@@ -43,7 +43,7 @@ object MeshCodec {
     private val SALT = "RF Sentinel mesh".toByteArray()
     fun messageKey(groupKey: ByteArray) = LinkCrypto.hkdf(groupKey, SALT, "message key")
     fun channelKey(groupKey: ByteArray) = LinkCrypto.hkdf(groupKey, SALT, "channel key")
-    private fun groupTag(key: ByteArray) = LinkCrypto.hmac(key, "group".toByteArray()).copyOf(4)
+    fun groupTag(key: ByteArray) = LinkCrypto.hmac(key, "group".toByteArray()).copyOf(4)
 
     /** One device as it goes over the mesh. */
     class Device(val mac: String, val source: Advert.Source, val rssi: Int, val ageSec: Int, val name: String?, val hits: List<Hit>)

@@ -62,9 +62,9 @@ class SentinelBoardProtocolTest {
     }
 
     @Test fun configMatchesTheFirmwareCommand() {
-        assertArrayEquals(bytes(0x01, 0x07, 15, 0xff, 0x1f), P.config(wifi = true, ble = true))
-        assertArrayEquals(bytes(0x01, 0x02, 5, 0x21, 0x04), P.config(wifi = false, ble = true, data = false, dwellMs = 20, channels = 0x421))
-        assertArrayEquals(bytes(0x01, 0x05, 100, 0, 0), P.config(wifi = true, ble = false, dwellMs = 5000, channels = 0xE000))
+        assertArrayEquals(bytes(0x01, 0x07, 15, 0xff, 0x1f, 0x78, 0x56, 0x34, 0x12), P.config(wifi = true, ble = true, unixS = 0x12345678))
+        assertArrayEquals(bytes(0x01, 0x02, 5, 0x21, 0x04, 0, 0, 0, 0), P.config(wifi = false, ble = true, data = false, dwellMs = 20, channels = 0x421, unixS = 0))
+        assertArrayEquals(bytes(0x01, 0x05, 100, 0, 0, 1, 0, 0, 0), P.config(wifi = true, ble = false, dwellMs = 5000, channels = 0xE000, unixS = 1))
     }
 
     @Test fun readsTheInfoLine() {
@@ -94,7 +94,7 @@ class SentinelBoardProtocolTest {
     @Test fun usbCommandsAreFramedLikeTheFirmwareReadsThem() {
         assertArrayEquals(bytes(0x94, 0xC5, 0, 1, 4), P.serial(P.INFO_REQUEST))
         val c = P.serial(P.config(wifi = true, ble = false))
-        assertArrayEquals(bytes(0x94, 0xC5, 0, 5), c.copyOf(4))
+        assertArrayEquals(bytes(0x94, 0xC5, 0, 9), c.copyOf(4))
         assertTrue(P.wholeRecords(rec(0x04, bytes(65)) + rec(0x04, ByteArray(0))))
         assertEquals(false, P.wholeRecords(rec(0x04, bytes(65)).copyOf(3)))
         assertEquals(false, P.wholeRecords(ByteArray(0)))

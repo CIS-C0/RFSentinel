@@ -1,0 +1,26 @@
+// RFS-32 "works without the phone": the board keeps listening after the phone leaves, matches what it hears against
+// the rules the app gave it (the app's watchlist: presets and the user's own entries), and sends the matches to the
+// Sentinel Link group as normal Sentinel Link LoRa packets (the app's MeshCodec, version 1).
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Setup blob (CMD_ALONE chunks: [offset u16][total u16][bytes]; integers little endian):
+//   [version u8 = 1][on u8] then, when on: [message key 32][group tag 4][channel key 32]
+//   [name len u8][name][category count u8]([len u8][category name])...
+//   [rule count u16]([kind u8][confidence u8][category u8][pattern len u8][pattern][label len u8][label])...
+// Rule kinds: 1 address prefix (uppercase hex, 6 to 12 digits), 2 name contains, 3 name starts with,
+// 4 probe request for exactly this network. Names compare without case (ASCII).
+// The blob is kept on the board's flash (it holds the group key: the user turns this on knowing that).
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace rfsalone
+{
+void begin();                              // main loop, once: loads the saved setup
+void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the command byte), from any task
+bool on();                                 // a setup is loaded and switched on
+uint32_t setupHash();                      // FNV-1a of the setup in use, 0 when off: the app sends it again only when it differs
+void record(const uint8_t *r, size_t n);   // one relay record ([type][len u16][payload]) heard with no phone linked
+bool loop(bool linked);                    // main loop: applies a new setup, sends what matched; true when on() changed
+} // namespace rfsalone

@@ -29,6 +29,10 @@ object SentinelBoard {
     private var lastStatusLog = 0L
     private var wifiFrames = 0L
     private var adverts = 0L
+    private var lastStatus: P.Status? = null
+    private var lastStatusAt = 0L
+    /** What the linked board says it keeps for "works without the phone" ("0" = off); null = its firmware can't. */
+    @Volatile private var boardAlone: String? = null
 
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
@@ -44,6 +48,25 @@ object SentinelBoard {
     fun config(context: Context): ByteArray =
         P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context))
 
+    /** [config], then the "works without the phone" setup when the board's differs from what Settings want. */
+    fun commands(context: Context): List<ByteArray> {
+        val have = boardAlone ?: return listOf(config(context))
+        val setup = aloneSetup(context)
+        val want = BoardAlone.hash(setup)
+        if (want == have) return listOf(config(context))
+        boardAlone = want
+        log.log("Board: ${if (want == "0") "switching off watching without the phone" else "sending the watch setup (${setup.size} bytes)"}")
+        return listOf(config(context)) + BoardAlone.chunks(setup)
+    }
+
+    private fun aloneSetup(context: Context): ByteArray {
+        if (!Prefs.boardAlone(context)) return BoardAlone.OFF
+        val key = com.rfsentinel.app.link.LinkStore.groupKey(context) ?: return BoardAlone.OFF // no group to send to
+        val list = com.rfsentinel.app.oui.OuiWatchlist
+        if (list.allEntries().isEmpty()) list.load(context)
+        return BoardAlone.setup(key, "${com.rfsentinel.app.link.LinkStore.myName(context)} board", list.allEntries())
+    }
+
     /**
      * The board answered with its firmware details. The paired Bluetooth radio's are [remember]ed so Settings can offer
      * the relay choices; a USB board's are not, it shows them only while it is plugged in.
@@ -51,6 +74,8 @@ object SentinelBoard {
     fun found(context: Context, info: Map<String, String>, remember: Boolean = true) {
         val fw = info["fw"] ?: "?"
         if (remember) Prefs.setBoardFirmware(context, fw)
+        boardAlone = info["alone"]
+        if (remember || boardAlone != null) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log.log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
             "build ${info["env"] ?: "?"}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +
@@ -74,7 +99,7 @@ object SentinelBoard {
 
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
-        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L
+        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null
         setStatus("")
     }
 
@@ -95,14 +120,22 @@ object SentinelBoard {
     }
 
     private fun status(s: P.Status, now: Long) {
+        // Live rates: what the board heard since its last status (once a second; every 5 s on firmware 0.1.0).
+        val prev = lastStatus?.takeIf { s.uptimeS >= it.uptimeS }
+        val secs = (now - lastStatusAt) / 1000.0
+        fun rate(a: Long, b: Long?) = if (b == null || secs < 0.5 || a < b) null else Math.round((a - b) / secs)
+        val wifiRate = rate(s.wifiHeard, prev?.wifiHeard)
+        val bleRate = rate(s.bleHeard, prev?.bleHeard)
+        lastStatus = s; lastStatusAt = now
         val parts = ArrayList<String>()
-        if (s.flags and P.ST_WIFI_ON != 0) parts += "WiFi ch ${s.channel}"
+        if (s.flags and P.ST_WIFI_ON != 0) parts += "WiFi ch ${s.channel}" + (wifiRate?.let { " · $it frames/s" } ?: "")
         else if (s.flags and P.ST_WIFI_BLOCKED != 0) parts += "WiFi off: the board's WiFi or Paxcounter is on"
-        if (s.flags and P.ST_BLE_ON != 0) parts += "Bluetooth"
+        if (s.flags and P.ST_BLE_ON != 0) parts += "Bluetooth" + (bleRate?.let { " · $it adverts/s" } ?: "")
         val sent = s.wifiSent + s.bleSent
         val lost = if (sent + s.dropped > 0) s.dropped * 100 / (sent + s.dropped) else 0
         setStatus(if (parts.isEmpty()) "Board relay: paused"
-        else "Board relay · ${parts.joinToString(" · ")} · $wifiFrames frames, $adverts adverts" + if (lost >= 5) " · $lost% lost" else "")
+        else "Board relay · ${parts.joinToString(" · ")}" + (if (lost >= 5) " · $lost% lost" else "") +
+            if (s.flags and P.ST_ALONE != 0) " · keeps watching without the phone" else "")
         if (now - lastStatusLog >= LOG_STATUS_MS) {
             lastStatusLog = now
             log.log("Board relay: up ${s.uptimeS / 60} min, WiFi ${s.wifiHeard} heard / ${s.wifiSent} sent, Bluetooth ${s.bleHeard} heard / " +

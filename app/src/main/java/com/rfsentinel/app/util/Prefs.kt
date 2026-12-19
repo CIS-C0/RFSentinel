@@ -632,6 +632,12 @@ object Prefs {
     fun setBoardRelayBle(context: Context, value: Boolean) = setBool(context, "board_relay_ble", value)
     fun boardRelayClients(context: Context): Boolean = bool(context, "board_relay_clients", true)
     fun setBoardRelayClients(context: Context, value: Boolean) = setBool(context, "board_relay_clients", value)
+    /** The RFS-32 Mesh board keeps watching once the phone leaves and sends matches to the Sentinel Link group ([com.rfsentinel.app.esp.BoardAlone]). */
+    fun boardAlone(context: Context): Boolean = bool(context, "board_alone", false)
+    fun setBoardAlone(context: Context, value: Boolean) = setBool(context, "board_alone", value)
+    /** The paired board's firmware can watch without the phone (RFS-32 0.2.0 and later on a Meshtastic board). */
+    fun boardAloneCapable(context: Context): Boolean = bool(context, "board_alone_capable", false)
+    fun setBoardAloneCapable(context: Context, value: Boolean) = setBool(context, "board_alone_capable", value)
     /** RFS-32 firmware version last seen on the paired mesh radio (null = not seen: plain Meshtastic or MeshCore). */
     fun boardFirmware(context: Context): String? = sp(context).getString("board_firmware", null)
     fun setBoardFirmware(context: Context, version: String?) = sp(context).edit {
