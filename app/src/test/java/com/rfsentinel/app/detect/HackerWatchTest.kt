@@ -27,6 +27,20 @@ class HackerWatchTest {
     }
 
     @Test
+    fun squachWatchSpyCamsAndWardrivers() {
+        assertEquals("Hidden / spy camera (LookCam / HDWifiCam type)", SignatureEngine.classify(ap("12:34:56:78:9A:D0", "ACCQ-123456-ABCDE", "[ESS]")).first().label)
+        assertEquals("Hidden / spy camera (Yoosee type)", SignatureEngine.classify(ap("12:34:56:78:9A:D1", "GW_IPC_12AB", "[ESS]")).first().label)
+        assertTrue(SignatureEngine.classify(ap("12:34:56:78:9A:D2", "Home-123456-abcde", "[ESS]")).none { it.category == Category.OTHER_CAMERA })
+        val bridge = Advert(mac = "AA:00:00:00:00:10", source = Advert.Source.BLE, rssi = -60, name = null,
+            serviceUuids = listOf(java.util.UUID.fromString("47686f73-7445-5350-4272-696467655376")), timestamp = 0L)
+        assertEquals(85, SignatureEngine.classify(bridge).first { it.category == Category.HACKER }.confidence)
+        val esp = java.util.UUID.fromString("4fafc201-1fb5-459e-8fcc-c5c9c331914b")
+        fun biscuit(name: String) = Advert(mac = "AA:00:00:00:00:11", source = Advert.Source.BLE, rssi = -60, name = name, serviceUuids = listOf(esp), timestamp = 0L)
+        assertEquals("Wardriving board (Biscuit)", SignatureEngine.classify(biscuit("Biscuit")).first { it.category == Category.HACKER }.label)
+        assertTrue(SignatureEngine.classify(biscuit("MyGadget")).none { it.category == Category.HACKER })
+    }
+
+    @Test
     fun pwnagotchiAndPineapple() {
         val ie = 221 to "{\"name\":\"pwny\",\"pwnd_tot\":12}".toByteArray()
         val h = SignatureEngine.classify(ap("DE:AD:BE:EF:00:01", "x", "[ESS]", listOf(ie))).first()

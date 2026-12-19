@@ -1,5 +1,7 @@
 package com.rfsentinel.app.detect
 
+import java.util.UUID
+
 /**
  * Card skimmers and attack tools: exact signatures (Flipper Zero, Pwnagotchi, WiFi Pineapple,
  * ESP deauthers, Bluetooth card-skimmer modules) plus behaviours that need memory across
@@ -45,9 +47,20 @@ object HackerWatch {
      */
     private class SetupSsid(val ssid: Regex, val app: String, val confidence: Int, val source: String)
     private const val SPY_SETUP = "V380 setup guide; SpyGearGadgets setup notes"
+    private const val SQUACH = "SquachWatch signatures (GPL-3.0)"
+    /** Wardrive Go's phone bridge ("GhostESPBridgeSv"), advertised by WardriveESP, GhostESP's GhostLink, Piglet and forks; the second while a phone is linked. */
+    private val WARDRIVE_BRIDGE = setOf(UUID.fromString("47686f73-7445-5350-4272-696467655376"), UUID.fromString("0547686f-7374-4553-5042-726964675354"))
+    /** Espressif's BLE example service: thousands of gadgets copy it, so only with the name "Biscuit" is it that wardriver. */
+    private val ESP_EXAMPLE = UUID.fromString("4fafc201-1fb5-459e-8fcc-c5c9c331914b")
     private val HIDDEN_CAMERA_SSIDS = listOf(
         SetupSsid(Regex("^MV\\d{8}$"), "V380", 75, SPY_SETUP),
         SetupSsid(Regex("^DGK-[A-Z0-9]{6}-[A-Z0-9]{5}$", RegexOption.IGNORE_CASE), "LookCam Pro", 80, SPY_SETUP),
+        // The LookCam / HDWifiCam / JXLCAM family names the hotspot after the camera's UID, e.g. "ACCQ-123456-ABCDE".
+        SetupSsid(Regex("^[A-Z]{3,4}-\\d{6}-[A-Z]{5}$"), "LookCam / HDWifiCam", 75, SQUACH),
+        SetupSsid(Regex("^HCAM-\\w{4,}$"), "TinyCam", 60, SQUACH),
+        SetupSsid(Regex("^CLOUDCAM_\\w{4,}$"), "YCC365", 60, SQUACH),
+        SetupSsid(Regex("^MEYE_\\w{4,}$"), "Sricam", 60, SQUACH),
+        SetupSsid(Regex("^GW_IPC\\w*$"), "Yoosee", 60, SQUACH),
         SetupSsid(Regex("^AI_[A-Z0-9]{6,12}$", RegexOption.IGNORE_CASE), "TinyCam Pro", 60, SPY_SETUP),
         SetupSsid(Regex("^AI[A-Z0-9]{12}$"), "HDSmartIPC", 55, SPY_SETUP),
         SetupSsid(Regex("^IPC[-_][A-Z0-9]{4,12}$", RegexOption.IGNORE_CASE), "generic IP camera", 50,
@@ -126,6 +139,12 @@ object HackerWatch {
                     "Address in Flipper Devices' registered block 0C:FA:22", SRC)
                 name.startsWith("Flipper ") -> hits += Hit(Category.HACKER, "Flipper Zero", 60,
                     "Advertised name \"$name\" (owners can rename it - verify)", SRC)
+                a.serviceUuids.any { it in WARDRIVE_BRIDGE } -> hits += Hit(Category.HACKER, "Wardriving board (WardriveESP / GhostESP / Piglet)", 85,
+                    "Advertises the Wardrive Go phone-bridge service: an ESP32 logging the WiFi and Bluetooth around it", SQUACH)
+                name.startsWith("WardriveESP") || name.startsWith("iosESP") -> hits += Hit(Category.HACKER, "Wardriving board (WardriveESP / Piglet)", 60,
+                    "Advertised name \"$name\" (owners can rename it - verify)", SQUACH)
+                name == "Biscuit" && ESP_EXAMPLE in a.serviceUuids -> hits += Hit(Category.HACKER, "Wardriving board (Biscuit)", 75,
+                    "Advertised name \"Biscuit\" with the Espressif example service it uses", SQUACH)
                 prefix in STM32WB -> hits += Hit(Category.HACKER, "Possible Flipper Zero (STM32WB chip)", 30,
                     "Address ${prefix.chunked(2).joinToString(":")}: an STMicroelectronics STM32WB Bluetooth chip, which a " +
                         "Flipper Zero uses - so do other gadgets, weak", "SignalSweep research (GPL-3.0; facts only)")

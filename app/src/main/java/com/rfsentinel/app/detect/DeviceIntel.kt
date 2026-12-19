@@ -104,7 +104,7 @@ object DeviceIntel {
         "^technicolor|^tc8717t|^tg1672g" to "Home router - Technicolor", "^hitron-[0-9a-f]{4}" to "Home router - Hitron",
         "^fritz!?box" to "Home router - FRITZ!Box", "^zyxel_[0-9a-f]{4}" to "Home router - Zyxel", "^ubee[0-9a-f]{4}" to "Home router - Ubee",
         // Gadgets that make their own network.
-        "^70mai|^viofo|^blackvue|^thinkware|^nextbase|^vantrue|^rexing|^garmin ?dash|^dashcam|^dash ?cam|^roav|^redtiger|^azdome" to "Dashcam",
+        "^70mai|^viofo|^blackvue|^thinkware|^nextbase|^vantrue|^rexing|^garmin ?dash|^dashcam|^dash ?cam|^roav|^redtiger|^azdome|^rove_r|^auxcamera_" to "Dashcam",
         "^gopro|^gp[0-9]{8}$|^hero\\d+|^insta360|^osmo ?action|^akaso" to "Action camera",
         "^tello-|^dji[-_ ]|^mavic|^spark-|^phantom|^anafi|^skycontroller|^autel|^evo ?ii|^skydio|^parrot" to "Drone / controller",
         // TVs and streaming sticks: their screen-mirroring / setup networks and default names.
