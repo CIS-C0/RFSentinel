@@ -1,6 +1,6 @@
 {
   "name": "RFS-32 Mesh (Meshtastic + relay) for LilyGO T-Beam Supreme (S3 Core)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,7 +8,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "rfs32-mesh-tbeam-s3-core-0.2.0.factory.bin",
+          "path": "rfs32-mesh-tbeam-s3-core-0.3.0.factory.bin",
           "offset": 0
         }
       ]

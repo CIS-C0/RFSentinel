@@ -1,6 +1,6 @@
 {
   "name": "RFS-32 Relay for Any ESP32-C5 board",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,7 +8,7 @@
       "chipFamily": "ESP32-C5",
       "parts": [
         {
-          "path": "rfs32-relay-esp32c5-0.2.0.factory.bin",
+          "path": "rfs32-relay-esp32c5-0.3.0.factory.bin",
           "offset": 0
         }
       ]
