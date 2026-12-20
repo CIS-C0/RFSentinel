@@ -577,7 +577,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> pipeline.post { onRawSignal(f) } }
         com.rfsentinel.app.esp.CellScan.listener = { cells -> pipeline.post {
             CellTowerStore.record(this, cells, lastFix, live = false)
-            cells.mapNotNull(com.rfsentinel.app.esp.CellScan::testNetwork).forEach(::onCellAnomaly)
+            cellScanWatch.check(cells).forEach(::onCellAnomaly)
         } }
         com.rfsentinel.app.usb.UsbWifi.linkShare = linkShare@{
             val link = com.rfsentinel.app.link.LinkStore
@@ -2697,12 +2697,15 @@ class ScanForegroundService : Service() {
         }
     }
 
+    /** The ESP32 LTE scanner's cell-site simulator checks, across its scans (pipeline thread). */
+    private val cellScanWatch = com.rfsentinel.app.esp.CellScan.Watch()
+
     private fun onCellAnomaly(a: com.rfsentinel.app.detect.CellAnalyzer.Anomaly) {
         val now = System.currentTimeMillis()
         if (now - (lastCellAlert[a.key] ?: 0L) < CELL_REPEAT_MS) return
         lastCellAlert[a.key] = now
         CellMonitor.lastAnomaly = now to a
-        val hit = Hit(Category.CELL_ANOMALY, a.title, a.confidence, a.detail, "Android cell info (heuristic, not proof)")
+        val hit = Hit(Category.CELL_ANOMALY, a.title, a.confidence, a.detail, if (a.key.startsWith("scan-")) "ESP32 LTE cell scanner (heuristic, not proof)" else "Android cell info (heuristic, not proof)")
         val loc = lastLocation
         logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now, loc?.latitude, loc?.longitude)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {

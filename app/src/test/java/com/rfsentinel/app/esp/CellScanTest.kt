@@ -31,6 +31,30 @@ class CellScanTest {
         assertNull(CellScan.testNetwork(CellScan.parse(full.replace("001-01", "302-720"))!!))
     }
 
+    private fun cell(tac: Int, id: Long, plmn: String = "302-720", pci: Int = 1) =
+        CellScan.parse(full.replace("001-01", plmn).replace("\"tac\":4321", "\"tac\":$tac").replace("\"cell_id\":26113", "\"cell_id\":$id").replace("\"pci\":37", "\"pci\":$pci"))!!
+
+    @Test fun reservedIdentityIsFlagged() {
+        assertNotNull(CellScan.reserved(cell(65535, 5)))
+        assertNotNull(CellScan.reserved(cell(100, 0)))
+        assertNull(CellScan.reserved(cell(100, 5)))
+    }
+
+    @Test fun oddAreaAmongNeighboursIsFlagged() {
+        val area = listOf(cell(100, 1), cell(100, 2), cell(100, 3))
+        assertEquals(1, CellScan.oddArea(area + cell(777, 4)).size)
+        assertEquals(0, CellScan.oddArea(area + cell(101, 4, plmn = "302-610")).size) // another network
+        assertEquals(0, CellScan.oddArea(listOf(cell(100, 1), cell(200, 2), cell(300, 3), cell(777, 4))).size) // a border
+    }
+
+    @Test fun clonedCellIsFlaggedThenAdopted() {
+        val w = CellScan.Watch()
+        assertEquals(0, w.check(listOf(cell(100, 9))).size)
+        assertEquals(1, w.check(listOf(cell(555, 9))).count { it.key.startsWith("scan-clone") })
+        repeat(3) { w.check(listOf(cell(555, 9))) } // persisted: a re-planned network
+        assertEquals(0, w.check(listOf(cell(555, 9))).size)
+    }
+
     @Test fun recognisesTheScanner() {
         assert(CellScan.recognises("xtal: nothing stored yet; a scan that finds a cell measures it"))
         assert(!CellScan.recognises("help"))
