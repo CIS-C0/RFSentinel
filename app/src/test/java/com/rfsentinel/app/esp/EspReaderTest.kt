@@ -70,12 +70,12 @@ class EspReaderTest {
 
     @Test
     fun aQuietBoardIsKeptAndItsLaterDetectionsAreRead() {
-        // Flock-You with nothing around: silent, ignores CMD:VERSION and help.
+        // Flock-You with nothing around: silent, ignores CMD:VERSION, help, INFO (ESP-SDR) and xtal (cell scanner).
         val board = FakeBoard("") { null }
-        val (statuses, seen) = runFor(board, 14_500) { b ->
-            Thread { Thread.sleep(13_800); b.push(flockLine) }.start()
+        val (statuses, seen) = runFor(board, 17_500) { b ->
+            Thread { Thread.sleep(16_800); b.push(flockLine) }.start()
         }
-        assertEquals(listOf("CMD:VERSION", "help"), board.written.toList())
+        assertEquals(listOf("CMD:VERSION", "help", "INFO", "xtal"), board.written.toList())
         assertTrue(statuses.any { it.startsWith("ESP32 connected · waiting for detections") })
         assertEquals(1, seen.size)
     }
@@ -83,8 +83,8 @@ class EspReaderTest {
     @Test
     fun aDetectionDuringTheMeshRadioProbeIsKept() {
         val board = FakeBoard("") { null }
-        val (_, seen) = runFor(board, 13_800) { b ->
-            Thread { Thread.sleep(8_800); b.push(flockLine) }.start()
+        val (_, seen) = runFor(board, 16_800) { b ->
+            Thread { Thread.sleep(11_800); b.push(flockLine) }.start()
         }
         assertEquals(1, seen.size)
     }
