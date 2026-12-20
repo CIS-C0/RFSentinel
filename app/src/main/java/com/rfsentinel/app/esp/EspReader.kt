@@ -521,13 +521,15 @@ class EspReader(
                 com.rfsentinel.app.usb.PcapRecorder.frame(f, 0, f.size, V2x.CCH_MHZ, null, now)
                 val m = V2x.decode(f) ?: continue
                 stations[m.mac] = now
-                val hit = V2x.hit(m) ?: emergency[m.mac]?.second ?: continue
+                // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
+                val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: continue
                 emergency[m.mac] = now to hit
-                val lat = m.lat ?: continue; val lon = m.lon ?: continue
+                // No position in the message (a traffic light's state, an alert): placed where the phone is.
+                val at = m.lat?.let { la -> m.lon?.let { lo -> la to lo } }
                 batch[m.mac] = EspSighting(
                     mac = m.mac, rssi = V2X_NOMINAL_RSSI, ble = false,
-                    name = "V2X ${V2x.typeName(m.stationType)}", frequencyMhz = V2x.CCH_MHZ,
-                    hits = listOf(hit), position = lat to lon
+                    name = V2x.name(m), frequencyMhz = V2x.CCH_MHZ,
+                    hits = listOf(hit), position = at
                 )
             }
         }

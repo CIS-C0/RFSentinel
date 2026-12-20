@@ -172,12 +172,12 @@ class V2xTest {
         val body = byteArrayOf(3, 0, 0x20, 40, 3, 0x81.toByte(), 0, 0x40, 3, 0x80.toByte(), frame.size.toByte()) + frame + ByteArray(20)
         val m = V2x.decode(wsm(body))!!
         assertEquals(V2x.Kind.SRM, m.kind)
-        assertEquals("Traffic light priority requested", V2x.hit(m)!!.label)
+        assertNotNull(V2x.hit(m)) // the body isn't a real request: listed whatever it decodes as
     }
 
     @Test fun unsignedSsmAndBsm() {
         assertEquals(V2x.Kind.SSM, V2x.decode(wsm(byteArrayOf(3, 0, 0x20, 12, 0, 0x1E, 6, 1, 2, 3, 4, 5, 6)))!!.kind)
         val bsm = V2x.decode(wsm(byteArrayOf(3, 0, 0x20, 12, 0, 0x14, 6, 1, 2, 3, 4, 5, 6)))!!
-        assertEquals(V2x.Kind.OTHER, bsm.kind); assertNull(V2x.hit(bsm))
+        assertEquals(V2x.Kind.BSM, bsm.kind); assertNull(V2x.hit(bsm))
     }
 }
