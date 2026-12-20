@@ -69,6 +69,26 @@ object RadioLog {
         entries[freqHz]?.let { entries[freqHz] = it.copy(digital = note) }
     }
 
+    /** The row (and alert key "radio:<hz>") of a raw-signal shape: 100 kHz steps, one row for a hopper. */
+    fun rawHz(f: RawSignatures.Found) = if (f.kind == RawSignatures.Kind.HOPPER) HOPPER_HZ else f.centerHz / 100_000 * 100_000
+
+    /** Hops across 2.4 GHz: one row at the band's start, so muting it holds as it moves. */
+    const val HOPPER_HZ = 2_400_000_000L
+
+    /**
+     * A raw-signal shape ([RawSignatures]), listed like a transmission heard: its kind as the band, what heard it as the
+     * decode note. A slow hopper is one row ([HOPPER_HZ]).
+     */
+    @Synchronized
+    fun raw(f: RawSignatures.Found, now: Long) {
+        val hz = rawHz(f)
+        val prev = entries[hz]?.takeIf { now - it.lastSeen <= EPISODE_GAP_MS }
+        entries[hz] = prev?.copy(lastSeen = now, snrDb = f.snrDb, peakSnrDb = maxOf(prev.peakSnrDb, f.snrDb), trend = Trend.STEADY)
+            ?: Entry(hz, f.kind.label, RadioWatch.Kind.CUSTOM, now, now, f.snrDb, f.snrDb, f.kind.confidence, null, Trend.NEW, f.snrDb,
+                f.source.takeIf { it.isNotEmpty() }?.let { "heard by $it" })
+        prune(now)
+    }
+
     private const val P25 = "P25 digital radio"
     private fun decodedAs(e: RadioWatch.Event) = if (e.p25Nac != null) P25 else if (e.tdma && e.band.kind == RadioWatch.Kind.TETRA) "TETRA radio" else null
 

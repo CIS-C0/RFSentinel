@@ -249,7 +249,7 @@ class EspReader(
         com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR over USB, ${rate / 1_000_000} MS/s")
         EspSdr.connected = true
         var sweeps = 0L; var bad = 0; var ps49: Boolean? = null; var found = 0
-        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch()
+        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch("ESP32 raw radio")
         try {
             // Always sweeping while plugged in (it's charging): the raw-signal checks run in the background too.
             while (!stopped) {

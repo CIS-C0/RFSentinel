@@ -2447,12 +2447,15 @@ class ScanForegroundService : Service() {
     private fun onRawSignal(f: com.rfsentinel.app.sdr.RawSignatures.Found) {
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         val now = System.currentTimeMillis()
-        val key = "raw:${f.kind}:${if (f.kind == com.rfsentinel.app.sdr.RawSignatures.Kind.HOPPER) 0 else f.centerHz / 1_000_000}"
+        com.rfsentinel.app.sdr.RadioLog.raw(f, now) // listed under Radio whether or not it alerts
+        // The same key as its Radio row: swiping the row away quiets the alert too.
+        val key = "radio:" + com.rfsentinel.app.sdr.RadioLog.rawHz(f)
         if (now - (rawSignalAt[key] ?: 0L) < TPMS_ALERT_GAP_MS) return
         rawSignalAt[key] = now
         if (rawSignalAt.size > 200) rawSignalAt.values.removeAll { now - it >= TPMS_ALERT_GAP_MS }
         val mhz = "%.1f MHz".format(java.util.Locale.US, f.centerHz / 1e6)
-        val hit = Hit(Category.RADIO, f.kind.label, f.kind.confidence, com.rfsentinel.app.sdr.RawSignatures.detail(f), "Raw radio spectrum (SDR / ESP32)")
+        val hit = Hit(Category.RADIO, f.kind.label, f.kind.confidence, com.rfsentinel.app.sdr.RawSignatures.detail(f),
+            "Raw radio spectrum" + (f.source.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""))
         val alert = f.kind.confidence >= Prefs.alertThreshold(this, Category.RADIO)
         radioDetection(hit, "${f.kind.label} $mhz", 0, now, key, f.kind.label, alert)
     }

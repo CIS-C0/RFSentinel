@@ -400,7 +400,7 @@ object SdrRadio {
     @Volatile var wifiBand = false
 
     /** The HackRF's raw-signal history: the 2.4 GHz view and the background checks between sweeps share it. */
-    private val hackRaw = RawSignatures.Watch()
+    private val hackRaw = RawSignatures.Watch("HackRF")
     private var lastRawMs = 0L
     /**
      * The strongest FM station and weather channel, and how far each stands above the noise; [ok] false when the tuner

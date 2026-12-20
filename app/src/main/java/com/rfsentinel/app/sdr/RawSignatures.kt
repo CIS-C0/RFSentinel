@@ -22,7 +22,8 @@ object RawSignatures {
         HOPPER("Slow-hopping 2.4 GHz link", 50)
     }
 
-    data class Found(val kind: Kind, val centerHz: Long, val widthHz: Long, val snrDb: Int)
+    /** [source]: what heard it, for the list and the alert ("HackRF", "ESP32 raw radio", "USB WiFi adapter (MT7921AU)"). */
+    data class Found(val kind: Kind, val centerHz: Long, val widthHz: Long, val snrDb: Int, val source: String = "")
 
     /** Set by the scan service; called on the radio's thread. */
     @Volatile var onFound: ((Found) -> Unit)? = null
@@ -71,7 +72,7 @@ object RawSignatures {
      * One source's sweep history (an ESP32, a HackRF, a USB WiFi adapter): each keeps its own, so two sources running at once
      * neither wipe nor mix each other's rows.
      */
-    class Watch {
+    class Watch(private val source: String = "") {
         private var rows = 0
         private val baseline = HashSet<Long>()
         private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
@@ -123,7 +124,7 @@ object RawSignatures {
                 hops.clear()
             }
             if (rows % WINDOW == 0) { prune(carrierSeen); prune(meshSeen); prune(cofdmSeen) }
-            found
+            if (source.isEmpty()) found else found.map { it.copy(source = source) }
         }
     }
 

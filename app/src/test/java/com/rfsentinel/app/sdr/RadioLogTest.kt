@@ -24,4 +24,22 @@ class RadioLogTest {
         assertEquals("TETRA radio", RadioLog.current(4_000L).first().digital)
         RadioLog.clear()
     }
+
+    @Test
+    fun rawSignalsAreListedOneRowEachWithTheirSource() {
+        RadioLog.clear()
+        val ps = RawSignatures.Found(RawSignatures.Kind.PS49, 4_942_530_000L, 5_000_000L, 22, "HackRF")
+        RadioLog.raw(ps, 1_000L)
+        RadioLog.raw(ps.copy(centerHz = 4_942_560_000L, snrDb = 30), 2_000L) // same 100 kHz row
+        val row = RadioLog.current(2_000L).single()
+        assertEquals(4_942_500_000L, row.freqHz)
+        assertEquals(30, row.peakSnrDb)
+        assertEquals("heard by HackRF", row.digital)
+        assertEquals(RawSignatures.Kind.PS49.label, row.bandLabel)
+        // A hopper keeps one row wherever it is heard, so muting it holds.
+        RadioLog.raw(RawSignatures.Found(RawSignatures.Kind.HOPPER, 2_412_000_000L, 1_000_000L, 0), 3_000L)
+        RadioLog.raw(RawSignatures.Found(RawSignatures.Kind.HOPPER, 2_470_000_000L, 1_000_000L, 0), 4_000L)
+        assertEquals(1, RadioLog.current(4_000L).count { it.freqHz == RadioLog.HOPPER_HZ })
+        RadioLog.clear()
+    }
 }

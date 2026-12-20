@@ -496,7 +496,7 @@ class Mt7921uMonitor {
     private class Iq {
         var state = IQ_IDLE; var since = 0L; var look = 0; var gen = 0; var hopsSince = 0
         var dwell: Mt7921Iq.Dwell? = null
-        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch()
+        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch("USB WiFi adapter (MT7921AU)")
         /** Registers the start changes, read just before it ([IQ_SAVE] order). */
         var saved = IntArray(0)
         val peaks = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
