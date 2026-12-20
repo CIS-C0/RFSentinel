@@ -608,6 +608,12 @@ object Prefs {
         runCatching { WifiBand.valueOf(sp(context).getString("wifi_band", null)!!) }.getOrDefault(WifiBand.ALL)
     fun setWifiBand(context: Context, band: WifiBand) = sp(context).edit { putString("wifi_band", band.name) }
 
+    /** Settings › USB WiFi raw signals: what an MT7921AU adapter does with its raw-signal (I/Q) capture. */
+    enum class WifiRaw { AUTO, MIX, ONLY, OFF }
+    fun wifiRaw(context: Context): WifiRaw =
+        runCatching { WifiRaw.valueOf(sp(context).getString("wifi_raw", null)!!) }.getOrDefault(WifiRaw.AUTO)
+    fun setWifiRaw(context: Context, mode: WifiRaw) = sp(context).edit { putString("wifi_raw", mode.name) }
+
     /** Whether the screen stays on while an RF Sentinel screen is open. */
     enum class ScreenMode { ALWAYS_ON, ON_WHILE_CHARGING, NORMAL }
     fun screenMode(context: Context): ScreenMode =

@@ -72,10 +72,24 @@ class Mt7921uMonitor {
 
             onStatus("$chipName · loading firmware…")
             val patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
-            val ram = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+            val stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+            // Raw signals: MediaTek's firmware with Mtk79ICAP's I/Q patch, made in memory from the checked file.
+            val iqRam = if (UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
+                UsbWifi.log("MT7921AU: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
+            }
+            var ram = iqRam ?: stockRam
+            iqFw = iqRam != null; iq = Iq()
             radioRestarts = 0; restartRadio = false
             while (true) {
-                val err = bringUp(patch, ram)
+                var err = bringUp(patch, ram)
+                if (err != null && iqFw) {
+                    // Fallback: the adapter keeps working as a WiFi scanner with the unmodified firmware.
+                    UsbWifi.log("MT7921AU: the I/Q firmware didn't start ($err) - back to MediaTek's firmware, raw signals off")
+                    iqFw = false; ram = stockRam
+                    UsbWifi.log("MT7921AU: WFSYS reset ${if (wfsysReset()) "done" else "not confirmed"}")
+                    err = bringUp(patch, ram)
+                }
+                UsbWifi.rawCapable(iqFw)
                 if (err != null) { onStatus("$chipName: $err - unplug the adapter and plug it back in"); return }
 
                 onStatus("$chipName · starting monitor mode…")
@@ -109,6 +123,9 @@ class Mt7921uMonitor {
     }
 
     private var fwStarted = false
+    /** The I/Q firmware runs: raw-signal dwells can be taken ([iqTick]); cleared for good after repeated failures. */
+    @Volatile private var iqFw = false
+    private var iq = Iq()
     /** [rxLoop] asks [run] to start the radio again from scratch; how often it did this session. */
     @Volatile private var restartRadio = false
     private var radioRestarts = 0
@@ -356,6 +373,8 @@ class Mt7921uMonitor {
             stats.transfer(n)
             st.lastRxAt = System.currentTimeMillis()
             stats.sample("$n bytes, RXD", b, 0, 24)
+            // I/Q blocks are MCU events too: before the answer check.
+            if (iqFw) Mt7921Iq.block(b, n)?.let { blk -> iqBlock(b, blk); return@onData }
             val ev = eventSeq(b, n)
             if (ev != null) {
                 cmdsAnswered++
@@ -381,12 +400,17 @@ class Mt7921uMonitor {
             st.lastFrameAt = System.currentTimeMillis()
             f.rssi?.let { if (it > st.strongest) st.strongest = it }
             frames.frame(b, f.start, f.end, ch, f.rssi, pathA = f.chain0, pathB = f.chain1)
-        }) { now ->
+        }) tick@{ now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, freshMs(st.plan.size))
                 val (band, ch) = st.current
                 "${listOf("2.4", "5", "6")[band]} GHz ch $ch, $aps access points, $clients devices, " +
-                    "firmware answered $cmdsAnswered of $cmdsSent commands, ${st.switchSummary()}, USB errors $ctlErrors"
+                    "firmware answered $cmdsAnswered of $cmdsSent commands, ${st.switchSummary()}, USB errors $ctlErrors" + iq.summary()
+            }
+            // Raw-signal dwells hold the radio: no hop, and no command at all while the firmware streams.
+            if (iqFw && iqTick(now, st, chipName, onStatus)) {
+                if (now - st.lastEmit > 2000) { frames.emit(freshMs(st.plan.size), onFrame); st.lastEmit = now }
+                return@tick
             }
             if (now - st.lastCheck > 3000) {
                 st.lastCheck = now
@@ -452,6 +476,7 @@ class Mt7921uMonitor {
                 }
                 val (band, ch) = st.current
                 UsbWifi.visiting(monitorChannel(band, ch))
+                iq.hopsSince++
                 runCatching { tune(band, ch, wait = false) }
                 st.pendingSeq = seq; st.sentAt = now
                 val (aps, clients) = frames.live(now, freshMs(st.plan.size))
@@ -459,9 +484,196 @@ class Mt7921uMonitor {
                 st.hopAt = now
             }
         }
+        if (iq.state == IQ_LIVE) runCatching { iqStop() }
+        iq.state = IQ_IDLE
         frames.emit(freshMs(st.plan.size), onFrame)
-        UsbWifi.log("MT7921AU: RX loop stopped ($total B)")
+        UsbWifi.log("MT7921AU: RX loop stopped ($total B)" + iq.summary())
     }
+
+    // ---- raw signals: I/Q dwells (Mt7921Iq, from Mtk79ICAP's iqstream.c) ----
+
+    /** One adapter's raw-signal sweep: three 40 MHz dwells across 2.4 GHz, then one row for RawSignatures and the waterfall. */
+    private class Iq {
+        var state = IQ_IDLE; var since = 0L; var look = 0; var gen = 0; var hopsSince = 0
+        var dwell: Mt7921Iq.Dwell? = null
+        /** Registers the start changes, read just before it ([IQ_SAVE] order). */
+        var saved = IntArray(0)
+        val peaks = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
+        val steadies = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
+        var dwells = 0; var sweeps = 0L; var found = 0; var fails = 0; var failRun = 0
+        var blocks = 0L; var malformed = 0; var stale = 0; var garbage = 0L; var late = 0L
+        var statusAt = 0L
+        fun summary() = if (dwells == 0 && fails == 0) "" else
+            ", raw: $sweeps sweeps, $dwells dwells, $blocks blocks, $found matches, $fails failed starts" +
+                (if (malformed + stale > 0) ", $malformed malformed / $stale late blocks" else "") +
+                (if (garbage > 0) ", $garbage non-sample words" else "") + (if (late > 0) ", firmware late $late" else "")
+    }
+
+    /** One IQB2 block off the receive endpoint: into the dwell when it's of the running stream, counted otherwise. */
+    private fun iqBlock(b: ByteArray, blk: Mt7921Iq.Block) {
+        val d = iq.dwell
+        when {
+            blk.len < 0 -> iq.malformed++
+            iq.state != IQ_LIVE || d == null || blk.generation != iq.gen -> iq.stale++
+            else -> { iq.blocks++; d.add(b, blk.from, blk.len, System.currentTimeMillis()) }
+        }
+    }
+
+    /**
+     * The raw-signal schedule, on the receive loop's tick. Dedicated ([UsbWifi.rawDedicated]): dwells back to back.
+     * Shared: one dwell every [IQ_EVERY_HOPS] WiFi hops, so a full 2.4 GHz raw sweep every ~5 s next to the WiFi scan.
+     * Each dwell: tune to 40 MHz (and wait for the firmware's answer), start the stream, collect [IQ_DWELL_MS], stop it.
+     * True while the dwell holds the radio (the caller then hops nowhere and sends no command).
+     */
+    private fun iqTick(now: Long, st: RxState, chipName: String, onStatus: (String) -> Unit): Boolean {
+        val look = Mt7921Iq.LOOKS[iq.look]
+        when (iq.state) {
+            IQ_IDLE -> {
+                if (st.locked != null || AntennaCheck.lockChannel != 0 || st.pendingSeq >= 0) return false
+                val dedicated = UsbWifi.rawDedicated()
+                if (!dedicated && (iq.hopsSince < IQ_EVERY_HOPS || now - st.hopAt < DWELL_MS)) return false
+                val (control, center) = Mt7921Iq.channels(look.centerMhz)
+                runCatching { tune40(control, center) }
+                st.pendingSeq = seq; st.sentAt = now
+                iq.state = IQ_TUNING; iq.since = now
+                return true
+            }
+            IQ_TUNING -> {
+                if (st.pendingSeq >= 0 && now - iq.since < SWITCH_TIMEOUT_MS) return true
+                if (st.pendingSeq >= 0) { st.pendingSeq = -1; st.unconfirmed++ }
+                val err = runCatching { iqStart() }.getOrElse { "error ${it.javaClass.simpleName}" }
+                if (err != null) {
+                    iq.fails++; iq.failRun++; iq.state = IQ_IDLE; iq.hopsSince = 0; st.hopAt = 0L
+                    UsbWifi.log("MT7921AU: raw dwell at ${look.centerMhz} MHz not started - $err (${iq.failRun} in a row)")
+                    if (iq.failRun >= IQ_MAX_FAILS) iqOff("$IQ_MAX_FAILS starts failed in a row", chipName, onStatus)
+                    return false
+                }
+                iq.failRun = 0
+                iq.since = System.currentTimeMillis()
+                iq.dwell = Mt7921Iq.Dwell(look, iq.since, IQ_DWELL_MS)
+                iq.state = IQ_LIVE
+                return true
+            }
+            else -> {
+                if (now - iq.since < IQ_DWELL_MS) return true
+                val acked = runCatching { iqStop() }.getOrDefault(false)
+                val d = iq.dwell; iq.dwell = null
+                iq.state = IQ_IDLE; iq.hopsSince = 0; iq.dwells++
+                if (!acked) { iqOff("the firmware didn't confirm the stream stop", chipName, onStatus); st.hopAt = 0L; return false }
+                d?.let { iq.garbage += it.garbage }
+                val seg = d?.finish()
+                if (seg == null) UsbWifi.log("MT7921AU: raw dwell at ${look.centerMhz} MHz: no samples (${d?.blocks ?: 0} blocks)")
+                else { iq.peaks += seg.first; seg.second?.let { iq.steadies += it }; st.lastFrameAt = now }
+                iq.look = (iq.look + 1) % Mt7921Iq.LOOKS.size
+                if (iq.look == 0) iqSweepDone(now, chipName, onStatus)
+                st.hopAt = 0L
+                // Dedicated: straight on to the next dwell, no WiFi hop in between.
+                return UsbWifi.rawDedicated()
+            }
+        }
+    }
+
+    /** A full sweep: one row for RawSignatures (its matches to the scan service) and the 2.4 GHz waterfall. */
+    private fun iqSweepDone(now: Long, chipName: String, onStatus: (String) -> Unit) {
+        val peaks = iq.peaks.toList(); val steadies = iq.steadies.toList()
+        iq.peaks.clear(); iq.steadies.clear()
+        if (peaks.isEmpty()) return
+        // shortcut: RawSignatures keeps one baseline shared by every raw source (ESP32, HackRF, this); reset only at the first sweep.
+        if (iq.sweeps == 0L) { com.rfsentinel.app.sdr.RawSignatures.reset(); UsbWifi.log("MT7921AU: first raw sweep done, 2.4 GHz raw-signal checks on") }
+        iq.sweeps++
+        com.rfsentinel.app.sdr.RawSignatures.feed(peaks, steadies.takeIf { it.size == peaks.size }, now)
+            .also { iq.found += it.size }.forEach { f ->
+                UsbWifi.log("MT7921AU: raw match ${f.kind.name} at ${f.centerHz / 1_000_000} MHz, ${f.widthHz / 1000} kHz wide, ${f.snrDb} dB")
+                com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(f)
+            }
+        com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks, tuned = false, at = now, sweep = iq.sweeps))
+        if (UsbWifi.rawDedicated() && now - iq.statusAt > 2000) {
+            iq.statusAt = now
+            val (aps, clients) = frames.live(now, 10_000L)
+            onStatus("$chipName · raw signals · 2.4 GHz sweep ${iq.sweeps} · $aps access points · $clients devices")
+        }
+    }
+
+    /** Raw signals off for the rest of the session; the adapter carries on as a WiFi scanner. */
+    private fun iqOff(why: String, chipName: String, onStatus: (String) -> Unit) {
+        iqFw = false; UsbWifi.rawCapable(false)
+        UsbWifi.log("MT7921AU: raw signals off for this session - $why; WiFi scanning carries on" + iq.summary())
+        onStatus("$chipName · live · raw signals off ($why)")
+    }
+
+    /** 40 MHz on 2.4 GHz, control channel [control], centre [center]: as a hop, the answer counted by the receive loop. */
+    private fun tune40(control: Int, center: Int) {
+        mcuCmd(extCmd(EXT_CHANNEL_SWITCH), chanInfoPayload(0, control, center = center, bw = CBW_40), wait = false)
+        mcuUni(UNI_SNIFFER, snifferConfigPayload(0, control, center), wait = false)
+    }
+
+    private fun tx0Idle() = rr(Mt7921Iq.IQ_TX0_BASE) == Mt7921Iq.IQ_TX0_BOOT_BASE && rr(Mt7921Iq.IQ_TX0_BASE + 4) == 4 &&
+        rr(Mt7921Iq.IQ_TX0_BASE + 8) == 2 && rr(Mt7921Iq.IQ_TX0_BASE + 12) == 2
+
+    /** mt7921_iqs_fw_start, DENSE40 on chain 0, 64 KiB ring: null once the firmware streams, else what failed (all undone). */
+    private fun iqStart(): String? {
+        if (rr(Mt7921Iq.IQ_MODE) != 0) return "stream register busy"
+        if (!tx0Idle()) return "firmware TX ring not idle"
+        val saved = IntArray(IQ_SAVE.size)
+        for (i in IQ_SAVE.indices) saved[i] = rrChecked(IQ_SAVE[i]) ?: return "register read failed"
+        iq.saved = saved
+        wr(Mt7921Iq.IQ_TRIGGER_ORDER, 1); wr(Mt7921Iq.IQ_CUSTOM_RANGE, 1)
+        if (mcuCmd(extCmd(Mt7921Iq.EXT_SPECTRUM_CTRL), Mt7921Iq.spectrumCtrl(Mt7921Iq.CTRL_SET_PARAM, true), wait = false) == null) {
+            iqRestore(); return "arm command not sent"
+        }
+        fun undo(why: String): String { iqDisarm(); iqRestore(); return why }
+        val armBy = System.currentTimeMillis() + IQ_ARM_TIMEOUT_MS
+        while (!(rr(Mt7921Iq.IQ_ARM_A) == 0 && rr(Mt7921Iq.IQ_ICAP_END) == Mt7921Iq.IQ_ICAP_END_16K &&
+                (rr(Mt7921Iq.IQ_ARM_B) and 0x4f1) == 0x4f1 && rr(Mt7921Iq.IQ_TRIGGER_MARKER) == 1)) {
+            if (System.currentTimeMillis() > armBy || stop) return undo("capture didn't arm")
+            sleep(5)
+        }
+        wr(Mt7921Iq.IQ_ICAP_END, Mt7921Iq.RING_END)
+        if (rr(Mt7921Iq.IQ_ICAP_END) != Mt7921Iq.RING_END) return undo("ring size not taken")
+        // Arming rewrites the packing register: the dense layout goes on top of the armed value, packer bits cleared.
+        wr(Mt7921Iq.IQ_ICAP_PACK, rr(Mt7921Iq.IQ_ICAP_PACK) and Mt7921Iq.PACK_BITS.inv())
+        val mode = Mt7921Iq.denseMode(rr(Mt7921Iq.IQ_DFE_MODE)); val mux = Mt7921Iq.denseMux(rr(Mt7921Iq.IQ_DFE_MUX))
+        wr(Mt7921Iq.IQ_DFE_MODE, mode); wr(Mt7921Iq.IQ_DFE_MUX, mux)
+        if (rr(Mt7921Iq.IQ_DFE_MODE) != mode || rr(Mt7921Iq.IQ_DFE_MUX) != mux) return undo("dense capture mode not taken")
+        sleep(2) // the writer laps the ring once in the new layout before the builder follows it
+        var gen: Int
+        do { gen = kotlin.random.Random.nextInt() and 0x7fffffff } while (gen == 0 || gen == iq.gen)
+        for (i in 8 until 18) wr(Mt7921Iq.IQ_CTL + 4 * i, 0)
+        Mt7921Iq.ctlBlock(gen).forEachIndexed { i, v ->
+            wr(Mt7921Iq.IQ_CTL + 4 * i, v)
+            if (rr(Mt7921Iq.IQ_CTL + 4 * i) != v) return undo("control block word $i not taken")
+        }
+        iq.gen = gen
+        wr(Mt7921Iq.IQ_GEN, gen)
+        wr(Mt7921Iq.IQ_SER_ENABLE, iq.saved[SAVE_SER] and 0xff.inv())
+        wr(Mt7921Iq.IQ_MODE, Mt7921Iq.IQ_MODE_STREAM)
+        if (mcuCmd(extCmd(Mt7921Iq.EXT_SPECTRUM_CTRL), Mt7921Iq.spectrumCtrl(Mt7921Iq.CTRL_DUMP, false), wait = false) == null) {
+            wr(Mt7921Iq.IQ_MODE, 0); return undo("stream command not sent")
+        }
+        val startBy = System.currentTimeMillis() + IQ_START_TIMEOUT_MS
+        var state = 0
+        while (System.currentTimeMillis() < startBy) { state = rr(Mt7921Iq.IQ_CTL_STATE); if (state != 0) break; sleep(1) }
+        if (state == Mt7921Iq.IQ_CTL_STATE_BADCTL) { wr(Mt7921Iq.IQ_MODE, 0); return undo("firmware rejected the stream") }
+        return null
+    }
+
+    /** mt7921_iqs_builder_stop + fw_stop, register writes first; true when the firmware confirmed (commands safe again). */
+    private fun iqStop(): Boolean {
+        wr(Mt7921Iq.IQ_MODE, Mt7921Iq.IQ_MODE_STOP)
+        val by = System.currentTimeMillis() + IQ_STOP_TIMEOUT_MS
+        var acked = false
+        while (System.currentTimeMillis() < by) { if (rr(Mt7921Iq.IQ_ACK) == iq.gen) { acked = true; break }; sleep(1) }
+        rrChecked(Mt7921Iq.IQ_CTL_LATE)?.let { iq.late += it.toLong() and 0xffffffffL }
+        wr(Mt7921Iq.IQ_MODE, 0)
+        wr(Mt7921Iq.IQ_SER_ENABLE, iq.saved[SAVE_SER]); wr(Mt7921Iq.IQ_ICAP_PACK, iq.saved[SAVE_PACK])
+        if (!tx0Idle()) UsbWifi.log("MT7921AU: firmware TX ring not back in its boot state after the raw dwell")
+        if (acked) iqDisarm() else UsbWifi.log("MT7921AU: the firmware didn't confirm the stream stop within ${IQ_STOP_TIMEOUT_MS / 1000} s")
+        iqRestore()
+        return acked
+    }
+
+    private fun iqDisarm() { mcuCmd(extCmd(Mt7921Iq.EXT_SPECTRUM_CTRL), Mt7921Iq.spectrumCtrl(Mt7921Iq.CTRL_SET_PARAM, false), wait = false) }
+    private fun iqRestore() { if (iq.saved.size == IQ_SAVE.size) IQ_SAVE.forEachIndexed { i, a -> wr(a, iq.saved[i]) } }
 
     // ---- register access (mt76 usb.c: 32-bit address split over wValue / wIndex) ----
 
@@ -524,6 +736,18 @@ class Mt7921uMonitor {
                 149, 153, 157, 161, 165).map { 1 to it } +
             listOf(5, 21, 37, 53, 69, 85, 101, 117, 133, 149, 165, 181, 197, 213, 229).map { 2 to it }
         private const val DWELL_MS = 150L
+        private const val IQ_IDLE = 0; private const val IQ_TUNING = 1; private const val IQ_LIVE = 2
+        /** Shared with WiFi: one raw dwell every this many hops (~15% of the time, a full raw sweep every ~5 s). */
+        private const val IQ_EVERY_HOPS = 6
+        private const val IQ_DWELL_MS = 120L
+        private const val IQ_MAX_FAILS = 4
+        private const val IQ_ARM_TIMEOUT_MS = 2000L; private const val IQ_STOP_TIMEOUT_MS = 5000L; private const val IQ_START_TIMEOUT_MS = 100L
+        /** CHANNEL_SWITCH bandwidth code for 40 MHz (CMD_CBW_40MHZ). */
+        private const val CBW_40 = 1
+        /** Saved before each start, put back after: trigger order, custom range, SER, packing, ring end, DFE mode and mux. */
+        private val IQ_SAVE = intArrayOf(Mt7921Iq.IQ_TRIGGER_ORDER, Mt7921Iq.IQ_CUSTOM_RANGE, Mt7921Iq.IQ_SER_ENABLE,
+            Mt7921Iq.IQ_ICAP_PACK, Mt7921Iq.IQ_ICAP_END, Mt7921Iq.IQ_DFE_MODE, Mt7921Iq.IQ_DFE_MUX)
+        private const val SAVE_SER = 2; private const val SAVE_PACK = 3
         /** Each 6 GHz channel is visited every this many rounds, unless something was heard on it lately. */
         private const val SIX_GHZ_EVERY = 3
         /** A 6 GHz channel that carried a frame this recently is visited every round. */
@@ -742,17 +966,21 @@ class Mt7921uMonitor {
          * "mask or num" in mt7921_mcu_set_chan_info: the antenna mask (0x3) in SET_RX_PATH, and for CHANNEL_SWITCH
          * Linux turns it into the number of antennas (hweight8: 2), which is also what mt76-usb-macos sends.
          */
-        internal fun chanInfoPayload(band: Int, ch: Int, rx: Int = RX_STREAMS): ByteArray {
+        internal fun chanInfoPayload(band: Int, ch: Int, rx: Int = RX_STREAMS, center: Int = ch, bw: Int = 0): ByteArray {
             val p = ByteArray(76)
-            p[0] = ch.toByte(); p[1] = ch.toByte(); p[2] = 0; p[3] = 2; p[4] = rx.toByte(); p[10] = band.toByte()
+            p[0] = ch.toByte(); p[1] = center.toByte(); p[2] = bw.toByte(); p[3] = 2; p[4] = rx.toByte(); p[10] = band.toByte()
             return p
         }
 
-        /** Sniffer config TLV: same channel, 20 MHz, firmware drops frames with errors. */
-        internal fun snifferConfigPayload(band: Int, ch: Int): ByteArray {
+        /**
+         * Sniffer config TLV: control channel [ch], firmware drops frames with errors. 40 MHz: [center] two channels
+         * away, the secondary channel above (SCA, 1) or below (SCB, 3) as mt7921_mcu_config_sniffer; bw stays 0 up to 40 MHz.
+         */
+        internal fun snifferConfigPayload(band: Int, ch: Int, center: Int = ch): ByteArray {
             val p = ByteArray(20)
             putLe16(p, 4, 1); putLe16(p, 6, 16)
-            p[10] = (band + 1).toByte(); p[11] = 0; p[12] = ch.toByte(); p[13] = 0; p[14] = ch.toByte(); p[16] = 1
+            val sco = if (ch < center) 1 else if (ch > center) 3 else 0
+            p[10] = (band + 1).toByte(); p[11] = 0; p[12] = ch.toByte(); p[13] = sco.toByte(); p[14] = center.toByte(); p[16] = 1
             return p
         }
 

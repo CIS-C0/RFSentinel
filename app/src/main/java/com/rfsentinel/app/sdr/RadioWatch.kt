@@ -510,7 +510,7 @@ class RadioWatch(
         }
 
         /** In-place iterative radix-2 FFT. */
-        private fun fft(re: DoubleArray, im: DoubleArray) {
+        internal fun fft(re: DoubleArray, im: DoubleArray) {
             val n = re.size
             var j = 0
             for (i in 1 until n) {

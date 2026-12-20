@@ -1355,7 +1355,9 @@ drivers), and the RTL8187 driver from the Linux rtl8187 driver with Kismet's
 Android PCAP Capture as the USB reference. The MT7610U path follows the Linux mt76x0u driver. The MT7921AU (WiFi 6E) driver is ported from
 [mt76-usb-macos](https://github.com/Network-Weather/mt76-usb-macos) by Network Weather
 (BSD-3-Clause-Clear), a transcription of the MT7921 path of the Linux mt76 driver
-(openwrt/mt76, MediaTek and the mt76 authors, BSD-3-Clause-Clear); its transmit path was left out. Their firmware (Ralink rt2870.bin,
+(openwrt/mt76, MediaTek and the mt76 authors, BSD-3-Clause-Clear); its transmit path was left out. Its raw-signal (I/Q) capture follows
+[Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) by the MtkWifiRev contributors (MIT; driver parts
+BSD-3-Clause-Clear): the firmware patch is applied in memory at each start, never stored. Their firmware (Ralink rt2870.bin,
 MediaTek mt7662, mt7610u and MT7961, open ath9k_htc) is the unmodified linux-firmware images, with
 their licences in `assets/usbwifi/`; see `usb/NOTICE.md`. The map's anchored point layer follows
 Wardrive Go's approach - thank you.

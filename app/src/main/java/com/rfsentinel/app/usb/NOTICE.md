@@ -36,6 +36,7 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 | MT7612U firmware `mt7662.bin` and ROM patch `mt7662_rom_patch.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
 | MT7921AU userspace USB driver (WFSYS reset, USB / WFDMA setup, ROM patch and firmware download, MCU command framing, efuse calibration push, monitor filters and sniffer mode, channel switching, RX descriptor parsing) | [mt76-usb-macos](https://github.com/Network-Weather/mt76-usb-macos) by Network Weather (Copyright (c) 2026 Primatech Paper Co LLC d/b/a Network Weather), a transcription of the MT7921 path of the Linux mt76 driver ([openwrt/mt76](https://github.com/openwrt/mt76): Copyright (C) 2020-2023 MediaTek Inc., (C) 2018 Lorenzo Bianconi, (C) 2016 Felix Fietkau) | BSD-3-Clause-Clear |
 | MT7921AU ROM patch `WIFI_MT7961_patch_mcu_1_2_hdr.bin` and firmware `WIFI_RAM_CODE_MT7961_1.bin` (unmodified, from linux-firmware commit e981caea6ed3) | MediaTek Inc. | Redistributable binary, see `assets/usbwifi/LICENCE.mediatek` |
+| MT7921AU raw I/Q capture (`Mt7921Iq.kt` and the dwells in `Mt7921uMonitor.kt`): the firmware patch runs (applied in memory at each start to the unmodified `WIFI_RAM_CODE_MT7961_1.bin`, never stored or distributed patched), the stream start / stop and register layout, the SPECTRUM_CTRL command, the IQB2 block header and the DENSE40 sample layout | [Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) (Copyright (c) 2026 the MtkWifiRev contributors): `firmware/mt7961-iq-fw-v66.py` and `userspace/libmt7921iq` (MIT), `driver/mt7921/iqstream.c` and `spectrum.c` (built on openwrt/mt76) | MIT; driver parts BSD-3-Clause-Clear |
 | AR9271 firmware `htc_9271-1.4.0.fw` (unmodified, from linux-firmware; Wardrive Go ships a build that differs in 10 bytes) | [open-ath9k-htc-firmware](https://github.com/qca/open-ath9k-htc-firmware), Qualcomm Atheros and others | Free software, see `assets/usbwifi/LICENCE.open-ath9k-htc-firmware` |
 | USB Bluetooth HCI transport (class control commands, interrupt-endpoint event reassembly) | Linux `btusb` driver (`drivers/bluetooth/btusb.c`: Marcel Holtmann and others) | GPL-2.0 |
 | MT7921AU Bluetooth set-up (chip ID, WMT patch download, subsystem reset, function on / off) | Linux `btmtk` driver (`drivers/bluetooth/btmtk.c`, Copyright (c) 2021 MediaTek Inc.) | GPL-2.0 |
@@ -67,3 +68,25 @@ https://github.com/qca/open-ath9k-htc-firmware).
 The MT7921AU driver's BSD-3-Clause-Clear licence (copyright notices, conditions and
 disclaimer) is reproduced in full in `assets/usbwifi/LICENCE.mt76-usb-macos`, which ships
 inside the app. No patent rights are granted by that licence.
+
+The MIT license of Mtk79ICAP:
+
+> Copyright (c) 2026 the MtkWifiRev contributors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

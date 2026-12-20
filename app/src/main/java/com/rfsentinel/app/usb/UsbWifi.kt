@@ -192,6 +192,9 @@ object UsbWifi {
         @Volatile var channels: Set<Int> = emptySet()
         @Volatile var stopped = false
         @Volatile var abortDriver: (() -> Unit)? = null
+        /** Its driver can capture raw signals (MT7921AU with the I/Q firmware), and whether it does only that now ([rawDedicated]). */
+        @Volatile var raw = false
+        @Volatile var rawOnly = false
         /** Every channel its driver planned to visit since the last per-channel log line ([takePlanned]). */
         val planned: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         fun stop() { stopped = true; abortDriver?.invoke() }
@@ -228,9 +231,32 @@ object UsbWifi {
             if (l.peers.size != sharedWith) { sharedWith = l.peers.size; log("sharing the channels with ${l.peers.size} linked phone${if (l.peers.size == 1) "" else "s"}") }
             linkSplit(all, l.myId, l.peers)
         } ?: all
-        val live = sessions.filter { !it.stopped && it.channels.isNotEmpty() }
+        val live = sessions.filter { !it.stopped && it.channels.isNotEmpty() && !it.rawOnly }
         val at = live.indexOf(me)
         return if (live.size < 2 || at < 0) ours else split(ours, at, live.map { it.channels })
+    }
+
+    /** Settings › USB WiFi raw signals, read as a session starts. */
+    @Volatile var rawMode = com.rfsentinel.app.util.Prefs.WifiRaw.AUTO
+
+    /** The asking driver can capture raw signals ([raw] false: it can't, or not any more). */
+    internal fun rawCapable(raw: Boolean) { current.get()?.let { it.raw = raw; if (!raw) it.rawOnly = false } }
+
+    /**
+     * Whether the asking raw-capable adapter should do only raw signals now: always on Raw signals only; on Auto when
+     * another adapter is running and this is the first raw-capable one, so the others keep scanning WiFi and two
+     * MT7921AU never both leave WiFi. Asked before each sweep, so it follows adapters being plugged in and out.
+     */
+    internal fun rawDedicated(): Boolean {
+        val me = current.get() ?: return rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.ONLY
+        val live = sessions.filter { !it.stopped }
+        val on = when (rawMode) {
+            com.rfsentinel.app.util.Prefs.WifiRaw.ONLY -> true
+            com.rfsentinel.app.util.Prefs.WifiRaw.AUTO -> me.raw && live.size >= 2 && live.firstOrNull { it.raw } === me
+            else -> false
+        }
+        if (on != me.rawOnly) { me.rawOnly = on; if (on) me.channels = emptySet() }
+        return on
     }
 
     /** True when a running adapter tunes 5 GHz too: linked phones give 5 GHz channels only to those that can. */
@@ -564,6 +590,7 @@ object UsbWifi {
                 if (waited > 3) log("${chip.name}: the last session took $waited s to stop")
                 band = com.rfsentinel.app.util.Prefs.wifiBand(context)
                 logAll = com.rfsentinel.app.util.Prefs.usbWifiLogAll(context)
+                rawMode = com.rfsentinel.app.util.Prefs.wifiRaw(context)
                 UsbCtl.reset()
                 val onStatus: (String) -> Unit = { text -> s.status = text; last = text }
                 val onFrames: (List<MonitorSighting>) -> Unit = { list -> onSightings?.invoke(list) }
