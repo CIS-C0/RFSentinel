@@ -137,6 +137,7 @@ class RadioWatch(
                     var p = -200f
                     for (k in mid - half..mid + half) if (k in 0 until n && psdDb[k] > p) p = psdDb[k]
                     var snr = (p - floor).roundToInt()
+                    if (crystalSpur(f, psdDb, mid, half, p)) { f += STEP_HZ; continue }
                     var tdma = false
                     if (cfg.slotted(band) && bursts != null && bursts.groups.isNotEmpty()) {
                         // A burst is only on part of the time: its own level, not the average, is the signal.
@@ -257,6 +258,23 @@ class RadioWatch(
 
     companion object {
         const val STEP_HZ = 12_500L
+        /** RTL-SDR reference crystal: its harmonics show as steady carriers (n × 28.8 MHz, e.g. 806.4 MHz). */
+        private const val XTAL_HZ = 28_800_000L
+        /** How far a harmonic lands from n × 28.8 MHz: the crystal's error (~50 ppm at 1.7 GHz). */
+        private const val XTAL_SLACK_HZ = 90_000L
+
+        /**
+         * The dongle's own crystal harmonic, not a radio: near n × 28.8 MHz and one FFT bin wide (a radio's modulation
+         * spreads over several). Two replayed sweep recordings at 806.39 MHz were only this carrier.
+         */
+        internal fun crystalSpur(f: Long, psd: FloatArray, mid: Int, half: Int, peak: Float): Boolean {
+            val r = f % XTAL_HZ
+            if (minOf(r, XTAL_HZ - r) > XTAL_SLACK_HZ) return false
+            var near = 0
+            for (k in mid - half - 1..mid + half + 1) if (k in psd.indices && psd[k] >= peak - SPUR_SPREAD_DB) near++
+            return near <= 2
+        }
+        private const val SPUR_SPREAD_DB = 10f
         private const val CHANNEL_HALF_HZ = 5_000.0
         /** Only the flat middle of the spectrum is used; the edges roll off. */
         const val USABLE_HZ = 800_000.0

@@ -36,6 +36,18 @@ class RadioWatchTest {
     }
 
     @Test
+    fun theDonglesCrystalHarmonicIsNotARadio() {
+        val w = RadioWatch()
+        val t = learn(w, 8)
+        val spur = 806_397_000L // 28 × 28.8 MHz, a few kHz off (the crystal's error)
+        val p = psd(center, tower to 40).also { val k = n / 2 + ((spur - center) / binHz).roundToInt(); it[k] = -60f + 30 }
+        assertTrue(w.analyze(center, p, rate, t).none { kotlin.math.abs(it.freqHz - spur) < 20_000 })
+        // A radio keying up on that same channel (several bins wide) still is.
+        val ev = w.analyze(center, psd(center, tower to 40, 806_400_000L to 42), rate, t + 2_500)
+        assertEquals(806_400_000L, ev.single().freqHz)
+    }
+
+    @Test
     fun alwaysOnChannelsAreLearnedAndIgnored() {
         val w = RadioWatch()
         val t = learn(w, 10)
