@@ -116,7 +116,7 @@ object Places {
         parse(getBlocking(photonUrl(query, nearLat, nearLon, limit), userAgent, 12_000))
 
     private fun open(url: String, userAgent: String, readMs: Int): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
+        com.rfsentinel.app.util.Online.require(com.rfsentinel.app.util.Online.Service.NAV).let { URL(url).openConnection() as HttpURLConnection }.apply {
             connectTimeout = 8_000
             readTimeout = readMs
             setRequestProperty("User-Agent", userAgent)

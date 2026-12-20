@@ -57,6 +57,7 @@ object SpeedLimits {
     /** Asks the route server; blocking. Throws on a network error or an answer that isn't one. */
     fun fetch(points: List<Pair<Double, Double>>): IntArray {
         fetcher?.let { return it(points) }
+        com.rfsentinel.app.util.Online.require(com.rfsentinel.app.util.Online.Service.NAV)
         val c = (URL(URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true
             connectTimeout = 10_000; readTimeout = 25_000

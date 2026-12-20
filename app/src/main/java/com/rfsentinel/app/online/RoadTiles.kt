@@ -210,7 +210,7 @@ object RoadTiles {
         return url
     }
 
-    private fun download(url: String): ByteArray? = runCatching {
+    private fun download(url: String): ByteArray? = if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.ROADS)) null else runCatching {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", "RFSentinel/${com.rfsentinel.app.BuildConfig.VERSION_NAME}")

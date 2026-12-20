@@ -380,9 +380,14 @@ class MainActivity : AppCompatActivity() {
         }
         updateStatus()
         // Every time the app comes to the front (this screen can stay alive for days): Settings > Check for updates on app open.
-        // The FOSS build first asks whether it may fetch the known cameras on its own.
-        if (Prefs.onboardingDone(this)) com.rfsentinel.app.util.CameraQuestion.askIfNeeded(this) {
-            com.rfsentinel.app.util.UpdateChecker.checkOnStartup(this)
+        // First asks once which online services may contact their servers (all off until then).
+        if (Prefs.onboardingDone(this)) {
+            // A yes to map tiles reopens the screen so its map draws them (the update check runs then).
+            if (!Prefs.onlineAsked(this)) com.rfsentinel.app.util.Online.askAll(this) {
+                if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) recreate()
+                else com.rfsentinel.app.util.UpdateChecker.checkOnStartup(this)
+            }
+            else com.rfsentinel.app.util.UpdateChecker.checkOnStartup(this)
         }
     }
 

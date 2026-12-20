@@ -442,10 +442,15 @@ object Prefs {
     fun cameraRadiusKm(context: Context): Int = int(context, "camera_radius_km", 100).coerceIn(10, 200)
     fun setCameraRadiusKm(context: Context, km: Int) = setInt(context, "camera_radius_km", km.coerceIn(10, 200))
 
-    /** Fetch the known cameras for the area in view. The FOSS (F-Droid) build fetches nothing until you've said yes. */
-    fun autoCameras(context: Context): Boolean =
-        bool(context, "auto_cameras", true) && (com.rfsentinel.app.BuildConfig.FLAVOR != "foss" || camerasAsked(context))
-    /** Whether the FOSS build asked (once) if it may fetch the known cameras on its own. */
+    /** Online services ([Online]): each off until allowed; whether the one-time question was shown. */
+    fun onlineAllowed(context: Context, key: String): Boolean = bool(context, "online_ok_$key", false)
+    fun setOnlineAllowed(context: Context, key: String, v: Boolean) = setBool(context, "online_ok_$key", v)
+    fun onlineAsked(context: Context): Boolean = bool(context, "online_asked", false)
+    fun setOnlineAsked(context: Context, v: Boolean) = setBool(context, "online_asked", v)
+
+    /** Fetch the known cameras for the area in view (once camera locations are allowed, [Online]). */
+    fun autoCameras(context: Context): Boolean = bool(context, "auto_cameras", true)
+    /** Whether the FOSS build's earlier camera question was answered (carried over by [Online.init]). */
     fun camerasAsked(context: Context): Boolean = bool(context, "cameras_asked", false)
     fun setCamerasAsked(context: Context, value: Boolean) = setBool(context, "cameras_asked", value)
     fun setAutoCameras(context: Context, value: Boolean) = setBool(context, "auto_cameras", value)

@@ -28,6 +28,7 @@ object CellDb {
 
     /** What's known about [c] so far; asks in the background the first time. Null until there's an answer. */
     fun look(c: CellAnalyzer.Cell): Look? {
+        if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.TOWERS)) return null
         val body = request(c) ?: return null
         val now = System.currentTimeMillis()
         synchronized(cache) { cache[c.key]?.let { (at, l) -> if (now - at < KEEP_MS) return l } }
@@ -67,6 +68,7 @@ object CellDb {
     }
 
     private fun ask(body: String): Look? {
+        com.rfsentinel.app.util.Online.require(com.rfsentinel.app.util.Online.Service.TOWERS)
         val c = java.net.URL(URL).openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 20_000
         c.requestMethod = "POST"; c.doOutput = true

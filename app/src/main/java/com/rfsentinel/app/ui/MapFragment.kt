@@ -376,7 +376,12 @@ class MapFragment : Fragment() {
             }
             markerKey = "" // the new engine has not been given the marker yet
             binding.map.addView(e.view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            binding.osmCredit.text = e.credit
+            // Map tiles not allowed yet: the credit line says so, and a tap asks (the map reopens with them).
+            if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) { binding.osmCredit.text = e.credit; binding.osmCredit.setOnClickListener(null) }
+            else {
+                binding.osmCredit.text = "Map tiles off · tap to allow"
+                binding.osmCredit.setOnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { act.recreate() } }
+            }
             e.onCreate(state)
             e.whenReady { if (alive && engine === e) onMapReady(e, restore) }
         } catch (t: Throwable) {

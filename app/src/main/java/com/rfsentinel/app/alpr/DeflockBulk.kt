@@ -229,6 +229,7 @@ object DeflockBulk {
 
     /** GET as text; [onProgress] gets (bytes read, total or -1) about every 64 KB. */
     private fun get(url: String, onProgress: (Long, Long) -> Unit = { _, _ -> }): String {
+        com.rfsentinel.app.util.Online.require(com.rfsentinel.app.util.Online.Service.CAMERAS)
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 60_000

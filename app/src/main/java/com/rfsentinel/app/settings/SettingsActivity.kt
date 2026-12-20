@@ -1596,7 +1596,7 @@ class SettingsActivity : AppCompatActivity() {
             p.addView(tfrSwitch, p.indexOfChild(binding.mapCctvPrivateSwitch) + 1, android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        tfrSwitch.bindLive(Prefs.showTfr(this)) { Prefs.setShowTfr(this, it) }
+        tfrSwitch.bindLive(Prefs.showTfr(this)) { Prefs.setShowTfr(this, it); if (it) com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.TFR) }
         info(tfrSwitch, "FAA temporary flight restrictions: VIP visits, security areas, big events. Red ones (VIP, " +
             "security) often mean a motorcade or heavy police on the ground. Downloaded from tfr.faa.gov only while the map " +
             "shows the US; no position is sent.")
@@ -2792,6 +2792,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.mapSpeedLimitLiveSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setMapSpeedLimitLive(this, on)
+            if (on) com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.NAV)
             if (!on) com.rfsentinel.app.nav.SpeedLimits.Live.reset()
         }
         binding.mapTowersSwitch.bindLive(Prefs.showCellTowers(this)) { Prefs.setShowCellTowers(this, it) }
@@ -3142,7 +3143,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         box.addView(detectRow(SwitchMaterial(this).apply {
             text = "Online aircraft feeds"; isChecked = Prefs.aircraftOnline(this@SettingsActivity)
-            setOnCheckedChangeListener { _, v -> Prefs.setAircraftOnline(this@SettingsActivity, v) }
+            setOnCheckedChangeListener { _, v -> Prefs.setAircraftOnline(this@SettingsActivity, v); if (v) com.rfsentinel.app.util.Online.ask(this@SettingsActivity, com.rfsentinel.app.util.Online.Service.AIRCRAFT) }
         }, "Asks adsb.fi / adsb.lol for aircraft near a position rounded to about 1 km. Turn off to use only " +
             "the aircraft your RTL-SDR hears itself (Settings › RTL-SDR radio › ADS-B aircraft receiver): nothing leaves the phone."))
         box.addView(detectRow(SwitchMaterial(this).apply {
@@ -3794,6 +3795,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.cellChangeSwitch.isChecked = Prefs.cellChangeAlerts(this)
         binding.speedCameraSwitch.isChecked = Prefs.speedCameraAlerts(this)
         binding.autoCamerasSwitch.isChecked = Prefs.autoCameras(this)
+        binding.autoCamerasSwitch.setOnCheckedChangeListener { _, on -> if (on) com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.CAMERAS) }
         setupMapSection()
         setupNavSection()
         setupDeviceUnits()
@@ -3920,6 +3922,18 @@ class SettingsActivity : AppCompatActivity() {
         binding.ignoredSsidsButton.setOnClickListener { editIgnoredSsids() }
         updateIgnoredSsidsButton()
         binding.checkUpdateButton.setOnClickListener { com.rfsentinel.app.util.UpdateChecker.check(this) }
+        // Built here, not in the layout: its binding class is at Java's 255-parameter limit.
+        val onlineButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Online services"
+            setOnClickListener { com.rfsentinel.app.util.Online.askAll(this@SettingsActivity) }
+        }
+        (binding.checkUpdateButton.parent as android.view.ViewGroup).let { p ->
+            p.addView(onlineButton, p.indexOfChild(binding.checkUpdateButton) + 1, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        info(onlineButton, "Which services may contact their servers: map tiles, road ahead, camera locations, aircraft overhead, " +
+            "flight restrictions, the cell tower database, search and routes. Each is off until you allow it; the server sees your IP " +
+            "address and what the service needs (named in the list). Nothing about your scans is sent.")
         binding.aboutButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.show(this) }
         binding.feedbackButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.feedback(this) }
         binding.exportCrashLogButton.setOnClickListener { com.rfsentinel.app.util.CrashLog.share(this) }
@@ -4113,7 +4127,6 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setKnownAlprAlerts(this, binding.knownAlprSwitch.isChecked)
         Prefs.setCellChangeAlerts(this, binding.cellChangeSwitch.isChecked)
         Prefs.setSpeedCameraAlerts(this, binding.speedCameraSwitch.isChecked)
-        if (binding.autoCamerasSwitch.isChecked != Prefs.autoCameras(this)) Prefs.setCamerasAsked(this, true)
         Prefs.setAutoCameras(this, binding.autoCamerasSwitch.isChecked)
         // Turning the check on or off here answers the one-time question too.
         if (binding.autoUpdateSwitch.isChecked != Prefs.autoUpdateCheck(this)) Prefs.setUpdateCheckAsked(this, true)

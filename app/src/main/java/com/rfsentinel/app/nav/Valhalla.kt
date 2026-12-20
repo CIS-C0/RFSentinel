@@ -78,6 +78,7 @@ object Valhalla {
 
     /** The routes, best first; throws [NoRouteException] when there is none, or on a network error. */
     fun route(body: JSONObject, userAgent: String): List<Route> {
+        com.rfsentinel.app.util.Online.require(com.rfsentinel.app.util.Online.Service.NAV)
         val c = (URL(URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true

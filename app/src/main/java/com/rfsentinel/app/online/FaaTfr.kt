@@ -35,6 +35,7 @@ object FaaTfr {
 
     /** Fetches the list (every 30 min at most) and the shape of each new one; true when [shown] changed. */
     fun refresh(): Boolean {
+        if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.TFR)) return false
         val now = System.currentTimeMillis()
         if (now - fetchedAt < REFRESH_MS || !busy.compareAndSet(false, true)) return false
         try {

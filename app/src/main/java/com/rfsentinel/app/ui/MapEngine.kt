@@ -152,7 +152,8 @@ internal interface MapEngine {
             Provider.parse(Prefs.mapProvider(context)).takeIf { it != Provider.MAPBOX || mapboxAvailable(context) } ?: Provider.OPENFREEMAP
 
         fun create(context: Context, provider: Provider = chosen(context)): MapEngine = when (provider) {
-            Provider.MAPBOX -> MapboxSupport.engine(context)
+            // Mapbox only once map tiles are allowed: until then the offline background of MapLibreEngine.
+            Provider.MAPBOX -> if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) MapboxSupport.engine(context) else MapLibreEngine(context)
             Provider.OPENFREEMAP -> MapLibreEngine(context)
         }
     }

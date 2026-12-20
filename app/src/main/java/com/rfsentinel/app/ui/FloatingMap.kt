@@ -213,8 +213,8 @@ object FloatingMap {
             main.postDelayed({ if (root != null) MapSafety.worked(context) }, MapSafety.SETTLE_MS) // its start-up is over
             map = lm
             val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            lm.setStyle(Style.Builder().fromUri(if (night) MapLibreEngine.DARK_STYLE else MapLibreEngine.LIGHT_STYLE)) { style ->
-                if (!night) runCatching { MapLibreEngine.dayTweaks(style) }
+            lm.setStyle(MapLibreEngine.style(night)) { style ->
+                if (!night && com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) runCatching { MapLibreEngine.dayTweaks(style) }
                 runCatching {
                     com.rfsentinel.app.alpr.KnownCamera.Kind.entries.forEach { style.addImage("fm-cam-${it.name}", MapIcons.cameraIcon(d * 0.85f, it)) }
                     listOf(CAMS, DOTS, ME).forEach { style.addSource(GeoJsonSource(it)) }

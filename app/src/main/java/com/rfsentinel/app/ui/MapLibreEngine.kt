@@ -45,6 +45,14 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
 
     companion object {
         /** OpenFreeMap: OpenStreetMap vector tiles, free, no account, no key, no cookies. */
+        /**
+         * OpenFreeMap's style once map tiles are allowed ([com.rfsentinel.app.util.Online]); a plain background until
+         * then, so nothing is fetched and RF Sentinel's own layers still draw on it.
+         */
+        fun style(dark: Boolean): Style.Builder =
+            if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)
+            else Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"${if (dark) "#2B3142" else "#E8E6E1"}"}}]}""")
+
         const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/liberty"
         /** A navy night map (like Waze's), lifted further in [nightTweaks]: OpenFreeMap's "dark" is near black. */
         const val DARK_STYLE = "https://tiles.openfreemap.org/styles/fiord"
@@ -158,8 +166,9 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
 
     override fun setStyle(dark: Boolean, loaded: (Boolean) -> Unit) {
         val m = map ?: return
-        m.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)) { style ->
-            runCatching { if (dark) nightTweaks(style) else dayTweaks(style) }
+        val online = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
+        m.setStyle(style(dark)) { style ->
+            if (online) runCatching { if (dark) nightTweaks(style) else dayTweaks(style) }
             addMarkerImage(style)
             loaded(true)
         }

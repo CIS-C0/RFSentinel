@@ -93,6 +93,8 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
             dotIcons.clear(); devicesKey = null; camerasKey = null; towersKey = null
             val m = MapView(p.context).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
+                // OpenStreetMap's tile servers only once map tiles are allowed; tiles cached earlier still draw.
+                setUseDataConnection(com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP))
                 setMultiTouchControls(false) // touch comes from the car via onScroll/onScale
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 minZoomLevel = 4.0

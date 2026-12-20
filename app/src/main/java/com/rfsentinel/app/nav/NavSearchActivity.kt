@@ -192,7 +192,7 @@ class NavSearchActivity : AppCompatActivity() {
                     kotlinx.coroutines.withTimeoutOrNull(30_000L) {
                     val query = if (along) PlaceCategories.alongQuery(c, PlaceCategories.routeSample(route!!, from!!))
                         else PlaceCategories.nearQuery(c, here!!.latitude, here.longitude)
-                    val json = com.rfsentinel.app.alpr.AlprStore.fetchFirst("data=" + java.net.URLEncoder.encode(query, "UTF-8")) { }
+                    val json = com.rfsentinel.app.alpr.AlprStore.fetchFirst("data=" + java.net.URLEncoder.encode(query, "UTF-8"), com.rfsentinel.app.util.Online.Service.NAV) { }
                     val places = PlaceCategories.parse(json, c)
                     if (along) PlaceCategories.rankAlong(places, c, route!!, from!!) else PlaceCategories.rankNear(places, c, here!!.latitude, here.longitude)
                     } ?: throw ServersBusy()
@@ -305,6 +305,8 @@ class NavSearchActivity : AppCompatActivity() {
         if (q.isEmpty()) { lastResults = emptyList(); showStart(); return }
         // "48.137, 11.575" is a place already.
         PlaceRank.coordinates(q)?.let { showPlaces(q, emptyList(), listOf(it), null, canSubmit = false); return }
+        // Place search contacts OpenStreetMap community servers: asked once, then the search runs.
+        if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.NAV)) { com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.NAV) { search(text, submit) }; return }
 
         val here = me
         val la = here?.latitude; val lo = here?.longitude

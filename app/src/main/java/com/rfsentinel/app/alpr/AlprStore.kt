@@ -206,11 +206,13 @@ object AlprStore {
             val body = "data=" + URLEncoder.encode(KnownCameras.query(south, west, north, east), "UTF-8")
             // Public servers often answer 429/504 under load: one more round after a pause.
             val json = try {
-                fetchFirst(body, status)
+                fetchFirst(body, status = status)
+            } catch (e: com.rfsentinel.app.util.Online.Blocked) {
+                throw e // not allowed: no point retrying
             } catch (e: java.io.IOException) {
                 status("every server busy - retrying in ${RETRY_PAUSE_MS / 1000} s")
                 kotlinx.coroutines.delay(RETRY_PAUSE_MS)
-                fetchFirst(body, status)
+                fetchFirst(body, status = status)
             }
             status("reading the answer")
             val found = KnownCameras.parse(json)
@@ -236,7 +238,9 @@ object AlprStore {
      * answer wins and the other requests are cancelled right away (their
      * connections closed). Throws an IOException when every server failed.
      */
-    internal suspend fun fetchFirst(body: String, status: (String) -> Unit): String {
+    /** [service]: what the query is for, so it asks the right permission (place search uses these servers too). */
+    internal suspend fun fetchFirst(body: String, service: com.rfsentinel.app.util.Online.Service = com.rfsentinel.app.util.Online.Service.CAMERAS, status: (String) -> Unit): String {
+        com.rfsentinel.app.util.Online.require(service)
         val requests = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
         val result = kotlinx.coroutines.CompletableDeferred<String>()
         val failures = kotlinx.coroutines.flow.MutableStateFlow(0)
