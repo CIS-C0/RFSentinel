@@ -1,7 +1,7 @@
 #include "RfsLed.h"
 #include "configuration.h"
 
-#if ARCH_ESP32
+#if defined(ARCH_ESP32)
 #include <Arduino.h>
 #include <atomic>
 #ifdef HAS_NEOPIXEL
