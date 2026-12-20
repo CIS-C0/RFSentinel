@@ -1560,6 +1560,8 @@ class SettingsActivity : AppCompatActivity() {
         withUnit(binding.dedupeInput, "min")
         info(binding.shortVoiceSwitch, "\"Body cam\", \"Police car\", \"Speed camera, 50\" instead of whole sentences.")
         info(binding.voiceSsidSwitch, "A WiFi alert also says the name of the network the device broadcasts: \"Police car, network Fleet 12\". A hidden network has no name to say.")
+        info(binding.bleSwitch, "The phone's own Bluetooth scan. Off: external hardware (ESP32, Meshtastic, USB, SDR) keeps working; boards on Bluetooth still need the phone's Bluetooth on.")
+        info(binding.wifiSwitch, "The phone's own WiFi scan. Off: external hardware (ESP32, USB WiFi, SDR) keeps working.")
         info(binding.bubbleSwitch, "A small bubble over other apps (Waze, Google Maps...) showing the threat level. Needs \"Display over other apps\".")
         info(binding.floatingMapSwitch, "A small map over other apps, centred on you, with the same device dots as RF Sentinel's map. It always uses OpenFreeMap: a window this small has no room for Mapbox's logo and info button.")
         info(binding.followSwitch, "Warns when a tracker or flagged device keeps moving with you, for at least the time and distance below - whether it stays in range or keeps turning up again: heard at 3 or more places along your way within 2 hours.")
