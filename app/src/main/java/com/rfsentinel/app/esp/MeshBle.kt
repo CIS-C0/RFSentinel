@@ -31,6 +31,11 @@ object MeshBle {
     private const val TAG = "MeshBle"
     private const val MTU = 512
     private const val RECONNECT_MS = 10_000L
+    private const val RELAY_REPEAT_MS = 15_000L
+    /** A second connection to a radio the phone is already linked to may get no MTU answer (older Android). */
+    private const val MTU_WAIT_MS = 3_000L
+    /** Refused writes in a row (200 ms apart) before reconnecting: 30 s. */
+    private const val MAX_BUSY_TRIES = 150
     private const val SETUP_TIMEOUT_MS = 45_000L // leaves time for the pairing prompt
     private val NUS: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
     private val NUS_WRITE = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
@@ -66,6 +71,17 @@ object MeshBle {
     /** Writes the stack turned away in a row: Android lets one connection of the phone write to a device at a time. */
     private var busyTries = 0
     private val retry = Runnable { gatt?.let { pump(it) } }
+    private var servicesAsked = false
+    /** The relay choices again now and then, like over USB: a board that missed them (or restarted its relay) catches up. */
+    private val relayRepeat = object : Runnable {
+        override fun run() {
+            val g = gatt ?: return
+            val ctx = appContext ?: return
+            if (relayControl == null) return
+            if (relayWrites.isEmpty()) { relayWrites.addLast(SentinelBoard.config(ctx)); pump(g) }
+            main.postDelayed(this, RELAY_REPEAT_MS)
+        }
+    }
 
     @Volatile var status = ""; private set
     var onStatusChanged: (() -> Unit)? = null
@@ -119,8 +135,8 @@ object MeshBle {
 
     private fun drop() {
         gatt?.let { g -> runCatching { g.disconnect(); g.close() } }
-        gatt = null; live = false; busy = false; wantRead = false; busyTries = 0
-        main.removeCallbacks(retry)
+        gatt = null; live = false; busy = false; wantRead = false; busyTries = 0; servicesAsked = false
+        main.removeCallbacks(retry); main.removeCallbacks(relayRepeat)
         writes.clear(); toRadio = null; fromRadio = null; meshtastic = null; meshCore = null
         if (relayFrames != null) SentinelBoard.reset()
         relayInfo = null; relayControl = null; relayFrames = null; relayWrites.clear()
@@ -193,7 +209,8 @@ object MeshBle {
     }
 
     private fun stackBusy() {
-        if (++busyTries > 50) { com.rfsentinel.app.util.HwLogs.meshRadio.log("Mesh radio: the phone's Bluetooth kept refusing to write"); lost("Mesh radio: stopped answering - reconnecting…"); return }
+        if (++busyTries == 10) com.rfsentinel.app.util.HwLogs.meshRadio.log("Mesh radio: the phone's Bluetooth is busy with another connection's write, still trying")
+        if (busyTries > MAX_BUSY_TRIES) { com.rfsentinel.app.util.HwLogs.meshRadio.log("Mesh radio: the phone's Bluetooth kept refusing to write"); lost("Mesh radio: stopped answering - reconnecting…"); return }
         main.postDelayed(retry, 200L)
     }
 
@@ -235,12 +252,19 @@ object MeshBle {
                 if (g !== gatt) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     setStatus("Mesh radio: connected, setting up…")
-                    if (!g.requestMtu(MTU)) g.discoverServices()
+                    if (!g.requestMtu(MTU)) discover(g)
+                    else main.postDelayed({ if (g === gatt) discover(g) }, MTU_WAIT_MS)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) lost("Mesh radio: out of reach - reconnecting…")
             }
         }
 
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, st: Int) { main.post { if (g === gatt) g.discoverServices() } }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, st: Int) { main.post { if (g === gatt) discover(g) } }
+
+        private fun discover(g: BluetoothGatt) {
+            if (servicesAsked) return
+            servicesAsked = true
+            if (!g.discoverServices()) lost("Mesh radio: could not read its services - reconnecting…")
+        }
 
         override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
             main.post {
@@ -305,6 +329,7 @@ object MeshBle {
             if (st != BluetoothGatt.GATT_SUCCESS || ctx == null) { SentinelBoard.failed("could not read the firmware details (GATT status $st)"); relayControl = null }
             else {
                 SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addAll(SentinelBoard.commands(ctx))
+                main.removeCallbacks(relayRepeat); main.postDelayed(relayRepeat, RELAY_REPEAT_MS)
                 if (meshtastic == null && meshCore == null) { live = true; main.removeCallbacks(stall); setStatus("Relay board · connected") }
             }
             pump(g)

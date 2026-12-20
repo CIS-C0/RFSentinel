@@ -99,7 +99,7 @@
 <tr><td>connecting… / can't connect / no answer - retrying / stopped answering - retrying</td><td>Close the Meshtastic app (it may hold the node), keep the node powered and within a few metres, and make sure it isn't connected to another phone. It retries by itself.</td></tr>
 <tr><td>not a Meshtastic node</td><td>The board chosen doesn't run Meshtastic's firmware. Choose the right one.</td></tr>
 <tr><td>restarted - retrying</td><td>The node rebooted (it can happen once after changing its settings). Wait.</td></tr>
-<tr><td>set its LoRa region in the Meshtastic app first</td><td>A new node has no region and won't transmit. Stop the scan, set the region in the Meshtastic app (Settings → LoRa → Region), then start the scan again.</td></tr>
+<tr><td>no LoRa region set - tap to choose yours</td><td>A new node has no region and won't transmit. Tap the line and pick your country's region (RF Sentinel suggests one from the phone's network). The node restarts once, then connects. Following your country's radio rules is up to you.</td></tr>
 <tr><td>its LoRa transmit is off</td><td>Turn "Transmit enabled" back on in the Meshtastic app (Settings → LoRa).</td></tr>
 <tr><td>no free channel - free one in the Meshtastic app</td><td>Channel slots 1 to 7 are all in use. RF Sentinel only takes an empty slot or its own RFSentinel channel; delete a channel you don't need.</td></tr>
 <tr><td>channel N is in use - pick another slot</td><td>The slot chosen under <b>Channel slot</b> holds a channel you set up. Pick another slot or "automatic".</td></tr>

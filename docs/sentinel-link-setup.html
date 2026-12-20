@@ -82,7 +82,7 @@
 <h3>Prepare each node in the Meshtastic app</h3>
 <ol>
 <li>Flash the official firmware if the board doesn't have it (Meshtastic's web flasher).</li>
-<li>Connect to it with the Meshtastic app and set <b>Settings → LoRa → Region</b> to your country's region. A node without a region doesn't transmit.</li>
+<li>A new node has no LoRa region and doesn't transmit. RF Sentinel asks for it the first time it connects to such a node (tap the status line and pick your country), or set it in the Meshtastic app: <b>Settings → LoRa → Region</b>. Following your country's radio rules is up to you.</li>
 <li>Give <b>both nodes the same</b> modem preset (the default, Long Range - Fast, is fine), the same frequency slot and the same primary channel (channel 0). Leaving every node on the defaults does all of that.</li>
 <li>Check they hear each other: each node should list the other in its node list, and a text sent from one reaches the other.</li>
 <li><b>Disconnect the Meshtastic app</b> from the node: a node serves one app at a time.</li>
