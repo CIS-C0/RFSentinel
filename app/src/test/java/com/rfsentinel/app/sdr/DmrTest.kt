@@ -1,6 +1,7 @@
 package com.rfsentinel.app.sdr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -141,5 +142,22 @@ class DmrTest {
         repeat(32_000 * 5) { dmr.sample(r.nextGaussian() * 0.3) }
         assertEquals(0, dmr.bursts)
         assertTrue(!dmr.active)
+    }
+
+    /** GPS Info LC bits: FLCO 8, error 1 (under 20 m), and a spot in each hemisphere sign. */
+    @Test fun gpsInfoLinkControl() {
+        fun bits(lat: Double, lon: Double, err: Int): IntArray {
+            val d = IntArray(72)
+            fun put(at: Int, width: Int, v: Int) { for (i in 0 until width) d[at + i] = (v shr (width - 1 - i)) and 1 }
+            put(2, 6, Dmr.GPS_INFO); put(20, 3, err)
+            put(23, 25, Math.round(lon * (1 shl 25) / 360.0).toInt() and ((1 shl 25) - 1))
+            put(48, 24, Math.round(lat * (1 shl 24) / 180.0).toInt() and ((1 shl 24) - 1))
+            return d
+        }
+        val g = Dmr.gpsInfo(bits(12.3456, -23.4567, 1))!!
+        assertEquals(12.3456, g[0], 1e-4); assertEquals(-23.4567, g[1], 1e-4); assertEquals(20.0, g[2], 0.0)
+        val s = Dmr.gpsInfo(bits(-33.86, 151.21, 7))!!
+        assertEquals(-33.86, s[0], 1e-4); assertEquals(151.21, s[1], 1e-4); assertEquals(-1.0, s[2], 0.0)
+        assertNull(Dmr.gpsInfo(IntArray(72)))
     }
 }

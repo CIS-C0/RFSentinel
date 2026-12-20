@@ -313,6 +313,12 @@ object SdrRadio {
     /** A band whose floor jumped [JAM_DB]+ over its usual level for two turns in a row: MHz, dB over. */
     @Volatile var onJammer: ((Double, Double) -> Unit)? = null
     class SubSeen(val message: SubGhz.Message, val mhz: Double, val firstSeen: Long, val lastSeen: Long, val count: Int)
+    /** A radio's last GPS position, for the main list: [metres] from you when it came (null: your position unknown). */
+    class FixSeen(val fix: RadioFix, val metres: Double?, val lastSeen: Long)
+    /** By list row key ([radioFixKey]), filled by the scan service. */
+    val radioFixes = java.util.concurrent.ConcurrentHashMap<String, FixSeen>()
+    /** One row per radio (one for a DMR radio whose id wasn't sent); also its alert and mute key. */
+    fun radioFixKey(f: RadioFix) = "radiogps:${f.system}:${f.radio ?: "?"}"
     /** Remotes, key fobs and sensors of the last [TPMS_LIST_MS] (the main list), by protocol and ID. */
     val subGhzRecent = java.util.concurrent.ConcurrentHashMap<String, SubSeen>()
     /** Tire-sensor messages decoded since the app started. */
@@ -331,6 +337,9 @@ object SdrRadio {
     @Volatile var onP25Input: ((P25History.Call, Long, Int) -> Unit)? = null
     /** A radio heard calling the site on the control channel's input, nobody talking: who, how strong, its talkgroup if known. */
     @Volatile var onP25Nearby: ((P25Tsbk.Inbound, Int, Int?) -> Unit)? = null
+    /** A radio's own GPS position: [system] P25 (LRRP data) or DMR (GPS Info), [radio] its id when known, [relayed] sent on by the site. */
+    data class RadioFix(val system: String, val radio: Int?, val lat: Double, val lon: Double, val radiusM: Double?, val relayed: Boolean = false)
+    @Volatile var onRadioPosition: ((RadioFix) -> Unit)? = null
     /** Settings › RTL-SDR radio: save the radio signal of clear calls ([P25Record]). */
     @Volatile var p25Record = false
     /** Settings › RTL-SDR radio › Save played calls: each P25 call and sweep transmission played is kept ([P25Record.speechFiles]). */
@@ -847,8 +856,11 @@ object SdrRadio {
         return away && !halted
     }
 
-    /** A radio's GPS position from a P25 data packet: to the talkgroup screen only, never to the log. */
-    private fun position(p: P25Tsbk.Position) { p25Log.add(p, System.currentTimeMillis()) }
+    /** A radio's GPS position from a P25 data packet: to the talkgroup screen and the service (listed at that spot). */
+    private fun position(p: P25Tsbk.Position) {
+        p25Log.add(p, System.currentTimeMillis())
+        onRadioPosition?.invoke(RadioFix("P25", p.radio.takeIf { it > 0 }, p.lat, p.lon, p.radiusM, p.outbound))
+    }
 
     /** How many data packets a followed channel carried (counts only). */
     private fun dataNote(f: P25Follow) = if (f.dataPackets > 0) ", ${f.dataPackets} data packets" else ""
@@ -1199,6 +1211,7 @@ object SdrRadio {
                 heard?.add(pcm); out?.write(pcm, 0, pcm.size)
                 aloud()
             }.also { dmr = it }
+            dm.onPosition = { radio, lat, lon, err -> onRadioPosition?.invoke(RadioFix("DMR", radio.takeIf { it > 0 }, lat, lon, err)) }
             d.tap = { v -> mdc.sample(v); nx.sample(v); dm.sample(v) }
         }
         var digital = ""; var cipher = -1

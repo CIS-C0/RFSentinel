@@ -60,6 +60,8 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     var cipher = -1; private set
     /** The call's source and destination (unit, group) IDs, -1 not known yet. */
     var source = -1; private set
+    /** A radio's GPS from a GPS Info link control: the call's sender when known (-1 if not), lat, lon, error in metres or null. */
+    @Volatile var onPosition: ((Int, Double, Double, Double?) -> Unit)? = null
     var destination = -1; private set
     /** Times the signal was found to be the other way up (a receiver that inverts the spectrum). */
     var polarityFlips = 0; private set
@@ -200,6 +202,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         val flco = Nxdn.value(data, 2, 6); val options = Nxdn.value(data, 16, 8)
         if (options and PRIVACY != 0) cipher = 1
         if (flco == GROUP_VOICE || flco == UNIT_VOICE) { destination = Nxdn.value(data, 24, 24); source = Nxdn.value(data, 48, 24) }
+        if (flco == GPS_INFO) gpsInfo(data)?.let { onPosition?.invoke(source, it[0], it[1], it[2].takeIf { e -> e >= 0 }) }
         return true
     }
 
@@ -226,6 +229,21 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         private const val COAST_CORR = 0.5
         private const val MAX_MISSES = 3
         private const val PRIVACY = 0x40
+        /** FLCO of the GPS Info link control (TS 102 361-2), sent in a call's embedded signalling. */
+        internal const val GPS_INFO = 8
+        private val GPS_ERROR_M = doubleArrayOf(2.0, 20.0, 200.0, 2_000.0, 20_000.0, 200_000.0, -1.0, -1.0)
+
+        /**
+         * GPS Info LC: PF, R, FLCO 6, FID 8, reserved 4, position error 3, longitude 25 and latitude 24 (two's
+         * complement, 360/2^25 and 180/2^24 degrees a step). [lat, lon, error m or -1], or null for an impossible spot.
+         */
+        internal fun gpsInfo(d: IntArray): DoubleArray? {
+            var lon = Nxdn.value(d, 23, 25); if (lon and (1 shl 24) != 0) lon -= 1 shl 25
+            var lat = Nxdn.value(d, 48, 24); if (lat and (1 shl 23) != 0) lat -= 1 shl 24
+            val la = lat * 180.0 / (1 shl 24); val lo = lon * 360.0 / (1 shl 25)
+            if (la !in -90.0..90.0 || lo !in -180.0..180.0 || (lat == 0 && lon == 0)) return null
+            return doubleArrayOf(la, lo, GPS_ERROR_M[Nxdn.value(d, 20, 3)])
+        }
         private const val GROUP_VOICE = 0
         private const val UNIT_VOICE = 3
         private val LCSS = intArrayOf(1, 3, 3, 2)

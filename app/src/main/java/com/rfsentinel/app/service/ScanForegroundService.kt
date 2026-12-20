@@ -35,6 +35,7 @@ import com.rfsentinel.app.data.DeviceDetailsEntity
 import com.rfsentinel.app.data.KnownDeviceEntity
 import com.rfsentinel.app.data.LastHeard
 import com.rfsentinel.app.data.WhitelistCache
+import com.rfsentinel.app.detect.EmergencyFusion
 import com.rfsentinel.app.detect.Advert
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.DeviceIntel
@@ -79,6 +80,8 @@ class ScanForegroundService : Service() {
         private const val PAGER_ALERT_GAP_MS = 60_000L
         /** A talkgroup's radio heard on the site's input, [snr] dB above the noise ([min]: the radio threshold): near you. */
         fun p25InputConfidence(snr: Int, min: Int) = if (snr >= min + 10) 75 else 60
+        /** A P25 radio's own GPS position: alert within 1 km, listed farther out or when your position isn't known. */
+        fun p25GpsConfidence(metres: Double?) = when { metres == null -> 40; metres <= 1_000 -> 85; metres <= 3_000 -> 60; else -> 35 }
         /** A P25 radio heard checking in with the site, nobody talking: one report per radio this often. */
         private const val P25_NEARBY_GAP_MS = 2 * 60_000L
         /** Tire sensors that follow you within this of the first one are your own car's, learned instead of alerted. */
@@ -571,6 +574,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onPagerPage = { page -> pipeline.post { onPagerPage(page) } }
         com.rfsentinel.app.sdr.SdrRadio.onP25Input = { call, hz, snr -> pipeline.post { onP25Input(call, hz, snr) } }
         com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> pipeline.post { onP25Nearby(msg, snr, tg) } }
+        com.rfsentinel.app.sdr.SdrRadio.onRadioPosition = { p -> pipeline.post { onRadioPosition(p) } }
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
@@ -1558,6 +1562,18 @@ class ScanForegroundService : Service() {
             AppDatabase.getInstance(this@ScanForegroundService).detectionDao().insert(row)
         }
         com.rfsentinel.app.link.TakCot.send(this, mac, hit.label, hit.category.shortTag, hit.confidence, latitude, longitude, now = now)
+        // Swiped-away (muted) devices don't count as signs.
+        if (EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
+            synchronized(emergencyFusion) { emergencyFusion.add(hit, now) }?.let { onEmergencyFused(it, now, latitude, longitude) }
+    }
+
+    private val emergencyFusion = EmergencyFusion()
+
+    /** Two or more kinds of radio pointing to a police or emergency vehicle at once: one row, one distinct alert. */
+    private fun onEmergencyFused(hit: Hit, now: Long, lat: Double?, lon: Double?) {
+        logDetection(EmergencyFusion.NAME, "FUSION", hit, now, lat, lon)
+        if (hit.confidence >= Prefs.alertThreshold(this, hit.category))
+            placeAlert(EmergencyFusion.NAME, hit, hit.label.replace(" - ", ", "), lat = lat, lon = lon)
     }
 
     /**
@@ -2226,14 +2242,16 @@ class ScanForegroundService : Service() {
 
     /** A radio [hit] into the detection history (tagged with where you are), and alerted when [alert]. [talkgroup]: a P25
      *  alert, which also follows Settings › RTL-SDR radio › Talkgroup alerts. */
+    /** [at]: where the transmitter itself is when it said so (its GPS); otherwise placed where you are. */
     private fun radioDetection(hit: Hit, mac: String, rssi: Int, now: Long, key: String, spoken: String, alert: Boolean,
-                               via: String? = null, talkgroup: Boolean = false) {
+                               via: String? = null, talkgroup: Boolean = false, at: Pair<Double, Double>? = null) {
         val loc = lastLocation
         if (via == null || Prefs.saveLinked(this))
-            logDetection(mac, "SDR", hit, now, loc?.latitude, loc?.longitude, rssi = rssi, heardBy = via?.let { "via $it" })
+            logDetection(mac, "SDR", hit, now, at?.first ?: loc?.latitude, at?.second ?: loc?.longitude, rssi = rssi, heardBy = via?.let { "via $it" })
         // Dismissed from the list (swiped left): logged, no alert.
         if (!alert) return
-        placeAlert(key, hit, spoken, alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet()))
+        placeAlert(key, hit, spoken, alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet()),
+            lat = at?.first, lon = at?.second)
     }
 
     /**
@@ -2342,6 +2360,37 @@ class ScanForegroundService : Service() {
         radioDetection(hit, "P25 radio ${msg.radio}", snr, now, "p25radio:${msg.radio}",
             "P25 radio $near", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
+
+    /**
+     * A P25 or DMR radio sent its own GPS position. Listed at that spot every time it updates; alerted once per
+     * [P25_NEARBY_GAP_MS] per radio when it is close to you. No fix of yours yet: listed, distance unknown, no alert.
+     */
+    private fun onRadioPosition(p: com.rfsentinel.app.sdr.SdrRadio.RadioFix) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val now = System.currentTimeMillis()
+        val me = lastLocation
+        val m = me?.let { FloatArray(1).also { r -> Location.distanceBetween(it.latitude, it.longitude, p.lat, p.lon, r) }[0].toDouble() }
+        val confidence = p25GpsConfidence(m)
+        val far = m?.let { " " + com.rfsentinel.app.util.Units.distance(it) + " away" } ?: ""
+        val who = p.radio?.let { "Radio $it" } ?: "A radio"
+        val how = if (p.system == "P25") "P25 data (Motorola LRRP)" else "DMR (GPS Info in its call)"
+        val detail = "$who sent its own GPS position over $how" +
+            (if (p.relayed) ", relayed by the site" else "") + "." + (m?.let { " It is" + far + " from you." } ?: " Your position isn't known yet.") +
+            (p.radiusM?.let { " Accurate to about ${it.toInt()} m." } ?: "") +
+            " Public-safety radios in patrol cars and on officers send these on their own; the row sits where the radio said it was."
+        val hit = Hit(Category.RADIO, "${p.system} radio position$far", confidence, detail, "${p.system} radio GPS report, no voice")
+        val id = "${p.system} radio ${p.radio ?: "GPS"}"
+        // Its list row's key (every position listed there, alert or not), so swiping that row mutes this alert.
+        val key = com.rfsentinel.app.sdr.SdrRadio.radioFixKey(p)
+        com.rfsentinel.app.sdr.SdrRadio.radioFixes[key] = com.rfsentinel.app.sdr.SdrRadio.FixSeen(p, m, now)
+        com.rfsentinel.app.sdr.SdrRadio.radioFixes.values.removeIf { now - it.lastSeen > com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        val alert = m != null && confidence >= Prefs.alertThreshold(this, Category.RADIO) && now - (radioGpsAt[id] ?: 0L) >= P25_NEARBY_GAP_MS
+        if (alert) radioGpsAt[id] = now
+        if (radioGpsAt.size > 500) radioGpsAt.entries.removeAll { now - it.value >= P25_NEARBY_GAP_MS }
+        radioDetection(hit, id, 0, now, key, "${p.system} radio$far", alert, at = p.lat to p.lon)
+    }
+
+    private val radioGpsAt = HashMap<String, Long>()
 
     /** Everything heard along your way, to recognise one vehicle from what it carries (memory only). */
     private val vehicles = com.rfsentinel.app.detect.VehicleGraph()

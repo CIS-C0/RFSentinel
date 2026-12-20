@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
         private const val AIRCRAFT_ROW = "air:"
         private const val TG_ROW = "tg:"
         private const val TPMS_ROW = "tpms:"
+        /** Police radio GPS rows: the key itself is [com.rfsentinel.app.sdr.SdrRadio.radioFixKey]. */
+        private const val RADIOFIX_ROW = "radiogps:"
         private const val SUBGHZ_ROW = "subghz:"
         /** Alerts that aren't about a device heard now (talkgroup, pager, camera, cell...) stay listed this long. */
         private const val ALERT_ROW_MS = 15 * 60_000L
@@ -169,6 +171,11 @@ class MainActivity : AppCompatActivity() {
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
                 else if (it.mac.startsWith(TG_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.P25Activity::class.java))
                 else if (it.mac.startsWith(TPMS_ROW) || it.mac.startsWith(SUBGHZ_ROW)) Unit
+                else if (it.mac.startsWith(RADIOFIX_ROW)) com.rfsentinel.app.sdr.SdrRadio.radioFixes[it.mac]?.let { f ->
+                    startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)
+                        .putExtra(com.rfsentinel.app.ui.MapActivity.EXTRA_CENTER_LAT, f.fix.lat)
+                        .putExtra(com.rfsentinel.app.ui.MapActivity.EXTRA_CENTER_LON, f.fix.lon))
+                }
                 else if (it.mac.startsWith(AIRCRAFT_ROW)) {
                     val hex = it.mac.removePrefix(AIRCRAFT_ROW)
                     currentAircraft(System.currentTimeMillis()).firstOrNull { a -> a.plane.hex == hex }?.let { a ->
@@ -184,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else DeviceActions.openDetails(this, it.mac)
             },
-            onLongPress = { if (it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
+            onLongPress = { if (it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW, RADIOFIX_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
             onMute = { row, forever -> toggleMute(row, forever) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -1034,7 +1041,7 @@ class MainActivity : AppCompatActivity() {
             val talkgroups = talkgroupRows(now, Prefs.alertThreshold(this, Category.RADIO))
             val air = aircraftRows(now, Prefs.alertThreshold(this, Category.AIRCRAFT))
             val tpms = tpmsRows(now)
-            val sub = subGhzRows(now)
+            val sub = subGhzRows(now) + radioFixRows(now)
             val alertRows = alertRows(now, (sections.flatMap { s -> s.items.map { it.mac } } +
                 (cells + waze + radio + talkgroups + air + tpms + sub).map { it.mac }).toSet())
             // Waze reports, radios on the air and aircraft that meet the alert threshold rank with the flagged devices;
@@ -1266,6 +1273,36 @@ class MainActivity : AppCompatActivity() {
                     highlight = null,
                     flashing = false,
                     bold = now - t.lastSeen <= RADIO_LIVE_MS
+                )
+            }
+    }
+
+    /** Police radios' own GPS positions (P25 LRRP, DMR GPS Info) of the last 5 minutes, alert or not, nearest first. Under All and Radio. */
+    private fun radioFixRows(now: Long): List<DeviceRow> {
+        if ((filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO) ||
+            !ScanForegroundService.isRunning) return emptyList()
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
+        return com.rfsentinel.app.sdr.SdrRadio.radioFixes.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+            .sortedBy { it.value.metres ?: Double.MAX_VALUE }
+            .mapNotNull { (key, s) ->
+                val f = s.fix
+                val title = "${f.system} radio ${f.radio ?: ""}".trimEnd() + " · GPS position"
+                if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
+                val ago = (now - s.lastSeen) / 1000
+                DeviceRow(
+                    mac = key,
+                    title = title,
+                    subtitle = listOfNotNull(
+                        s.metres?.let { com.rfsentinel.app.util.Units.distance(it) + " away" },
+                        f.radiusM?.let { "accurate to ${com.rfsentinel.app.util.Units.distance(it)}" },
+                        "tap for the map"
+                    ).joinToString(" · "),
+                    meta = if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}",
+                    tag = "RADIO GPS",
+                    tagColor = color,
+                    highlight = null,
+                    flashing = false,
+                    bold = now - s.lastSeen <= RADIO_LIVE_MS
                 )
             }
     }
