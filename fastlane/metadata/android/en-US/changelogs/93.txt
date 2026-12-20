@@ -1,0 +1,5 @@
+• RFS-32 board relay keeps working while Sentinel Link uses the same board.
+• Set a Meshtastic node's LoRa region from RF Sentinel.
+• V2X North America: traffic light preemption, emergency vehicle alerts, light bar and siren.
+• Police radio GPS positions (P25, DMR) in the list and on the map; one row when several radios point to an emergency vehicle.
+• P25 voice decodes more speech; fewer false DMR/NXDN labels; the radio sweep ignores the dongle's own 806.4 MHz signal.
