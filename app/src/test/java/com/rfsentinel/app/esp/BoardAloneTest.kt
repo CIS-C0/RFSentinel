@@ -7,8 +7,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 
-/** The setup as firmware/src/RfsAlone.cpp reads it. */
+/**
+ * The setup as firmware/src/RfsAlone.cpp reads it. Conscrypt off: once another Robolectric test has installed it, the
+ * JVM's own Cipher can't start in the same test run.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class BoardAloneTest {
     private val key = ByteArray(32) { it.toByte() }
 

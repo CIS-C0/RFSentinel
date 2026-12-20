@@ -35,6 +35,9 @@ object Online {
 
     fun allowed(s: Service) = s in ok
 
+    /** Tests only: what is allowed, without a Context. */
+    internal fun setForTest(s: Set<Service>) { ok = s }
+
     /** Throws [Blocked] while [s] isn't allowed: the first line of every fetch it covers. */
     fun require(s: Service) { if (s !in ok) throw Blocked(s) }
 

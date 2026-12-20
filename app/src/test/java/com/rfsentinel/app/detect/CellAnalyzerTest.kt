@@ -186,9 +186,16 @@ class CellAnalyzerTest {
             a.analyze(listOf(modern(id = id)), c(0))
             return a.analyze(listOf(modern(id = id)), c(10_000))
         }
-        assertEquals(60, run(1).of("far-tower").single().confidence)
-        assertTrue(run(5).of("far-tower").isEmpty())
-        assertTrue(run(7).of("far-tower").isEmpty())
+        val online = com.rfsentinel.app.util.Online
+        // The tower database is an online service: off until the user allows it.
+        online.setForTest(emptySet())
+        assertTrue(run(1).of("far-tower").isEmpty())
+        online.setForTest(setOf(com.rfsentinel.app.util.Online.Service.TOWERS))
+        try {
+            assertEquals(60, run(1).of("far-tower").single().confidence)
+            assertTrue(run(5).of("far-tower").isEmpty())
+            assertTrue(run(7).of("far-tower").isEmpty())
+        } finally { online.setForTest(emptySet()) }
         assertTrue(db.request(modern(id = 9))!!.contains("\"considerIp\":false"))
     }
 }
