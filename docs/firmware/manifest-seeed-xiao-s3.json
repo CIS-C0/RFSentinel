@@ -1,6 +1,6 @@
 {
   "name": "RFS-32 Mesh (Meshtastic + relay) for Seeed XIAO ESP32-S3, with or without the Wio-SX1262 kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,7 +8,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "rfs32-mesh-seeed-xiao-s3-0.1.0.factory.bin",
+          "path": "rfs32-mesh-seeed-xiao-s3-0.2.0.factory.bin",
           "offset": 0
         }
       ]
