@@ -4,7 +4,7 @@ package com.rfsentinel.app.sdr
  * P25 voice, fourth step: one call heard live. A voice channel's samples (as [P25Demod.feed] takes them) to speech:
  * its voice frames ([P25Voice]) through the vocoder ([ImbeDecoder]) to [onSpeech], 20 ms (8 kHz) at a time.
  * [ended] once the call's terminator is heard, or it turns out encrypted; [quietS]: seconds since the last voice frame.
- * [lsm]: the site is a simulcast one (its control channel decoded as LSM), so its voice channels are LSM too.
+ * [lsm]: the LSM path (a symbol's phase change): simulcast sites need it, and real recordings decoded C4FM sites at least as well.
  * [onOtherCall]: another talkgroup's call going on, as the link control announces it (channel, talkgroup), each time
  * after the first; [talker] the radio talking, from its link control.
  * [onPosition]: a radio's GPS position from a data packet on the channel ([P25Pdu]); [dataPackets] how many were heard.

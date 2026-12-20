@@ -1184,7 +1184,8 @@ object SdrRadio {
         fun aloud() { if (out != null) com.rfsentinel.app.util.Voice.radioHeard() }
         val heard = if (saveCalls || sweepRecord) ArrayList<ShortArray>() else null
         val raw = if (logAll) P25Record.Baseband(INPUT_OFFSET_HZ, sdr.sampleRate) else null
-        val follow = if (!p25) null else P25Follow(INPUT_OFFSET_HZ.toDouble(), onPosition = ::position) { pcm ->
+        // LSM: 26 real recordings played 41 s of speech with it, 26 s with C4FM, never less (simulcast or not).
+        val follow = if (!p25) null else P25Follow(INPUT_OFFSET_HZ.toDouble(), lsm = true, onPosition = ::position) { pcm ->
             heard?.add(pcm.copyOf()); out?.write(pcm, 0, pcm.size, android.media.AudioTrack.WRITE_NON_BLOCKING)
             aloud()
         }
@@ -1192,7 +1193,7 @@ object SdrRadio {
         var dmr: Dmr? = null
         val demod = if (p25) null else AudioDemod(AudioDemod.modeFor(hz), INPUT_OFFSET_HZ, sdr.sampleRate) { pcm, n ->
             // A digital radio's FM audio is its data's hiss: its decoded voice is played instead.
-            if (nxdn?.active != true && dmr?.active != true) { heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
+            if (nxdn?.sure != true && dmr?.active != true) { heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
         }
         // Narrow FM: MDC-1200 bursts name the radio (unit ID) or flag an emergency.
         var mdcUnit: Mdc1200.Packet? = null; var mdcCount = 0
@@ -1245,19 +1246,19 @@ object SdrRadio {
                 }
                 if (demod != null) {
                     demod.feed(buf, n / 2)
-                    nxdn?.takeIf { it.frames > 0 }?.let { x ->
+                    nxdn?.takeIf { it.frames >= Nxdn.CONFIRM_FRAMES }?.let { x ->
                         if (x.cipher >= 0) cipher = x.cipher
                         val note = "digital radio (NXDN)" + Nxdn.cipherLabel(cipher).let { if (it.isEmpty()) "" else " · $it" }
                         if (note != digital) { digital = note; status = "$deviceLabel · $verb $mhz · $note" + turnNote(); RadioLog.digital(e.freqHz, note) }
                     }
-                    dmr?.takeIf { it.bursts > 0 }?.let { x ->
+                    dmr?.takeIf { it.confirmed }?.let { x ->
                         if (x.cipher >= 0) cipher = x.cipher
                         val note = "digital radio (DMR)" + Dmr.cipherLabel(cipher).let { if (it.isEmpty()) "" else " · $it" }
                         if (note != digital) { digital = note; status = "$deviceLabel · $verb $mhz · $note" + turnNote(); RadioLog.digital(e.freqHz, note) }
                     }
                     // Encrypted: nothing to hear, the sweep goes on (as for P25).
                     if (cipher > 0) break
-                    if (demod.open || nxdn?.active == true || dmr?.active == true) { heardMs += now - heardAt; heardAt = now; aloud() }
+                    if (demod.open || nxdn?.sure == true || dmr?.active == true) { heardMs += now - heardAt; heardAt = now; aloud() }
                     else if (now - heardAt >= if (heardMs == 0L) PLAY_START_MS else PLAY_QUIET_MS) break
                 } else if (follow != null) {
                     follow.feed(buf, n / 2)
@@ -1502,7 +1503,8 @@ object SdrRadio {
         val otherCall = { _: Int, tg: Int ->
             if (priority == null && p25Hold == null && tg != call.tg && p25IsPriority(tg) && !p25IsPriority(call.tg) && !p25LockedOut(tg)) priority = tg
         }
-        val follow = P25Follow(INPUT_OFFSET_HZ.toDouble(), lsm = p25Lock?.lsm == true, grantClear = !call.encrypted, onOtherCall = otherCall,
+        // LSM even where the control channel read as C4FM: voice decoded better on every real recording (see the sweep's follow).
+        val follow = P25Follow(INPUT_OFFSET_HZ.toDouble(), lsm = true, grantClear = !call.encrypted, onOtherCall = otherCall,
             onPosition = ::position) { pcm ->
             heard?.add(pcm.copyOf())
             // A little silence first: voice comes in 180 ms bursts, and the buffer shouldn't run dry between them.

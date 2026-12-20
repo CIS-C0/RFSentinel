@@ -65,8 +65,14 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     var destination = -1; private set
     /** Times the signal was found to be the other way up (a receiver that inverts the spectrum). */
     var polarityFlips = 0; private set
-    /** True for half a second after the last good burst: the FM audio is the DMR signal, not speech. */
-    val active get() = bursts > 0 && n - lastBurst < rate / 2
+    /**
+     * DMR for sure: a link control's CRC checked, or three bursts in a row had a good EMB in its right place (LCSS). One sync or EMB alone isn't:
+     * replayed P25 recordings gave up to 7 such bursts and a "privacy" bit (EMB's code takes about 1 random word in 4).
+     */
+    var confirmed = false; private set
+    private var embRun = 0
+    /** True for half a second after the last good burst of a [confirmed] signal: the FM audio is DMR, not speech. */
+    val active get() = confirmed && n - lastBurst < rate / 2
     private var lastBurst = Long.MIN_VALUE / 2
     /** The longest time between two good bursts, in seconds: lost sync (a fade, an overloaded dongle). */
     var longestGap = 0.0; private set
@@ -147,9 +153,11 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         if (x.vc > 0) {
             val emb = IntArray(16) { i -> val k = if (i < 8) 54 + i / 2 else 74 + (i - 8) / 2; (d[k] shr (1 - i % 2)) and 1 }
             val e = decode(Nxdn.value(emb, 0, 16), QR, 2)
-            if (e < 0) { embBad++; badBursts++; miss(x); return }
+            if (e < 0) { embBad++; badBursts++; embRun = 0; miss(x); return }
             embOk++
             val pi = (e shr 2) and 1; val lcss = e and 3
+            // B, C, D: their fragment's place (LCSS) must fit too; F's is left out.
+            if (x.vc <= 4) { if (lcss == LCSS[x.vc - 1]) { if (++embRun >= 3) confirmed = true } else embRun = 0 }
             if (pi == 1) cipher = 1 else if (cipher < 0) cipher = 0
             embedded(x.vc, lcss, d)
         }
@@ -198,7 +206,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         var crc = 0; for (r in 2 until 7) crc = crc shl 1 or m[r][10]
         var sum = 0; for (i in 0 until 9) sum += Nxdn.value(data, i * 8, 8)
         if (sum % 31 != crc) return false
-        linkControls++
+        linkControls++; confirmed = true
         val flco = Nxdn.value(data, 2, 6); val options = Nxdn.value(data, 16, 8)
         if (options and PRIVACY != 0) cipher = 1
         if (flco == GROUP_VOICE || flco == UNIT_VOICE) { destination = Nxdn.value(data, 24, 24); source = Nxdn.value(data, 48, 24) }
@@ -206,7 +214,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         return true
     }
 
-    private fun endCall() { cipher = -1; fragNext = 0; misses = 0 }
+    private fun endCall() { cipher = -1; fragNext = 0; misses = 0; embRun = 0 }
 
     private fun flip() {
         inverted = !inverted; polarityFlips++

@@ -45,6 +45,8 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
     var destination = -1; private set
     /** True for half a second after the last good frame: the FM audio is the NXDN signal, not speech. */
     val active get() = frames > 0 && n - lastFrame < rate / 2
+    /** [active], and enough frames to say it is NXDN ([CONFIRM_FRAMES]): what the sweep labels and mutes on. */
+    val sure get() = frames >= CONFIRM_FRAMES && active
     private var lastFrame = Long.MIN_VALUE / 2
     /** The longest time between two good frames, in seconds: lost sync (a fade, an overloaded dongle). */
     var longestGap = 0.0; private set
@@ -162,6 +164,8 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
     }
 
     companion object {
+        /** Frames that make it NXDN: one alone can be a false sync on another signal (seen once in 26 replayed P25 recordings). */
+        const val CONFIRM_FRAMES = 2
         const val BAUD = 2400
         /** Dibits after the sync: LICH, SACCH, two voice / FACCH1 halves. */
         const val FRAME = 182
