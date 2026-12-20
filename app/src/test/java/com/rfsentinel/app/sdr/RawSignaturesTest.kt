@@ -56,6 +56,16 @@ class RawSignaturesTest {
         assertTrue((1..8).flatMap { RawSignatures.feed(row, row, it * 1000L) }.none { it.kind == Kind.COFDM || it.kind == Kind.MESH })
     }
 
+    @Test fun twoSourcesKeepTheirOwnHistory() {
+        // A second source (another adapter) starting with the carrier already on must not hide it from the first.
+        val a = RawSignatures.Watch(); val b = RawSignatures.Watch()
+        val before = listOf(seg(2_444_000_000)); val with = listOf(seg(2_444_000_000, 2_447_300_000L to 100_000L))
+        repeat(3) { a.feed(before, before, it.toLong()) }
+        val found = (1..10).flatMap { b.feed(with, with, 10L + it); a.feed(with, with, 10L + it) }
+        assertTrue(found.any { it.kind == Kind.CARRIER })
+        assertTrue((1..10).flatMap { b.feed(with, with, 30L + it) }.none { it.kind == Kind.CARRIER }) // b's baseline: it was on from b's start
+    }
+
     @Test fun narrowCarrierAfterBaselineButNotSpur() {
         val spur = 2_440_000_000L to 100_000L
         val before = listOf(seg(2_444_000_000, spur))

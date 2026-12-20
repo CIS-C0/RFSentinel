@@ -249,7 +249,7 @@ class EspReader(
         com.rfsentinel.app.util.HwLogs.esp.log("ESP-SDR over USB, ${rate / 1_000_000} MS/s")
         EspSdr.connected = true
         var sweeps = 0L; var bad = 0; var ps49: Boolean? = null; var found = 0
-        com.rfsentinel.app.sdr.RawSignatures.reset()
+        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch()
         try {
             // Always sweeping while plugged in (it's charging): the raw-signal checks run in the background too.
             while (!stopped) {
@@ -275,9 +275,9 @@ class EspReader(
                     if (caps.size >= 2) steadies += com.rfsentinel.app.sdr.SdrWaterfall.segment(center, caps.reduce { a, b -> FloatArray(a.size) { minOf(a[it], b[it]) } }, rate, EspSdr.HALF_HZ, band)
                 }
                 val now = System.currentTimeMillis()
-                com.rfsentinel.app.sdr.RawSignatures.feed(peaks, steadies.takeIf { it.size == peaks.count { s -> s.db.any { d -> d > com.rfsentinel.app.sdr.SdrWaterfall.NO_DATA } } }, now)
+                raw.feed(peaks, steadies.takeIf { it.size == peaks.count { s -> s.db.any { d -> d > com.rfsentinel.app.sdr.SdrWaterfall.NO_DATA } } }, now)
                     .also { found += it.size }.forEach { com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(it) }
-                com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = ++sweeps))
+                com.rfsentinel.app.sdr.SdrWaterfall.background(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = ++sweeps))
                 EspSdr.status = "ESP32 SDR (ESP-SDR) · 2.4 GHz" + (if (ps49 == true) " + 4.9 GHz" else "") + " · raw-signal checks on"
                 onStatus(EspSdr.status)
             }

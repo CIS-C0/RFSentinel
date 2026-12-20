@@ -18,6 +18,12 @@ object SignalLog {
     private const val SNAPSHOT_BINS = 128
     private const val DAY_CAP = 20L shl 20
     private const val KEEP_DAYS = 30
+    /** The whole folder: oldest days go first past this (background sweeps record all day). */
+    private const val TOTAL_CAP = 200L shl 20
+    @Volatile private var appContext: Context? = null
+    fun init(context: Context) { appContext = context.applicationContext }
+    /** A background row ([SdrWaterfall.background]), kept once [init] ran. */
+    fun add(row: SdrWaterfall.Row) { appContext?.let { add(it, row) } }
     private val io = Executors.newSingleThreadExecutor { Thread(it, "signal-log").apply { isDaemon = true } }
     private var lastSnapshot = 0L
     private var day = ""
@@ -71,6 +77,11 @@ object SignalLog {
                     dir.mkdirs()
                     val cut = System.currentTimeMillis() - KEEP_DAYS * 86_400_000L
                     dir.listFiles()?.filter { it.lastModified() < cut }?.forEach { it.delete() }
+                    var total = dir.listFiles()?.sumOf { it.length() } ?: 0L
+                    for (old in dir.listFiles()?.sortedBy { it.name }.orEmpty()) {
+                        if (total <= TOTAL_CAP) break
+                        total -= old.length(); old.delete()
+                    }
                 }
                 val f = File(dir, "$today.jsonl")
                 if (f.length() < DAY_CAP) f.appendText(lines.toString())

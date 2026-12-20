@@ -95,6 +95,7 @@ class RFSentinelApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.rfsentinel.app.util.HwLog.init(this)
+        com.rfsentinel.app.sdr.SignalLog.init(this)
         com.rfsentinel.app.service.SdrTrack.init(this)
         com.rfsentinel.app.util.HwLogs.sdr.onLine = { com.rfsentinel.app.service.SdrTrack.add(it) }
         com.rfsentinel.app.util.HwLogs.usbWifi.onLine = { com.rfsentinel.app.service.SdrTrack.add("USB WiFi: $it") }

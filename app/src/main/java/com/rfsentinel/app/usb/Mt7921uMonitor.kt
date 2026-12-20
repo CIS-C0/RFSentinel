@@ -496,6 +496,7 @@ class Mt7921uMonitor {
     private class Iq {
         var state = IQ_IDLE; var since = 0L; var look = 0; var gen = 0; var hopsSince = 0
         var dwell: Mt7921Iq.Dwell? = null
+        val raw = com.rfsentinel.app.sdr.RawSignatures.Watch()
         /** Registers the start changes, read just before it ([IQ_SAVE] order). */
         var saved = IntArray(0)
         val peaks = ArrayList<com.rfsentinel.app.sdr.SdrWaterfall.Segment>()
@@ -579,14 +580,14 @@ class Mt7921uMonitor {
         iq.peaks.clear(); iq.steadies.clear()
         if (peaks.isEmpty()) return
         // shortcut: RawSignatures keeps one baseline shared by every raw source (ESP32, HackRF, this); reset only at the first sweep.
-        if (iq.sweeps == 0L) { com.rfsentinel.app.sdr.RawSignatures.reset(); UsbWifi.log("MT7921AU: first raw sweep done, 2.4 GHz raw-signal checks on") }
+        if (iq.sweeps == 0L) { UsbWifi.log("MT7921AU: first raw sweep done, 2.4 GHz raw-signal checks on") }
         iq.sweeps++
-        com.rfsentinel.app.sdr.RawSignatures.feed(peaks, steadies.takeIf { it.size == peaks.size }, now)
+        iq.raw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now)
             .also { iq.found += it.size }.forEach { f ->
                 UsbWifi.log("MT7921AU: raw match ${f.kind.name} at ${f.centerHz / 1_000_000} MHz, ${f.widthHz / 1000} kHz wide, ${f.snrDb} dB")
                 com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(f)
             }
-        com.rfsentinel.app.sdr.SdrWaterfall.listener?.invoke(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks, tuned = false, at = now, sweep = iq.sweeps))
+        com.rfsentinel.app.sdr.SdrWaterfall.background(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks, tuned = false, at = now, sweep = iq.sweeps))
         if (UsbWifi.rawDedicated() && now - iq.statusAt > 2000) {
             iq.statusAt = now
             val (aps, clients) = frames.live(now, 10_000L)

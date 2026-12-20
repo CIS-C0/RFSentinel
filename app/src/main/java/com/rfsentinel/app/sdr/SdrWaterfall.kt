@@ -22,6 +22,15 @@ object SdrWaterfall {
     val listening: Boolean get() = listener != null
 
     /**
+     * A row from a background sweep (raw-signal checks of an ESP32, HackRF or USB WiFi adapter): to the screen when it
+     * listens, and kept in [SignalLog] either way (the screen's listener keeps what it shows itself).
+     */
+    fun background(row: Row) {
+        val l = listener
+        if (l == null) SignalLog.add(row) else l(row)
+    }
+
+    /**
      * The middle [halfSpanHz] either side of [centerHz] from one chunk's spectrum [psd] (FFT-shifted,
      * DC at n/2), with the receiver's own spike at the centre levelled to the noise beside it.
      */

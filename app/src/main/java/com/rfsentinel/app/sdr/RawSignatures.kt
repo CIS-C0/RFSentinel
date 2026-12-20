@@ -67,59 +67,70 @@ object RawSignatures {
         return out
     }
 
-    private var rows = 0
-    private val baseline = HashSet<Long>()
-    private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
-    private val meshSeen = HashMap<Long, ArrayDeque<Int>>()
-    private val cofdmSeen = HashMap<Long, ArrayDeque<Int>>()
-    private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
+    /**
+     * One source's sweep history (an ESP32, a HackRF, a USB WiFi adapter): each keeps its own, so two sources running at once
+     * neither wipe nor mix each other's rows.
+     */
+    class Watch {
+        private var rows = 0
+        private val baseline = HashSet<Long>()
+        private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
+        private val meshSeen = HashMap<Long, ArrayDeque<Int>>()
+        private val cofdmSeen = HashMap<Long, ArrayDeque<Int>>()
+        private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
 
-    fun reset() = synchronized(this) { rows = 0; baseline.clear(); carrierSeen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        fun reset() = synchronized(this) { rows = 0; baseline.clear(); carrierSeen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
 
-    private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long): Int {
-        val q = map.getOrPut(key) { ArrayDeque() }
-        if (q.lastOrNull() != rows) q.addLast(rows)
-        while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst()
-        return q.size
+        private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long): Int {
+            val q = map.getOrPut(key) { ArrayDeque() }
+            if (q.lastOrNull() != rows) q.addLast(rows)
+            while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst()
+            return q.size
+        }
+
+        private fun prune(map: HashMap<Long, ArrayDeque<Int>>) {
+            map.values.forEach { q -> while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst() }
+            map.values.removeAll { it.isEmpty() }
+        }
+
+        /** One sweep: [peak] and [steady] cover the same frequencies ([steady] null when only one capture was taken). */
+        fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long): List<Found> = synchronized(this) {
+            rows++
+            val found = ArrayList<Found>()
+            val wide = { r: Run -> r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
+            val steadyRuns = steady?.let(::runs).orEmpty()
+            for (r in runs(peak)) {
+                if (r.center in PS49_BAND) { found += Found(Kind.PS49, r.center, r.width, r.snr); continue }
+                if (!(wide(r) || (r.center in MESH_ONLY && r.width >= 1_000_000L))) continue
+                val key = r.center / 1_000_000
+                val alsoSteady = steadyRuns.any { s -> wide(s) && kotlin.math.abs(s.center - r.center) < 1_000_000L }
+                if (alsoSteady) { if (seen(cofdmSeen, key) >= WINDOW / 2) found += Found(Kind.COFDM, r.center, r.width, r.snr) }
+                else if (seen(meshSeen, key) >= 3) found += Found(Kind.MESH, r.center, r.width, r.snr)
+            }
+            for (r in steadyRuns) {
+                if (r.width >= 1_500_000L || r.center in PS49_BAND) continue
+                val key = r.center / 100_000
+                if (rows <= BASELINE_ROWS) { baseline += key; baseline += key - 1; baseline += key + 1; continue }
+                if (key in baseline) continue
+                val n = seen(carrierSeen, key)
+                if (n >= 8) found += Found(Kind.CARRIER, r.center, r.width, r.snr)
+                else if (n == 1) hops.addLast(now to r.center / 1_000_000)
+            }
+            while (hops.isNotEmpty() && now - hops.first().first > HOP_WINDOW_MS) hops.removeFirst()
+            val channels = hops.map { it.second }.toSet()
+            if (channels.size >= 6) {
+                found += Found(Kind.HOPPER, channels.sorted()[channels.size / 2] * 1_000_000, 1_000_000L, 0)
+                hops.clear()
+            }
+            if (rows % WINDOW == 0) { prune(carrierSeen); prune(meshSeen); prune(cofdmSeen) }
+            found
+        }
     }
 
-    private fun prune(map: HashMap<Long, ArrayDeque<Int>>) {
-        map.values.forEach { q -> while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst() }
-        map.values.removeAll { it.isEmpty() }
-    }
-
-    /** One sweep: [peak] and [steady] cover the same frequencies ([steady] null when only one capture was taken). */
-    fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long): List<Found> = synchronized(this) {
-        rows++
-        val found = ArrayList<Found>()
-        val wide = { r: Run -> r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
-        val steadyRuns = steady?.let(::runs).orEmpty()
-        for (r in runs(peak)) {
-            if (r.center in PS49_BAND) { found += Found(Kind.PS49, r.center, r.width, r.snr); continue }
-            if (!(wide(r) || (r.center in MESH_ONLY && r.width >= 1_000_000L))) continue
-            val key = r.center / 1_000_000
-            val alsoSteady = steadyRuns.any { s -> wide(s) && kotlin.math.abs(s.center - r.center) < 1_000_000L }
-            if (alsoSteady) { if (seen(cofdmSeen, key) >= WINDOW / 2) found += Found(Kind.COFDM, r.center, r.width, r.snr) }
-            else if (seen(meshSeen, key) >= 3) found += Found(Kind.MESH, r.center, r.width, r.snr)
-        }
-        for (r in steadyRuns) {
-            if (r.width >= 1_500_000L || r.center in PS49_BAND) continue
-            val key = r.center / 100_000
-            if (rows <= BASELINE_ROWS) { baseline += key; baseline += key - 1; baseline += key + 1; continue }
-            if (key in baseline) continue
-            val n = seen(carrierSeen, key)
-            if (n >= 8) found += Found(Kind.CARRIER, r.center, r.width, r.snr)
-            else if (n == 1) hops.addLast(now to r.center / 1_000_000)
-        }
-        while (hops.isNotEmpty() && now - hops.first().first > HOP_WINDOW_MS) hops.removeFirst()
-        val channels = hops.map { it.second }.toSet()
-        if (channels.size >= 6) {
-            found += Found(Kind.HOPPER, channels.sorted()[channels.size / 2] * 1_000_000, 1_000_000L, 0)
-            hops.clear()
-        }
-        if (rows % WINDOW == 0) { prune(carrierSeen); prune(meshSeen); prune(cofdmSeen) }
-        found
-    }
+    /** The tests' history. */
+    private val shared = Watch()
+    fun reset() = shared.reset()
+    fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long) = shared.feed(peak, steady, now)
 
     /** Plain-language explanation for the detail screen. */
     fun detail(f: Found): String {
