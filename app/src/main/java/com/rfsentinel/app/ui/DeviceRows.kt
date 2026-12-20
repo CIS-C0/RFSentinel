@@ -99,7 +99,7 @@ object DeviceRows {
                 else if (ssid != null) null
                 else if (category != null && d.name != null && d.name != label) "\"${d.name}\"" else type?.takeIf { it != label },
                 if (category != null) sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.ifEmpty { null } else null,
-                "${ProximityUtil.band(d.bestRssi)} ${d.bestRssi} dBm",
+                ProximityUtil.signal(d.bestRssi),
                 timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))
             ) + badges).joinToString(" · "),
             tag = tag,

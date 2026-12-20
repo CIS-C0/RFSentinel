@@ -306,7 +306,7 @@ object NotificationHelper {
         hit.category.shortTag,
         hit.tier.label.substringBefore(" -"),
         distanceM?.let { com.rfsentinel.app.detect.DeviceIntel.formatDistance(it) },
-        "${ProximityUtil.band(rssi).lowercase()} ($rssi dBm)",
+        if (ProximityUtil.known(rssi)) "${ProximityUtil.band(rssi).lowercase()} ($rssi dBm)" else "signal unknown",
         othersFlagged.takeIf { it > 0 }?.let { "+$it more flagged" }
     ).joinToString(" · ")
 
@@ -323,7 +323,7 @@ object NotificationHelper {
             if (discreet) null else listOfNotNull(hit.category.shortTag, via?.let { "via $it" },
                 com.rfsentinel.app.service.DeviceRegistry.get(mac)?.distanceM?.takeIf { it > 0 }
                     ?.let { "~" + com.rfsentinel.app.detect.DeviceIntel.formatDistance(it) },
-                ProximityUtil.band(rssi).lowercase()).joinToString(" · "),
+                ProximityUtil.band(rssi).lowercase().takeIf { ProximityUtil.known(rssi) }).joinToString(" · "),
             hit.category.colorArgb)
         val detail = PendingIntent.getActivity(
             context, mac.hashCode(),

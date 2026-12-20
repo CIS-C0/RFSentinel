@@ -99,7 +99,7 @@ object CarUi {
 
     /** Which radio heard it first (the line above can be cut off), then signal, distance and age. */
     fun signalLine(s: DeviceRegistry.Snapshot, now: Long = System.currentTimeMillis()): String =
-        "${sourceTag(s)} · ${s.rssi} dBm ${ProximityUtil.band(s.rssi)} · ${DeviceIntel.formatDistance(s.distanceM)} · " + ageText(now - s.lastSeen)
+        "${sourceTag(s)} · ${ProximityUtil.signal(s.rssi)} · ${DeviceIntel.formatDistance(s.distanceM)} · " + ageText(now - s.lastSeen)
 
     /** Coarse on purpose: a screen only refreshes when what it shows changes. */
     fun ageText(ms: Long): String = when {

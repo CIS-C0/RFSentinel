@@ -65,7 +65,7 @@ class MeshRadioTest {
         assertEquals(-88, s.rssi)
         assertEquals(10.5, s.position!!.first, 1e-6)
         now += 10_000
-        assertEquals("the level was for another packet", -120, log.feed(contact(0x8A, "New"))!!.rssi)
+        assertEquals("the level was for another packet", com.rfsentinel.app.util.ProximityUtil.UNKNOWN, log.feed(contact(0x8A, "New"))!!.rssi)
     }
 
     @Test

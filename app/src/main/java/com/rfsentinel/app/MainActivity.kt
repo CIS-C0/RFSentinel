@@ -1759,7 +1759,7 @@ class MainActivity : AppCompatActivity() {
                 lookalike?.let { "like your \"$it\"" },
                 // Ordinary rows name the radio in their tag; flagged ones keep it here.
                 if (tag == radioTag(s)) null else s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" },
-                "${ProximityUtil.band(s.rssi)} ${s.rssi} dBm" + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
+                ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
                 age
             ) + badges).filterNotNull().joinToString(" · "),
             tag = tag,

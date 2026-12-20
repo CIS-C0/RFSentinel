@@ -204,8 +204,14 @@ object DeviceRegistry {
                 if (w.dataBytes > 0) t.dataBytes = w.dataBytes
             }
             // Smooth for the displayed signal, distance and radar; a jump after a pause is taken as is.
-            t.smoothRssi = if (t.smoothRssi.isNaN() || now - t.lastSeen > SMOOTH_RESET_MS) a.rssi.toDouble()
-                else t.smoothRssi + RSSI_SMOOTHING * (a.rssi - t.smoothRssi)
+            // No reading (a LoRa node list entry) keeps the last real one; a real one replaces "unknown" outright.
+            val known = com.rfsentinel.app.util.ProximityUtil.known(a.rssi)
+            t.smoothRssi = when {
+                t.smoothRssi.isNaN() || now - t.lastSeen > SMOOTH_RESET_MS -> a.rssi.toDouble()
+                !known -> t.smoothRssi
+                !com.rfsentinel.app.util.ProximityUtil.known(t.smoothRssi.roundToInt()) -> a.rssi.toDouble()
+                else -> t.smoothRssi + RSSI_SMOOTHING * (a.rssi - t.smoothRssi)
+            }
             t.rssi = t.smoothRssi.roundToInt()
             if (location != null && (a.rssi >= t.bestRssi || t.bestPosition == null)) t.bestPosition = location
             if (a.rssi > t.bestRssi) t.bestRssi = a.rssi

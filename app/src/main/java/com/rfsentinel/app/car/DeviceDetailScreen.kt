@@ -53,7 +53,7 @@ class DeviceDetailScreen(carContext: CarContext, private val mac: String) : Live
         rows += row(CarUi.title(s), CarUi.tagLine(s),
             icon = if (CarUi.isFlagged(s)) R.drawable.ic_car_warning else R.drawable.ic_tile_scan, color = CarUi.colorFor(s))
         if (best != null) rows += row("Why", best.evidence.take(120))
-        rows += row("Signal ${s.rssi} dBm · ${ProximityUtil.band(s.rssi)}${trend(s)}",
+        rows += row((if (ProximityUtil.known(s.rssi)) "Signal ${s.rssi} dBm · ${ProximityUtil.band(s.rssi)}" else "Signal unknown") + trend(s),
             "${DeviceIntel.formatDistance(s.distanceM)} (rough) · best ${s.bestRssi} dBm")
         s.remoteId?.takeIf { it.hasPosition }?.let { r ->
             rows += row("Drone " + (r.uasId ?: ""), listOfNotNull(

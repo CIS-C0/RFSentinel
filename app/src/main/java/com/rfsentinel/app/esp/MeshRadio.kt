@@ -4,8 +4,8 @@ import com.rfsentinel.app.link.MeshProto
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** LoRa nodes report no RSSI of their own in a node list: the weakest a LoRa radio still hears. */
-private const val NOMINAL_RSSI = -120
+/** LoRa nodes report no RSSI of their own in a node list: shown as "Signal unknown". */
+private const val NOMINAL_RSSI = com.rfsentinel.app.util.ProximityUtil.UNKNOWN
 /** A node in the radio's list counts as heard here only this recently: the list keeps nodes for days. */
 private const val RECENT_S = 30 * 60L
 private const val MAX_FRAME = 512

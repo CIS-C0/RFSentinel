@@ -246,13 +246,13 @@ class DeviceDetailActivity : AppCompatActivity() {
 
         // Live signal (from the newest address when it rotated)
         if (live != null) {
-            binding.rssiText.text = buildSpannedString { append("${live.rssi}"); scale(0.4f) { append(" dBm") } }
+            binding.rssiText.text = if (!ProximityUtil.known(live.rssi)) "--" else buildSpannedString { append("${live.rssi}"); scale(0.4f) { append(" dBm") } }
             val trendDir = LiveRead.trend(live)
             val trend = if (live.history.size < 2) "" else when (trendDir) {
                 1 -> " · ↑ getting closer"; -1 -> " · ↓ moving away"; else -> " · → steady"
             }
             binding.gauge.set(live.rssi, live.bestRssi, trendDir)
-            binding.rssiDetail.text = signalLines(ProximityUtil.band(live.rssi) + if (visual) "" else trend,
+            binding.rssiDetail.text = signalLines((if (ProximityUtil.known(live.rssi)) ProximityUtil.band(live.rssi) else "Signal unknown") + if (visual) "" else trend,
                 "${distanceLine(live.distanceM)} · best ${live.bestRssi} dBm" +
                     (if (liveMac != mac) "\nNow heard as $liveMac" else "") +
                     (if (locatingThis()) listOfNotNull(LiveRead.sweepText(), LiveRead.passedText()).joinToString("") { "\n$it" } else ""))
@@ -264,7 +264,7 @@ class DeviceDetailActivity : AppCompatActivity() {
             binding.gauge.set(null, null, 0)
             // As last heard: its last reading, best and the signal graph then.
             binding.rssiDetail.text = if (last == null) signalLines("Not currently heard", null) else
-                signalLines("Last ${last.rssi} dBm · ${ProximityUtil.band(last.rssi)}",
+                signalLines("Last " + ProximityUtil.signal(last.rssi),
                     "${distanceLine(last.distanceM)} · best ${last.bestRssi} dBm")
             binding.graph.setSamples(last?.samples.orEmpty())
             binding.locateButton.isEnabled = false
