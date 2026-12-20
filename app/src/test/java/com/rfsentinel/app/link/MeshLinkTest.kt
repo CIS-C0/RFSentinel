@@ -53,11 +53,23 @@ class MeshLinkTest {
     }
 
     @Test
+    fun regionIsWrittenWithTheNodesOtherLoraSettingsKept() {
+        // The node's LoRa settings as read (hop limit 4, tx on, region unset), then set to US.
+        val read = MeshProto.W().apply { msg(5) { msg(6) { uint(8, 4); bool(9, true) } } }.bytes()
+        val raw = (MeshProto.readFromRadio(read) as MeshProto.From.Lora).raw
+        val admin = MeshProto.setRegion(raw, 1)
+        // Admin set_config.lora: the read fields as they were, then the region (a repeated field: the last one wins).
+        val expect = MeshProto.W().apply { msg(34) { msg(6) { uint(8, 4); bool(9, true); uint(7, 1) } } }.bytes()
+        assertArrayEquals(expect, admin)
+        assertEquals(1, MeshProto.regionFor("ca")); assertEquals(3, MeshProto.regionFor("FR")); assertEquals(null, MeshProto.regionFor("ZZ"))
+    }
+
+    @Test
     fun readsTheNodesSettings() {
         val my = MeshProto.W().apply { msg(3) { uint(1, 0xDEADBEEFL) } }.bytes()
         assertEquals(MeshProto.From.MyInfo(0xDEADBEEFL), MeshProto.readFromRadio(my))
         val lora = MeshProto.W().apply { msg(5) { msg(6) { uint(2, 0); uint(7, 1); uint(8, 4); bool(9, true) } } }.bytes()
-        assertEquals(MeshProto.From.Lora(4, 1, true), MeshProto.readFromRadio(lora))
+        (MeshProto.readFromRadio(lora) as MeshProto.From.Lora).let { assertEquals(listOf(4, 1, true), listOf(it.hopLimit, it.region, it.txEnabled)) }
         val done = MeshProto.W().apply { uint(7, MeshProto.CONFIG_ONLY.toLong()) }.bytes()
         assertEquals(MeshProto.From.ConfigComplete(MeshProto.CONFIG_ONLY.toLong()), MeshProto.readFromRadio(done))
         val psk = ByteArray(32) { it.toByte() }

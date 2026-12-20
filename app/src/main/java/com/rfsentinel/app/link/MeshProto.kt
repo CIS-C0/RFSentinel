@@ -69,6 +69,42 @@ object MeshProto {
         }
     }.bytes()
 
+    /**
+     * AdminMessage.set_config with Config.lora: the node's LoRa settings exactly as read ([From.Lora.raw]), then the
+     * region. A field sent twice takes its last value, so nothing else changes. The node saves it and restarts.
+     */
+    fun setRegion(loraRaw: ByteArray, region: Int): ByteArray = W().apply {
+        msg(34) { msg(6) { raw(loraRaw); uint(LORA_REGION, region.toLong()) } }
+    }.bytes()
+
+    const val LORA_REGION = 7
+
+    /**
+     * Config.LoRaConfig.RegionCode, by value: the LoRa bands each region allows. Picked by the user (the law is theirs to
+     * know); [regionFor] only suggests one.
+     */
+    val REGIONS = linkedMapOf(1 to "US (902-928 MHz)", 3 to "EU 868 MHz", 2 to "EU 433 MHz", 6 to "Australia / NZ 915 MHz",
+        11 to "New Zealand 865 MHz", 22 to "Australia / NZ 433 MHz", 26 to "Brazil 902 MHz", 5 to "Japan", 7 to "Korea", 8 to "Taiwan",
+        4 to "China", 10 to "India", 9 to "Russia", 15 to "Ukraine 868 MHz", 14 to "Ukraine 433 MHz", 12 to "Thailand",
+        17 to "Malaysia 919 MHz", 16 to "Malaysia 433 MHz", 18 to "Singapore 923 MHz", 21 to "Philippines 915 MHz",
+        20 to "Philippines 868 MHz", 19 to "Philippines 433 MHz", 24 to "Kazakhstan 863 MHz", 23 to "Kazakhstan 433 MHz",
+        25 to "Nepal 865 MHz", 13 to "2.4 GHz (worldwide, LoRa 2.4 boards only)")
+
+    /** A suggestion from a two-letter country code (the SIM's or the phone's), or null when there is no clear one. */
+    fun regionFor(country: String?): Int? = when (country?.uppercase()) {
+        null, "" -> null
+        "US", "CA", "MX", "PR" -> 1
+        "AU", "NZ" -> 6
+        "BR" -> 26
+        "JP" -> 5; "KR" -> 7; "TW" -> 8; "CN" -> 4; "IN" -> 10; "RU" -> 9; "UA" -> 15; "TH" -> 12
+        "MY" -> 17; "SG" -> 18; "PH" -> 21; "KZ" -> 24; "NP" -> 25
+        in EU_868 -> 3
+        else -> null
+    }
+
+    private val EU_868 = setOf("AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT",
+        "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "GB", "NO", "CH", "IS", "LI")
+
     /** ExternalNotificationConfig.enabled (module_config.proto). */
     const val EXTNOTIF_ENABLED = 1
 
@@ -77,8 +113,8 @@ object MeshProto {
     sealed class From {
         data class MyInfo(val nodeNum: Long) : From()
         class ChannelInfo(val index: Int, val role: Int, val name: String, val psk: ByteArray) : From()
-        /** LoRaConfig: hop limit (0 = the firmware's default), region (0 = not set: the radio stays off). */
-        data class Lora(val hopLimit: Int, val region: Int, val txEnabled: Boolean) : From()
+        /** LoRaConfig: hop limit (0 = the firmware's default), region (0 = not set: the radio stays off); [raw] as sent, to write back. */
+        class Lora(val hopLimit: Int, val region: Int, val txEnabled: Boolean, val raw: ByteArray = ByteArray(0)) : From()
         data class ConfigComplete(val id: Long) : From()
         /** [hops]: how many nodes passed it on (null when the sender's firmware doesn't say). */
         class Packet(val from: Long, val to: Long, val channel: Int, val port: Int, val payload: ByteArray, val rxRssi: Int, val viaMqtt: Boolean = false,
@@ -289,7 +325,8 @@ object MeshProto {
         r.fields { f, w ->
             if (f == 6 && w == 2) {
                 var hop = 0; var region = 0; var tx = false
-                val l = R(r.bytes())
+                val raw = r.bytes()
+                val l = R(raw)
                 l.fields { lf, lw ->
                     when {
                         lf == 7 && lw == 0 -> { region = l.varint().toInt(); true }
@@ -298,7 +335,7 @@ object MeshProto {
                         else -> false
                     }
                 }
-                out = From.Lora(hop, region, tx)
+                out = From.Lora(hop, region, tx, raw)
                 true
             } else false
         }
@@ -365,6 +402,8 @@ object MeshProto {
         fun bytes(field: Int, b: ByteArray) { tag(field, 2); varint(b.size.toLong()); out.write(b) }
         fun string(field: Int, s: String) { if (s.isNotEmpty()) bytes(field, s.toByteArray(Charsets.UTF_8)) }
         fun msg(field: Int, block: W.() -> Unit) = bytes(field, W().apply(block).bytes())
+        /** Already-encoded fields, as they are. */
+        fun raw(b: ByteArray) = out.write(b)
     }
 
     /** Protobuf reader; throws on malformed input. */

@@ -93,6 +93,11 @@ object MeshNode {
     private var myNode = 0L
     private var hopLimit = 3
     private var region = -1
+    private var loraRaw: ByteArray? = null
+    /** The node has no LoRa region: the main screen's tap asks for one ([setRegion]) instead of pairing. */
+    @Volatile var needsRegion = false; private set
+    /** The region the user picked, written at the next chance (0: none). */
+    @Volatile private var pendingRegion = 0
     @Volatile private var txEnabled = true
     private val channels = HashMap<Int, MeshProto.From.ChannelInfo>()
     /** The node's buzzer / LED alert settings from this connection's config download. */
@@ -482,7 +487,10 @@ object MeshNode {
             is MeshProto.From.MyInfo -> myNode = m.nodeNum
             is MeshProto.From.ChannelInfo -> channels[m.index] = m
             is MeshProto.From.ExtNotif -> extNotif = m
-            is MeshProto.From.Lora -> { hopLimit = if (m.hopLimit in 1..7) m.hopLimit else 3; region = m.region; txEnabled = m.txEnabled }
+            is MeshProto.From.Lora -> {
+                hopLimit = if (m.hopLimit in 1..7) m.hopLimit else 3; region = m.region; txEnabled = m.txEnabled; loraRaw = m.raw
+                if (region != 0) { needsRegion = false; pendingRegion = 0 }
+            }
             is MeshProto.From.ConfigComplete -> {
                 if (probeAt > 0) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: answered the settings check")
                 probeAt = 0L
@@ -506,7 +514,12 @@ object MeshNode {
     /** Settings read: use the RFSentinel channel, adding it first when it's missing or has another group's key. */
     private fun configDone() {
         val psk = channelPsk ?: return
-        if (region == 0) { stuck("set its LoRa region in the Meshtastic app first"); return }
+        if (region == 0) {
+            if (pendingRegion != 0) { writeRegion(); return }
+            needsRegion = true
+            stuck("no LoRa region set - tap to choose yours")
+            return
+        }
         // Never the primary (0): it's often a whole city's public channel.
         val wanted = ctx?.let { LinkStore.meshSlot(it) } ?: 0
         val ours = channels.values.filter {
@@ -540,6 +553,29 @@ object MeshNode {
             MeshProto.setChannel(slot, MeshCodec.CHANNEL_NAME, psk), packetId(), 0, MeshProto.PRIORITY_RELIABLE)))
         val g = gatt
         h.postDelayed({ if (gatt === g && g != null && !ready) askConfig() }, 3_000L)
+    }
+
+    /**
+     * The user picked the node's LoRa [code] ([MeshProto.REGIONS]): written now when the node is connected and has none,
+     * else at the next connection. Only ever set on a node without a region; RF Sentinel never changes one.
+     */
+    fun setRegion(code: Int) = h.post {
+        if (code !in MeshProto.REGIONS) return@post
+        pendingRegion = code
+        com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: region ${MeshProto.REGIONS[code]} chosen by the user")
+        if (ioReady && myNode != 0L && region == 0 && loraRaw != null) writeRegion()
+        else { retryMs = RETRY_MIN_MS; connect() }
+    }
+
+    private fun writeRegion() {
+        val raw = loraRaw ?: return
+        val code = pendingRegion
+        pendingRegion = 0  // once: a node that doesn't take it asks again, no write loop
+        setStatus("Meshtastic node: setting its LoRa region to ${MeshProto.REGIONS[code]}, it restarts…")
+        enqueue(Op.Write(MeshProto.packet(myNode, 0, MeshProto.PORT_ADMIN_APP, MeshProto.setRegion(raw, code), packetId(), 0, MeshProto.PRIORITY_RELIABLE)))
+        // Restarting is the node's answer ([MeshProto.From.Rebooted] reconnects); if it doesn't, read its settings again.
+        val g = gatt
+        h.postDelayed({ if (gatt === g && g != null && !ready) askConfig() }, 8_000L)
     }
 
     /** The Sentinel Link screen's "Silence the node's buzzer" changed: done now if the node is connected, else when it is. */

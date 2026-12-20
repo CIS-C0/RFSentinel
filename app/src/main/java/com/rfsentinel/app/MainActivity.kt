@@ -667,6 +667,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Tapping the Meshtastic node's card ("not paired - tap here to pair"): Android's pairing PIN box, from the screen on top. */
     private fun pairMeshNode() {
+        if (com.rfsentinel.app.link.MeshNode.needsRegion) { com.rfsentinel.app.ui.MeshRegionDialog.show(this); return }
         val addr = com.rfsentinel.app.link.LinkStore.meshNode(this)
         if (addr != null && com.rfsentinel.app.link.MeshNode.pair(this, addr)) {
             com.rfsentinel.app.util.NotificationHelper.cancelMeshPairing(this)

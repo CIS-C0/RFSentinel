@@ -216,7 +216,10 @@ class SentinelLinkActivity : AppCompatActivity() {
         meshStatus = TextView(this).apply {
             textSize = 14f; setPadding(0, pad(4), 0, 0)
             // "not paired - tap here to pair"
-            setOnClickListener { LinkStore.meshNode(this@SentinelLinkActivity)?.let { pairMeshNode(it) } }
+            setOnClickListener {
+                if (MeshNode.needsRegion) MeshRegionDialog.show(this@SentinelLinkActivity)
+                else LinkStore.meshNode(this@SentinelLinkActivity)?.let { pairMeshNode(it) }
+            }
         }
         val choose = button("Choose a node") { chooseNode() }
         val quiet = SwitchMaterial(this).apply {
