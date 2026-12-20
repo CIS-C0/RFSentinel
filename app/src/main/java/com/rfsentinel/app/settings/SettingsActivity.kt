@@ -711,7 +711,8 @@ class SettingsActivity : AppCompatActivity() {
             "Changes apply at once, no reflashing.\n\nKeep watching without the phone (RFS-32 Mesh): when the phone leaves, the " +
             "board keeps listening, checks what it hears against your watchlist (addresses, names, networks asked for; your own " +
             "entries first), skips everything you trust (whitelist, trusted networks, whitelist rules on addresses or names) " +
-            "and sends matches to your Sentinel Link group over LoRa. Needs a Sentinel Link group. The board then " +
+            "and sends matches to your Sentinel Link group over LoRa, then the strongest other devices it hears in the room " +
+            "left (one packet every 30 s at most; RFS-32 0.3.0 and later). Needs a Sentinel Link group. The board then " +
             "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()

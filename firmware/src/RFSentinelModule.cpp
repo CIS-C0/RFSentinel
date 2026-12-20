@@ -57,7 +57,8 @@ size_t heldLen;
 NimBLEServer *server;
 NimBLECharacteristic *framesChr;
 TimerHandle_t hopTimer;
-uint32_t lastStatusMs, lastBleTryMs;
+uint32_t lastStatusMs, lastBleTryMs, lastPaceMs;
+bool paceRaised; // the relay asked for a fast link
 // USB: the app sends [0x94 0xc5 length u16 BE][command] on Meshtastic's serial console (StreamAPI hook);
 // records go back framed the same way, between Meshtastic's own frames. Main loop only.
 Stream *serialOut;
@@ -391,6 +392,26 @@ void serialSend(uint8_t *frame, size_t used)
     serialBudget = serialBudget > 4 + used ? serialBudget - 4 - used : 0;
 }
 
+// Meshtastic slows the link to 30-50 ms once its own app has its config: the relay sharing that link would then
+// trickle. While the relay runs it keeps the link fast (7.5-15 ms); when it stops, Meshtastic's slow pace comes back.
+void keepLinkFast(bool relaying)
+{
+    uint16_t c = connHandle;
+    if (c == NO_CONN || millis() - lastPaceMs < 5000)
+        return;
+    lastPaceMs = millis();
+    ble_gap_conn_desc d;
+    if (ble_gap_conn_find(c, &d) != 0)
+        return;
+    if (relaying && (d.conn_itvl > 12 || d.conn_latency > 0)) {
+        server->updateConnParams(c, 6, 12, 0, 600);
+        paceRaised = true;
+    } else if (!relaying && paceRaised) {
+        server->updateConnParams(c, 24, 40, 2, 600);
+        paceRaised = false;
+    }
+}
+
 // Packs whole records into notifications / USB frames as large as the links allow.
 void drain(bool ble, bool usb)
 {
@@ -536,6 +557,7 @@ int32_t RFSentinelModule::runOnce()
         stopAll(); // the phone left: stop listening, keep nothing
         wantActive = false;
         connHandle = NO_CONN;
+        paceRaised = false;
         configDirty = true; // works without the phone: listens again for itself
         LOG_INFO("RFSentinel: phone left, relay paused");
     }
@@ -554,6 +576,8 @@ int32_t RFSentinelModule::runOnce()
         }
         return 50;
     }
+    if (ble)
+        keepLinkFast(wantActive);
     if (!linked || !wantActive) {
         if (statusNow.exchange(false) && linked)
             sendStatus();

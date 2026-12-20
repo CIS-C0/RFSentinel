@@ -17,7 +17,7 @@ namespace rfs
 #define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below, up to 512 bytes
 #define RFS_FRAMES_UUID "e5f0b003-5246-5345-4e54-494e454c0000"  // notify: records below
 
-static const char *const FW_VERSION = "0.2.0";
+static const char *const FW_VERSION = "0.3.0";
 static const uint8_t PROTOCOL = 1;
 
 // Each notification holds whole records: [type u8][length u16 LE][payload].

@@ -1,5 +1,5 @@
 // RFS-32 "works without the phone": the board keeps listening after the phone leaves, matches what it hears against
-// the rules the app gave it (the app's watchlist: presets and the user's own entries), and sends the matches to the
+// the rules the app gave it (the app's watchlist: presets and the user's own entries), and sends the matches (then, in the room left, the strongest other devices it hears) to the
 // Sentinel Link group as normal Sentinel Link LoRa packets (the app's MeshCodec, version 1).
 // SPDX-License-Identifier: GPL-3.0-only
 //

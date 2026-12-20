@@ -30,6 +30,8 @@ constexpr size_t MAX_SETUP = 16 * 1024;
 constexpr uint16_t MAX_RULES = 1024;
 constexpr int MAX_CATS = 32;
 constexpr int MAX_SEEN = 24;
+constexpr int MAX_OTHERS = 32;              // devices no rule matched: they fill what room the matches leave
+constexpr uint32_t OTHER_AGAIN_MS = 5 * 60000; // an unmatched device still around is sent again this often
 constexpr uint32_t SEND_GAP_MS = 30000;     // at most one packet every 30 s: LoRa airtime is shared by all
 constexpr uint32_t FORGET_MS = 10 * 60000;  // a device not heard for 10 min is sent again as new
 constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
@@ -72,7 +74,7 @@ uint8_t *incoming, *complete;
 size_t inTotal, inGot, completeLen;
 
 // Sending (main loop only).
-Seen seen[MAX_SEEN];
+Seen seen[MAX_SEEN], others[MAX_OTHERS];
 uint8_t origin[8];
 uint32_t counter, counterEnd, lastSendMs;
 bool warnedClock, warnedChannel;
@@ -267,10 +269,10 @@ bool containsNoCase(const char *s, size_t n, const char *t, size_t m, bool start
     return false;
 }
 
-Seen *slot(const uint8_t *mac, uint32_t now)
+template <int N> Seen *slot(Seen (&table)[N], const uint8_t *mac, uint32_t now)
 {
-    Seen *empty = nullptr, *oldest = &seen[0];
-    for (auto &s : seen) {
+    Seen *empty = nullptr, *oldest = &table[0];
+    for (auto &s : table) {
         if (s.used && !memcmp(s.mac, mac, 6))
             return &s;
         if (s.used && now - s.lastMs > FORGET_MS)
@@ -313,11 +315,9 @@ void check(const uint8_t *mac, bool wifi, int8_t rssi, const char *nm, size_t nm
     for (uint16_t i = 0; i < nrules && hits < 2; i++)
         if (!(rules[i].kind & IGNORE) && matches(rules[i]))
             hit[hits++] = i;
-    if (!hits)
-        return;
     uint32_t now = millis();
-    Seen *s = slot(mac, now);
-    if (!s->lastMs) // newly seen: flash like the app's alert would
+    Seen *s = hits ? slot(seen, mac, now) : slot(others, mac, now);
+    if (hits && !s->lastMs) // newly seen: flash like the app's alert would
         rfsled::flash();
     s->wifi = wifi;
     s->rssi = rssi;
@@ -452,11 +452,37 @@ size_t deviceSize(const Seen &s)
     return n;
 }
 
+bool otherDue(const Seen &s, uint32_t now)
+{
+    return s.used && s.lastMs > s.sentMs && (!s.sentMs || now - s.sentMs >= OTHER_AGAIN_MS);
+}
+
+void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
+{
+    memcpy(body + n, s.mac, 6);
+    n += 6;
+    body[n++] = (s.wifi ? 1 : 0) | (s.nameLen ? 2 : 0) | (s.rules << 2);
+    body[n++] = (uint8_t)s.rssi;
+    uint32_t age = (now - s.lastMs) / 1000;
+    body[n++] = age > 255 ? 255 : age;
+    if (s.nameLen)
+        text(body, n, s.name, s.nameLen, 24);
+    for (int k = 0; k < s.rules; k++) {
+        const Rule &r = rules[s.rule[k]];
+        text(body, n, cats[r.cat], catLen[r.cat], 20);
+        body[n++] = r.conf > 100 ? 100 : r.conf;
+        text(body, n, r.label, r.labelLen, 32);
+    }
+    s.sentMs = now;
+}
+
 void send(uint32_t now)
 {
     bool pending = false;
     for (auto &s : seen)
         pending |= s.used && s.lastMs > s.sentMs;
+    for (auto &s : others)
+        pending |= otherDue(s, now);
     if (!pending || (lastSendMs && now - lastSendMs < SEND_GAP_MS))
         return;
     uint32_t unix = getValidTime(RTCQualityFromNet);
@@ -483,25 +509,22 @@ void send(uint32_t now)
     }
     if (nameLen)
         text(body, n, name, nameLen, 24);
-    int count = 0;
-    for (auto &s : seen) {
+    int count = 0, matched = 0;
+    for (auto &s : seen) { // watchlist matches first
         if (!s.used || s.lastMs <= s.sentMs || n + deviceSize(s) > MAX_BODY)
             continue;
-        memcpy(body + n, s.mac, 6);
-        n += 6;
-        body[n++] = (s.wifi ? 1 : 0) | (s.nameLen ? 2 : 0) | (s.rules << 2);
-        body[n++] = (uint8_t)s.rssi;
-        uint32_t age = (now - s.lastMs) / 1000;
-        body[n++] = age > 255 ? 255 : age;
-        if (s.nameLen)
-            text(body, n, s.name, s.nameLen, 24);
-        for (int k = 0; k < s.rules; k++) {
-            const Rule &r = rules[s.rule[k]];
-            text(body, n, cats[r.cat], catLen[r.cat], 20);
-            body[n++] = r.conf > 100 ? 100 : r.conf;
-            text(body, n, r.label, r.labelLen, 32);
-        }
-        s.sentMs = now;
+        put(body, n, s, now);
+        count++;
+    }
+    matched = count;
+    while (true) { // then everything else it heard, strongest first, in the room left
+        Seen *best = nullptr;
+        for (auto &s : others)
+            if (otherDue(s, now) && n + deviceSize(s) <= MAX_BODY && (!best || s.rssi > best->rssi))
+                best = &s;
+        if (!best)
+            break;
+        put(body, n, *best, now);
         count++;
     }
     uint32_t c;
@@ -531,7 +554,7 @@ void send(uint32_t now)
     p->to = NODENUM_BROADCAST;
     service->sendToMesh(p, RX_SRC_LOCAL, false);
     lastSendMs = now;
-    LOG_INFO("RFSentinel: sent %d matched device(s) to the Sentinel Link group", count); // never addresses or names
+    LOG_INFO("RFSentinel: sent %d device(s), %d matched, to the Sentinel Link group", count, matched); // never addresses or names
 }
 
 void use(uint8_t *b, size_t n)
@@ -547,6 +570,7 @@ void use(uint8_t *b, size_t n)
     hash = enabled ? fnv(b, n) : 0;
     free(old);
     memset(seen, 0, sizeof seen);
+    memset(others, 0, sizeof others);
     warnedChannel = false;
     LOG_INFO("RFSentinel: works without the phone: %s, %u rules", enabled ? "on" : "off", (unsigned)nrules);
 }
