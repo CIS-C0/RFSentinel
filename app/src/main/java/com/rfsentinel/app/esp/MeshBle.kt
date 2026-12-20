@@ -63,6 +63,9 @@ object MeshBle {
     private val writes = ArrayDeque<ByteArray>()
     private var busy = false
     private var wantRead = false
+    /** Writes the stack turned away in a row: Android lets one connection of the phone write to a device at a time. */
+    private var busyTries = 0
+    private val retry = Runnable { gatt?.let { pump(it) } }
 
     @Volatile var status = ""; private set
     var onStatusChanged: (() -> Unit)? = null
@@ -116,7 +119,8 @@ object MeshBle {
 
     private fun drop() {
         gatt?.let { g -> runCatching { g.disconnect(); g.close() } }
-        gatt = null; live = false; busy = false; wantRead = false
+        gatt = null; live = false; busy = false; wantRead = false; busyTries = 0
+        main.removeCallbacks(retry)
         writes.clear(); toRadio = null; fromRadio = null; meshtastic = null; meshCore = null
         if (relayFrames != null) SentinelBoard.reset()
         relayInfo = null; relayControl = null; relayFrames = null; relayWrites.clear()
@@ -166,13 +170,40 @@ object MeshBle {
             @Suppress("DEPRECATION") run { c.value = value; g.writeCharacteristic(c) }
         }
 
+    /**
+     * Next GATT operation. One the stack turns away is kept and tried again shortly: while Sentinel Link writes to the
+     * same radio (Android 13+ lets one connection write at a time), a dropped write meant the relay never started.
+     */
     private fun pump(g: BluetoothGatt) {
         if (busy) return
-        relayControl?.let { rc -> relayWrites.removeFirstOrNull()?.let { busy = send(g, rc, it); return } }
-        val c = toRadio ?: return
-        val next = writes.removeFirstOrNull()
-        if (next != null) { busy = send(g, c, next); return }
-        if (wantRead) { wantRead = false; fromRadio?.let { busy = g.readCharacteristic(it) } }
+        main.removeCallbacks(retry)
+        val rc = relayControl
+        val c = toRadio
+        val ok = when {
+            rc != null && relayWrites.isNotEmpty() -> send(g, rc, relayWrites.first()).also { if (it) relayWrites.removeFirst() }
+            c != null && writes.isNotEmpty() -> send(g, c, writes.first()).also { if (it) writes.removeFirst() }
+            wantRead -> {
+                val fr = fromRadio ?: run { wantRead = false; return }
+                g.readCharacteristic(fr).also { if (it) wantRead = false }
+            }
+            else -> return
+        }
+        if (ok) { busy = true; busyTries = 0; return }
+        stackBusy()
+    }
+
+    private fun stackBusy() {
+        if (++busyTries > 50) { com.rfsentinel.app.util.HwLogs.meshRadio.log("Mesh radio: the phone's Bluetooth kept refusing to write"); lost("Mesh radio: stopped answering - reconnecting…"); return }
+        main.postDelayed(retry, 200L)
+    }
+
+    /** Subscribes to the relay's frames, again shortly when the stack is busy with the other connection's write. */
+    private fun subscribeRelay(g: BluetoothGatt, rf: BluetoothGattCharacteristic, tries: Int = 0) {
+        if (g !== gatt) return
+        if (enableNotify(g, rf)) { busy = true; return }
+        if (tries < 25) { main.postDelayed({ subscribeRelay(g, rf, tries + 1) }, 200L); return }
+        SentinelBoard.failed("could not subscribe"); relayControl = null
+        pump(g)
     }
 
     private fun report(s: EspSighting?, count: Int, what: String) {
@@ -230,7 +261,7 @@ object MeshBle {
                 if ((relayOnly || mt == null && nus == null) && rf != null) {
                     // A relay-only board (ESP32-C5): no mesh, only the relay. Reading its details asks for the PIN.
                     setStatus("Relay board: connected, setting up…")
-                    if (enableNotify(g, rf)) busy = true else { SentinelBoard.failed("could not subscribe"); relayControl = null }
+                    subscribeRelay(g, rf)
                     return@post
                 }
                 val notify = if (mt != null) {
@@ -263,8 +294,7 @@ object MeshBle {
                 }
                 writes.addLast(if (meshtastic != null) MeshProto.wantConfig(MeshProto.NODES_ONLY) else MeshCoreLog.APP_START)
                 val rf = relayFrames
-                if (rf != null && enableNotify(g, rf)) { busy = true; return@post }
-                if (rf != null) { SentinelBoard.failed("could not subscribe"); relayControl = null }
+                if (rf != null) { subscribeRelay(g, rf); return@post }
                 pump(g)
             }
         }
