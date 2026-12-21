@@ -1342,6 +1342,11 @@ class MapFragment : Fragment() {
 
     override fun onLowMemory() { super.onLowMemory(); engine?.onLowMemory() }
 
+    /** The app left the screen: the map lets go of its tiles and textures (read back from its disk cache on return). */
+    private val trimmed = androidx.core.util.Consumer<Int> { if (it >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) engine?.onLowMemory() }
+    override fun onAttach(context: android.content.Context) { super.onAttach(context); act.addOnTrimMemoryListener(trimmed) }
+    override fun onDetach() { act.removeOnTrimMemoryListener(trimmed); super.onDetach() }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         engine?.onSaveInstanceState(outState)
