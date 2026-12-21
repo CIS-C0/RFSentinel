@@ -41,4 +41,5 @@
     <!-- The device list as it is now, kept to look at later (History > Snapshots). -->
     <item android:id="@+id/action_save_snapshot" android:title="Save snapshot" app:showAsAction="never" />
     <item android:id="@+id/action_export" android:title="Export..." app:showAsAction="never" />
+    <item android:id="@+id/action_help" android:title="Help" app:showAsAction="never" />
 </menu>

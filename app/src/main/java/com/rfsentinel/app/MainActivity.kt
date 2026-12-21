@@ -1112,6 +1112,8 @@ class MainActivity : AppCompatActivity() {
                 "No aircraft yet.\nNeeds an RTL-SDR on USB, or the online feeds. Both are in Settings."
             filter == com.rfsentinel.app.ui.DeviceFilter.CELLS ->
                 "No cell towers yet. They're read every 15 s while scanning\n(needs Fake cell tower signs on in Settings › What to detect)."
+            filter == com.rfsentinel.app.ui.DeviceFilter.FLAGGED && flaggedCount == 0 ->
+                "Nothing flagged in range.\n${all.size} other ${if (all.size == 1) "device" else "devices"} heard, which is normal: ⋮ › Help says why."
             else -> "No devices match this filter."
         }
     }
@@ -2147,6 +2149,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_whitelist -> { startActivity(Intent(this, com.rfsentinel.app.whitelist.WhitelistActivity::class.java)); true }
             R.id.action_probes -> { startActivity(Intent(this, com.rfsentinel.app.probes.ProbeListActivity::class.java)); true }
             R.id.action_export -> { Exporter.showExportMenu(this); true }
+            R.id.action_help -> { com.rfsentinel.app.ui.HelpDialog.show(this); true }
             R.id.action_traces -> { startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java)); true }
             R.id.action_snapshots -> {
                 startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java)
