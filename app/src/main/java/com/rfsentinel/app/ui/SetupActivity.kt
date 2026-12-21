@@ -235,11 +235,7 @@ class SetupActivity : AppCompatActivity() {
             Prefs.threatBubble(this) && android.provider.Settings.canDrawOverlays(this), "Over other apps, like Waze or Google Maps.") { on ->
             Prefs.setThreatBubble(this, on)
             if (on && !android.provider.Settings.canDrawOverlays(this)) {
-                // Android asks for "Display over other apps" on its own screen.
-                runCatching {
-                    startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:$packageName")))
-                }
+                OverlayPermission.ask(this, "floating bubble", "come back here")
             }
         }
         switch("Discreet mode: hide details on the lock screen and in notifications", Prefs.discreetMode(this)) {
