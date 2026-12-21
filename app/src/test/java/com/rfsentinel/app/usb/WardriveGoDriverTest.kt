@@ -69,6 +69,36 @@ class WardriveGoDriverTest {
         assertEquals("Unit-1", ssidOf(t, got[0].first, got[0].second, 36))
     }
 
+    /** A transfer with a full 32-byte PHY status holding [status] at the given offsets. */
+    private fun rtl8814Signal(rate: Int, vararg status: Pair<Int, Int>): Int? {
+        val f = beacon("00:c0:ca:00:00:01", "Unit-1", 6)
+        val t = ByteArray(24 + 32) + f + ByteArray(4)
+        le32((f.size + 4) or (4 shl 16) or (1 shl 26)).copyInto(t, 0)
+        t[12] = rate.toByte()
+        for ((at, v) in status) t[24 + at] = v.toByte()
+        var got: Int? = 99
+        Rtl8814auMonitor.forEachFrame(t, t.size) { _, _, r, _, _ -> got = r }
+        return got
+    }
+
+    @Test
+    fun rtl8814auSignalOverFourPaths() {
+        // One path far too strong (106): the second lowest of 64, 66, 68 and 106 counts.
+        assertEquals(66 - 110, rtl8814Signal(4, 0 to 106, 1 to 66, 23 to 68, 24 to 64))
+        // CCK uses the chip's own LNA steps, not the RTL8812AU's; an unknown step is no reading.
+        assertEquals(-38 - 2 * 20, rtl8814Signal(0, 5 to ((7 shl 5) or 20)))
+        assertEquals(-28 - 2 * 10, rtl8814Signal(3, 5 to ((5 shl 5) or 10)))
+        assertNull(rtl8814Signal(0, 5 to ((6 shl 5) or 10)))
+    }
+
+    @Test
+    fun rtl8814auAntennaPinsFollowTheBoardAndBand() {
+        assertEquals(Triple(0x77777777, 0x77777777, 0x77), Rtl8814auMonitor.rfePins(1, false))
+        assertEquals(Triple(0x33173317, 0x77177717, 0x33), Rtl8814auMonitor.rfePins(1, true))
+        assertEquals(Triple(0x72707270, 0x77707770, 0x72), Rtl8814auMonitor.rfePins(2, false))
+        assertEquals(Triple(0x37173717, 0x77177717, 0x37), Rtl8814auMonitor.rfePins(2, true))
+    }
+
     // --- MT7612U: | DMA header (4) | RXWI (32) | 802.11 header | L2 pad | body | ---
 
     private fun mtTransfer(frame: ByteArray, l2pad: Boolean = false, crc: Boolean = false, rssi: Int = -55): ByteArray {
@@ -137,6 +167,17 @@ class WardriveGoDriverTest {
         val htc = byteArrayOf(3, 0, (payload.size ushr 8).toByte(), payload.size.toByte(), 0, 0, 0, 0)
         val pkt = htc + payload
         return le16(pkt.size) + le16(0x4e00) + pkt + ByteArray((4 - pkt.size % 4) % 4)
+    }
+
+    @Test
+    fun ar9271KeepsFramesItCouldNotDecrypt() {
+        val f = beacon("00:c0:ca:00:00:04", "Cam-9", 11)
+        // Decrypt, MIC and key-miss errors: the frame itself is fine. PHY, FIFO, broken descriptor: not.
+        for ((status, kept) in listOf(0x08 to 1, 0x10 to 1, 0x20 to 1, 0x02 to 0, 0x04 to 0, 0x40 to 0)) {
+            val s = athPacket(f, status = status); var n = 0
+            Ar9271Monitor.forEachFrame(s, s.size, -95) { _, _, _ -> n++ }
+            assertEquals("status 0x%02x".format(status), kept, n)
+        }
     }
 
     @Test

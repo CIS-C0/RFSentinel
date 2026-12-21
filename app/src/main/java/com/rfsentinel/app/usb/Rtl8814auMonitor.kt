@@ -31,6 +31,9 @@ class Rtl8814auMonitor {
 
     private lateinit var conn: UsbDeviceConnection
     private var curBand5g = false
+    /** The board's antenna switch type and crystal trim ([readBoard]). */
+    private var rfe = 1
+    private var crystal = 0x20
     @Volatile private var ctlErrors = 0
 
     fun abort() { stop = true }
@@ -48,46 +51,8 @@ class Rtl8814auMonitor {
             BulkRx.claim("RTL8814AU", c, intf) { stop }
             val rx = BulkRx.inEndpoint(intf, 0x81)
                 ?: run { UsbWifi.log("RTL8814AU: no bulk-IN endpoint"); onStatus("$chipName: no RX endpoint"); return }
-            UsbWifi.log("=== RTL8814AU bring-up (8814au) ===")
-            val t0 = System.currentTimeMillis()
-
-            onStatus("$chipName · powering on…")
-            resetMac()
-            val powered = powerOn()
-            w16(Rtl8814auTables.REG_CR, 0x0000)
-            w16(Rtl8814auTables.REG_CR, Rtl8814auTables.CR_INIT16)
-            val cr = r16(Rtl8814auTables.REG_CR)
-            UsbWifi.log("RTL8814AU: power-on %s, REG_CR 0x%04x, RX EP 0x%02x".format(if (powered) "ok" else "poll timed out", cr, rx.address))
-            if (cr == 0xEAEA) { onStatus("$chipName: MAC didn't power on - unplug the adapter and plug it back in"); return }
-            initLlt(); initRqpn()
-
-            onStatus("$chipName · loading MAC / BB / RF…")
-            for (e in Rtl8814auTables.MAC_REG) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w8(e[0], e[1] and 0xff)
-            w8(0x02, r8(0x02) or 0x04)
-            w8(0x1002, r8(0x1002) or 0x03)
-            w8(0x1F, 0x07); w16(0x20, 0x0707); w8(0x76, 0x07)
-            sleep(1)
-            for (e in Rtl8814auTables.PHY_REG) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w32(e[0], e[1])
-            for (e in Rtl8814auTables.AGC_TAB) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w32(e[0], e[1])
-            for ((path, tab) in listOf(Rtl8814auTables.RADIOA, Rtl8814auTables.RADIOB, Rtl8814auTables.RADIOC, Rtl8814auTables.RADIOD).withIndex())
-                for (e in tab) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else rfWrite(path, e[0], e[1])
-            w32(0x1000, r32(0x1000) or 0x10000)
-
-            w16(Rtl8814auTables.REG_RXFF_BNDY, Rtl8814auTables.RX_DMA_BOUNDARY)
-            w8(0x10C, r8(0x10C) or 0x01)
-            w8(REG_RX_DRVINFO_SZ, 0x04)
-            w32(Rtl8814auTables.REG_RCR, Rtl8814auTables.RCR_MONITOR)
-            w16(Rtl8814auTables.REG_RXFLTMAP0, Rtl8814auTables.RXFLTMAP_ALL)
-            w16(Rtl8814auTables.REG_RXFLTMAP1, Rtl8814auTables.RXFLTMAP_ALL)
-            w16(Rtl8814auTables.REG_RXFLTMAP2, Rtl8814auTables.RXFLTMAP_ALL)
-            w16(Rtl8814auTables.REG_CR, r16(Rtl8814auTables.REG_CR) or Rtl8814auTables.CR_MACEN)
-
-            curBand5g = HOP[0] > 14
-            switchBand(curBand5g)
-            tune(HOP[0])
-            UsbWifi.log("RTL8814AU: started in %d ms - RCR 0x%08x BB(0x800) 0x%08x CR 0x%04x, RF18 %05x %05x %05x %05x, USB errors %d - monitor live ch %d".format(
-                System.currentTimeMillis() - t0, r32(Rtl8814auTables.REG_RCR), r32(0x800), r16(Rtl8814auTables.REG_CR),
-                rfRead(0, 0x18), rfRead(1, 0x18), rfRead(2, 0x18), rfRead(3, 0x18), ctlErrors, HOP[0]))
+            UsbWifi.log("=== RTL8814AU bring-up (8814au) === RX EP 0x%02x".format(rx.address))
+            if (!bringUp(chipName, HOP[0], onStatus)) return
             onStatus("$chipName · live · 2.4 + 5 GHz monitor")
             rxLoop(chipName, rx, onFrame, onStatus)
         } catch (e: Exception) {
@@ -102,6 +67,69 @@ class Rtl8814auMonitor {
     }
 
     // ---- bring-up ----
+
+    /** Power-on and MAC / BB / RF set-up, tuned to [ch]; false when the MAC didn't come on. Run again when the radio goes deaf. */
+    private fun bringUp(chipName: String, ch: Int, onStatus: (String) -> Unit): Boolean {
+        val t0 = System.currentTimeMillis()
+        onStatus("$chipName · powering on…")
+        resetMac()
+        val powered = powerOn()
+        w16(Rtl8814auTables.REG_CR, 0x0000)
+        w16(Rtl8814auTables.REG_CR, Rtl8814auTables.CR_INIT16)
+        val cr = r16(Rtl8814auTables.REG_CR)
+        UsbWifi.log("RTL8814AU: power-on %s, REG_CR 0x%04x".format(if (powered) "ok" else "poll timed out", cr))
+        if (cr == 0xEAEA) { onStatus("$chipName: MAC didn't power on - unplug the adapter and plug it back in"); return false }
+        initLlt(); initRqpn()
+        readBoard()
+
+        onStatus("$chipName · loading MAC / BB / RF…")
+        for (e in Rtl8814auTables.MAC_REG) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w8(e[0], e[1] and 0xff)
+        w8(0x02, r8(0x02) or 0x04)
+        w8(0x1002, r8(0x1002) or 0x03)
+        w8(0x1F, 0x07); w16(0x20, 0x0707); w8(0x76, 0x07)
+        sleep(1)
+        for (e in Rtl8814auTables.PHY_REG) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w32(e[0], e[1])
+        for (e in Rtl8814auTables.AGC_TAB) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else w32(e[0], e[1])
+        for ((path, tab) in listOf(Rtl8814auTables.RADIOA, Rtl8814auTables.RADIOB, Rtl8814auTables.RADIOC, Rtl8814auTables.RADIOD).withIndex())
+            for (e in tab) if (e[0] == Rtl8814auTables.DELAY) sleep(e[1]) else rfWrite(path, e[0], e[1])
+        w32(0x1000, r32(0x1000) or 0x10000)
+        bbMask(REG_AFE_CTRL3, 0x07ff8000, crystal or (crystal shl 6))
+        bbMask(0x1994, 0xf, 0xf) // rtw8814a_init_rfe_reg
+        w8(0x42, r8(0x42) or if (rfe == 0) 0xc0 else 0xf0)
+
+        w16(Rtl8814auTables.REG_RXFF_BNDY, Rtl8814auTables.RX_DMA_BOUNDARY)
+        w8(0x10C, r8(0x10C) or 0x01)
+        w8(REG_RX_DRVINFO_SZ, 0x04)
+        w32(Rtl8814auTables.REG_RCR, Rtl8814auTables.RCR_MONITOR)
+        w16(Rtl8814auTables.REG_RXFLTMAP0, Rtl8814auTables.RXFLTMAP_ALL)
+        w16(Rtl8814auTables.REG_RXFLTMAP1, Rtl8814auTables.RXFLTMAP_ALL)
+        w16(Rtl8814auTables.REG_RXFLTMAP2, Rtl8814auTables.RXFLTMAP_ALL)
+        w16(Rtl8814auTables.REG_CR, r16(Rtl8814auTables.REG_CR) or Rtl8814auTables.CR_MACEN)
+
+        curBand5g = ch > 14
+        switchBand(curBand5g)
+        tune(ch)
+        UsbWifi.log("RTL8814AU: started in %d ms - RCR 0x%08x BB(0x800) 0x%08x CR 0x%04x, RF18 %05x %05x %05x %05x, USB errors %d - monitor live ch %d".format(
+            System.currentTimeMillis() - t0, r32(Rtl8814auTables.REG_RCR), r32(0x800), r16(Rtl8814auTables.REG_CR),
+            rfRead(0, 0x18), rfRead(1, 0x18), rfRead(2, 0x18), rfRead(3, 0x18), ctlErrors, ch))
+        return true
+    }
+
+    /** The board's antenna switch type and crystal trim from the efuse, blank ones as the Realtek drivers take them (USB: type 1; trim 0x20). */
+    private fun readBoard() {
+        val map = runCatching {
+            w8(REG_EFUSE_ACCESS, 0x69)
+            w16(0x02, r16(0x02) or 0x1000); w16(0x08, r16(0x08) or 0x22) // efuse loader, its clock
+            Rtl8812auMonitor.Companion.EfuseMap.logical(1024) { a ->
+                w8(0x31, a and 0xff); w8(0x32, ((a shr 8) and 0x03) or (r8(0x32) and 0xfc)); w8(0x33, r8(0x33) and 0x7f)
+                if (poll8(0x33, 0x80, 0x80)) r8(0x30) else 0xff
+            }
+        }.getOrNull()
+        runCatching { w8(REG_EFUSE_ACCESS, 0x00) }
+        rfe = (map?.get(0xCA) ?: 0xff).let { if (it and 0x80 != 0) 1 else it }
+        crystal = (map?.get(0xB9) ?: 0xff).let { if (it == 0xff) 0x20 else it and 0x3f }
+        UsbWifi.log("RTL8814AU: board type (RFE) $rfe, crystal trim 0x%02x%s".format(crystal, if (map == null || map.all { it == 0xff }) " (efuse blank or unreadable)" else ""))
+    }
 
     private fun resetMac() {
         w8(0x05, r8(0x05) or 0x02)
@@ -132,13 +160,9 @@ class Rtl8814auMonitor {
     }
 
     private fun setRfe(band5g: Boolean) {
-        if (band5g) {
-            w32(0xCB0, 0x37173717); w32(0xEB0, 0x37173717); w32(0x18B4, 0x37173717)
-            w32(0x1AB4, 0x77177717); bbMask(0x1ABC, 0x0ff00000, 0x37)
-        } else {
-            w32(0xCB0, 0x54775477); w32(0xEB0, 0x54775477); w32(0x18B4, 0x54775477)
-            w32(0x1AB4, 0x54775477); bbMask(0x1ABC, 0x0ff00000, 0x54)
-        }
+        val (abc, d, inv) = rfePins(rfe, band5g)
+        w32(0xCB0, abc); w32(0xEB0, abc); w32(0x18B4, abc)
+        w32(0x1AB4, d); bbMask(0x1ABC, 0x0ff00000, inv)
     }
 
     private fun switchBand(band5g: Boolean) {
@@ -159,6 +183,10 @@ class Rtl8814auMonitor {
             w8(0x454, 0x00)
             bbMask(0xa80, 1 shl 18, 0x0)
         }
+        // 20 MHz (rtw8814a_set_bw_mode): the baseband table leaves the chip at 80 MHz, and the radio with it.
+        w16(0x668, r16(0x668) and 0x180.inv())
+        bbMask(0x8ac, 0x3, 0x0)
+        bbMask(0x82c, 0xf000, 0x6)
         w8(0x1002, r8(0x1002) or 0x01)
     }
 
@@ -172,8 +200,8 @@ class Rtl8814auMonitor {
         }
         bbMask(0x860, 0x1ffe0000, fc)
         val rfMod = when { ch in 36..64 -> 0x101; ch in 100..140 -> 0x301; ch > 140 -> 0x501; else -> 0x000 }
-        val rfVal = (ch and 0xff) or (rfMod shl 8)
-        val mask = (1 shl 18) or (1 shl 17) or (1 shl 16) or (1 shl 9) or (1 shl 8) or 0xff
+        val rfVal = (ch and 0xff) or (rfMod shl 8) or 0xc00 // bits 11:10 = 3: 20 MHz
+        val mask = 0xc00 or (1 shl 18) or (1 shl 17) or (1 shl 16) or (1 shl 9) or (1 shl 8) or 0xff
         for (p in 0 until 4) rfMask(p, 0x18, mask, rfVal)
         if (band5g) bbMask(0x958, 0x1F, when { ch in 36..64 -> 1; ch in 100..144 -> 2; else -> 3 })
         when (ch) {
@@ -191,13 +219,18 @@ class Rtl8814auMonitor {
         val st = RxState()
         val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0
         val stats = BulkRx.Stats("RTL8814AU")
+        val revival = Revival("RTL8814AU")
         val total = BulkRx.run("RTL8814AU", conn, ep, 24, 16384, { stop || UsbCtl.gone }, { b, n ->
-            stats.transfer(n)
+            stats.transfer(n); revival.data()
             stats.sample("$n bytes, first RX descriptor", b, 0, RXDESC_SIZE)
             forEachFrame(b, n, onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ }) { s, e, rssi, pa, pb ->
                 stats.frame(rssi)
                 frames.frame(b, s, e, HOP[st.hopIdx], rssi, pathA = pa, pathB = pb)
             }
+        }, onDeaf = { ms ->
+            revival.deaf(ms, { "CR 0x%04x RCR 0x%08x BB 0x%08x RXPKT 0x%08x".format(
+                r16(Rtl8814auTables.REG_CR), r32(Rtl8814auTables.REG_RCR), r32(0x800), r32(0x284)) }) { bringUp(chipName, HOP[st.hopIdx], onStatus) }
+            st.hopAt = System.currentTimeMillis()
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
@@ -211,7 +244,7 @@ class Rtl8814auMonitor {
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
                 runCatching { tune(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
-                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}")
+                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}${revival.note}")
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
             }
         }
@@ -251,17 +284,29 @@ class Rtl8814auMonitor {
 
     companion object {
 
-        /** Signal from the PHY status: CCK (rates 0-3) from the LNA / VGA gain, OFDM from the power report. */
-        private fun rtlRssi(b: ByteArray, di: Int, rate: Int): Int {
+        /** The antenna switch pins of board type [rfe] (rtw8814a_set_rfe_reg_24g / _5g): paths A to C, path D, path D's inversion. */
+        internal fun rfePins(rfe: Int, band5g: Boolean) = when {
+            band5g && rfe == 2 -> Triple(0x37173717, 0x77177717, 0x37)
+            band5g && rfe == 1 -> Triple(0x33173317, 0x77177717, 0x33)
+            band5g -> Triple(0x54775477, 0x54775477, 0x54)
+            rfe == 2 -> Triple(0x72707270, 0x77707770, 0x72)
+            else -> Triple(0x77777777, 0x77777777, 0x77)
+        }
+
+        /**
+         * Signal from the PHY status, as rtw8814a_query_phy_status: CCK (rates 0-3) from the LNA / VGA gain; OFDM the
+         * second lowest of the four paths' power (now and then a path reports a far too strong one).
+         */
+        private fun rtlRssi(b: ByteArray, di: Int, rate: Int, drv: Int): Int? {
             fun u8(i: Int) = b[i].toInt() and 0xff
-            return if (rate <= 3) {
-                val agc = u8(di + 5); val lna = (agc and 0xE0) shr 5; val vga = agc and 0x1F
-                when (lna) {
-                    7 -> if (vga <= 27) -94 + 2 * (27 - vga) else -94
-                    6 -> -42 + 2 * (2 - vga); 5 -> -36 + 2 * (7 - vga); 4 -> -30 + 2 * (7 - vga)
-                    3 -> -18 + 2 * (7 - vga); 2 -> 2 * (5 - vga); 1 -> 14 - 2 * vga; else -> 20 - 2 * vga
-                }
-            } else ((u8(di + 4) shr 1) and 0x7f) - 110
+            if (rate <= 3) {
+                val agc = u8(di + 5); val vga = agc and 0x1F
+                return when (agc shr 5) { 7 -> -38; 5 -> -28; 3 -> -8; 2 -> -1; else -> return null } - 2 * vga
+            }
+            if (drv < 32) return ((u8(di + 4) shr 1) and 0x7f) - 110 // no paths C and D: the combined power
+            fun gain(i: Int) = u8(di + i) and 0x7f
+            val a = gain(0); val b2 = gain(1); val c = gain(23); val d = gain(24)
+            return minOf(maxOf(minOf(a, b2), minOf(c, d)), minOf(maxOf(a, b2), maxOf(c, d))) - 110
         }
         private const val DWELL_MS = 125L
         private const val RXDESC_SIZE = 24
@@ -269,6 +314,7 @@ class Rtl8814auMonitor {
 
         private const val OUT_VENDOR = 0x40; private const val IN_VENDOR = 0xC0; private const val VREQ = 0x05
         private const val REG_RX_DRVINFO_SZ = 0x060F
+        private const val REG_EFUSE_ACCESS = 0xCF; private const val REG_AFE_CTRL3 = 0x2c
 
         /**
          * Frames in one bulk transfer, each | RX descriptor (24) | PHY status | shift | frame + FCS |,
@@ -295,7 +341,7 @@ class Rtl8814auMonitor {
                         val rate = b[off + 12].toInt() and 0x7f
                         // Only a PHY status the chip filled (bit 26): on other frames of an aggregate those bytes aren't a signal report.
                         val phy = drv >= 8 && (d0 ushr 26) and 1 != 0
-                        val rssi = if (phy) rtlRssi(b, off + RXDESC_SIZE, rate) else null
+                        val rssi = if (phy) rtlRssi(b, off + RXDESC_SIZE, rate, drv) else null
                         val ofdm = phy && rate > 3
                         onFrame(fs, fe, rssi, if (ofdm) Rtl8812auMonitor.pathPower(b, off + RXDESC_SIZE) else null,
                             if (ofdm) Rtl8812auMonitor.pathPower(b, off + RXDESC_SIZE + 1) else null)
