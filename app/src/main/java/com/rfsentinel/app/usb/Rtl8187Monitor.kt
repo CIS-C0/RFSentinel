@@ -457,9 +457,10 @@ class Rtl8187Monitor {
         val st = RxState()
         val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0
         val stats = BulkRx.Stats("RTL8187")
+        val revival = Revival("RTL8187")
         val hdr = if (is8187b) 20 else 16
         val total = BulkRx.run("RTL8187", conn, ep, 16, MAX_RX, { stop || UsbCtl.gone }, onData@{ b, n ->
-            stats.transfer(n)
+            stats.transfer(n); revival.data()
             if (n >= hdr) stats.sample("$n bytes, frame control %02x, descriptor".format(b[0].toInt() and 0xff), b, n - hdr, hdr)
             val f = parseRx(b, n, is8187b)
             if (f == null) {
@@ -468,6 +469,11 @@ class Rtl8187Monitor {
             }
             stats.frame(f.rssi)
             frames.frame(b, f.start, f.end, HOP[st.hopIdx], f.rssi)
+        }, onDeaf = { ms ->
+            revival.deaf(ms, { "RX_CONF 0x%08x TX_CONF 0x%08x CMD 0x%02x".format(r32(RX_CONF), r32(TX_CONF), r8(CMD)) }) {
+                (if (is8187b) initHwB() else initHwL()).also { start(); tune(HOP[st.hopIdx], txPower = true) }
+            }
+            st.hopAt = System.currentTimeMillis()
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
@@ -481,7 +487,7 @@ class Rtl8187Monitor {
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
                 runCatching { tune(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
-                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}")
+                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}${revival.note}")
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
             }
         }

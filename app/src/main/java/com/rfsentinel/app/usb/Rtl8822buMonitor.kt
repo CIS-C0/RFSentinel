@@ -87,6 +87,7 @@ class Rtl8822buMonitor {
         /** [parked] was set by the antenna check (released when the check ends). */
         var checkParked = false
         var dig = true
+        val revival = Revival(label)
         val channel get() = if (parked > 0) parked else plan[hopIdx]
         fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; lastEmit = t; digAt = t }
     }
@@ -133,7 +134,7 @@ class Rtl8822buMonitor {
             chipIo(st) { chip.tune(st.channel) }
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
             val band = if (st.channel > 14) "5 GHz" else "2.4 GHz"
-            onStatus("${st.label} · live · $aps access points · $clients devices · ch ${st.channel} ($band)")
+            onStatus("${st.label} · live · $aps access points · $clients devices · ch ${st.channel} ($band)${st.revival.note}")
             st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
         }
     }
@@ -170,9 +171,16 @@ class Rtl8822buMonitor {
         // Keep aggregation inside one 16 KB transfer for Android USB hosts.
         val st = RxState(label).apply { start() }
         BulkRx.run(label, conn, epRx, 16, 16384, { stop }, { b, n ->
-            st.total += n; st.bufs++
+            st.total += n; st.bufs++; st.revival.data()
             parseRxBuf(b, n, st.channel, chip.rf2t2r, frames, pathSense)
-        }, syncTimeoutMs = 100) { now -> rxTick(chip, now, st, onFrame, onStatus) }
+        }, syncTimeoutMs = 100, onDeaf = { ms ->
+            st.revival.deaf(ms, chip::dump) {
+                chip.bringUp(st.channel)
+                if (pathSense.decided && pathSense.verdict() == 1) chip.setCckPath(1)
+                true
+            }
+            st.hopAt = System.currentTimeMillis()
+        }) { now -> rxTick(chip, now, st, onFrame, onStatus) }
         frames.emit(freshMs(st.plan.size), onFrame)
         UsbWifi.log("$label: RX loop stopped (${st.total} B)")
     }
@@ -284,6 +292,8 @@ class Rtl8822buMonitor {
             up = true
             UsbWifi.log("$label: monitor live ch $ch — CR 0x%04x RCR 0x%08x RF18 0x%05x".format(r16(0x100), r32(0x608), rfRead(0, 0x18)))
         }
+
+        fun dump() = "CR 0x%04x RCR 0x%08x RXPKT 0x%08x FW 0x%04x RF18 0x%05x".format(r16(0x100), r32(0x608), r32(0x284), r16(0x80), rfRead(0, 0x18))
 
         private fun checkStop() { if (stop) throw IOException("stopped") }
 

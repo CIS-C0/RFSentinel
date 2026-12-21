@@ -175,6 +175,7 @@ class Ar9271Monitor {
      * their id) on the WMI endpoint that carries this command's sequence number or id.
      */
     private fun wmi(cmd: Int, payload: ByteArray = ByteArray(0), waitMs: Int = 800): ByteArray? {
+        if (UsbCtl.gone) return null // given up on: a hop is 25 commands, each waiting its full time on dead firmware
         seq = (seq + 1) and 0xffff
         val m = ByteArray(12 + payload.size)
         m[0] = wmiEp.toByte()
@@ -189,8 +190,10 @@ class Ar9271Monitor {
             val r = readIn(300) ?: continue
             if (r.size < 12 || r[0].toInt() == 0) continue // HTC control message
             val id = be16(r, 8)
-            if (id and 0x1000 == 0 && (be16(r, 10) == seq || id == cmd)) return r
+            if (id and 0x1000 == 0 && (be16(r, 10) == seq || id == cmd)) { UsbCtl.run = 0; return r }
         }
+        // Registers go through the firmware here, not through control transfers: count for [UsbCtl.gone] what it leaves unanswered.
+        if (!stop) UsbCtl.run += NO_ANSWER
         return null
     }
 
@@ -427,8 +430,9 @@ class Ar9271Monitor {
         val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0
         curChannel = HOP[0]; runCatching { hop(HOP[0]) }
         val stats = BulkRx.Stats("AR9271")
-        val total = BulkRx.run("AR9271", conn, ep, 8, RX_BUF, { stop }, { b, n ->
-            stats.transfer(n)
+        val revival = Revival("AR9271")
+        val total = BulkRx.run("AR9271", conn, ep, 8, RX_BUF, { stop || UsbCtl.gone }, { b, n ->
+            stats.transfer(n); revival.data()
             stats.sample("$n bytes, stream header + HTC header + RX status", b, 0, 4 + 8 + 16)
             // In place unless the last transfer left a piece: no copy of every transfer.
             val piece = carry
@@ -438,6 +442,12 @@ class Ar9271Monitor {
                 stats.frame(rssi)
                 frames.frame(data, s, e, curChannel, rssi)
             }
+        }, onDeaf = { ms ->
+            carry = null
+            revival.deaf(ms, { "AGC 0x%08x RX filter 0x%08x CR 0x%08x".format(regRead(0x9860) ?: -1L, regRead(0x803c) ?: -1L, regRead(0x0008) ?: -1L) }) {
+                initRadio().also { hop(HOP[st.hopIdx]) }
+            }
+            st.hopAt = System.currentTimeMillis()
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
@@ -451,7 +461,7 @@ class Ar9271Monitor {
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
                 runCatching { hop(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
-                onStatus("$chipName · live · $aps access points · $clients devices · ch $curChannel")
+                onStatus("$chipName · live · $aps access points · $clients devices · ch $curChannel${revival.note}")
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
             }
         }
@@ -470,6 +480,10 @@ class Ar9271Monitor {
         private const val FCS_LEN = 4
         private const val RX_FILTER_MONITOR = 0x0018ffff
         private const val RSSI_BAD = -128
+        /** Checksum, PHY, FIFO and broken-descriptor errors. Not decrypt (0x08), MIC (0x10) and key-miss (0x20) ones, whose frames ath9k_cmn_rx_accept keeps. */
+        private const val RXERR_DROP = 0x47
+        /** What one unanswered WMI command (up to 0.8 s) adds to [UsbCtl.run]: five in a row and the adapter is gone. */
+        private const val NO_ANSWER = 5
 
         // WMI commands (wmi.h)
         private const val WMI_GET_FW_VERSION = 3; private const val WMI_DISABLE_INTR = 4; private const val WMI_ENABLE_INTR = 5
@@ -506,11 +520,11 @@ class Ar9271Monitor {
                     when {
                         plen != HTC_RX_STATUS + dlen || ps + plen > n -> onBad(false)
                         status and 0x01 != 0 -> onBad(true)                    // checksum error
-                        status != 0 || dlen < 24 + FCS_LEN -> onBad(false)     // PHY / decrypt error, runt
+                        status and RXERR_DROP != 0 || dlen < 24 + FCS_LEN -> onBad(false)     // PHY / decrypt error, runt
                         else -> {
                             val raw = b[ps + 12].toInt()
                             val d = ps + HTC_RX_STATUS
-                            onFrame(d, d + dlen - FCS_LEN, if (raw == RSSI_BAD) null else noiseFloor + raw)
+                            onFrame(d, d + dlen - FCS_LEN, if (raw == RSSI_BAD || u8(ps + 24) != 0) null else noiseFloor + raw) // rs_moreaggr: no reading inside an aggregate
                         }
                     }
                 }
