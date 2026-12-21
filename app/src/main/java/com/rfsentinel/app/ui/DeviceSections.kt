@@ -206,8 +206,8 @@ object DeviceSections {
             r.uaType?.let { rows += "Aircraft type" to it }
             r.status?.let { rows += "Status" to it }
             if (r.hasPosition) rows += "Drone position" to String.format(Locale.US, "%.6f, %.6f", r.latitude, r.longitude)
-            r.altitudeGeoM?.let { rows += "Altitude (WGS84)" to String.format(Locale.US, "%.0f m", it) }
-            r.heightM?.let { rows += "Height above takeoff/ground" to String.format(Locale.US, "%.0f m", it) }
+            r.altitudeGeoM?.let { rows += "Altitude (WGS84)" to com.rfsentinel.app.util.Units.length(it) }
+            r.heightM?.let { rows += "Height above takeoff/ground" to com.rfsentinel.app.util.Units.length(it) }
             r.speedMs?.let { rows += "Ground speed" to String.format(Locale.US, "%.1f m/s (%s)", it, com.rfsentinel.app.util.Units.speed(it)) }
             r.verticalSpeedMs?.let { rows += "Vertical speed" to String.format(Locale.US, "%.1f m/s", it) }
             r.directionDeg?.let { rows += "Heading" to "$it°" }
@@ -292,7 +292,7 @@ object DeviceSections {
         if (s != null && s.path.size >= 2) {
             val first = s.path.first()
             val moved = s.path.maxOf { DeviceRegistry.metersBetween(first.lat, first.lon, it.lat, it.lon) }
-            hist += "Travelled with you" to String.format(Locale.US, "%.0f m while in range", moved)
+            hist += "Travelled with you" to "${com.rfsentinel.app.util.Units.length(moved)} while in range"
         }
         s?.broadcast?.let { b ->
             hist += "Position (its own GPS, over V2X)" to String.format(Locale.US, "%.6f, %.6f", b.lat, b.lon)
