@@ -43,6 +43,8 @@ class P25Activity : AppCompatActivity() {
     private var history: List<P25History.Summary>? = null
     /** History mode: whose talkgroup each row is, from the lists kept for its system. */
     private var services: Map<P25History.Summary, com.rfsentinel.app.sdr.P25Services.Service> = emptyMap()
+    /** History mode: unlisted talkgroups that are probably law enforcement ([com.rfsentinel.app.sdr.P25Services.likelyLaw]). */
+    private var likely: Set<P25History.Summary> = emptySet()
     private var historyAt = 0L
     private var watched = P25Log.Watched()
     /** Names imported from RadioReference (read once, and again after an import). */
@@ -349,7 +351,7 @@ class P25Activity : AppCompatActivity() {
             when (services[h]) {
                 com.rfsentinel.app.sdr.P25Services.Service.LAW -> "law enforcement"
                 com.rfsentinel.app.sdr.P25Services.Service.OTHER -> "other service"
-                com.rfsentinel.app.sdr.P25Services.Service.UNKNOWN -> "service unknown"
+                com.rfsentinel.app.sdr.P25Services.Service.UNKNOWN -> if (h in likely) "probably law enforcement" else "service unknown"
                 null -> null
             },
             DateUtils.getRelativeTimeSpanString(h.lastAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
@@ -373,7 +375,8 @@ class P25Activity : AppCompatActivity() {
                 listOfNotNull(site.wacn?.let { "WACN %05X".format(it) }, "system %03X".format(site.sysId),
                     site.rfss?.let { rfss -> "site $rfss-${site.site}" }).joinToString(" · ")
             },
-            if (s.messages > 0) "${s.messages} messages · ${s.registrations} radios registered" else null
+            if (s.messages > 0) "${s.messages} messages · ${s.registrations} radios registered" else null,
+            s.site?.let { noList(listOf("%03X".format(it.sysId))) }
         ).joinToString("\n")
         adapter.notifyDataSetChanged()
         val p25Off = SdrRadio.Mode.P25 !in SdrRadio.modes
@@ -389,6 +392,10 @@ class P25Activity : AppCompatActivity() {
         settingsLink(binding.emptyText, empty != null && q.isEmpty() && p25Off)
     }
 
+    /** Said for the [systems] without a talkgroup list: nothing tells their police talkgroups from the rest. */
+    private fun noList(systems: List<String>) = systems.filterNot { com.rfsentinel.app.sdr.P25Services.listed(this, it) }.takeIf { it.isNotEmpty() }
+        ?.let { "No talkgroup list for system ${it.joinToString(", ")}: only talkgroups you named police can alert. Add a list in the menu › Talkgroup names." }
+
     private var all: List<P25History.Summary> = emptyList()
 
     @SuppressLint("NotifyDataSetChanged")
@@ -398,13 +405,15 @@ class P25Activity : AppCompatActivity() {
             historyAt = now
             lifecycleScope.launch {
                 val names = watched
-                val (rows, whose) = withContext(Dispatchers.IO) {
+                val (rows, whose, maybe) = withContext(Dispatchers.IO) {
                     val s = P25History.summarize(P25History.read(this@P25Activity), System.currentTimeMillis())
                     val api = com.rfsentinel.app.sdr.P25Services
                     val lists = s.mapNotNull { it.system }.distinct().associateWith { api.load(this@P25Activity, it) }
-                    s to s.filter { it.tg != null }.associateWith { api.of(it.tg!!, names, lists[it.system].orEmpty()) }
+                    val tgs = s.filter { it.tg != null }
+                    Triple(s, tgs.associateWith { api.of(it.tg!!, names, lists[it.system].orEmpty()) },
+                        tgs.filter { api.likelyLaw(it.tg!!, names, lists[it.system].orEmpty()) }.toSet())
                 }
-                all = rows; services = whose
+                all = rows; services = whose; likely = maybe
                 if (history != null) refreshHistory(binding.searchInput.text?.toString()?.trim().orEmpty())
             }
         }
@@ -413,7 +422,8 @@ class P25Activity : AppCompatActivity() {
         }
         val days = Prefs.p25LogDays(this)
         header.text = if (days == 0) "The call log is off (Settings › RTL-SDR radio › Keep the P25 call log)."
-            else "Calls kept for $days days: ${all.sumOf { it.all }} calls, ${all.size} talkgroups / private calls."
+            else "Calls kept for $days days: ${all.sumOf { it.all }} calls, ${all.size} talkgroups / private calls." +
+                (noList(all.mapNotNull { it.system }.distinct())?.let { "\n" + it } ?: "")
         adapter.notifyDataSetChanged()
         val empty = when {
             history!!.isNotEmpty() -> null

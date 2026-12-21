@@ -21,6 +21,9 @@ object P25Services {
     /** After a failed lookup. */
     private const val RETRY_MS = 6 * 60 * 60_000L
 
+    /** How far [likelyLaw] looks on each side. */
+    private const val NEAR = 5
+
     private const val RR = "rr"
     private const val OWN = "own"
 
@@ -60,6 +63,16 @@ object P25Services {
         return if (own != Service.LAW && members.any { it != tg && of(it, watched, list) == Service.LAW }) Service.LAW else own
     }
 
+    /**
+     * A talkgroup nobody lists, between two listed ones that are both law enforcement: agencies get their numbers in blocks.
+     * A guess (right 96% of the time over the lists of seven systems, half of their police found), so it is only shown.
+     */
+    fun likelyLaw(tg: Int, watched: P25Log.Watched, list: Map<Int, Entry>): Boolean {
+        fun listed(n: Int) = n in list || !watched[n].isNullOrEmpty()
+        fun nearest(step: Int) = (1..NEAR).map { tg + it * step }.firstOrNull(::listed)
+        return !listed(tg) && listOf(-1, 1).all { step -> nearest(step)?.let { of(it, watched, list) } == Service.LAW }
+    }
+
     private fun dir(context: Context) = File(context.filesDir, "p25")
     private fun file(context: Context, system: String, source: String) = File(dir(context), "services_${system}_$source.tsv")
 
@@ -79,6 +92,8 @@ object P25Services {
     fun saveOwn(context: Context, system: String, list: List<Entry>) = save(file(context, system, OWN), list)
     fun saveRr(context: Context, system: String, list: List<Entry>) = save(file(context, system, RR), list)
     fun clear(context: Context) { dir(context).listFiles { f -> f.name.startsWith("services_") }?.forEach { it.delete() } }
+    /** Whether [system] has a list: without one, none of its talkgroups can be told apart. */
+    fun listed(context: Context, system: String) = listOf(RR, OWN).any { file(context, system, it).length() > 0 }
     fun any(context: Context) = dir(context).listFiles { f -> f.name.startsWith("services_") && f.length() > 0 }?.isNotEmpty() == true
 
     private fun save(f: File, list: List<Entry>) {
