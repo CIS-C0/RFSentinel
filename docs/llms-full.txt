@@ -814,6 +814,8 @@ Over Bluetooth:
 
 - An ESP32-C5 relay shows up as RFS-Relay-xxxx in the same list, with PIN 123456. It takes the mesh radio's place: one or the other.
 
+- Same board for Sentinel Link: an RFS-32 Mesh board can be your Sentinel Link node and relay at the same time. Pick it in both places; while Sentinel Link uses its Meshtastic side, RF Sentinel still takes the board's relay.
+
 ### Check that it works
 
 The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External hardware reads Board relay · WiFi ch 6 · Bluetooth · 1200 frames, 340 adverts and the numbers grow. New devices carry the ESP32 badge, and the ESP32 filter chip lists only what the board heard.
@@ -841,6 +843,8 @@ RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, 
 - Bluetooth: a passive scan from the board's own antenna, usually further out than the phone's.
 
 - Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
+
+- Keep watching without the phone (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the strongest other devices it hears, one LoRa packet every 30 s at most.
 
 - Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
@@ -3505,7 +3509,7 @@ For phones that are always far apart, turn Share over Bluetooth off and use one 
 
 - Flash the official firmware if the board doesn't have it (Meshtastic's web flasher).
 
-- Connect to it with the Meshtastic app and set Settings → LoRa → Region to your country's region. A node without a region doesn't transmit.
+- A new node has no LoRa region and doesn't transmit. RF Sentinel asks for it the first time it connects to such a node (tap the status line and pick your country), or set it in the Meshtastic app: Settings → LoRa → Region. Following your country's radio rules is up to you.
 
 - Give both nodes the same modem preset (the default, Long Range - Fast, is fine), the same frequency slot and the same primary channel (channel 0). Leaving every node on the defaults does all of that.
 
@@ -3695,7 +3699,7 @@ Each phone needs its own Meshtastic node (a LoRa board with the official firmwar
 
 | restarted - retrying | The node rebooted (it can happen once after changing its settings). Wait. |
 
-| set its LoRa region in the Meshtastic app first | A new node has no region and won't transmit. Stop the scan, set the region in the Meshtastic app (Settings → LoRa → Region), then start the scan again. |
+| no LoRa region set - tap to choose yours | A new node has no region and won't transmit. Tap the line and pick your country's region (RF Sentinel suggests one from the phone's network). The node restarts once, then connects. Following your country's radio rules is up to you. |
 
 | its LoRa transmit is off | Turn "Transmit enabled" back on in the Meshtastic app (Settings → LoRa). |
 
