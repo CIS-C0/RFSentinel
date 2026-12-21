@@ -148,7 +148,11 @@ object ProbeIntel {
         return end - 4
     }
 
-    private fun hex(b: ByteArray, at: Int, len: Int) = (at until at + len).joinToString("") { "%02x".format(b[it].toInt() and 0xff) }
+    private fun hex(b: ByteArray, at: Int, len: Int): String {
+        val c = CharArray(2 * len)
+        for (k in 0 until len) { val v = b[at + k].toInt(); c[2 * k] = MonitorFrames.HEX[(v shr 4) and 0xf]; c[2 * k + 1] = MonitorFrames.HEX[v and 0xf] }
+        return String(c)
+    }
 
     /** What external hardware learned about a device this scan, for its detail screen. */
     data class Record(val wps: Wps?, val fingerprint: String?, val probed: List<String>, val hidden: Boolean = false,
