@@ -93,4 +93,50 @@ class UsbBluetoothParseTest {
         assertTrue(UsbBluetooth.isBtClass(0x0a5c, 0xff, 0x01, 0x01))
         assertFalse(UsbBluetooth.isBtClass(0x0e8d, 0xff, 0x01, 0x01))
     }
+
+    /** Feeds [packets] (16-byte endpoint) and gives the events that came out, and how many were cut short. */
+    private fun assemble(vararg packets: ByteArray): Pair<List<ByteArray>, Int> {
+        val out = ArrayList<ByteArray>(); var cut = 0
+        val a = EventAssembler({ out += it }, { _, _ -> cut++ })
+        packets.forEach { a.feed(it, it.size, it.size < 16) }
+        return out to cut
+    }
+    private fun event(len: Int) = bytes(0x3E, len) + ByteArray(len) { 7 }
+
+    @Test
+    fun strayByteAfterAnEventIsDropped() {
+        // 13-byte payload + header = 15 bytes, one stray byte fills the packet: the next event must stay in step.
+        val (events, cut) = assemble(event(13) + bytes(0), event(4) + bytes(0), event(2))
+        assertEquals(listOf(15, 6, 4), events.map { it.size })
+        assertEquals(0, cut)
+    }
+
+    @Test
+    fun eventSplitAfterItsFirstByteIsKept() {
+        // Back to back: the packet's last byte is the next event's code.
+        val next = event(5)
+        val (events, cut) = assemble(event(13) + next.copyOf(1), next.copyOfRange(1, next.size))
+        assertEquals(listOf(15, 7), events.map { it.size })
+        assertEquals(0, cut)
+    }
+
+    @Test
+    fun cutEventIsDroppedAtTheShortPacket() {
+        val (events, cut) = assemble(event(30).copyOf(16), event(3).copyOf(5), event(3))
+        assertEquals(1, events.count { it.size == 5 })
+        assertEquals(1, cut)
+    }
+
+    @Test
+    fun silentScanIsRestartedLessAndLessOften() {
+        val w = UsbBluetooth.SilenceWatch(0)
+        assertFalse(w.due(5, 0))
+        assertFalse(w.due(5, 29_000))
+        val at = (30_000L..4 * 3_600_000L step 500).filter { w.due(5, it) }
+        assertEquals(listOf(30_000L, 90_000L, 210_000L), at.take(3))
+        assertEquals(600_000L, at.last() - at[at.size - 2])
+        assertFalse(w.due(6, 5 * 3_600_000L)) // heard something: starts over
+        assertEquals(0, w.restarts)
+        assertTrue(w.due(6, 5 * 3_600_000L + 30_000))
+    }
 }

@@ -16,6 +16,41 @@ import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/**
+ * Puts HCI events back together from interrupt packets (btusb_recv_intr): one event = 2-byte header (code,
+ * length) + that many bytes; a packet can hold several. [onCut] hears of an event that lost its end
+ * (bytes in, bytes missing).
+ */
+internal class EventAssembler(private val onEvent: (ByteArray) -> Unit, private val onCut: (Int, Int) -> Unit) {
+    private var evt: java.io.ByteArrayOutputStream? = null
+    private var expect = 0
+
+    /** [n] bytes of one packet; [short] when it's shorter than the endpoint's packet size (an event ends there). */
+    fun feed(chunk: ByteArray, n: Int, short: Boolean) {
+        var off = 0
+        while (off < n) {
+            // A single byte left over is the next event's first one when it's an event code we ask for (the TP-Link
+            // UB500 packs events back to back). Anything else is a stray byte: Barrot dongles add one after their
+            // events, and btusb_recv_intr drops it ("Unexpected continuation"). Kept, it would swallow the next event.
+            if (evt == null && off > 0 && off == n - 1 && chunk[off].toInt() and 0xff !in EVENT_CODES) return
+            val e = evt ?: java.io.ByteArrayOutputStream(260).also { evt = it; expect = 2 }
+            val len = minOf(expect, n - off)
+            e.write(chunk, off, len)
+            off += len; expect -= len
+            if (e.size() == 2 && expect == 0) expect = chunk[off - 1].toInt() and 0xff // the header is complete: its length
+            if (expect == 0) { evt = null; onEvent(e.toByteArray()) }
+        }
+        // An event always ends on a short packet. One that ends with an event still unfinished means a packet
+        // went missing: start over at the next packet, or every later event would be read out of step for good.
+        if (short) evt?.let { onCut(it.size(), expect); evt = null }
+    }
+
+    private companion object {
+        /** Command complete / status, hardware error, LE meta, vendor: all this driver's event mask lets through. */
+        val EVENT_CODES = setOf(0x0E, 0x0F, 0x10, 0x3E, 0xFF)
+    }
+}
+
 internal class HciUsb(private val conn: UsbDeviceConnection, private val evtIn: UsbEndpoint, private val tag: String) {
 
     /** HCI_INIT_TIMEOUT. */
@@ -47,12 +82,12 @@ internal class HciUsb(private val conn: UsbDeviceConnection, private val evtIn: 
         reader = null
     }
 
-    /** btusb_recv_intr: one event = 2-byte header (code, length) + that many bytes; a chunk can hold several. */
     private fun readLoop() {
         val size = evtIn.maxPacketSize.coerceIn(16, 1024)
         val chunk = ByteArray(size)
-        var evt: java.io.ByteArrayOutputStream? = null
-        var expect = 0
+        val assembler = EventAssembler(::deliver) { got, missing ->
+            if (resyncLogs++ < 5) com.rfsentinel.app.util.HwLogs.usbBt.log("$tag: event cut short ($got bytes in, $missing missing) - back in step at the next one")
+        }
         var fastFails = 0
         while (!stop) {
             val t0 = System.nanoTime()
@@ -66,27 +101,7 @@ internal class HciUsb(private val conn: UsbDeviceConnection, private val evtIn: 
                 continue
             }
             fastFails = 0
-            var off = 0
-            var count = n
-            while (count > 0) {
-                if (evt == null) { evt = java.io.ByteArrayOutputStream(260); expect = 2 }
-                val len = minOf(expect, count)
-                evt.write(chunk, off, len)
-                off += len; count -= len; expect -= len
-                if (evt.size() == 2 && expect == 0) expect = chunk[off - 1].toInt() and 0xff // the header is complete: its length
-                if (expect == 0) {
-                    // A single byte left in the chunk is the next event's first header byte (the TP-Link UB500 packs
-                    // events back to back, seen in a tester's log): it starts that event, as btusb_recv_intr keeps it.
-                    deliver(evt.toByteArray())
-                    evt = null
-                }
-            }
-            // An event always ends on a short packet. One that ends with an event still unfinished means a packet
-            // went missing: start over at the next packet, or every later event would be read out of step for good.
-            if (n < size && evt != null) {
-                if (resyncLogs++ < 5) com.rfsentinel.app.util.HwLogs.usbBt.log("$tag: event cut short (${evt.size()} bytes in, $expect missing) - back in step at the next one")
-                evt = null
-            }
+            assembler.feed(chunk, n, short = n < size)
         }
     }
 

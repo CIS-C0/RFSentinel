@@ -47,7 +47,7 @@ object UsbBluetooth {
      * Bluetooth SIG company ID: CSR8510 dongles and their clones, Broadcom / Cypress BCM20702 and the like.
      */
     private val GENERIC_MAKERS = mapOf(0x000A to "CSR", 0x000F to "Broadcom", 0x0131 to "Cypress", 0x001D to "Qualcomm",
-        0x0030 to "ST", 0x000D to "Texas Instruments")
+        0x0030 to "ST", 0x000D to "Texas Instruments", 0x08E7 to "Barrot")
 
     @Volatile var status: String = ""
         private set
@@ -296,12 +296,15 @@ object UsbBluetooth {
             if (halt.get()) return
             status = "USB Bluetooth ($name) · starting scan…"
             ext = startScan(hci, name)
-            status = "USB Bluetooth ($name) · live · " + if (ext) "LE 1M + Coded" else "LE"
+            var only1m = false
+            fun live() = "USB Bluetooth ($name) · live · " + if (!ext) "LE" else if (only1m) "LE 1M" else "LE 1M + Coded"
+            status = live()
             runningChip = name
             val liveAt = System.currentTimeMillis()
             hci.onAdvertising = { e -> parse(e).takeIf { it.isNotEmpty() }?.let { reportCount.addAndGet(it.size.toLong()); sink?.invoke(it) } }
             var lastLog = System.currentTimeMillis()
             var lastCount = reportCount.get()
+            val silence = SilenceWatch(liveAt)
             while (!halt.get()) {
                 Thread.sleep(500)
                 if (hci.unplugged) throw IOException("the adapter stopped answering")
@@ -309,8 +312,27 @@ object UsbBluetooth {
                 if (hci.hardwareError) throw IOException("the controller reported a hardware error")
                 if (retriesLeft < RETRIES && System.currentTimeMillis() - liveAt > 60_000) retriesLeft = RETRIES // it held: a later failure may retry again
                 val now = System.currentTimeMillis()
+                val c = reportCount.get()
+                val tries = silence.restarts
+                if (silence.due(c, now)) {
+                    // Some controllers stop reporting without any error (seen for 17 minutes on a Barrot dongle): reset and
+                    // scan again. An answer that doesn't come ends the session, and a new one starts. Every second try
+                    // leaves LE Coded out, in case scanning two PHYs is what the controller can't keep up.
+                    val codedToo = silence.restarts % 2 == 1
+                    com.rfsentinel.app.util.HwLogs.usbBt.log("BT: nothing heard for ${silence.quietMs(now) / 1000} s - restarting the scan (try ${silence.restarts}${if (codedToo) "" else ", LE 1M only"})")
+                    if (silence.restarts > 1) status = "USB Bluetooth ($name) · nothing heard for ${silence.quietMs(now) / 60_000} min, still trying"
+                    ext = startScan(hci, name, codedToo)
+                    only1m = !codedToo
+                } else if (tries > 0 && silence.restarts == 0) {
+                    com.rfsentinel.app.util.HwLogs.usbBt.log("BT: hearing advertising again after $tries scan restart${if (tries > 1) "s" else ""}${if (only1m) ", on LE 1M only" else ""}")
+                    status = live()
+                } else if (only1m && silence.restarts == 0 && now - silence.lastRestart > ONLY_1M_MS) {
+                    ext = startScan(hci, name) // long range comes back
+                    only1m = false
+                    silence.lastRestart = now
+                    status = live()
+                }
                 if (now - lastLog >= 60_000) {
-                    val c = reportCount.get()
                     com.rfsentinel.app.util.HwLogs.usbBt.log("BT: ${c - lastCount} advertising reports in the last minute, ${hci.eventsIn} events in all")
                     lastLog = now; lastCount = c
                 }
@@ -331,6 +353,31 @@ object UsbBluetooth {
         }
     }
 
+    /**
+     * When a scan that hears nothing is due a restart: after 30 s, then after twice as long each time (at most
+     * 10 minutes, so an empty place costs next to nothing). A report clears it.
+     */
+    internal class SilenceWatch(start: Long) {
+        private var lastCount = -1L
+        private var heardAt = start
+        var lastRestart = start
+        var restarts = 0; private set
+
+        fun quietMs(now: Long) = now - heardAt
+
+        /** Called now and then with the running report count; true when the scan must be restarted now. */
+        fun due(count: Long, now: Long): Boolean {
+            if (count != lastCount) { lastCount = count; heardAt = now; restarts = 0; return false }
+            if (now - maxOf(heardAt, lastRestart) < (SILENT_MS shl restarts.coerceAtMost(5)).coerceAtMost(SILENT_MAX_MS)) return false
+            restarts++
+            lastRestart = now
+            return true
+        }
+    }
+    private const val SILENT_MS = 30_000L
+    private const val SILENT_MAX_MS = 600_000L
+    private const val ONLY_1M_MS = 600_000L
+
     /** False (and the firmware question raised) when a file isn't in this build or downloaded yet. */
     private fun firmwareReady(ctx: Context, chip: String, files: List<String>): Boolean {
         val missing = Firmware.missingFiles(ctx, files)
@@ -348,7 +395,7 @@ object UsbBluetooth {
      * The HCI core's init, the part an LE scanner needs (hci_init1..4 of the Linux core), then a
      * passive scan with duplicates kept. True when it's an extended scan (1M, plus Coded when the controller has it).
      */
-    private fun startScan(h: HciUsb, name: String): Boolean {
+    private fun startScan(h: HciUsb, name: String, codedToo: Boolean = true): Boolean {
         h.cmdOk(0x0C03) // Reset
         val features = h.cmdOk(0x1003) // Read Local Supported Features
         if (features.size < 9 || features[1 + 4].toInt() and 0x40 == 0) throw IOException("$name has no Bluetooth LE")
@@ -357,7 +404,7 @@ object UsbBluetooth {
         h.cmdOk(0x0C01, byteArrayOf(0, 0x80.toByte(), 0, 0, 0, 0, 0, 0x20))
         val le = h.cmdOk(0x2003) // LE Read Local Supported Features
         val extAdv = le.size >= 3 && le[1 + 1].toInt() and 0x10 != 0   // bit 12
-        val coded = le.size >= 3 && le[1 + 1].toInt() and 0x08 != 0    // bit 11
+        val coded = codedToo && le.size >= 3 && le[1 + 1].toInt() and 0x08 != 0    // bit 11
         // LE event mask: advertising report (bit 1), extended advertising report (bit 12).
         h.cmdOk(0x2001, byteArrayOf(0x02, if (extAdv) 0x10 else 0, 0, 0, 0, 0, 0, 0))
         val interval = HciUsb.u16(0x0060); val window = HciUsb.u16(0x0030)
