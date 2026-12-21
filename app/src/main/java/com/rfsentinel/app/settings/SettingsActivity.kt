@@ -2283,8 +2283,8 @@ class SettingsActivity : AppCompatActivity() {
             "${com.rfsentinel.app.sdr.P25History.BASELINE_MINUTES} minutes in all, and needs the call log kept: more days help if you listen " +
             "a few minutes a day.\n\nWhose talkgroup it is comes from the system heard and your region: RadioReference's list, asked " +
             "about once a month per system when Name hits from RadioReference is on, a list you import in P25 talkgroups › Talkgroup names, or " +
-            "the names you gave watched talkgroups. Fire, medical, transit and other services never alert. When nobody knows, it goes to " +
-            "the detection history marked service unknown, without an alert.") { Prefs.setP25Unusual(this, it) }
+            "the names you gave watched talkgroups. Fire, medical, transit and other services never alert. One the list doesn't " +
+            "name goes to the detection history without an alert. With no list for a system, every talkgroup alerts, marked service unknown.") { Prefs.setP25Unusual(this, it) }
         scan("Listen for radios keying up nearby", Prefs.p25Inputs(this),
             "When a call starts, the SDR leaves the control channel for a fraction of a second and listens where that call's radio " +
             "transmits. A strong signal there means the radio talking is close to you, not just somewhere the site covers. At most " +
