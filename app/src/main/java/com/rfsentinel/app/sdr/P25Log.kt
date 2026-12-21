@@ -46,19 +46,33 @@ class P25Log {
     private val patches = HashMap<Int, List<Int>>()
     /** Newest last, at most [MAX_EVENTS]. */
     private val events = ArrayDeque<Event>()
+    /** [site] as the call log writes it: "system-rfss-site". */
+    private var siteId: String? = null
+    private var lastMessageAt = 0L
+    /** Milliseconds this control channel was heard, by minute and site, since [takeListened]. */
+    private val listened = LinkedHashMap<Pair<Long, String>, Long>()
     /** Newest last, at most [MAX_EVENTS]. */
     private val fixes = ArrayDeque<Fix>()
 
     /** A new control channel: forget the last site. */
     @Synchronized fun clear(now: Long) {
         groups.clear(); site = null; messages = 0; registrations = 0; since = now; alternates.clear(); joined.clear()
-        patches.clear(); events.clear(); fixes.clear()
+        patches.clear(); events.clear(); fixes.clear(); siteId = null; lastMessageAt = 0
     }
 
     /** Takes in one message; the talkgroups whose call just started (not heard for [CALL_GAP_MS]). */
     @Synchronized fun add(m: P25Tsbk.Msg, now: Long): List<Int> {
         messages++
         if (since == 0L) since = now
+        siteId?.let { s ->
+            val gap = now - lastMessageAt
+            if (gap in 1..LISTEN_GAP_MS) {
+                val k = now / 60_000L to s
+                listened[k] = (listened[k] ?: 0L) + gap
+                if (listened.size > MAX_LISTENED) listened.remove(listened.keys.first())
+            }
+        }
+        lastMessageAt = now
         return when (m) {
             is P25Tsbk.Grant -> listOfNotNull(call(m.tg, m.target, m.channel, m.source, now, m.emergency, m.encrypted))
             // Talkgroup 0 is no talkgroup: an update's unused second slot (a tester's log showed "call talkgroup 0").
@@ -66,7 +80,10 @@ class P25Log {
             is P25Tsbk.Affiliation -> { group(m.tg, null).radios += m.radio; joined(m.radio, m.tg); emptyList() }
             is P25Tsbk.Registration -> { if (m.accepted) registrations++; emptyList() }
             is P25Tsbk.Iden -> { channels.learn(m); emptyList() }
-            is P25Tsbk.Site -> { site = site?.let { s -> m.copy(wacn = m.wacn ?: s.wacn, rfss = m.rfss ?: s.rfss, site = m.site ?: s.site) } ?: m; emptyList() }
+            is P25Tsbk.Site -> { site = site?.let { s -> m.copy(wacn = m.wacn ?: s.wacn, rfss = m.rfss ?: s.rfss, site = m.site ?: s.site) } ?: m
+                siteId = site?.let { s -> listOfNotNull("%03X".format(s.sysId), s.rfss?.toString(), s.site?.toString()).joinToString("-") }
+                emptyList()
+            }
             is P25Tsbk.Neighbor -> { alternate(m.channel); emptyList() }
             is P25Tsbk.Secondary -> { m.channels.forEach(::alternate); emptyList() }
             is P25Tsbk.Patch -> {
@@ -103,7 +120,7 @@ class P25Log {
         g.emergency = g.emergency || emergency
         g.encrypted = encrypted || (g.encrypted && source == null) // an update doesn't say: keep the last grant's
         if (new) started += P25History.Call(now, tg, target, source, channel, channels.hz(channel), emergency, g.encrypted,
-            site?.let { s -> listOfNotNull("%03X".format(s.sysId), s.rfss?.toString(), s.site?.toString()).joinToString("-") }, g.phase2)
+            siteId, g.phase2)
         return if (new) tg else null
     }
 
@@ -160,7 +177,15 @@ class P25Log {
     /** The calls started since the last time this was asked, oldest first. */
     @Synchronized fun takeCalls(): List<P25History.Call> = started.toList().also { started.clear() }
 
+    /** How long each site's control channel was heard since the last time this was asked, oldest first. */
+    @Synchronized fun takeListened(): List<P25History.Listened> =
+        listened.map { (k, ms) -> P25History.Listened(k.first * 60_000L, k.second, (ms / 1000).toInt()) }.also { listened.clear() }
+
     companion object {
+        /** Messages come many times a second: a longer silence was not listening (another scan's turn, a call played). */
+        private const val LISTEN_GAP_MS = 5_000L
+        /** Two days of minutes. */
+        private const val MAX_LISTENED = 2880
         /** A grant or update for a talkgroup heard within this long is the same call going on. */
         const val CALL_GAP_MS = 10_000L
         private const val MAX_ALTERNATES = 12

@@ -2277,9 +2277,14 @@ class SettingsActivity : AppCompatActivity() {
             "phone this long, for P25 talkgroups › History and Export: no internet or talkgroup list needed. About 1 MB per busy day. " +
             "0 keeps nothing and deletes the log.", "Keep the P25 call log")
         scan("Alert on unusual talkgroup activity", Prefs.p25Unusual(this),
-            "Compares each talkgroup's calls in the last hour with the same hour on the days before, from the call log. Alerts when " +
-            "one is at least three times busier than usual, or busy for the first time. Starts after the log has " +
-            "${com.rfsentinel.app.sdr.P25History.BASELINE_DAYS} days in it, and needs the call log kept.") { Prefs.setP25Unusual(this, it) }
+            "Law enforcement talkgroups only. Compares each one's calls in the last hour with what the days before gave for as long a " +
+            "listen on the same sites, from the call log. Alerts when one is at least three times busier than usual, or busy for the " +
+            "first time. Starts on a site once it was heard on ${com.rfsentinel.app.sdr.P25History.BASELINE_DAYS} days, for " +
+            "${com.rfsentinel.app.sdr.P25History.BASELINE_MINUTES} minutes in all, and needs the call log kept: more days help if you listen " +
+            "a few minutes a day.\n\nWhose talkgroup it is comes from the system heard and your region: RadioReference's list, asked " +
+            "about once a month per system when Name hits from RadioReference is on, a list you import in P25 talkgroups › Talkgroup names, or " +
+            "the names you gave watched talkgroups. Fire, medical, transit and other services never alert. When nobody knows, it goes to " +
+            "the detection history marked service unknown, without an alert.") { Prefs.setP25Unusual(this, it) }
         scan("Listen for radios keying up nearby", Prefs.p25Inputs(this),
             "When a call starts, the SDR leaves the control channel for a fraction of a second and listens where that call's radio " +
             "transmits. A strong signal there means the radio talking is close to you, not just somewhere the site covers. At most " +
@@ -2439,7 +2444,9 @@ class SettingsActivity : AppCompatActivity() {
         group("radioreference", "RadioReference")
         val rrSwitch = box.toggle("Name hits from RadioReference", Prefs.radioReferenceOn(this),
             "Names a hit from RadioReference's database. Needs your own RadioReference Premium login" +
-                (if (com.rfsentinel.app.sdr.RadioReference.builtInKey.isEmpty()) " and developer key" else "") + ", stored encrypted on this phone.") {
+                (if (com.rfsentinel.app.sdr.RadioReference.builtInKey.isEmpty()) " and developer key" else "") + ", stored encrypted on this phone. " +
+                "With Alert on unusual talkgroup activity on, also asks which talkgroups of the P25 system heard are law enforcement: sends " +
+                "the system ID, about once a month per system.") {
             Prefs.setRadioReferenceOn(this, it)
         }
         fun secret(title: String, key: String, password: Boolean): TextView {

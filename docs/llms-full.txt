@@ -3383,7 +3383,7 @@ Tools → Radio waterfall shows each sweep as a row; zoom into a few channels fo
 
 - Keep the P25 call log: days of calls kept on the phone (about 1 MB per busy day) for History and Export. 0 keeps nothing.
 
-- Alert on unusual talkgroup activity: a talkgroup three times busier than usual for that hour. Needs a few days of call log first.
+- Alert on unusual talkgroup activity: a law enforcement talkgroup three times busier than usual for as long a listen on the same site. Needs three days and 15 minutes of listening on that site first. Whose talkgroup it is comes from RadioReference, a list you import or your own names; an unknown one goes to the history without an alert.
 
 - Listen for radios keying up nearby: a strong signal where a call's radio transmits means that radio is close to you, not just on the system.
 

@@ -2580,32 +2580,57 @@ class ScanForegroundService : Service() {
     }
 
     private var p25UnusualAt = 0L
-    private val p25UnusualAlerted = HashMap<Int, Long>()
 
-    /** Every few minutes while calls come in: talkgroups much busier than usual for the hour (Settings › RTL-SDR radio). */
+    /** Every few minutes while calls come in: law enforcement talkgroups much busier than usual (Settings › RTL-SDR radio). */
     private fun checkP25Unusual() {
         val now = System.currentTimeMillis()
-        if (!Prefs.p25Unusual(this) || Prefs.p25LogDays(this) == 0 || now - p25UnusualAt < P25_UNUSUAL_CHECK_MS) return
+        if (Prefs.p25LogDays(this) == 0 || now - p25UnusualAt < P25_UNUSUAL_CHECK_MS) return
         p25UnusualAt = now
+        val log = com.rfsentinel.app.sdr.SdrRadio.p25Log
+        val site = log.summary().site
+        val controlHz = site?.let { log.hz(it.channel) }
+        // Kept with the alert off too: it is what a later alert compares with.
+        val heard = log.takeListened()
+        val alert = Prefs.p25Unusual(this)
         serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val found = com.rfsentinel.app.sdr.P25History.unusual(com.rfsentinel.app.sdr.P25History.read(this@ScanForegroundService), now)
-            if (found.isNotEmpty()) pipeline.post { found.forEach { onP25Unusual(it, now) } }
+            val services = com.rfsentinel.app.sdr.P25Services
+            val found = com.rfsentinel.app.sdr.P25History.check(applicationContext, heard, alert, now)
+            if (alert && site != null) services.refresh(applicationContext, site, controlHz, now)
+            if (found.isEmpty()) return@launch
+            val watched = com.rfsentinel.app.sdr.P25Log.watched(Prefs.p25Talkgroups(applicationContext))
+            val lists = found.map { it.system }.distinct().associateWith { services.load(applicationContext, it) }
+            pipeline.post {
+                for (u in found) {
+                    val list = lists[u.system].orEmpty()
+                    // Fire, transit, public works...: not worth an alert, still counted in P25 talkgroups › History.
+                    val service = services.of(u.tg, watched, list, log.members(u.tg))
+                    if (service != com.rfsentinel.app.sdr.P25Services.Service.OTHER)
+                        onP25Unusual(u, watched[u.tg]?.ifEmpty { null } ?: list[u.tg]?.name?.ifEmpty { null },
+                            service == com.rfsentinel.app.sdr.P25Services.Service.LAW, now)
+                }
+            }
         }
     }
 
-    private fun onP25Unusual(u: com.rfsentinel.app.sdr.P25History.Unusual, now: Long) {
-        if (now - (p25UnusualAlerted[u.tg] ?: 0L) < P25_UNUSUAL_AGAIN_MS) return
-        p25UnusualAlerted[u.tg] = now
-        val name = com.rfsentinel.app.sdr.P25Log.watched(Prefs.p25Talkgroups(this))[u.tg]?.ifEmpty { null }
+    /** [law] false: nobody knows whose talkgroup it is. Kept in the detection history, marked so, without an alert. */
+    private fun onP25Unusual(u: com.rfsentinel.app.sdr.P25History.Unusual, name: String?, law: Boolean, now: Long) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val key = "${u.system}:${u.tg}" + if (law) "" else "?"
+        val told = Prefs.p25UnusualAt(this).filterValues { now - it in 0 until P25_UNUSUAL_AGAIN_MS }
+        if (key in told) return
+        Prefs.setP25UnusualAt(this, told + (key to now))
         val called = name ?: "talkgroup ${u.tg}"
-        val detail = "P25 talkgroup ${u.tg}${name?.let { " ($it)" }.orEmpty()}: ${u.recent} calls in the last hour" +
-            (if (u.new) ", never heard before in ${u.days} days of log. "
-            else String.format(java.util.Locale.US, ", against %.1f on average at this hour over the last %d days. ", u.usual, u.days)) +
-            "Busier than usual can mean an incident, an event or a planned operation. Heard on the site's control channel: " +
-            "the radios may be anywhere the site covers."
-        val hit = Hit(Category.RADIO, "Unusual activity: $called", P25_UNUSUAL_CONFIDENCE, detail, "P25 call log (signalling only, no voice)")
+        val detail = "P25 talkgroup ${u.tg}${name?.let { " ($it)" }.orEmpty()} on system ${u.system}: ${u.recent} calls in ${u.minutes} min of " +
+            "listening over the last hour" +
+            (if (u.new) ", never heard before in ${u.days} days of listening here. "
+            else String.format(java.util.Locale.US, ", against %.1f expected from %d days of listening here. ", u.usual, u.days)) +
+            (if (law) "Busier than usual can mean an incident, an event or a planned operation. "
+            else "Whose talkgroup it is isn't known, so no alert: add the system's list in P25 talkgroups › Talkgroup names. ") +
+            "Heard on the site's control channel: the radios may be anywhere the site covers."
+        val hit = Hit(Category.RADIO, "Unusual activity: $called" + if (law) "" else ", service unknown", P25_UNUSUAL_CONFIDENCE, detail,
+            "P25 call log (signalling only, no voice)")
         radioDetection(hit, "P25 TG ${u.tg}", 0, now, "p25u:${u.tg}", "Unusual activity on $called",
-            P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+            law && P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
     /** "154.43" for 154.430 MHz: three decimals, trailing zeros dropped, read well by the voice. */
