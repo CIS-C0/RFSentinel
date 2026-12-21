@@ -143,7 +143,7 @@ object WigleUi {
                 if (answer.nets.isEmpty() && answer.near) {
                     MaterialAlertDialogBuilder(a)
                         .setTitle("Nothing near you")
-                        .setMessage("WiGLE has no \"$text\" within ${Wigle.NEAR_KM.toInt()} km of you. Search worldwide?")
+                        .setMessage("WiGLE has no \"$text\" within ${com.rfsentinel.app.util.Units.km(Wigle.NEAR_KM.toInt())} of you. Search worldwide?")
                         .setPositiveButton("Search worldwide") { _, _ -> search(a, text, worldwide = true) }
                         .setNegativeButton("Cancel", null)
                         .show()
@@ -170,7 +170,7 @@ object WigleUi {
         }
         val nets = if (me == null) answer.nets
         else answer.nets.sortedBy { DeviceRegistry.metersBetween(me.first, me.second, it.lat, it.lon) }
-        val where = if (answer.near) "within ${Wigle.NEAR_KM.toInt()} km" else "worldwide"
+        val where = if (answer.near) "within ${com.rfsentinel.app.util.Units.km(Wigle.NEAR_KM.toInt())}" else "worldwide"
         val dp = a.resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
         val pad = px(20)

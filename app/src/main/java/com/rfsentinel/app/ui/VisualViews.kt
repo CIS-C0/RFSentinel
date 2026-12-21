@@ -422,7 +422,7 @@ class AircraftRadarView @JvmOverloads constructor(context: Context, attrs: Attri
 
     fun set(list: List<Blip>, rangeKm: Double) {
         blips = list; this.rangeKm = rangeKm
-        contentDescription = "${list.size} aircraft within ${rangeKm.toInt()} km"
+        contentDescription = "${list.size} aircraft within ${com.rfsentinel.app.util.Units.km(rangeKm.toInt())}"
         invalidate()
     }
 
@@ -443,7 +443,7 @@ class AircraftRadarView @JvmOverloads constructor(context: Context, attrs: Attri
             canvas.drawCircle(cx, cy, r * k / 4f, grid)
             if (k % 2 == 0) {
                 text.color = alpha(ink, 0x88)
-                canvas.drawText("${(rangeKm * k / 4).toInt()} km", cx + 3 * dp, cy - r * k / 4f + 11 * dp, text)
+                canvas.drawText(com.rfsentinel.app.util.Units.km((rangeKm * k / 4).toInt()), cx + 3 * dp, cy - r * k / 4f + 11 * dp, text)
             }
         }
         grid.color = alpha(accent, 0x25)

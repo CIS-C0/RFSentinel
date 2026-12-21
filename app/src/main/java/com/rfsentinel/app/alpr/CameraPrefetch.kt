@@ -92,7 +92,7 @@ object CameraPrefetch {
             )
             is State.Done -> h.showCameraDownload(
                 ctx, "Known cameras ready",
-                "${s.cameras} plate, speed and red-light cameras saved within ~${s.radiusKm} km - they work offline." +
+                "${s.cameras} plate, speed and red-light cameras saved within ~${com.rfsentinel.app.util.Units.km(s.radiusKm)} - they work offline." +
                     (if (s.failedAreas > 0) " ${s.failedAreas} area(s) failed; the map will fetch them when you look there." else ""),
                 0, 0, false
             )

@@ -109,7 +109,7 @@ class OnlineWatch(
         PoliceAircraft.latest = seen
         PoliceAircraft.latestAt = now
         AmbientThreats.aircraft = best?.let { now to AmbientThreats.Threat(it.confidence, it.label, Category.AIRCRAFT) }
-        aircraftStatus = "Updated ${clock(now)}: ${planes.size} aircraft within $radiusKm km" +
+        aircraftStatus = "Updated ${clock(now)}: ${planes.size} aircraft within ${com.rfsentinel.app.util.Units.km(radiusKm)}" +
             ((best ?: seen.mapNotNull { it.hit }.maxByOrNull { it.confidence })?.let { " · ${it.label}" } ?: ", none police")
     }
 
