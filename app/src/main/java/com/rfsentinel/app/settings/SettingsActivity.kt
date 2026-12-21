@@ -1163,8 +1163,11 @@ class SettingsActivity : AppCompatActivity() {
                 "• ESP32 boards with OUI-Spy, GhostESP or Marauder firmware (also through a Flipper Zero), FREE-WiLi 2.\n\n" +
                 "• USB WiFi adapters in monitor mode: longer range, and they hear devices connected to networks. " +
                 "RTL8811AU / 8821AU (ALFA AWUS036ACS), RTL8812BU / 8822BU, RTL8814AU (AWUS1900), MT7612U (AWUS036ACM), " +
-                "MT7921AU (AWUS036AXML, WiFi 6E: 2.4, 5 and 6 GHz, experimental), " +
-                "RTL8187 (AWUS036H), RT3070 (AWUS036NH / NEH), RT5370 / RT5372 (experimental), MT7610U (experimental), AR9271 (AWUS036NHA, experimental).\n\n" +
+                "MT7921AU (AWUS036AXML, WiFi 6E: 2.4, 5 and 6 GHz), RTL8187 (AWUS036H), RT3070 (AWUS036NH / NEH). " +
+                "Experimental: RTL8812AU (AWUS036ACH), RTL8832AU / 8852AU, RT5370 / RT5372, MT7610U, AR9271 (AWUS036NHA). " +
+                "An adapter that isn't listed is recognised by its chip once you allow USB access.\n\n" +
+                "• USB Bluetooth adapters: a second Bluetooth scanner with more range. Most plain dongles work, and the Bluetooth part of " +
+                "MT7921AU, RTL8821AU and RTL8822BU adapters.\n\n" +
                 "• Meshtastic or MeshCore radios, on USB or over Bluetooth (experimental): the nodes they hear land on the map. " +
                 "Read-only, nothing on the radio changes.\n\n" +
                 "AWUS036ACS 5 GHz (experimental, off by default): the RTL8811AU / 8821AU also hops 5 GHz channels 36-48 and " +
@@ -1172,10 +1175,14 @@ class SettingsActivity : AppCompatActivity() {
                 "Adapter light: the AWUS036ACS blinks with received traffic; switch it off to keep it dark (for example in a car at night). " +
                 "Only adapters whose light the app can control have this option (the RTL8811AU / 8821AU); the others keep their own behaviour. " +
                 "Applies at once.\n\n" +
-                "• RTL-SDR dongle or HackRF: notices two-way radios transmitting nearby (signal strength only, nothing is decoded). " +
+                "• RTL-SDR dongle or HackRF: two-way radios transmitting nearby, aircraft, pagers and more, each with its switch under RTL-SDR radio. " +
                 "The HackRF is only ever used to receive.\n\n" +
                 "OUI-SPY over Bluetooth works with the OUI SPY Recon app's firmware (read only: RF Sentinel never changes its mode) and with OUI-APEX (the board's (node) line). Relay mode passes on every network and device it hears " +
                 "so RF Sentinel's own lists check them (the board also sends standard Wi-Fi scan probes).\n\n" +
+                "Nothing happens, or it keeps dropping out:\n" +
+                "• Some phones have an OTG switch in Android's settings that turns itself off after a while.\n" +
+                "• Power: use a powered hub or an OTG cable with power delivery, and plug the power in before the adapters.\n" +
+                "• Wired Android Auto takes the phone's USB port: use it wirelessly.\n\n" +
                 "Hardware not working? Export its log (each piece of hardware and Sentinel Link has its own), or all of them in " +
                 "one file, and send it to the developer.\n\n" +
                 "WiFi deauth attacks (with Hacking tools on): the USB WiFi adapter counts the frames that knock devices off a " +
@@ -1184,14 +1191,16 @@ class SettingsActivity : AppCompatActivity() {
                 "Record frames (.pcap): saves every frame the USB WiFi adapter (or V2X board) hears to a file for Wireshark, " +
                 "with each frame's channel and signal, until you stop it, scanning stops, or it reaches 200 MB. It holds " +
                 "the addresses and names of everything nearby: share it with care. Only the newest recording is kept.\n\n" +
-                "• V2X (Europe): an ESP32-C5 flashed with the V2X2MAP firmware (github.com/pit711/V2X2MAP) hears the 5.9 GHz " +
-                "car-to-car radio (ITS-G5). Emergency vehicles that broadcast it show on the list and map at their own GPS " +
+                "• V2X: an ESP32-C5 flashed with the V2X2MAP firmware (github.com/pit711/V2X2MAP) hears the 5.9 GHz " +
+                "car-to-car radio (ITS-G5 in Europe). Emergency vehicles that broadcast it show on the list and map at their own GPS " +
                 "position, with an alert when their light bar or siren is on, or when they warn that they're approaching. " +
-                "Ordinary cars are counted, not listed. North America uses a different V2X radio (C-V2X) that this board can't hear. " +
+                "Ordinary cars are counted, not listed. In North America it only hears the older DSRC radio, including traffic lights " +
+                "giving way to emergency vehicles, not the newer C-V2X. " +
                 "Receiving V2X may fall under telecom or privacy law where you are."),
         Section("radio", binding.headerRadio, binding.sectionRadio,
-            "An RTL-SDR dongle or a HackRF on USB notices two-way radios transmitting nearby, from signal strength only - nothing is " +
-                "decoded or recorded. Needs Two-way radio on (What to detect).\n\n" +
+            "An RTL-SDR dongle or a HackRF on USB notices two-way radios transmitting nearby from their signal strength. " +
+                "Needs Two-way radio on (What to detect). P25, TETRA, pagers, aircraft and the other decoders have their own switches below; " +
+                "encrypted calls are never decoded.\n\n" +
                 "Sensitivity: how far above the noise a burst must be to count. Lower hears farther radios, and more false alarms.\n\n" +
                 "Bands: the built-in North American public-safety bands, your own bands (one per line, \"380-400 TETRA\"), " +
                 "ranges never to report (\"462-469 business band\"), and frequencies to watch (\"154.4300 County fire\"), " +

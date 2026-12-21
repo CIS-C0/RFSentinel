@@ -43,7 +43,8 @@ object WigleUi {
     const val PRIVACY = "Searches WiGLE's database of networks mapped by wardrivers. Needs your own free WiGLE " +
         "account: the API name and token from wigle.net/account (not your login), stored encrypted on this phone.\n\n" +
         "What's sent to WiGLE: the name or address you search and, for a search near you, your position rounded " +
-        "to about 10 km. New accounts get only a few searches a day; an answer is kept on this phone for a day."
+        "to about 10 km. New accounts get only a few searches a day; an answer is kept on this phone for a day.\n\n" +
+        "Nothing you scan is uploaded. To add your own finds to WiGLE, export them as a WiGLE file and upload it yourself."
 
     /** The WiGLE account fields; [then] runs after saving when both are filled in. */
     fun account(a: AppCompatActivity, then: (() -> Unit)? = null) {
