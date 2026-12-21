@@ -18,6 +18,17 @@ class Rtl8821au5gTest {
     }
 
     @Test
+    fun withinABandOnlyTheChannelPartIsWritten() {
+        for (ch in intArrayOf(6, 149)) {
+            val all = Rtl8821auTables.channelTune(ch, bandSwitch = true)
+            val hop = Rtl8821auTables.channelTune(ch, bandSwitch = true, band = false)
+            assertEquals(9, hop.size)
+            assertTrue(all.takeLast(9).zip(hop).all { (a, b) -> a.contentEquals(b) })
+            assertArrayEquals(intArrayOf(Rtl8821auTables.BB, 0x860, 0x1FFE0000), hop[0].copyOf(3))
+        }
+    }
+
+    @Test
     fun fiveGhzSetsTheBandSwitchSubBandAndChannel() {
         val t = Rtl8821auTables.channelTune(149)
         assertTrue(t.any { it.contentEquals(intArrayOf(Rtl8821auTables.BB, 0xCB4, 0x30000000, 0x2)) })
