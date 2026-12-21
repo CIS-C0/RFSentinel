@@ -86,6 +86,9 @@ class Mt7921uDriverTest {
         assertEquals(golden["set_chan_info_6g_53_20"], hex(m.cmdFrame(m.extCmd(m.EXT_CHANNEL_SWITCH), m.chanInfoPayload(2, 53), 1)))
         // ... and SET_RX_PATH the mask of both (0x3)
         assertEquals(3, m.chanInfoPayload(2, 53, 3)[4].toInt())
+        // A scan hop: the same request, switch_reason CH_SWITCH_SCAN_BYPASS_DPD.
+        val hop = m.chanInfoPayload(2, 53, reason = 9); assertEquals(9, hop[5].toInt())
+        hop[5] = 0; assertEquals(hex(m.chanInfoPayload(2, 53)), hex(hop))
         assertEquals(golden["config_sniffer_6g_53_20"], hex(m.uniFrame(m.UNI_SNIFFER, m.snifferConfigPayload(2, 53), 1)))
     }
 

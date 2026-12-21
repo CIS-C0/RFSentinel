@@ -145,12 +145,14 @@ object Mt7921Iq {
         private val re = DoubleArray(N); private val im = DoubleArray(N)
         var blocks = 0; private set
         var garbage = 0; private set
+        /** Each block's level per [CELL] bins (dB over that block's own noise), in order: what [bursts] reads. */
+        private val cells = ArrayList<FloatArray>()
 
         /** One block's samples: one complex sample per 32-bit word, I in bits 29:16, Q in 13:0 (14-bit signed). */
         fun add(b: ByteArray, from: Int, len: Int, now: Long) {
             blocks++
             val slice = (((now - startMs) * SLICES) / lengthMs.coerceAtLeast(1)).toInt().coerceIn(0, SLICES - 1)
-            if (frames[slice] >= MAX_FRAMES || len < 4 * N) return
+            if (cells.size >= MAX_BLOCKS || len < 4 * N) return
             for (k in 0 until N) {
                 val w = le32(b, from + 4 * k)
                 // Spare bits set: not a sample (libmt7921iq block_dense), counted and zeroed.
@@ -159,9 +161,20 @@ object Mt7921Iq {
                 im[k] = ((w and 0x3fff) shl 18 shr 18) / 8192.0 * WIN[k]
             }
             RadioWatch.fft(re, im)
+            val pw = DoubleArray(N) { k -> re[k] * re[k] + im[k] * im[k] }
+            cells += levels(pw)
+            if (frames[slice] >= MAX_FRAMES) return
             val a = acc[slice]
-            for (k in 0 until N) a[k] += re[k] * re[k] + im[k] * im[k]
+            for (k in 0 until N) a[k] += pw[k]
             frames[slice]++
+        }
+
+        /** Signals of this dwell ([ms] long) that held one narrow channel for [LONG_BURST_MS] or more, inside the [look]'s slice. */
+        fun bursts(ms: Long): List<Burst> = longBursts(cells, ms).mapNotNull { (cell, length, db) ->
+            val hz = (look.centerMhz * 1e6 + ((cell + 0.5) * CELL - N / 2) * RATE / N).toLong()
+            // The receiver's own spike at the centre is no signal.
+            if (hz < look.fromMhz * 1e6 || hz >= look.toMhz * 1e6 || kotlin.math.abs(hz - look.centerMhz * 1_000_000L) < 600_000L) null
+            else Burst(hz, length, db)
         }
 
         /** Peak and steady (min-hold) slices of the 2.4 GHz band, or null with nothing usable. */
@@ -174,6 +187,66 @@ object Mt7921Iq {
             val steady = if (psds.size >= 2) psds.reduce { a, b -> FloatArray(N) { minOf(a[it], b[it]) } } else null
             return cut(look, peak) to steady?.let { cut(look, it) }
         }
+    }
+
+    /**
+     * A narrow signal that held one channel for [ms]. Bluetooth leaves a channel within 3.1 ms and Wi-Fi is 16 MHz wide or
+     * more, so one of [LONG_BURST_MS] is neither: a slow hopper (a preemption radio, an in-car microphone), or a carrier.
+     */
+    data class Burst(val centerHz: Long, val ms: Int, val snrDb: Int)
+    internal const val LONG_BURST_MS = 5
+    /** Bins per cell (0.5 MHz); a cell counts as on this far over the block's noise; widest run of cells still narrow (1.5 MHz). */
+    internal const val CELL = 13
+    private const val ON_DB = 12f
+    private const val NARROW_CELLS = 3
+    /** Blocks kept per dwell: USB brings about 4 a millisecond at best. */
+    private const val MAX_BLOCKS = 800
+
+    /** The FFT-shifted power [pw] per cell, in dB over the block's noise (its 20th percentile). */
+    internal fun levels(pw: DoubleArray): FloatArray {
+        val n = pw.size
+        val out = FloatArray(n / CELL) { c ->
+            var sum = 0.0
+            for (k in c * CELL until (c + 1) * CELL) sum += pw[(k + n / 2) % n]
+            (10 * log10(sum / CELL + 1e-20)).toFloat()
+        }
+        val noise = out.sorted()[out.size / 5]
+        for (c in out.indices) out[c] -= noise
+        return out
+    }
+
+    /**
+     * (cell, length in ms, strongest dB) of each narrow signal that stayed for [LONG_BURST_MS] or more in [blocks], taken
+     * evenly over [ms]. One block in a row may miss: a hop to another channel lasts longer than that. Blocks are timed by
+     * their order, not by when they were read: the reading thread takes up to 16 in one go.
+     */
+    internal fun longBursts(blocks: List<FloatArray>, ms: Long): List<Triple<Int, Int, Int>> {
+        if (blocks.size < 20) return emptyList() // too few for a time axis
+        val step = ms.toDouble() / blocks.size
+        val out = ArrayList<Triple<Int, Int, Int>>()
+        class Run(var cell: Int, val from: Int, var to: Int, var db: Float)
+        val open = ArrayList<Run>()
+        fun close(r: Run) {
+            val length = ((r.to - r.from + 1) * step).toInt()
+            if (length >= LONG_BURST_MS) out += Triple(r.cell, length, r.db.toInt())
+        }
+        for ((i, b) in blocks.withIndex()) {
+            var c = 0
+            while (c < b.size) {
+                if (b[c] < ON_DB) { c++; continue }
+                val from = c
+                while (c < b.size && b[c] >= ON_DB) c++
+                if (c - from > NARROW_CELLS) continue
+                val top = (from until c).maxByOrNull { b[it] }!!
+                val r = open.firstOrNull { kotlin.math.abs(it.cell - top) <= 1 && it.to < i }
+                if (r == null) open += Run(top, i, i, b[top])
+                else { r.to = i; if (b[top] > r.db) { r.db = b[top]; r.cell = top } }
+            }
+            val done = open.filter { i - it.to >= 2 }
+            done.forEach(::close); open.removeAll(done)
+        }
+        open.forEach(::close)
+        return out
     }
 
     /** The [Look]'s slice of a FFT-shifted spectrum, with the receiver's own spike at the centre levelled to the noise beside it. */

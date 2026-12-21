@@ -40,7 +40,7 @@ internal fun UsbDeviceConnection.ctl3(type: Int, request: Int, value: Int, index
  * Bulk-IN receive loop for monitor drivers: keeps [count] transfers of
  * [size] bytes in flight (async [UsbRequest]), or falls back to synchronous transfers
  * where the platform can't queue them. [onData] gets each completed transfer; [onTick]
- * runs at least every ~100 ms (channel hops, reports) until [stopped] says so. [onDeaf] gets the silence in ms
+ * runs at least every [waitMs] (channel hops, reports) until [stopped] says so. [onDeaf] gets the silence in ms
  * after [DEAF_MS] with no data at all, then again after each further [DEAF_MS] (the driver brings its radio back).
  * Returns the bytes received.
  */
@@ -48,7 +48,7 @@ internal object BulkRx {
 
     fun run(tag: String, conn: UsbDeviceConnection, ep: UsbEndpoint, count: Int, size: Int,
             stopped: () -> Boolean, onData: (ByteArray, Int) -> Unit, syncTimeoutMs: Int = 200,
-            onDeaf: ((Long) -> Unit)? = null, onTick: (Long) -> Unit): Long {
+            onDeaf: ((Long) -> Unit)? = null, waitMs: () -> Long = { 100L }, onTick: (Long) -> Unit): Long {
         // Android 7: no requestWait timeout or ByteBuffer queue - synchronous transfers.
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return runSync(tag, conn, ep, size, stopped, onData, onTick, syncTimeoutMs, onDeaf)
         val buffers = Array(count) { ByteBuffer.allocateDirect(size) }
@@ -87,7 +87,7 @@ internal object BulkRx {
         try {
             while (!stopped()) {
                 dead.removeAll { replace(it) }
-                val req = waitRequest(conn, 100L)
+                val req = waitRequest(conn, waitMs())
                 if (req != null) {
                     val idx = req.clientData as? Int ?: -1
                     if (idx in reqs.indices && reqs[idx] === req) {

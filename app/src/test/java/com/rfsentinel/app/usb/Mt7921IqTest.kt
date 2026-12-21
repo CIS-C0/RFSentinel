@@ -115,6 +115,51 @@ class Mt7921IqTest {
         assertEquals(0, d.garbage)
     }
 
+    /** [count] blocks over 120 ms, a narrow signal in cell [cell] of the blocks [on]. */
+    private fun blocks(count: Int, vararg signals: Pair<Int, IntRange>) = List(count) { i ->
+        FloatArray(78) { c -> if (signals.any { (cell, on) -> c == cell && i in on }) 25f else (c * 7 + i) % 5 - 2f }
+    }
+
+    @Test
+    fun slowHopsAreTimedAndBluetoothIsNot() {
+        // 240 blocks in 120 ms: half a millisecond each.
+        val found = Mt7921Iq.longBursts(blocks(240, 10 to (0..24), 40 to (30..59), 60 to (100..105)), 120)
+        assertEquals(listOf(10 to 12, 40 to 15), found.map { it.first to it.second }) // 12.5 and 15 ms; the 3 ms packet is out
+        // One block that misses doesn't cut a signal in two; a longer gap does.
+        assertEquals(1, Mt7921Iq.longBursts(blocks(240, 10 to (0..10), 10 to (12..24)), 120).size)
+        assertTrue(Mt7921Iq.longBursts(blocks(240, 10 to (0..8), 10 to (12..20)), 120).isEmpty())
+        // Too few blocks for a time axis.
+        assertTrue(Mt7921Iq.longBursts(blocks(10, 10 to (0..9)), 120).isEmpty())
+    }
+
+    @Test
+    fun wideSignalIsNoNarrowBurst() {
+        val wifi = List(240) { FloatArray(78) { c -> if (c in 20..52) 25f else 0f } }
+        assertTrue(Mt7921Iq.longBursts(wifi, 120).isEmpty())
+    }
+
+    @Test
+    fun burstLandsAtItsFrequency() {
+        val look = Mt7921Iq.LOOKS[1]
+        val n = 36 + 32 + 8192
+        val tone = block(n, payload = 8192, gen = 1); val quiet = tone.copyOf()
+        val rnd = java.util.Random(1)
+        for (k in 0 until 2048) {
+            val ph = 2 * PI * 6e6 * k / Mt7921Iq.RATE
+            fun put(b: ByteArray, i: Int, q: Int) {
+                val w = ((i and 0x3fff) shl 16) or (q and 0x3fff); val o = 68 + 4 * k
+                b[o] = w.toByte(); b[o + 1] = (w ushr 8).toByte(); b[o + 2] = (w ushr 16).toByte(); b[o + 3] = (w ushr 24).toByte()
+            }
+            val ni = (rnd.nextGaussian() * 20).roundToInt(); val nq = (rnd.nextGaussian() * 20).roundToInt()
+            put(quiet, ni, nq); put(tone, (cos(ph) * 2000).roundToInt() + ni, (sin(ph) * 2000).roundToInt() + nq)
+        }
+        val d = Mt7921Iq.Dwell(look, 0, 120)
+        for (i in 0 until 240) d.add(if (i in 50..89) tone else quiet, 68, 8192, i / 2L)
+        val b = d.bursts(120).single()
+        assertEquals(2_448_000_000.0, b.centerHz.toDouble(), 400_000.0)
+        assertEquals(20, b.ms)
+    }
+
     private fun block(n: Int, payload: Int, gen: Int): ByteArray {
         val b = ByteArray(n)
         b[28] = 0xED.toByte(); b[32] = 0x50
