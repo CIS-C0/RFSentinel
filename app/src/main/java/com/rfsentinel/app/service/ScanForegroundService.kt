@@ -2602,21 +2602,17 @@ class ScanForegroundService : Service() {
             pipeline.post {
                 for (u in found) {
                     val list = lists[u.system].orEmpty()
-                    // Fire, transit, public works...: not worth an alert, still counted in P25 talkgroups › History.
                     val service = services.of(u.tg, watched, list, log.members(u.tg))
-                    if (service != com.rfsentinel.app.sdr.P25Services.Service.OTHER)
-                        onP25Unusual(u, watched[u.tg]?.ifEmpty { null } ?: list[u.tg]?.name?.ifEmpty { null },
-                            service == com.rfsentinel.app.sdr.P25Services.Service.LAW, list.isNotEmpty(), now)
+                    onP25Unusual(u, watched[u.tg]?.ifEmpty { null } ?: list[u.tg]?.name?.ifEmpty { null }, service, now)
                 }
             }
         }
     }
 
-    /**
-     * [law] false: nobody knows whose talkgroup it is. Marked so, and without an alert when the system has a list ([listed]) that
-     * doesn't name it. With no list at all nothing can be sorted: it alerts, rather than the feature going silent.
-     */
-    private fun onP25Unusual(u: com.rfsentinel.app.sdr.P25History.Unusual, name: String?, law: Boolean, listed: Boolean, now: Long) {
+    /** Only law enforcement alerts. Another [service], or one nobody knows, is listed and kept in the history: no sound, no banner. */
+    private fun onP25Unusual(u: com.rfsentinel.app.sdr.P25History.Unusual, name: String?, service: com.rfsentinel.app.sdr.P25Services.Service, now: Long) {
+        val law = service == com.rfsentinel.app.sdr.P25Services.Service.LAW
+        val known = service != com.rfsentinel.app.sdr.P25Services.Service.UNKNOWN
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         val key = "${u.system}:${u.tg}" + if (law) "" else "?"
         val told = Prefs.p25UnusualAt(this).filterValues { now - it in 0 until P25_UNUSUAL_AGAIN_MS }
@@ -2628,13 +2624,14 @@ class ScanForegroundService : Service() {
             (if (u.new) ", never heard before in ${u.days} days of listening here. "
             else String.format(java.util.Locale.US, ", against %.1f expected from %d days of listening here. ", u.usual, u.days)) +
             (if (law) "Busier than usual can mean an incident, an event or a planned operation. "
-            else if (listed) "Your list doesn't say whose talkgroup it is, so no alert. "
-            else "Whose talkgroup it is isn't known. For law enforcement only, add the system's list in P25 talkgroups › Talkgroup names. ") +
+            else if (known) "Not law enforcement, so no alert. "
+            else "Whose talkgroup it is isn't known, so no alert: add the system's list in P25 talkgroups › Talkgroup names. ") +
             "Heard on the site's control channel: the radios may be anywhere the site covers."
-        val hit = Hit(Category.RADIO, "Unusual activity: $called" + if (law) "" else ", service unknown", P25_UNUSUAL_CONFIDENCE, detail,
+        val hit = Hit(Category.RADIO, "Unusual activity: $called" + if (known) "" else ", service unknown", P25_UNUSUAL_CONFIDENCE, detail,
             "P25 call log (signalling only, no voice)")
         radioDetection(hit, "P25 TG ${u.tg}", 0, now, "p25u:${u.tg}", "Unusual activity on $called",
-            (law || !listed) && P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+            law && P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+        if (!law) NotificationHelper.sendMapAlert(this, com.rfsentinel.app.data.AlertLog.QUIET + u.tg, hit, banner = false)
     }
 
     /** "154.43" for 154.430 MHz: three decimals, trailing zeros dropped, read well by the voice. */

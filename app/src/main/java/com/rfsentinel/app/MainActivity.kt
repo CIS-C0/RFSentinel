@@ -1375,7 +1375,8 @@ class MainActivity : AppCompatActivity() {
     private fun alertRows(now: Long, shown: Set<String>): List<DeviceRow> {
         val f = filter
         fun inFilter(e: com.rfsentinel.app.data.AlertLog.Entry) = when (f) {
-            com.rfsentinel.app.ui.DeviceFilter.ALL, com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> true
+            com.rfsentinel.app.ui.DeviceFilter.ALL -> true
+            com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> !e.quiet
             com.rfsentinel.app.ui.DeviceFilter.RADIO -> e.categoryEnum == Category.RADIO && !e.key.startsWith("p25")
             com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> e.key.startsWith("p25")
             com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT -> e.categoryEnum == Category.AIRCRAFT
@@ -1386,7 +1387,7 @@ class MainActivity : AppCompatActivity() {
         // The live row the same alert would have: a talkgroup's, else its own key (radio, aircraft, Waze, tire sensor).
         fun liveRow(key: String) = if (key.startsWith("p25")) TG_ROW + key.substringAfter(':') else key
         val q = query.trim()
-        val entries = com.rfsentinel.app.data.AlertLog.recent(this).filter { e ->
+        val entries = com.rfsentinel.app.data.AlertLog.recent(this, quiet = true).filter { e ->
             e.mac == null && now - e.time in 0..ALERT_ROW_MS && inFilter(e) && liveRow(e.key) !in shown && !hidden(e.key, now) &&
                 (q.isEmpty() || e.label.contains(q, ignoreCase = true))
         }.distinctBy { it.key }
@@ -1394,21 +1395,21 @@ class MainActivity : AppCompatActivity() {
         return entries.map { e ->
             val color = com.rfsentinel.app.ui.ThemeManager.ink(this, (e.categoryEnum ?: Category.RADIO).colorArgb)
             val muted = com.rfsentinel.app.data.AlertMutes.isMuted(this, e.key, now)
-            val fresh = now - e.time <= ALERT_ROW_FRESH_MS && !muted
+            val fresh = now - e.time <= ALERT_ROW_FRESH_MS && !muted && !e.quiet
             DeviceRow(
                 mac = e.key,
                 title = e.label,
                 subtitle = e.evidence.substringBefore(". ").take(140),
-                meta = "Alerted " + com.rfsentinel.app.ui.DeviceRows.ago((now - e.time) / 1000),
-                tag = com.rfsentinel.app.ui.DeviceRows.matchTag(e.categoryEnum?.shortTag ?: "ALERT", e.confidence),
+                meta = (if (e.quiet) "No alert · " else "Alerted ") + com.rfsentinel.app.ui.DeviceRows.ago((now - e.time) / 1000),
+                tag = if (e.quiet) null else com.rfsentinel.app.ui.DeviceRows.matchTag(e.categoryEnum?.shortTag ?: "ALERT", e.confidence),
                 tagColor = color,
-                highlight = color,
+                highlight = color.takeIf { !e.quiet },
                 flashing = fresh,
                 bold = fresh,
                 confidence = e.confidence,
-                canMute = true,
+                canMute = !e.quiet,
                 muted = muted,
-                settled = !fresh
+                settled = !fresh && !e.quiet
             )
         }
     }

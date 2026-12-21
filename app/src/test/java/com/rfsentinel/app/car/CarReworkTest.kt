@@ -375,4 +375,15 @@ class CarReworkTest {
         val actions = androidx.car.app.notification.CarAppExtender(posted).actions
         assertEquals(listOf("Mute 30 min", "Ignore"), actions.map { it.title.toString() })
     }
+
+    /** An unusual talkgroup that isn't law enforcement has its row on the phone, and is no alert anywhere else. */
+    @Test
+    fun aListedOnlyTalkgroupIsNoAlert() {
+        val hit = Hit(Category.RADIO, "Unusual activity: talkgroup 1", 60, "5 calls", "test")
+        AlertLog.resetForTest()
+        AlertLog.add(car, "p25u:2", null, hit, null, false, null, null)
+        AlertLog.add(car, AlertLog.QUIET + 1, null, hit, null, false, null, null)
+        assertEquals(listOf("p25u:2"), AlertLog.recent(car).map { it.key })
+        assertEquals(2, AlertLog.recent(car, quiet = true).size)
+    }
 }
