@@ -1417,6 +1417,7 @@ class MapFragment : Fragment() {
     /** Chip labels with how many devices each filter would show ("Trackers 2"). */
     private fun updateFilterCounts(devices: List<DeviceRegistry.Snapshot>) {
         val placed = devices.filter { it.place != null }
+        val seen = placed.map { DeviceFilter.seen(it) }
         for ((f, chip) in filterChips) {
             val n = when (f) {
                 // What All draws (RfMap.drawLive): the placed devices, Waze, every aircraft, and the towers when they're on.
@@ -1424,10 +1425,10 @@ class MapFragment : Fragment() {
                     com.rfsentinel.app.online.PoliceAircraft.all().size + if (Prefs.showCellTowers(act)) rf?.towerCount ?: 0 else 0
                 DeviceFilter.CELLS -> rf?.towerCount ?: 0
                 DeviceFilter.WAZE -> com.rfsentinel.app.online.WazePolice.latest.size
-                DeviceFilter.FLAGGED -> placed.count { f.matches(it) } + com.rfsentinel.app.online.WazePolice.latest.size
+                DeviceFilter.FLAGGED -> seen.count { f.matches(it) } + com.rfsentinel.app.online.WazePolice.latest.size
                 DeviceFilter.AIRCRAFT -> com.rfsentinel.app.online.PoliceAircraft.all().size
                 DeviceFilter.RADIO, DeviceFilter.TALKGROUPS -> 0
-                else -> placed.count { f.matches(it) }
+                else -> seen.count { f.matches(it) }
             }
             chip.text = if (f == DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
         }

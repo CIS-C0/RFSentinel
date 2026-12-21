@@ -114,12 +114,14 @@ object WifiFingerprint {
         return info
     }
 
+    /** Placeholder values some firmwares ship with. */
+    private val PLACEHOLDER = Regex("(?i)(0+|1234.*|none|n/?a|unknown|default|wireless router|router|ap|x+)")
+
     /** Printable text with NUL padding and junk removed; null if nothing meaningful remains. */
     private fun ascii(b: ByteArray): String? {
         val s = String(b, Charsets.UTF_8).trim { it <= ' ' || it == '\u0000' }
         if (s.isEmpty() || s.any { it.code < 0x20 }) return null
-        // Placeholder values some firmwares ship with.
-        if (s.matches(Regex("(?i)(0+|1234.*|none|n/?a|unknown|default|wireless router|router|ap|x+)"))) return null
+        if (PLACEHOLDER.matches(s)) return null
         return s
     }
 

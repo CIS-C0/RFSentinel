@@ -8,6 +8,7 @@ import com.rfsentinel.app.detect.Advert
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.DeviceIntel
 import com.rfsentinel.app.detect.Hit
+import com.rfsentinel.app.detect.Memo
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.util.Prefs
 
@@ -81,7 +82,7 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
             // A device heard on someone's network only says it's some WiFi device: it counts for no category by itself.
             listOfNotNull(type.takeUnless { it.startsWith(DeviceIntel.WIFI_CLIENT_TYPE) }) + DeviceIntel.hintTypes(name, facts, vendor, nameIsSsid)
         }
-        fun anyType(re: Regex) = types.any { re.containsMatchIn(it) }
+        fun anyType(kind: Memo<Boolean>) = types.any { kind(it) }
     }
 
     fun matches(s: DeviceRegistry.Snapshot): Boolean = matches(seen(s))
@@ -93,7 +94,7 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
         ALL -> true
         FLAGGED -> s.flagged
         TRACKERS -> !(excludeAirTags && isAppleFindMy(s)) && (s.hits.any { it.category == Category.TRACKER } ||
-            TRACKER_TYPE.containsMatchIn(s.type))
+            TRACKER_TYPE(s.type))
         DRONES -> s.hits.any { it.category == Category.DRONE } || s.remoteId || s.type.startsWith("Drone")
         NEW -> s.isNew
         CELLS, WAZE, RADIO, TALKGROUPS, AIRCRAFT -> false
@@ -120,10 +121,10 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
         HOTSPOTS -> s.anyType(HOTSPOT_TYPE)
         TVS -> s.anyType(TV_TYPE)
         SMART_HOME -> s.anyType(SMART_HOME_TYPE) && !s.anyType(VEHICLE_TYPE)
-        COMPUTERS -> s.anyType(COMPUTER_TYPE) || s.name?.let { COMPUTER_NAME.containsMatchIn(it) } == true
+        COMPUTERS -> s.anyType(COMPUTER_TYPE) || s.name?.let { COMPUTER_NAME(it) } == true
         APPLE -> s.anyType(APPLE_TYPE) || s.vendor?.startsWith("Apple", ignoreCase = true) == true ||
             s.hits.any { com.rfsentinel.app.detect.SignatureEngine.isAppleFindMy(it) }
-        OTHER -> (listOf(TRACKERS, DRONES, CAMERAS) + KINDS).none { it.matches(s) }
+        OTHER -> NOT_OTHER.none { it.matches(s) }
     }
 
     companion object {
@@ -132,10 +133,11 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
 
         /** The device-kind filters (from the device's type), after the main ones. */
         val KINDS = listOf(VEHICLES, PHONES, COMPUTERS, AUDIO, CAMERAS, ROUTERS, ACCESS_POINTS, HOTSPOTS, TVS, SMART_HOME, APPLE)
+        private val NOT_OTHER = listOf(TRACKERS, DRONES) + KINDS
 
         // Each kind from the types DeviceIntel gives (its own names, the Bluetooth appearance names and
         // older versions' names, so saved snapshots and traces sort the same way).
-        private fun kind(re: String) = Regex(re, RegexOption.IGNORE_CASE)
+        private fun kind(re: String): Memo<Boolean> = Regex(re, RegexOption.IGNORE_CASE).let { r -> Memo { r.containsMatchIn(it) } }
         private val TRACKER_TYPE = kind("tracker|find my|airtag|key finder|^tag$|^keyring")
         private val VEHICLE_TYPE = kind("^vehicle|^motorized vehicle|^train wifi|tire pressure")
         private val AUDIO_TYPE = kind("headphone|earbud|airpods|beats|speaker|soundbar|\\bbuds\\b|audio|(?<!vr )headset|hearing aid|" +

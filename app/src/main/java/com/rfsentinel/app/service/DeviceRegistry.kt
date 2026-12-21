@@ -371,7 +371,7 @@ object DeviceRegistry {
         var (time, groups) = groupCache
         if (now - time >= 2_000L) {
             // Devices the user trusts (whitelisted) never make others look like a patrol car.
-            val members = tracks.values.filterNot { WhitelistCache.contains(it.mac) }.mapNotNull { t ->
+            val members = tracks.values.filter { it.role != null && !WhitelistCache.contains(it.mac) }.mapNotNull { t ->
                 synchronized(t) {
                     t.role?.let { role ->
                         PatrolCluster.Member(t.mac, role, t.firstSeen, t.lastSeen, t.history.map { it.time to it.rssi })
@@ -436,8 +436,10 @@ object DeviceRegistry {
 
     fun snapshot(now: Long = System.currentTimeMillis()): List<Snapshot> {
         // Per key and atomic with report's lookup: a device heard right now is never dropped mid-update.
-        for (mac in tracks.keys) tracks.computeIfPresent(mac) { _, t -> t.takeIf { now - maxOf(t.lastSeen, t.touchedAt) <= PRUNE_AFTER_MS || com.rfsentinel.app.esp.HeardBy.peerMesh.recent(mac, now) } }
-        return tracks.values.map { t -> synchronized(t) { snap(t, full = false) } }
+        fun live(t: Track) = now - maxOf(t.lastSeen, t.touchedAt) <= PRUNE_AFTER_MS || com.rfsentinel.app.esp.HeardBy.peerMesh.recent(t.mac, now)
+        for (t in tracks.values) if (!live(t)) tracks.computeIfPresent(t.mac) { _, cur -> cur.takeIf(::live) }
+        val routers = namedRouters()
+        return tracks.values.map { t -> synchronized(t) { snap(t, full = false, routers) } }
     }
 
     /**
@@ -524,7 +526,7 @@ object DeviceRegistry {
 
     fun get(mac: String): Snapshot? {
         val t = tracks[mac] ?: return null
-        val snapshot = synchronized(t) { snap(t, full = true) }
+        val snapshot = synchronized(t) { snap(t, full = true, namedRouters()) }
         // Gather sibling facts without holding another device's lock.
         return if (Advert.Source.WIFI in snapshot.sources)
             snapshot.copy(facts = snapshot.facts + sameApFacts(mac)) else snapshot
@@ -534,21 +536,26 @@ object DeviceRegistry {
     fun lastHeard(mac: String): Pair<Long, Advert>? = tracks[mac]?.let { t -> synchronized(t) { t.advert?.let { t.lastSeen to it } } }
 
     /** Devices heard since [since] with their summary, for persisting to known_devices. */
-    fun summaries(since: Long): List<Snapshot> =
-        tracks.values.filter { it.lastSeen >= since }.map { t -> synchronized(t) { snap(t, full = false) } }
+    fun summaries(since: Long): List<Snapshot> {
+        val routers = namedRouters()
+        return tracks.values.filter { it.lastSeen >= since }.map { t -> synchronized(t) { snap(t, full = false, routers) } }
+    }
+
+    /** [mac]'s signal readings so far, oldest first (the light [snapshot] leaves them out). */
+    fun history(mac: String): List<Sample> = tracks[mac]?.let { t -> synchronized(t) { t.history.toList() } }.orEmpty()
 
     fun count(): Int = tracks.size
 
     fun clear() = tracks.clear()
 
-    private fun snap(t: Track, full: Boolean) = Snapshot(
+    private fun snap(t: Track, full: Boolean, routers: List<Track>) = Snapshot(
         mac = t.mac,
         source = t.advert?.source ?: Advert.Source.BLE,
         sources = t.sources.toSet(),
         name = t.name,
         vendor = t.vendor,
-        deviceType = hiddenRouterType(t) ?: t.identity.type,
-        facts = t.identity.facts +
+        deviceType = hiddenRouterType(t, routers) ?: t.identity.type,
+        facts = if (!full && t.linkedFrom == null && t.role == null) t.identity.facts else t.identity.facts +
             listOfNotNull(
                 t.linkedFrom?.let { "Previous address" to "$it (address rotated, ${t.linkedBy ?: "same advert fingerprint"})" },
                 t.role?.let { "Patrol-kit role" to it }
@@ -576,15 +583,16 @@ object DeviceRegistry {
      * A hidden network broadcast by the same access point as a router is that router's: it takes the router's
      * type ("Home router - Sagemcom (hidden network)"), so it sorts, groups and filters with it. Null otherwise.
      */
-    private fun hiddenRouterType(t: Track): String? {
+    private fun hiddenRouterType(t: Track, routers: List<Track>): String? {
         if (Advert.Source.WIFI !in t.sources || !t.name.isNullOrEmpty() || t.advert?.wifi?.client == true) return null
         if (DeviceIntel.isRouter(t.identity.type) || t.identity.type.contains(" (WiFi)")) return null
-        return tracks.values.firstNotNullOfOrNull { o ->
-            if (o === t || !WifiFingerprint.sameAccessPoint(t.mac, o.mac)) null
-            // Read without locking [o]: this runs under [t]'s lock, and the sibling facts lock the other way round.
-            else o.identity.type.takeIf { !o.name.isNullOrEmpty() && o.advert?.isWifi == true && DeviceIntel.isRouter(it) }
-        }?.let { DeviceIntel.hiddenOnType(it) }
+        return routers.firstOrNull { o -> o !== t && WifiFingerprint.sameAccessPoint(t.mac, o.mac) }
+            ?.let { DeviceIntel.hiddenOnType(it.identity.type) }
     }
+
+    /** The routers with a visible name, listed once per snapshot. Read without their locks: also called under another track's. */
+    private fun namedRouters(): List<Track> =
+        tracks.values.filter { !it.name.isNullOrEmpty() && it.advert?.isWifi == true && DeviceIntel.isRouter(it.identity.type) }
 
     /**
      * What a USB adapter in monitor mode heard: how long the router's WiFi had been on, which network a

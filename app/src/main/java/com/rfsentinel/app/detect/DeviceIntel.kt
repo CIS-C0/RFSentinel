@@ -127,21 +127,23 @@ object DeviceIntel {
     private val ROUTER_TYPE = Regex("^(home router|wifi access point|vehicle / cellular router|mesh router)|access point$", RegexOption.IGNORE_CASE)
 
     /** True when a type is a router or a home / plain access point (the Routers chip); business ones are Access points. */
-    fun isRouter(type: String): Boolean = ROUTER_TYPE.containsMatchIn(type)
+    fun isRouter(type: String): Boolean = isRouterMemo(type)
+    private val isRouterMemo = Memo { ROUTER_TYPE.containsMatchIn(it) }
 
     /** The type of a hidden network another network of the same access point names: "<that type> (hidden network)". */
     fun hiddenOnType(siblingType: String) = "$siblingType (hidden network)"
 
     /** True when a device's type (from [identify]) or broadcast name says it's a phone (or a phone's hotspot). */
-    fun isPhone(type: String?, name: String?): Boolean =
-        type?.let { PHONE_TYPE.containsMatchIn(it) } == true ||
-            name?.let { PHONE_NAME.containsMatchIn(it) && !NOT_PHONE_NAME.containsMatchIn(it) } == true
+    fun isPhone(type: String?, name: String?): Boolean = type?.let { isPhoneType(it) } == true || name?.let { isPhoneName(it) } == true
+    private val isPhoneType = Memo { PHONE_TYPE.containsMatchIn(it) }
+    private val isPhoneName = Memo { PHONE_NAME.containsMatchIn(it) && !NOT_PHONE_NAME.containsMatchIn(it) }
 
     /** A device heard on a network (not an access point): it could be anything. */
     const val WIFI_CLIENT_TYPE = "WiFi device (laptop, phone or camera on a network)"
 
     /** What a name or model text says a device is (a network name's pattern, else a device name's), or null. */
-    fun textType(text: String): String? = ssidType(text) ?: NAME_TYPES.firstOrNull { it.first.containsMatchIn(text) }?.second
+    fun textType(text: String): String? = ssidType(text) ?: nameType(text)
+    private val nameType = Memo { text -> NAME_TYPES.firstOrNull { it.first.containsMatchIn(text) }?.second }
 
     /** WPS device categories that name a kind the list has a category for (not routers: a provider's hotspot runs on one). */
     private val WPS_KIND_TYPES = mapOf(
@@ -150,7 +152,7 @@ object DeviceIntel {
         "Audio device" to "Audio device"
     )
 
-    private fun vendorKind(v: String) = VENDOR_CLASSES.firstOrNull { it.first.containsMatchIn(v.trim()) }?.second
+    private val vendorKind = Memo { v -> v.trim().let { t -> VENDOR_CLASSES.firstOrNull { it.first.containsMatchIn(t) }?.second } }
 
     /** Maker classes that place a device from any evidence (not chip-module makers nor brand-wide guesses). */
     private val HINT_VENDOR_KINDS by lazy {
@@ -183,7 +185,8 @@ object DeviceIntel {
     }
 
     /** What a network's name says it is ([SSID_TYPES]), or null. */
-    fun ssidType(ssid: String): String? = SSID_TYPES.firstOrNull { it.first.containsMatchIn(ssid.trim()) }?.second
+    fun ssidType(ssid: String): String? = ssidTypeMemo(ssid)
+    private val ssidTypeMemo = Memo { ssid -> ssid.trim().let { t -> SSID_TYPES.firstOrNull { it.first.containsMatchIn(t) }?.second } }
 
     /**
      * A train's WiFi rides along with you, and its router often comes from the same vehicle-router
@@ -288,8 +291,8 @@ object DeviceIntel {
         "peugeot|renault|citro[eë]n|skoda|\\bopel\\b|vauxhall|\\bfiat\\b|uconnect|onstar|mylink|entune|\\bmbux\\b", RegexOption.IGNORE_CASE)
 
     /** The car maker or supplier a registrant is, or null. */
-    fun automotiveMaker(vendor: String?): String? =
-        vendor?.let { v -> AUTOMOTIVE.firstOrNull { it.first.containsMatchIn(v.trim()) }?.second }
+    fun automotiveMaker(vendor: String?): String? = vendor?.let { automotive(it) }
+    private val automotive = Memo { v -> v.trim().let { t -> AUTOMOTIVE.firstOrNull { it.first.containsMatchIn(t) }?.second } }
 
     /** WiFi types older versions gave a car's own network, before it was named by its maker's address. */
     private val OLD_CAR_WIFI_TYPES = setOf("Hidden WiFi network", "Phone hotspot", "WiFi Direct / printer", "Vehicle WiFi", "WiFi access point")
@@ -454,7 +457,7 @@ object DeviceIntel {
         shorts.firstNotNullOfOrNull { SERVICE_CLASSES[it] }?.let { decide(it, "advertised service") }
 
         val name = a.name
-        if (name != null) decide(NAME_TYPES.firstOrNull { it.first.containsMatchIn(name) }?.second, "name pattern")
+        if (name != null) decide(nameType(name), "name pattern")
 
         // Brand-level fallbacks: member services (0xFCxx-0xFExx belong to one company),
         // the IEEE registrant of a fixed address, then the SIG company ID.
@@ -462,7 +465,7 @@ object DeviceIntel {
         if (CID_GOOGLE in a.manufacturerData) decide("Google device", "company ID")
         shorts.filter { it >= 0xFC00 }.firstNotNullOfOrNull { VendorDb.uuid16(it) }
             ?.let { decide("$it device", "member service UUID owner") }
-        macVendor?.let { v -> decide(VENDOR_CLASSES.firstOrNull { it.first.containsMatchIn(v) }?.second ?: "$v device", "address registrant (IEEE)") }
+        macVendor?.let { v -> decide(vendorKind(v) ?: "$v device", "address registrant (IEEE)") }
         a.manufacturerData.keys.firstOrNull()?.let { cid -> decide(VendorDb.company(cid)?.let { "$it device" }, "company ID") }
 
         basis?.let { facts += "Identified by" to it }
@@ -487,6 +490,23 @@ object DeviceIntel {
         "Security camera / doorbell", "Smart TV / streaming device", "Game console", "Alarm / security panel"
     )
 
+    private val PHONE_SSID = Regex("iphone|androidap|galaxy|pixel|hotspot|'s phone", RegexOption.IGNORE_CASE)
+    private val DIRECT_SSID = Regex("direct-|printer|hp-print|epson|canon", RegexOption.IGNORE_CASE)
+    private val CHIPSET_MAKER = Regex("broadcom|qualcomm|mediatek|realtek|intel corp", RegexOption.IGNORE_CASE)
+    /** What a network is by its name alone. */
+    private val networkType = Memo { ssid ->
+        when {
+            TRAIN_SSID.containsMatchIn(ssid) -> "Train WiFi (passenger rail)"
+            // A car's hotspot before a phone's: "Kia Hotspot", "myChevrolet", "CHEVROLET 4G".
+            else -> ssidType(ssid) ?: when {
+                CAR_SSID.containsMatchIn(ssid) -> "Vehicle WiFi"
+                PHONE_SSID.containsMatchIn(ssid) -> "Phone hotspot"
+                DIRECT_SSID.containsMatchIn(ssid) -> "WiFi Direct / printer"
+                else -> "WiFi access point"
+            }
+        }
+    }
+
     private fun identifyWifi(a: Advert, macVendor: String?): Identity {
         val w = a.wifi
         val facts = mutableListOf<Pair<String, String>>()
@@ -504,13 +524,7 @@ object DeviceIntel {
             w?.client == true -> WIFI_CLIENT_TYPE
             w?.standard == WIFI_AWARE -> "Drone Remote ID over Wi-Fi Aware"
             ssid.isNullOrEmpty() -> "Hidden WiFi network"
-            TRAIN_SSID.containsMatchIn(ssid) -> "Train WiFi (passenger rail)"
-            ssidType(ssid) != null -> ssidType(ssid)!!
-            // A car's hotspot before a phone's: "Kia Hotspot", "myChevrolet", "CHEVROLET 4G".
-            CAR_SSID.containsMatchIn(ssid) -> "Vehicle WiFi"
-            Regex("iphone|androidap|galaxy|pixel|hotspot|'s phone", RegexOption.IGNORE_CASE).containsMatchIn(ssid) -> "Phone hotspot"
-            Regex("direct-|printer|hp-print|epson|canon", RegexOption.IGNORE_CASE).containsMatchIn(ssid) -> "WiFi Direct / printer"
-            else -> "WiFi access point"
+            else -> networkType(ssid)
         }
         // Make / model from the beacon itself (works for hidden networks too).
         val ap = WifiFingerprint.parse(w?.infoElements.orEmpty())
@@ -539,8 +553,7 @@ object DeviceIntel {
 
         val generic = type == "WiFi access point" || type == "Hidden WiFi network"
         // A generic SSID says little; the registrant of a fixed BSSID can say more.
-        val byVendor = macVendor?.let { v -> VENDOR_CLASSES.firstOrNull { it.first.containsMatchIn(v) }?.second }
-            ?.takeIf { it in WIFI_VENDOR_KINDS }
+        val byVendor = macVendor?.let { vendorKind(it) }?.takeIf { it in WIFI_VENDOR_KINDS }
         if (byVendor != null && generic) {
             facts += "Identified by" to "address registrant (IEEE)"
             return Identity("$byVendor (WiFi)" + (ap.model?.let { " - $it" } ?: ""), facts)
@@ -572,7 +585,7 @@ object DeviceIntel {
         val (make, why) = when {
             ap.model != null -> ap.model!! to "WPS model in the beacon"
             ap.ciscoApName != null -> "Cisco AP \"${ap.ciscoApName}\"" to "Cisco AP-name element in the beacon"
-            macVendor != null && !Regex("broadcom|qualcomm|mediatek|realtek|intel corp", RegexOption.IGNORE_CASE).containsMatchIn(macVendor) ->
+            macVendor != null && !CHIPSET_MAKER.containsMatchIn(macVendor) ->
                 shortVendor(macVendor) to "BSSID registrant (IEEE)"
             ap.equipmentVendors.isNotEmpty() -> shortVendor(ap.equipmentVendors.first()) to "vendor-specific element in the beacon"
             else -> null to null
@@ -663,9 +676,9 @@ object DeviceIntel {
     }
 
     /** "NETGEAR, Inc." -> "NETGEAR"; "TP-LINK TECHNOLOGIES CO.,LTD." -> "TP-LINK". */
-    fun shortVendor(v: String): String =
-        v.replace(Regex("(?i)(?:[,.]\\s*|\\s+)(inc\\.?|corp(oration)?\\.?|co\\.?,?\\s*ltd\\.?|ltd\\.?|llc|gmbh|s\\.?a\\.?|limited|technologies|technology|systems|networks|electronics|communications?|international)\\b.*$"), "")
-            .trim().trimEnd(',', '.').ifEmpty { v }
+    fun shortVendor(v: String): String = shortVendorMemo(v)
+    private val VENDOR_SUFFIX = Regex("(?i)(?:[,.]\\s*|\\s+)(inc\\.?|corp(oration)?\\.?|co\\.?,?\\s*ltd\\.?|ltd\\.?|llc|gmbh|s\\.?a\\.?|limited|technologies|technology|systems|networks|electronics|communications?|international)\\b.*$")
+    private val shortVendorMemo = Memo { v -> v.replace(VENDOR_SUFFIX, "").trim().trimEnd(',', '.').ifEmpty { v } }
 
     fun security(caps: String): String = when {
         // Android's own scan always has at least "[ESS]": blank is a USB monitor-mode sighting, which reads no security.
