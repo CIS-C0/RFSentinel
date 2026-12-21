@@ -56,10 +56,12 @@ class MainActivity : AppCompatActivity() {
         /** Police radio GPS rows: the key itself is [com.rfsentinel.app.sdr.SdrRadio.radioFixKey]. */
         private const val RADIOFIX_ROW = "radiogps:"
         private const val SUBGHZ_ROW = "subghz:"
-        /** Alerts that aren't about a device heard now (talkgroup, pager, camera, cell...) stay listed this long. */
+        /** Alerts that aren't about a device heard now (talkgroup, pager, cell...) stay listed this long. What you pass or what goes
+         *  out of range (a camera, a Waze report, an aircraft, a radio on the air) leaves after [ALERT_ROW_FRESH_MS] (issue #31). */
         private const val ALERT_ROW_MS = 15 * 60_000L
         /** ...pulsing for this long, then a steady tint. */
         private const val ALERT_ROW_FRESH_MS = 2 * 60_000L
+        private val PASSED_BY = setOf(Category.ALPR, Category.POLICE_REPORT, Category.AIRCRAFT)
         private const val CAMERA_BLIP = "cam:"
         /** Cameras on the radar: out to this far (its edge). */
         private const val CAMERA_RADAR_M = 500.0
@@ -1384,11 +1386,12 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.ui.DeviceFilter.CELLS -> e.categoryEnum == Category.CELL_ANOMALY
             else -> false
         }
+        fun listedMs(e: com.rfsentinel.app.data.AlertLog.Entry) = if (e.categoryEnum in PASSED_BY || e.key.startsWith("radio:")) ALERT_ROW_FRESH_MS else ALERT_ROW_MS
         // The live row the same alert would have: a talkgroup's, else its own key (radio, aircraft, Waze, tire sensor).
         fun liveRow(key: String) = if (key.startsWith("p25")) TG_ROW + key.substringAfter(':') else key
         val q = query.trim()
         val entries = com.rfsentinel.app.data.AlertLog.recent(this, quiet = true).filter { e ->
-            e.mac == null && now - e.time in 0..ALERT_ROW_MS && inFilter(e) && liveRow(e.key) !in shown && !hidden(e.key, now) &&
+            e.mac == null && now - e.time in 0..listedMs(e) && inFilter(e) && liveRow(e.key) !in shown && !hidden(e.key, now) &&
                 (q.isEmpty() || e.label.contains(q, ignoreCase = true))
         }.distinctBy { it.key }
         alertEntries = entries.associateBy { it.key }
