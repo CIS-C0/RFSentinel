@@ -74,11 +74,21 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
                 else -> null
             }
             if (tuner != null) break
+            // Still nothing half way: the demodulator off and on again. After a dip in the USB power (another adapter starting on
+            // the same hub) the dongle answers but its I2C bus to the tuner stays stuck; apps can't reset the USB device.
+            if (attempt == 2 && !lost) {
+                log("RTL-SDR: the tuner doesn't answer - switching the receiver off and on")
+                setI2cRepeater(false)
+                writeReg(SYSB, DEMOD_CTL, 0x20, 1)
+                try { Thread.sleep(150) } catch (_: InterruptedException) {}
+                initBaseband()
+                setI2cRepeater(true)
+            }
             try { Thread.sleep(200) } catch (_: InterruptedException) {}
         }
         blogV4 = tuner == Tuner.R828D && maker == "RTLSDRBlog" && product == "Blog V4"
         blogV4L = tuner == Tuner.R820T && maker == "RTLSDRBlog" && product == "Blog V4L"
-        log("RTL-SDR: \"$maker $product\", tuner ${tuner ?: "not supported (E4000 / FC001x / FC2580?)"}${if (blogV4) " (RTL-SDR Blog V4)" else if (blogV4L) " (RTL-SDR Blog V4L)" else ""}")
+        log("RTL-SDR: \"$maker $product\", tuner ${tuner ?: if (ctlErrors > 0) "not answering ($ctlErrors USB errors: short of power, or a bad connection?)" else "not supported (E4000 / FC001x / FC2580?)"}${if (blogV4) " (RTL-SDR Blog V4)" else if (blogV4L) " (RTL-SDR Blog V4L)" else ""}")
         if (tuner == null) { setI2cRepeater(false); return false }
         if (tuner == Tuner.R828D) { i2cAddr = R828D_I2C_ADDR; if (!blogV4) tunerXtal = R828D_XTAL }
         // R82xx: low IF, not zero-IF; only the in-phase ADC; spectrum inversion
