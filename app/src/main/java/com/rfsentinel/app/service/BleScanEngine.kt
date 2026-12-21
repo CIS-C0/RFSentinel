@@ -60,21 +60,33 @@ class BleScanEngine(
     private var fewFilters = false
     private var failLogs = 0
 
+    private val copies = ScanCopies()
+    private var results = 0
+    private var copied = 0
+
+    /** With the screen on Android hands an advert both scans match to each of them: passed on once. */
+    private fun deliver(r: ScanResult, filtered: Boolean) {
+        val copy = copies.isCopy(r.device.address, r.rssi, r.timestampNanos, filtered)
+        if (copy) copied++
+        if (++results == COPY_LOG_AT) HwLogs.phone.log("Bluetooth: $copied of the first $results results came from both scans, counted once")
+        if (!copy) onResult(r)
+    }
+
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             lastUnfilteredAt = System.currentTimeMillis()
-            onResult(result)
+            deliver(result, filtered = false)
         }
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
             if (results.isNotEmpty()) lastUnfilteredAt = System.currentTimeMillis()
-            results.forEach(onResult)
+            results.forEach { deliver(it, filtered = false) }
         }
         override fun onScanFailed(errorCode: Int) = failed(errorCode, filtered = false)
     }
 
     private val filteredCallback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) = onResult(result)
-        override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(onResult)
+        override fun onScanResult(callbackType: Int, result: ScanResult) = deliver(result, filtered = true)
+        override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { deliver(it, filtered = true) }
         override fun onScanFailed(errorCode: Int) = failed(errorCode, filtered = true)
     }
 
@@ -273,6 +285,7 @@ class BleScanEngine(
     companion object {
         private const val TAG = "BleScanEngine"
         private const val MAX_FAIL_LOGS = 10
+        private const val COPY_LOG_AT = 1000
         /** ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY (API 30). */
         private const val SCAN_FAILED_TOO_OFTEN = 6
 
