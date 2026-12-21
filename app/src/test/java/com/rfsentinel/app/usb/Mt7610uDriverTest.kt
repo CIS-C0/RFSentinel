@@ -42,4 +42,22 @@ class Mt7610uDriverTest {
         assertEquals(0x12341a78, Mt7612uMonitor.x0AgcGain(0x12341e78, 2))
         assertEquals(0x12347f78, Mt7612uMonitor.x0AgcGain(0x12340178, 1)) // wraps within the 7-bit field, as Linux does
     }
+
+    @Test
+    fun mt7612uGainPerBandAndChain() {
+        val ee = ByteArray(512)
+        fun put(at: Int, v: Int) { ee[at] = v.toByte() }
+        put(0x44, 0x8c); put(0x45, 0x0a) // LNA 2.4 GHz +12, 5 GHz -10 (top bit clear: minus)
+        put(0x49, 0x86); put(0x4d, 0xff) // up to channel 128 +6; above: blank, the first one
+        put(0x46, 0xc3); put(0x47, 0x83) // offsets 2.4 GHz: +3 and -3
+        put(0x4a, 0xff); put(0x4b, 0x43) // 5 GHz: blank, and not enabled
+        assertEquals(Mt7612uMonitor.Companion.RxGain(3, -3, 12), Mt7612uMonitor.rxGain(ee, 6))
+        assertEquals(Mt7612uMonitor.Companion.RxGain(0, 0, -10), Mt7612uMonitor.rxGain(ee, 36))
+        assertEquals(6, Mt7612uMonitor.rxGain(ee, 100).lna)
+        assertEquals(-10, Mt7612uMonitor.rxGain(ee, 149).lna)
+        assertEquals(0x0a860a8c, Mt7612uMonitor.mcuGain(ee))
+        put(0x36, 0x04) // the board has its own 2.4 GHz LNA
+        assertEquals(0, Mt7612uMonitor.rxGain(ee, 6).lna)
+        assertEquals(-10, Mt7612uMonitor.rxGain(ee, 36).lna)
+    }
 }

@@ -26,7 +26,10 @@ internal class Revival(private val tag: String, private val log: (String) -> Uni
     }
 
     /** Goes after the live status line. */
-    val note get() = if (tries > MAX) " · nothing heard: if WiFi networks are around, unplug the adapter for 5 s and plug it back in" else ""
+    val note get() = if (tries > MAX) DEAF_NOTE else ""
 
-    companion object { const val MAX = 2 }
+    companion object {
+        const val MAX = 2
+        const val DEAF_NOTE = " · nothing heard: if WiFi networks are around, unplug the adapter for 5 s and plug it back in"
+    }
 }
