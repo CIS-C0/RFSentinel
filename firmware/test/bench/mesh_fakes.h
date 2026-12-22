@@ -1,0 +1,130 @@
+// The parts of Meshtastic that firmware/src uses, for module_test.cpp. SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "esp_fakes.h"
+#include <strings.h>
+#include <sys/time.h>
+#define ARCH_ESP32 1
+#define APP_VERSION_SHORT 2.7.26
+#define APP_ENV tlora-t3s3-v1
+#define optstr2(x) #x
+#define optstr(x) optstr2(x)
+#define EMU_LOG(...) do { if (0) printf(__VA_ARGS__); } while (0)
+#define LOG_INFO EMU_LOG
+#define LOG_WARN EMU_LOG
+#define LOG_ERROR EMU_LOG
+#define LOG_DEBUG EMU_LOG
+inline std::atomic<uint32_t> emuNow{1000};
+inline uint32_t millis() { return emuNow; }
+
+namespace concurrency
+{
+struct Lock { std::mutex m; };
+struct LockGuard { Lock *l; LockGuard(Lock *l) : l(l) { l->m.lock(); } ~LockGuard() { l->m.unlock(); } };
+struct OSThread { OSThread(const char *) {} int32_t disable() { return -1; } virtual int32_t runOnce() = 0; virtual ~OSThread() {} };
+} // namespace concurrency
+inline concurrency::Lock emuSpi, *spiLock = &emuSpi;
+
+struct Stream {
+    std::string out;
+    int room = 1000;
+    int availableForWrite() { return room; }
+    size_t write(const uint8_t *p, size_t n) { out.append((const char *)p, n); return n; }
+};
+
+// Flash as LittleFS behaves: new content counts only once the file is closed. [emuFlashCut]: the power goes after so many bytes.
+inline std::map<std::string, std::string> emuFlash;
+inline int emuFlashCut = -1;
+struct PowerCut {};
+struct EmuFile {
+    std::string path, b;
+    bool ok, wr;
+    explicit operator bool() const { return ok; }
+    size_t size() { return b.size(); }
+    size_t read(uint8_t *p, size_t n) { memcpy(p, b.data(), n); return n; }
+    size_t write(const uint8_t *p, size_t n)
+    {
+        if (emuFlashCut >= 0 && (emuFlashCut -= (int)n) < 0) { emuFlashCut = -1; throw PowerCut(); }
+        b.append((const char *)p, n);
+        return n;
+    }
+    void close() { if (wr) emuFlash[path] = b; }
+};
+#define FILE_O_WRITE 1
+#define FILE_O_READ 0
+struct EmuFs {
+    EmuFile open(const char *p, int w)
+    {
+        if (w) return {p, "", true, true};
+        auto i = emuFlash.find(p);
+        return i == emuFlash.end() ? EmuFile{p, "", false, false} : EmuFile{p, i->second, true, false};
+    }
+    bool remove(const char *p) { return emuFlash.erase(p); }
+};
+inline EmuFs FSCom;
+
+enum { meshtastic_Config_BluetoothConfig_PairingMode_NO_PIN = 2, meshtastic_Config_LoRaConfig_RegionCode_UNSET = 0, SEGMENT_CHANNELS = 1 };
+struct EmuConfig {
+    struct { bool wifi_enabled = false; } network;
+    struct { int mode = 0; } bluetooth;
+    struct { int region = 1; bool tx_enabled = true, override_duty_cycle = false; } lora;
+    struct { bool fixed_position = false; } position;
+};
+inline EmuConfig config;
+struct EmuModuleConfig { struct { bool enabled = false; } paxcounter; };
+inline EmuModuleConfig moduleConfig;
+struct EmuPosition { int32_t latitude_i, longitude_i; uint32_t time; };
+inline EmuPosition localPosition;
+struct EmuRegion { float dutyCycle = 100; };
+inline EmuRegion emuRegion, *myRegion = &emuRegion;
+enum LoRaRadioType { NO_RADIO, SX1262_RADIO };
+inline LoRaRadioType radioType = SX1262_RADIO;
+enum RTCQuality { RTCQualityNone, RTCQualityFromNet = 2 };
+inline std::atomic<uint32_t> emuClock{0};
+inline std::atomic<int> emuClockSets{0}, emuClockSetsInBle{0};
+inline thread_local bool emuInBleTask;
+inline uint32_t getValidTime(int) { return emuClock.load(); }
+inline void perhapsSetRTC(int, const timeval *tv) { emuClock = (uint32_t)tv->tv_sec; emuClockSets++; if (emuInBleTask) emuClockSetsInBle++; }
+
+typedef enum { meshtastic_Channel_Role_DISABLED, meshtastic_Channel_Role_PRIMARY, meshtastic_Channel_Role_SECONDARY } EmuRole;
+struct meshtastic_Channel {
+    int index;
+    bool has_settings;
+    struct { char name[12]; struct { size_t size; uint8_t bytes[32]; } psk; } settings;
+    EmuRole role;
+};
+#define meshtastic_Channel_init_zero {}
+struct EmuChannels {
+    meshtastic_Channel c[8] = {};
+    int getNumChannels() { return 8; }
+    meshtastic_Channel &getByIndex(int i) { return c[i]; }
+    void setChannel(const meshtastic_Channel &x) { c[x.index] = x; }
+    void onConfigChanged() {}
+};
+inline EmuChannels channels;
+struct EmuNodeDb { int saves = 0; void saveToDisk(int) { saves++; } };
+inline EmuNodeDb emuNodeDb, *nodeDB = &emuNodeDb;
+struct EmuAir { float util = 0, tx = 0; float channelUtilizationPercent() { return util; } float utilizationTXPercent() { return tx; } };
+inline EmuAir emuAir, *airTime = &emuAir;
+struct RadioLibInterface { static RadioLibInterface *instance; uint32_t getPacketTime(uint32_t n) { return 300 + 7 * n; } };
+inline RadioLibInterface emuRadio, *RadioLibInterface::instance = &emuRadio;
+enum { meshtastic_PortNum_PRIVATE_APP = 256, meshtastic_MeshPacket_Priority_RELIABLE = 70, meshtastic_MeshPacket_Priority_BACKGROUND = 10, RX_SRC_LOCAL = 0 };
+#define NODENUM_BROADCAST 0xffffffffu
+struct meshtastic_MeshPacket {
+    struct { struct { size_t size; uint8_t bytes[233]; } payload; int portnum; } decoded;
+    int channel;
+    uint32_t to;
+    uint8_t hop_limit;
+    int priority;
+};
+struct EmuRouter { meshtastic_MeshPacket *allocForSending() { auto p = new meshtastic_MeshPacket(); p->hop_limit = 3; return p; } };
+inline EmuRouter emuRouter, *router = &emuRouter;
+struct EmuSent { uint32_t at; std::string payload; int hops; };
+inline std::vector<EmuSent> emuSent;
+struct EmuService {
+    void sendToMesh(meshtastic_MeshPacket *p, int, bool)
+    {
+        emuSent.push_back({millis(), std::string((char *)p->decoded.payload.bytes, p->decoded.payload.size), p->hop_limit});
+        delete p;
+    }
+};
+inline EmuService emuService, *service = &emuService;

@@ -1,4 +1,4 @@
-// RFS-32 Relay: the parts that need no hardware, so test/relay_test.c checks them on a computer. Plain C.
+// The relay parts that need no hardware, for both firmwares (the module and c5/), so test/relay_test.c checks them on a computer. Plain C.
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
@@ -35,6 +35,14 @@ static inline void remember(Seen *table, uint32_t key, uint32_t now, uint32_t wi
     Seen *s = &table[(key ^ (key >> 9)) & 511];
     s->key = key;
     s->at = sent || windowMs <= RETRY_MS ? now : now - (windowMs - RETRY_MS);
+}
+
+// Why the board last started (esp_reset_reason), for the app's hardware log: a crash, its power or a restart asked for.
+static inline const char *resetText(int reason)
+{
+    static const char *const T[] = {"unknown", "power on", "reset pin", "restart", "crash", "interrupt watchdog", "task watchdog",
+                                    "watchdog", "deep sleep", "power too low", "SDIO", "USB", "JTAG", "eFuse error", "power glitch", "CPU lockup"};
+    return reason >= 0 && reason < (int)(sizeof T / sizeof T[0]) ? T[reason] : "unknown";
 }
 
 // ---- WiFi management frames [f] of [n] bytes.

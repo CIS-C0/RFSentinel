@@ -18,6 +18,7 @@
 #include "airtime.h"
 #include "concurrency/LockGuard.h"
 #include "gps/RTC.h"
+#include <atomic>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <mbedtls/gcm.h>
@@ -73,7 +74,7 @@ bool live;    // the app reads short packets ([EXT_LIVE])
 uint8_t hops; // how many times other nodes pass a packet on, 0: the board's own setting
 Rule *rules;
 uint16_t nrules;
-uint32_t hash;
+std::atomic<uint32_t> hash; // atomic, as the counts below: the Bluetooth task reads them for the board's details
 
 // Chunks being received (any task) and the finished setup waiting for the main loop.
 concurrency::Lock lock;
@@ -85,8 +86,8 @@ Seen *seen; // MAX_SEEN matches, then nothers other devices; only while the setu
 int nothers;
 uint8_t origin[8];
 uint32_t counter, counterEnd, lastSendMs, airMs, lastRefsMs, lastNameMs;
-uint32_t boots, sentPackets;
-const char *why = "off"; // what the board is doing or waiting for, for the app ([state])
+std::atomic<uint32_t> boots, sentPackets;
+std::atomic<const char *> why{"off"}; // what the board is doing or waiting for, for the app ([state])
 bool warnedChannel;
 
 uint32_t fnv(const uint8_t *p, size_t n)
@@ -689,9 +690,10 @@ void use(uint8_t *b, size_t n)
 void begin()
 {
     loadCounter();
-    readFile(BOOTS_FILE, (uint8_t *)&boots, sizeof boots);
-    boots++; // starts since the board was last erased: 1 = factory fresh
-    writeFile(BOOTS_FILE, (const uint8_t *)&boots, sizeof boots);
+    uint32_t n0 = 0;
+    readFile(BOOTS_FILE, (uint8_t *)&n0, sizeof n0);
+    boots = ++n0; // starts since the board was last erased: 1 = factory fresh
+    writeFile(BOOTS_FILE, (const uint8_t *)&n0, sizeof n0);
     uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
     if (!b)
         return;
@@ -753,7 +755,7 @@ uint32_t setupHash()
 
 size_t state(char *text, size_t cap)
 {
-    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", why, (unsigned)sentPackets, (unsigned)boots);
+    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", why.load(), (unsigned)sentPackets, (unsigned)boots);
 }
 
 void record(const uint8_t *r, size_t n)
