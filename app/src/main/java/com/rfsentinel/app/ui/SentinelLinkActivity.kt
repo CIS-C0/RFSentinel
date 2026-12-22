@@ -693,11 +693,13 @@ class SentinelLinkActivity : AppCompatActivity() {
 
         val listener = object : PhoneLink.PairListener {
             override fun onStatus(text: String) { messageView.text = text }
-            override fun onCode(code: String) {
+            override fun onCode(code: String, old: Boolean) {
                 codeView.text = code.substring(0, 3) + " " + code.substring(3)
                 codeView.visibility = View.VISIBLE
-                messageView.text = "Check that the other phone shows the same code, then tap Confirm on both. Different code? Cancel."
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
+                messageView.text = if (old) "Less secure: the other phone seems to have an older RF Sentinel. Better update it first. " +
+                    "Already up to date, or a different code? Cancel, someone may be interfering."
+                    else "Check that the other phone shows the same code and no warning, then tap Confirm on both. Different code or a warning? Cancel."
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { isEnabled = true; if (old) text = "Link anyway" }
             }
             override fun onLinked(name: String) {
                 if (pairDialog === dialog) pairDialog = null

@@ -28,7 +28,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.rfsentinel.app.util.Permissions
-import java.security.KeyPair
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -72,9 +71,6 @@ object PhoneLink {
     private const val SEND_STUCK_MS = 15_000L
     /** Refused writes in a row, 100 ms apart, before the link is dropped. */
     private const val WRITE_RETRIES = 600
-    private const val RETRY_MS = 30_000L
-    /** A Sentinel with a lower id connects to us; after this long without a link we connect ourselves. */
-    private const val WAIT_FOR_LOWER_MS = 45_000L
     private const val MAX_LINKS = 6
     /** Phones connected to this one that haven't proved the group key yet. */
     private const val MAX_STRANGERS = 4
@@ -123,8 +119,7 @@ object PhoneLink {
     private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
-    private val lastTry = HashMap<String, Long>()
-    private val waitingSince = HashMap<Long, Long>()
+    private val policy = LinkPolicy()
     private val lastAdvert = ConcurrentHashMap<String, Long>()
     private var tagSlot = Long.MIN_VALUE
     private var groupTags: List<Pair<Long, ByteArray>> = emptyList()
@@ -210,7 +205,7 @@ object PhoneLink {
     /** The group was joined, left or replaced: links of the old group end. */
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it) }
-        seen.clear(); seenMesh.clear(); waitingSince.clear(); lastTry.clear(); liveRefs.clear()
+        seen.clear(); seenMesh.clear(); policy.clear(); liveRefs.clear()
         loadGroup()
         stopAdvert() // the slot is the same, the tag isn't: without this the old group's stays on air up to 15 minutes
         refreshAdvert()
@@ -356,7 +351,7 @@ object PhoneLink {
         pairing?.let { endPairing(it, "Bluetooth went off: turn it on and try again") }
         links.toList().forEach { close(it) }
         stopServer()
-        waitingSince.clear(); lastTry.clear()
+        policy.clear()
         serverRetryAt = 0L; serverRetryMs = TICK_MS; advertRetryAt = 0L
         updateStatus()
     }
@@ -550,18 +545,10 @@ object PhoneLink {
         val (ours, id) = identify(d)
         if (!ours || id == myId) return
         val now = SystemClock.elapsedRealtime()
-        if (id != null && links.any { it.ready && it.peer?.id == id }) { waitingSince.remove(id); return }
+        if (id != null && links.any { it.ready && it.peer?.id == id }) return
         if (links.any { it.address == device.address }) return
         if (links.count { !it.pairing && (it.ready || it.isClient) } >= MAX_LINKS) return
-        // The lower id connects; wait for it, unless it never does.
-        if (id != null && id < myId) {
-            val since = waitingSince.getOrPut(id) { now }
-            if (now - since < WAIT_FOR_LOWER_MS) return
-        }
-        val last = lastTry[device.address]
-        if (last != null && now - last < RETRY_MS) return
-        lastTry[device.address] = now
-        if (lastTry.size > 200) lastTry.entries.removeAll { now - it.value > RETRY_MS }
+        if (!policy.connect(myId, id, device.address, now)) return
         connect(device, pairing = false)
     }
 
@@ -776,7 +763,7 @@ object PhoneLink {
     private fun handle(l: Link, m: ByteArray) {
         when (m[0].toInt() and 0xFF) {
             LinkCodec.PAIR_HELLO -> hostPairHello(l, m)
-            LinkCodec.PAIR_REPLY -> joinerPairReply(l, m)
+            LinkCodec.PAIR_REPLY, LinkCodec.PAIR_COMMIT, LinkCodec.PAIR_NONCE, LinkCodec.PAIR_OPEN -> pairStep(l, m)
             LinkCodec.PAIR_CONFIRM -> hostPairConfirm(l, m)
             LinkCodec.PAIR_GROUP -> joinerPairGroup(l, m)
             LinkCodec.PAIR_CANCEL -> pairing?.takeIf { it.link === l }?.let { endPairing(it, "The other phone cancelled") } ?: close(l)
@@ -856,28 +843,21 @@ object PhoneLink {
         if (!l.ready) {
             l.ready = true
             l.readyAt = System.currentTimeMillis()
-            waitingSince.remove(them.id)
+            policy.linked(them.id, l.address, l.isClient)
             Log.i(TAG, "linked")
             keepOneLink(l)
             updateStatus()
         } else if (renamed) updateStatus()
     }
 
-    /**
-     * Two phones that connected to each other at once have two links: both keep the one the lower id opened
-     * (and, between two the same way, the newest), so they agree without talking about it.
-     */
+    /** One link per Sentinel ([LinkPolicy.newStays]). */
     private fun keepOneLink(l: Link) {
         val id = l.peer?.id ?: return
-        val opener = { x: Link -> if (x.isClient) myId else id }
-        val keepId = minOf(myId, id)
+        val now = SystemClock.elapsedRealtime()
         for (other in links.filter { it !== l && it.ready && it.peer?.id == id }) {
-            val loser = when {
-                opener(other) == keepId && opener(l) != keepId -> l
-                else -> other
-            }
-            close(loser, cancel = false)
-            if (loser === l) return
+            val stays = LinkPolicy.newStays(myId, id, l.isClient, other.isClient, other.lastRx, now)
+            close(if (stays) other else l, cancel = false)
+            if (!stays) return
         }
     }
 
@@ -961,18 +941,15 @@ object PhoneLink {
     /** Tells the Sentinel Link screen how linking goes; called on the main thread. */
     interface PairListener {
         fun onStatus(text: String)
-        /** The 6 digits to compare with the other phone. */
-        fun onCode(code: String)
+        /** The 6 digits to compare with the other phone; [old]: it linked the older, weaker way ([PairExchange.old]). */
+        fun onCode(code: String, old: Boolean)
         fun onLinked(name: String)
         fun onEnded(message: String)
     }
 
     private class Pairing(val host: Boolean, val listener: PairListener) {
-        val kp: KeyPair = LinkCrypto.ecKeyPair()
-        val nonce = LinkCrypto.random(LinkCrypto.NONCE_BYTES)
+        val exchange = PairExchange(host)
         var link: Link? = null
-        var toPeer: ByteArray? = null
-        var fromPeer: ByteArray? = null
         var confirmed = false
         var peer: LinkCodec.Member? = null
         var done = false
@@ -1031,7 +1008,7 @@ object PhoneLink {
     fun confirmCode() = h.post {
         val p = pairing ?: return@post
         val l = p.link ?: return@post
-        val key = p.toPeer ?: return@post
+        val key = p.exchange.toPeer ?: return@post
         if (p.confirmed) return@post
         p.confirmed = true
         if (p.host) {
@@ -1085,7 +1062,7 @@ object PhoneLink {
 
     private fun joinerOpen(l: ClientLink) {
         val p = pairing?.takeIf { it.link === l && !it.host } ?: run { close(l); return }
-        send(l, LinkCodec.pairHello(LinkCodec.PAIR_HELLO, LinkCrypto.publicBytes(p.kp), p.nonce))
+        send(l, p.exchange.hello())
     }
 
     private fun hostPairHello(l: Link, m: ByteArray) {
@@ -1093,34 +1070,35 @@ object PhoneLink {
         if (l.isClient || p == null || !p.host || p.link != null) {
             send(l, byteArrayOf(LinkCodec.PAIR_CANCEL.toByte())); l.closeWhenDrained = true; pump(l); return
         }
-        // Read first: a stranger's broken request closes its own link, not the linking.
-        val (theirPub, theirNonce) = LinkCodec.readPairHello(m)
-        val myPub = LinkCrypto.publicBytes(p.kp)
-        val secret = LinkCrypto.ecdh(p.kp, LinkCrypto.publicFrom(theirPub))
+        // Taken first: a stranger's broken request closes its own link, not the linking.
+        val answer = p.exchange.take(m)
         l.pairing = true
         p.link = l
-        p.toPeer = LinkCrypto.pairKey(secret, theirNonce, p.nonce, toHost = false)
-        p.fromPeer = LinkCrypto.pairKey(secret, theirNonce, p.nonce, toHost = true)
-        send(l, LinkCodec.pairHello(LinkCodec.PAIR_REPLY, myPub, p.nonce))
-        val code = LinkCrypto.code(secret, theirPub, myPub, theirNonce, p.nonce)
-        tell(p) { onCode(code) }
+        answer?.let { send(l, it) }
+        showCode(p)
     }
 
-    private fun joinerPairReply(l: Link, m: ByteArray) {
-        val p = pairing?.takeIf { it.link === l && !it.host } ?: run { close(l); return }
-        if (p.toPeer != null) { close(l); return }
-        val (theirPub, theirNonce) = LinkCodec.readPairHello(m)
-        val myPub = LinkCrypto.publicBytes(p.kp)
-        val secret = LinkCrypto.ecdh(p.kp, LinkCrypto.publicFrom(theirPub))
-        p.toPeer = LinkCrypto.pairKey(secret, p.nonce, theirNonce, toHost = true)
-        p.fromPeer = LinkCrypto.pairKey(secret, p.nonce, theirNonce, toHost = false)
-        val code = LinkCrypto.code(secret, myPub, theirPub, p.nonce, theirNonce)
-        tell(p) { onCode(code) }
+    /** The rest of the exchange, on either phone. */
+    private fun pairStep(l: Link, m: ByteArray) {
+        val p = pairing?.takeIf { it.link === l } ?: run { close(l); return }
+        val answer = try { p.exchange.take(m) } catch (e: Exception) {
+            log("linking stopped, the other phone's answer failed a check: ${com.rfsentinel.app.util.HwLog.describe(e)}")
+            endPairing(p, "The other phone's answer failed a safety check. Try again")
+            return
+        }
+        answer?.let { send(l, it) }
+        showCode(p)
+    }
+
+    private fun showCode(p: Pairing) {
+        val code = p.exchange.code ?: return
+        if (p.exchange.old) log("linking with an older version of RF Sentinel (or something made it look so): warned")
+        tell(p) { onCode(code, p.exchange.old) }
     }
 
     private fun hostPairConfirm(l: Link, m: ByteArray) {
         val p = pairing?.takeIf { it.link === l && it.host } ?: run { close(l); return }
-        val key = p.fromPeer ?: run { close(l); return }
+        val key = p.exchange.fromPeer ?: run { close(l); return }
         val plain = LinkCrypto.open(key, 0, m.copyOfRange(1, m.size)) ?: run { endPairing(p, "The codes didn't match"); return }
         p.peer = LinkCodec.readMember(plain)
         if (!hostFinish(p)) tell(p) { onStatus("The other phone confirmed - check the code and tap Confirm") }
@@ -1131,7 +1109,7 @@ object PhoneLink {
         val c = ctx ?: return false
         val l = p.link ?: return false
         val peer = p.peer ?: return false
-        val key = p.toPeer ?: return false
+        val key = p.exchange.toPeer ?: return false
         if (!p.confirmed) return false
         val gk = groupKey ?: LinkStore.groupKey(c) ?: return false
         LinkStore.addMembers(c, listOf(peer))
@@ -1153,7 +1131,7 @@ object PhoneLink {
     private fun joinerPairGroup(l: Link, m: ByteArray) {
         val c = ctx ?: return
         val p = pairing?.takeIf { it.link === l && !it.host && it.confirmed } ?: run { close(l); return }
-        val key = p.fromPeer ?: run { close(l); return }
+        val key = p.exchange.fromPeer ?: run { close(l); return }
         val plain = LinkCrypto.open(key, 0, m.copyOfRange(1, m.size)) ?: run { endPairing(p, "The codes didn't match"); return }
         val (gk, members) = LinkCodec.readGroup(plain)
         if (gk.size != LinkCrypto.KEY_BYTES) { endPairing(p, "The other phone sent a bad answer"); return }

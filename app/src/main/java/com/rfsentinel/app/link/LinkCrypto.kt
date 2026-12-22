@@ -18,8 +18,7 @@ import javax.crypto.spec.SecretKeySpec
  * Sentinel Link's cryptography, plain JVM so it's unit-tested.
  *
  *  - Linking two phones: ephemeral P-256 ECDH; both screens show a 6-digit code derived from the exchange
- *    (numeric comparison: a phone in the middle would make the codes differ). Confirmed, the host hands
- *    over the group key, sealed with a key from the exchange.
+ *    ([PairExchange]). Confirmed, the host hands over the group key, sealed with a key from the exchange.
  *  - Linked phones: every connection proves the group key both ways (fresh nonces, HMAC) and derives its own
  *    pair of AES-256-GCM keys, one per direction, with a counter as nonce (replays are refused).
  *  - Adverts carry only tags that change every 15 minutes and mean something only with the group key.
@@ -70,18 +69,14 @@ object LinkCrypto {
     fun ecdh(kp: KeyPair, peer: PublicKey): ByteArray =
         KeyAgreement.getInstance("ECDH").apply { init(kp.private); doPhase(peer, true) }.generateSecret()
 
-    /**
-     * The 6 digits both phones show while linking. [joinerPub]/[hostPub] and the nonces fix the order, so both
-     * sides compute the same code - and an attacker relaying between them can't make the two codes match.
-     */
-    fun code(secret: ByteArray, joinerPub: ByteArray, hostPub: ByteArray, joinerNonce: ByteArray, hostNonce: ByteArray): String {
-        val h = hmac(secret, "rfs-link-code".toByteArray(), joinerPub, hostPub, joinerNonce, hostNonce)
-        val n = ((h[0].toLong() and 0xFF) shl 24 or ((h[1].toLong() and 0xFF) shl 16) or
-            ((h[2].toLong() and 0xFF) shl 8) or (h[3].toLong() and 0xFF)) % 1_000_000L
-        return "%06d".format(n)
-    }
+    /** Version 1's 6 digits ([PairExchange]): safe against listening, not against a phone in the middle that tries nonces. */
+    fun code(secret: ByteArray, joinerPub: ByteArray, hostPub: ByteArray, joinerNonce: ByteArray, hostNonce: ByteArray): String =
+        digits(hmac(secret, "rfs-link-code".toByteArray(), joinerPub, hostPub, joinerNonce, hostNonce))
 
-    /** The key that seals the linking messages, one per direction. */
+    /** Six digits from the first 32 bits of [h]. */
+    fun digits(h: ByteArray): String = "%06d".format((ByteBuffer.wrap(h).int.toLong() and 0xFFFFFFFFL) % 1_000_000L)
+
+    /** Version 1's keys that seal the linking messages, one per direction. */
     fun pairKey(secret: ByteArray, joinerNonce: ByteArray, hostNonce: ByteArray, toHost: Boolean): ByteArray =
         hkdf(secret, joinerNonce + hostNonce, if (toHost) "rfs-pair-j2h" else "rfs-pair-h2j")
 
