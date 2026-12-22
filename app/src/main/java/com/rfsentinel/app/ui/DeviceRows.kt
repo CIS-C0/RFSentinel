@@ -111,7 +111,7 @@ object DeviceRows {
             highlight = if (alert) matchColor(context, category!!, tier) else null,
             flashing = false,
             bold = alert,
-            rssi = d.bestRssi,
+            rssi = d.bestRssi.takeIf(ProximityUtil::known),
             confidence = d.confidence.takeIf { category != null && !whitelisted }
         )
     }

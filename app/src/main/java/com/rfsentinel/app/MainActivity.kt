@@ -682,7 +682,7 @@ class MainActivity : AppCompatActivity() {
         val m = com.rfsentinel.app.link.MeshNode
         if (!m.ready || m.status.isBlank()) return m.status
         return m.status + (m.lastHeard.takeIf { it > 0 }
-            ?.let { " · group heard " + com.rfsentinel.app.ui.DeviceRows.ago((System.currentTimeMillis() - it) / 1000) } ?: " · group not heard yet")
+            ?.let { " · group heard " + com.rfsentinel.app.ui.DeviceRows.ago((System.currentTimeMillis() - it) / 1000) } ?: (" · " + m.quietWords().ifEmpty { "group not heard yet" }))
     }
 
     /** The text style's hardware lines, unfolded (tap the status). */
@@ -1786,7 +1786,7 @@ class MainActivity : AppCompatActivity() {
             heardByUsbBt = com.rfsentinel.app.esp.HeardBy.usbBt.recent(s.mac, now),
             heardByPhone = com.rfsentinel.app.esp.HeardBy.phone.recent(s.mac, now),
             heardByPeer = com.rfsentinel.app.esp.HeardBy.peer.via(s.mac, now),
-            rssi = s.rssi,
+            rssi = s.rssi.takeIf(ProximityUtil::known),
             barBoost = if (s.source == Advert.Source.BLE) Prefs.btBarBoost(this) else 0,
             confidence = best?.confidence?.takeIf { !whitelisted },
             canMute = alert,
