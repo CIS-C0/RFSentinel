@@ -556,7 +556,7 @@ class Mt7921uMonitor {
         var polledAt = 0L; var stopFails = 0; var pausedUntil = 0L
         /** Narrow signals that stayed on one channel for a while, since the last log line ([Mt7921Iq.Burst]). */
         val long = ArrayList<Mt7921Iq.Burst>(); var longLogAt = 0L
-        val sweepBursts = ArrayList<Mt7921Iq.Burst>()
+        val sweepBursts = ArrayList<Mt7921Iq.Burst>(); val sweepWide = ArrayList<Long>()
         fun summary() = if (dwells == 0 && fails == 0) "" else
             ", raw: $sweeps sweeps, $dwells dwells, $blocks blocks, $found matches, $fails failed starts" +
                 (if (malformed + stale > 0) ", $malformed malformed / $stale late blocks" else "") +
@@ -632,7 +632,7 @@ class Mt7921uMonitor {
                 d?.let { iq.garbage += it.garbage }
                 val seg = d?.finish()
                 if (seg == null) UsbWifi.log("MT7921AU: raw dwell at ${look.centerMhz} MHz: no samples (${d?.blocks ?: 0} blocks)")
-                else { iq.peaks += seg.first; seg.second?.let { iq.steadies += it }; iq.sweepBursts += d.bursts(IQ_DWELL_MS); st.lastFrameAt = now }
+                else { iq.peaks += seg.first; seg.second?.let { iq.steadies += it }; iq.sweepBursts += d.bursts(IQ_DWELL_MS); iq.sweepWide += d.wide(); st.lastFrameAt = now }
                 iq.look = (iq.look + 1) % Mt7921Iq.LOOKS.size
                 if (iq.look == 0) iqSweepDone(now, chipName, onStatus)
                 st.hopAt = 0L
@@ -645,14 +645,13 @@ class Mt7921uMonitor {
     /** A full sweep: one row for RawSignatures (its matches to the scan service) and the 2.4 GHz waterfall. */
     private fun iqSweepDone(now: Long, chipName: String, onStatus: (String) -> Unit) {
         val peaks = iq.peaks.toList(); val steadies = iq.steadies.toList()
-        val bursts = iq.sweepBursts.toList()
-        iq.peaks.clear(); iq.steadies.clear(); iq.sweepBursts.clear()
+        val bursts = iq.sweepBursts.toList(); val wide = iq.sweepWide.toList()
+        iq.peaks.clear(); iq.steadies.clear(); iq.sweepBursts.clear(); iq.sweepWide.clear()
         logBursts(bursts, now)
         if (peaks.isEmpty()) return
-        // shortcut: RawSignatures keeps one baseline shared by every raw source (ESP32, HackRF, this); reset only at the first sweep.
         if (iq.sweeps == 0L) { UsbWifi.log("MT7921AU: first raw sweep done, 2.4 GHz raw-signal checks on") }
         iq.sweeps++
-        iq.raw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now, bursts.map { it.centerHz to it.ms })
+        iq.raw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now, bursts.map { it.centerHz to it.heldMs }, wide)
             .also { iq.found += it.size }.forEach { f ->
                 UsbWifi.log("MT7921AU: raw match ${f.kind.name} at ${f.centerHz / 1_000_000} MHz, ${f.widthHz / 1000} kHz wide, ${f.snrDb} dB")
                 com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(f)
@@ -747,8 +746,8 @@ class Mt7921uMonitor {
         iq.longLogAt = now
         if (iq.long.isEmpty()) return
         UsbWifi.log("MT7921AU: raw, narrow signals of ${Mt7921Iq.LONG_BURST_MS} ms or more: ${iq.long.size} on " +
-            "${iq.long.map { it.centerHz / 1_000_000 }.toSet().size} MHz, longest: " +
-            iq.long.sortedByDescending { it.ms }.take(6).joinToString { "%.1f MHz %d ms %d dB".format(java.util.Locale.US, it.centerHz / 1e6, it.ms, it.snrDb) })
+            "${iq.long.map { it.centerHz / 1_000_000 }.toSet().size} MHz, ${iq.long.count { it.heldMs >= com.rfsentinel.app.sdr.RawSignatures.HELD_MS }} held a channel ${com.rfsentinel.app.sdr.RawSignatures.HELD_MS} ms or more, longest: " +
+            iq.long.sortedByDescending { it.heldMs }.take(6).joinToString { "%.1f MHz %d ms, held %d ms, %d dB".format(java.util.Locale.US, it.centerHz / 1e6, it.ms, it.heldMs, it.snrDb) })
         iq.long.clear()
     }
 
