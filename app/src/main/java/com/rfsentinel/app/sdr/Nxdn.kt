@@ -51,7 +51,7 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
     /** The longest time between two good frames, in seconds: lost sync (a fade, an overloaded dongle). */
     var longestGap = 0.0; private set
 
-    private val ambe = AmbeDecoder()
+    internal val ambe = AmbeDecoder()
     private val up = Upsampler(outRate)
     // The superframe SACCH: four 18-bit quarters, in order.
     private val sacch = IntArray(72); private var sacchPart = -1

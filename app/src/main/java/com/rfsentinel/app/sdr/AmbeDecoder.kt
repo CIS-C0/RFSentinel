@@ -31,6 +31,8 @@ class AmbeDecoder(rnd: Random = Random(1)) : MbeSynth(rnd) {
     var errors = 0; private set
     /** Of those, C0's (its extended parity bit too): 4 is a detected, uncorrectable word. */
     internal var c0Errors = 0; private set
+    /** The last frame's 49 data bits, for the tests. */
+    internal var bits = IntArray(49); private set
 
     private var errorRate = 0.0
     private var repeats = 0
@@ -76,6 +78,7 @@ class AmbeDecoder(rnd: Random = Random(1)) : MbeSynth(rnd) {
         for (i in 0 until 11) d[24 + i] = fr[2][10 - i]
         for (i in 0 until 14) d[35 + i] = fr[3][13 - i]
         errors = c0Errors + e1
+        bits = d
         return d
     }
 

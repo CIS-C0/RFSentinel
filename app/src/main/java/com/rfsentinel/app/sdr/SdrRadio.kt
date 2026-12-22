@@ -1355,7 +1355,7 @@ object SdrRadio {
         (if (x.longestGap >= 0.2) ", longest gap %.1f s".format(java.util.Locale.US, x.longestGap) else "") +
         (if (x.encryptedFrames > 0) ", ${x.encryptedFrames} encrypted" else "") +
         (if (x.heldFrames > 0) ", ${x.heldFrames} before the privacy was known" else "") +
-        ", ${x.linkControls} link controls" + (if (x.polarityFlips > 0) ", polarity flipped ${x.polarityFlips}×" else "") +
+        ", ${x.linkControls} link controls, ${x.headers} headers, ${x.piHeaders} encryption headers" + (if (x.polarityFlips > 0) ", polarity flipped ${x.polarityFlips}×" else "") +
         (if (logAll && x.source >= 0) ", unit ${x.source} to ${x.destination}" else "")
 
     /** Finds a P25 control channel and follows it; looks again when it goes quiet or none was found. */

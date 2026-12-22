@@ -1,6 +1,9 @@
 package com.rfsentinel.app.sdr
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -18,17 +21,26 @@ import kotlin.math.sqrt
  * LC; ISC licence) and its FEC code (Hamming(16,11,4), QR(16,7,6) parity-check matrices: Edouard Griffiths F4EXB,
  * GPL-3.0-or-later). Its polarity rule too: a voice sync on four bursts in a row is a data channel the other way up;
  * and a data sync every 360 ms only is a mobile's call the other way up.
- * shortcut: voice LC headers, PI headers and terminators (BPTC(196,96)) aren't decoded, only their sync ends a call;
- * a radio that sets neither PI nor the privacy bit for its encryption plays as noise until it stops.
+ * A voice LC header, a terminator (BPTC(196,96), then Reed-Solomon (12,9)) gives the same call info at once, a PI header
+ * (CRC-16) says it is encrypted; only a checked one of the call's own slot counts, the other slot is another call.
+ * shortcut: one call at a time is followed, the other slot's when it ends; a radio that sets neither PI nor the privacy bit for its encryption plays as noise until it stops.
  * Pure (no Android): unit-tested on a synthetic signal.
  */
 class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoice: (ShortArray) -> Unit) {
 
     private val sps = rate.toDouble() / BAUD
-    // A short moving average against noise (the symbol pulse is wider).
+    // The filter matched to the transmitter's pulse, over the last samples (kept twice, so they are always in one run).
+    private val taps = matched(rate)
+    // The receiver's audio low-pass, undone first.
+    private val audioA = exp(-2 * PI * AUDIO_CUT_HZ / rate); private var last = 0.0
+    private val line = DoubleArray(2 * taps.size); private var lineAt = 0
+    private val hist = DoubleArray(HIST)
+    // A burst's first and last symbols: a short moving average instead, which the noise next to them doesn't reach.
     private val boxN = maxOf(1, (sps * 0.6).toInt())
     private val box = DoubleArray(boxN); private var boxAt = 0; private var boxSum = 0.0
-    private val hist = DoubleArray(HIST)
+    private val short = DoubleArray(HIST)
+    /** How many samples sooner a symbol shows in [short] than in [hist]. */
+    private val sooner = (taps.size - boxN) / 2.0 - audioA / (1 - audioA)
     private val xs = DoubleArray(SYNC_LEN)
     private var n = 0L
     private var best = 0.0; private var bestAt = -1L; private var bestPat = 0; private var lastSync = Long.MIN_VALUE / 2
@@ -41,6 +53,11 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     private var embOk = 0; private var embBad = 0
     private var lastVoiceSync = -1.0; private var adjacent = 0
     private var lastDataSync = -1.0; private var superframes = 0
+    /** A data burst to read: the sample its sync ends at, the sync, on the followed call's slot (else no call was followed). */
+    private class Data(val end: Double, val pat: Int, val mine: Boolean)
+    private var data: Data? = null
+    // The last burst known of the call (a header's or a voice burst's place), and whether that call is over.
+    private var callAt = -1.0; private var over = true; private var piSeen = 0
     private val frag = IntArray(128); private var fragNext = 0
 
     /** Bursts read whose sync or EMB checked; bursts whose EMB didn't. */
@@ -56,6 +73,9 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     var ambeErrors = 0; private set
     /** Link control messages whose CRC checked. */
     var linkControls = 0; private set
+    /** Checked voice LC headers and terminators; checked PI headers. */
+    var headers = 0; private set
+    var piHeaders = 0; private set
     /** The call's privacy: -1 not known yet, 0 clear, 1 encrypted. */
     var cipher = -1; private set
     /** The call's source and destination (unit, group) IDs, -1 not known yet. */
@@ -77,14 +97,20 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     /** The longest time between two good bursts, in seconds: lost sync (a fade, an overloaded dongle). */
     var longestGap = 0.0; private set
 
-    private val ambe = AmbeDecoder()
+    internal val ambe = AmbeDecoder()
     private val up = Upsampler(outRate)
 
     /** One discriminator sample. */
     fun sample(v: Double) {
+        // The noise before and after a handset's burst jumps far past any signal: cut, or it spoils the burst's ends.
+        val x = ((v - audioA * last) / (1 - audioA)).coerceIn(-LOUDEST, LOUDEST); last = v
+        line[lineAt] = x; line[lineAt + taps.size] = x; if (++lineAt == taps.size) lineAt = 0
+        var y = 0.0
+        for (k in taps.indices) y += taps[k] * line[lineAt + k]
+        hist[(n and MASK).toInt()] = y
         boxSum += v - box[boxAt]; box[boxAt] = v; if (++boxAt == boxN) boxAt = 0
-        hist[(n and MASK).toInt()] = boxSum / boxN
-        if (n > SYNC_LEN * sps + boxN) {
+        short[(n and MASK).toInt()] = boxSum / boxN
+        if (n > SYNC_LEN * sps + taps.size) {
             var sum = 0.0; var sq = 0.0
             for (k in 0 until SYNC_LEN) { val x = at(n - (SYNC_LEN - 1 - k) * sps); xs[k] = x; sum += x; sq += x * x }
             val ex = sq - sum * sum / SYNC_LEN
@@ -99,12 +125,20 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         }
         // A burst is read once all of it is in.
         next?.let { x -> if (n >= x.end + (HALF + 1) * sps + 2) { next = null; burst(x) } }
+        data?.let { x -> if (n >= x.end + (HALF + 1) * sps + 2) { data = null; dataBurst(x) } }
         n++
     }
 
-    private fun at(t: Double): Double {
+    private fun at(t: Double, h: DoubleArray = hist): Double {
         val i = floor(t).toLong(); val f = t - i
-        return hist[(i and MASK).toInt()] * (1 - f) + hist[((i + 1) and MASK).toInt()] * f
+        return h[(i and MASK).toInt()] * (1 - f) + h[((i + 1) and MASK).toInt()] * f
+    }
+
+    /** Dibit [j] of the burst whose sync ends at [end], its level ([dc], [level]) known. */
+    private fun dibit(end: Double, j: Int, dc: Double, level: Double): Int {
+        val t = end + (j - SYNC_END) * sps
+        val v = if (j < EDGE || j >= BURST - EDGE) at(t - sooner, short) else at(t)
+        return P25Demod.slice(((if (inverted) -v else v) - dc) / (3 * level))
     }
 
     /** Pearson correlation of the last [SYNC_LEN] symbols with voice sync [p]. */
@@ -121,7 +155,9 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         if (!voice) {
             dataSyncs++
             // A terminator (or a header) on the call's slot: the call is over.
-            if (mine) { next = null; endCall() }
+            val followed = next != null
+            if (mine) { next = null; endCall(); over = true }
+            if (mine || !followed) data = Data(at, pat, mine)
             // Only "data" syncs, one every 360 ms: a mobile's voice superframes the other way up (data comes every 30-60 ms).
             if (lastDataSync >= 0 && abs(at - lastDataSync - 6 * FRAME * sps) < 3 * sps) superframes++ else superframes = 0
             lastDataSync = at
@@ -132,7 +168,54 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         lastVoiceSync = at
         if (adjacent >= 3 && embOk == 0) { flip(); return }
         // A call starts, or its next superframe's sync came in time (the other slot's, 30 ms off, is another call).
+        if (x == null) begin(at)
         if (x == null || mine) next = Next(at, 0, pat, true)
+    }
+
+    /** A burst at [at] starts a call, unless it goes on with the last one (its header, or lost in a fade): same slot, not over, within half a second. */
+    private fun begin(at: Double) {
+        val frames = (at - callAt) / (FRAME * sps)
+        val same = !over && callAt >= 0 && at - callAt < rate / 2 && abs(frames - Math.round(frames)) * FRAME < 2
+        if (!same) { endCall(); source = -1; destination = -1 }
+        over = false; callAt = at
+    }
+
+    /** A data burst: slot type (Golay(20,8)), then a header's or terminator's link control or a PI header, each checked. */
+    private fun dataBurst(x: Data) {
+        val pol = if (inverted) -1.0 else 1.0
+        val s = VOICE[x.pat]
+        var sx = 0.0; var dot = 0.0
+        for (k in 0 until SYNC_LEN) { val v = pol * at(x.end - (SYNC_LEN - 1 - k) * sps); sx += v; dot -= v * s[k] }
+        val a = (dot + sx * S_SUM[x.pat] / SYNC_LEN) / S_E[x.pat]
+        if (a <= 0) return
+        val mean = (sx + a * S_SUM[x.pat]) / SYNC_LEN
+        dataBurst(IntArray(BURST) { dibit(x.end, it, mean, a) }, x.mine, x.end)
+    }
+
+    /** The same from the burst's dibits; true when it held a checked link control or PI header. */
+    internal fun dataBurst(d: IntArray, mine: Boolean, end: Double = 0.0): Boolean {
+        fun bit(i: Int) = (d[i / 2] shr (1 - i % 2)) and 1
+        var slot = 0
+        for (i in 0 until 10) slot = slot shl 1 or bit(98 + i)
+        for (i in 0 until 10) slot = slot shl 1 or bit(156 + i)
+        val type = slotType(slot)
+        if (type != PI_HEADER && type != LC_HEADER && type != LC_END) return false
+        // The end of a call that wasn't followed says nothing about the next one.
+        if (type == LC_END && !mine) return false
+        val info = bptc(IntArray(196) { bit(if (it < 98) it else it + 68) }) ?: return false
+        val b = ByteArray(12) { Nxdn.value(info, it * 8, 8).toByte() }
+        if (type == PI_HEADER) {
+            val crc = P25Frame.remainder(b.copyOf(10) + byteArrayOf(0, 0)) xor 0xffff xor 0x6969
+            if (crc != Nxdn.value(info, 80, 16)) return false
+            piHeaders++; confirmed = true
+            begin(end); cipher = 1
+            return true
+        }
+        if (!lcOk(b, if (type == LC_HEADER) 0x96 else 0x99)) return false
+        headers++; confirmed = true
+        if (type == LC_HEADER) begin(end)
+        callInfo(info, cipherToo = type == LC_HEADER)
+        return true
     }
 
     private fun burst(x: Next) {
@@ -149,7 +232,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
             level = a; dc = (sx - a * S_SUM[x.pat]) / SYNC_LEN
         }
         if (level <= 0) { next = null; return }
-        val d = IntArray(BURST) { j -> P25Demod.slice((pol * at(x.end + (j - SYNC_END) * sps) - dc) / (3 * level)) }
+        val d = IntArray(BURST) { dibit(x.end, it, dc, level) }
         if (x.vc > 0) {
             val emb = IntArray(16) { i -> val k = if (i < 8) 54 + i / 2 else 74 + (i - 8) / 2; (d[k] shr (1 - i % 2)) and 1 }
             val e = decode(Nxdn.value(emb, 0, 16), QR, 2)
@@ -158,15 +241,16 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
             val pi = (e shr 2) and 1; val lcss = e and 3
             // B, C, D: their fragment's place (LCSS) must fit too; F's is left out.
             if (x.vc <= 4) { if (lcss == LCSS[x.vc - 1]) { if (++embRun >= 3) confirmed = true } else embRun = 0 }
-            if (pi == 1) cipher = 1 else if (cipher < 0) cipher = 0
+            // One EMB can be a chance match: its PI holds the voice back, a second one says encrypted.
+            if (pi == 1) { if (++piSeen >= 2) cipher = 1 } else { piSeen = 0; if (cipher < 0) cipher = 0 }
             embedded(x.vc, lcss, d)
         }
         misses = 0
         if (bursts > 0) longestGap = maxOf(longestGap, (n - lastBurst).toDouble() / rate)
-        bursts++; lastBurst = n
+        bursts++; lastBurst = n; callAt = x.end
         when {
             cipher > 0 -> encryptedFrames += 3
-            cipher < 0 -> heldFrames += 3
+            cipher < 0 || piSeen > 0 -> heldFrames += 3
             else -> for (f in 0 until 3) {
                 val pcm = ambe.decode(AmbeDecoder.frame { i -> d[voiceDibit(f, i)] })
                 voiceFrames++; ambeErrors += ambe.errors
@@ -198,8 +282,10 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         for (r in 0 until 7) {
             val v = decode(Nxdn.value(m[r], 0, 16), HAMMING, 1)
             if (v < 0) return false
-            for (c in 0 until 11) m[r][c] = (v shr (10 - c)) and 1
+            for (c in 0 until 16) m[r][c] = (HAMMING[v] shr (15 - c)) and 1
         }
+        // The column parity must fit too, but for a few hits in the parity row itself: a CRC of 5 bits alone lets 1 in 32 through.
+        if ((0 until 16).count { c -> (0 until 8).sumOf { m[it][c] } % 2 == 1 } > 2) return false
         val data = IntArray(72); var k = 0
         for (r in 0 until 2) for (c in 0 until 11) data[k++] = m[r][c]
         for (r in 2 until 7) for (c in 0 until 10) data[k++] = m[r][c]
@@ -207,14 +293,22 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         var sum = 0; for (i in 0 until 9) sum += Nxdn.value(data, i * 8, 8)
         if (sum % 31 != crc) return false
         linkControls++; confirmed = true
-        val flco = Nxdn.value(data, 2, 6); val options = Nxdn.value(data, 16, 8)
-        if (options and PRIVACY != 0) cipher = 1
-        if (flco == GROUP_VOICE || flco == UNIT_VOICE) { destination = Nxdn.value(data, 24, 24); source = Nxdn.value(data, 48, 24) }
-        if (flco == GPS_INFO) gpsInfo(data)?.let { onPosition?.invoke(source, it[0], it[1], it[2].takeIf { e -> e >= 0 }) }
+        callInfo(data, cipherToo = true)
         return true
     }
 
-    private fun endCall() { cipher = -1; fragNext = 0; misses = 0; embRun = 0 }
+    /** A checked link control's 72 bits. Only a voice call's has options and IDs there: a talker alias has its text. */
+    private fun callInfo(data: IntArray, cipherToo: Boolean) {
+        if (data[0] == 1) return // protected: its content isn't readable
+        val flco = Nxdn.value(data, 2, 6)
+        if (flco == GROUP_VOICE || flco == UNIT_VOICE) {
+            if (cipherToo && Nxdn.value(data, 16, 8) and PRIVACY != 0) cipher = 1
+            destination = Nxdn.value(data, 24, 24); source = Nxdn.value(data, 48, 24)
+        }
+        if (flco == GPS_INFO) gpsInfo(data)?.let { onPosition?.invoke(source, it[0], it[1], it[2].takeIf { e -> e >= 0 }) }
+    }
+
+    private fun endCall() { cipher = -1; piSeen = 0; fragNext = 0; misses = 0; embRun = 0 }
 
     private fun flip() {
         inverted = !inverted; polarityFlips++
@@ -226,17 +320,109 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         /** Dibits in a burst: 54, the 24-dibit middle field (sync or EMB + embedded signalling), 54. */
         const val BURST = 132
         private const val HALF = 54
+        /** Symbols at each end of a burst the matched filter blurs with what is next to it. */
+        private const val EDGE = 2
         private const val SYNC_LEN = 24
         private const val SYNC_END = HALF + SYNC_LEN - 1
         /** Symbols from one burst of a slot to the next (60 ms), and from one slot to the other (30 ms). */
         const val FRAME = 288
         private const val SLOT = 144
+        /** The receiver's audio low-pass ([AudioDemod]'s one pole at 3 kHz), undone before the matched filter. */
+        private const val AUDIO_CUT_HZ = 3_000.0
+        /** Well past full deviation (±0.4), a radio off tune (0.3) and the steps between symbols. */
+        private const val LOUDEST = 2.2
+
+        /** Receive filter at [rate]: the root raised cosine (0.2) DMR sends with. Only 2 symbols each side: a handset's bursts have noise on both sides, longer spoils their ends. */
+        internal fun matched(rate: Int): DoubleArray {
+            val sps = rate.toDouble() / BAUD; val half = (2 * sps).toInt()
+            val h = DoubleArray(2 * half + 1) { i ->
+                val t = (i - half) / sps; var sum = 0.0
+                for (k in 0 until 60) { // its spectrum, summed up
+                    val f = (k + 0.5) * 0.01
+                    sum += (if (f <= 0.4) 1.0 else cos(PI / 0.4 * (f - 0.4))) * cos(2 * PI * f * t)
+                }
+                sum * (0.54 + 0.46 * cos(PI * t * sps / (half + 1)))
+            }
+            val sum = h.sum(); return DoubleArray(h.size) { h[it] / sum }
+        }
         private const val HIST = 8192
         private const val MASK = HIST - 1L
-        private const val SYNC_CORR = 0.8
+        private const val SYNC_CORR = 0.83
         private const val COAST_CORR = 0.5
         private const val MAX_MISSES = 3
         private const val PRIVACY = 0x40
+        // Data types of the slot type.
+        internal const val PI_HEADER = 0
+        internal const val LC_HEADER = 1
+        internal const val LC_END = 2
+
+        /** Golay(20,8,7): every slot type, colour code (4 bits) then data type, with its 12 parity bits. */
+        internal val SLOT_TYPE = IntArray(256) { v ->
+            // The code is Golay(24,12) shortened by four zero data bits: Golay(23,12)'s parity and an even parity bit.
+            val w = v shl 11 or P25Voice.golayParity(v)
+            w shl 1 or (Integer.bitCount(w) and 1)
+        }
+
+        /** The data type of the slot type nearest [word], -1 when more than 3 bits away. */
+        internal fun slotType(word: Int): Int {
+            for (v in SLOT_TYPE.indices) if (Integer.bitCount(SLOT_TYPE[v] xor word) <= 3) return v and 15
+            return -1
+        }
+
+        /** Parity-check rows (data bit masks, first bit highest) of BPTC(196,96)'s Hamming(15,11) rows and (13,9) columns (TS 102 361-1 B.3). */
+        internal val ROW_H = intArrayOf(0b11110101100, 0b01111010110, 0b00111101011, 0b11101011001)
+        internal val COL_H = intArrayOf(0b110101100, 0b111010110, 0b111101011, 0b101011001)
+
+        /** Hamming syndrome of [len] bits of [m] from [at], every [step]th; [h] its checks. */
+        private fun syndrome(m: IntArray, at: Int, step: Int, len: Int, h: IntArray): Int {
+            val k = len - 4; var w = 0; var p = 0
+            for (i in 0 until k) w = w shl 1 or m[at + i * step]
+            for (i in 0 until 4) p = p shl 1 or m[at + (k + i) * step]
+            var s = 0
+            for (row in h) s = s shl 1 or (Integer.bitCount(w and row) and 1)
+            return s xor p
+        }
+
+        /** Corrects one bit; false when it already was a codeword. */
+        private fun fix(m: IntArray, at: Int, step: Int, len: Int, h: IntArray): Boolean {
+            val s = syndrome(m, at, step, len, h)
+            if (s == 0) return false
+            for (i in 0 until len) {
+                var e = 0
+                for (r in 0 until 4) e = e shl 1 or if (i < len - 4) (h[r] shr (len - 5 - i)) and 1 else if (i - (len - 4) == r) 1 else 0
+                if (e == s) { m[at + i * step] = m[at + i * step] xor 1; break }
+            }
+            return true
+        }
+
+        /** BPTC(196,96): the 96 info bits of [sent], rows and columns corrected in turn, or null while a row or column doesn't check. */
+        internal fun bptc(sent: IntArray): IntArray? {
+            val m = IntArray(195) { sent[((it + 1) * 181) % 196] } // 13 rows of 15; bit 0 is spare
+            for (pass in 0 until 5) {
+                var off = false
+                for (c in 0 until 15) if (fix(m, c, 15, 13, COL_H)) off = true
+                for (r in 0 until 13) if (fix(m, r * 15, 1, 15, ROW_H)) off = true
+                if (!off) return IntArray(96) { if (it < 8) m[3 + it] else m[(it - 8) / 11 * 15 + 15 + (it - 8) % 11] }
+            }
+            return null
+        }
+
+        /** The three Reed-Solomon (12,9) checks (GF(256), x⁸+x⁴+x³+x²+1) of a full link control, its parity masked with [mask]. Only checked: correcting would let more noise through. */
+        internal fun lcOk(b: ByteArray, mask: Int): Boolean {
+            for (root in intArrayOf(2, 4, 8)) {
+                var s = 0
+                for (i in 0 until 12) s = times(s, root) xor (b[i].toInt() and 0xff) xor if (i >= 9) mask else 0
+                if (s != 0) return false
+            }
+            return true
+        }
+
+        internal fun times(a: Int, b: Int): Int {
+            var x = a; var r = 0
+            for (i in 0 until 4) { if (b shr i and 1 == 1) r = r xor x; x = x shl 1; if (x and 0x100 != 0) x = x xor 0x11d }
+            return r
+        }
+
         /** FLCO of the GPS Info link control (TS 102 361-2), sent in a call's embedded signalling. */
         internal const val GPS_INFO = 8
         private val GPS_ERROR_M = doubleArrayOf(2.0, 20.0, 200.0, 2_000.0, 20_000.0, 200_000.0, -1.0, -1.0)
