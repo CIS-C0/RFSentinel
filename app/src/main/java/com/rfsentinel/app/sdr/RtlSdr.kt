@@ -220,8 +220,11 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
      * inside two frames of three, and every codeword after a gap decoded as noise.
      */
     override fun openStream(size: Int): SdrDevice.Stream? =
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || lost) null
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || lost || notReturned) null
         else runCatching { Queued(size) }.onFailure { log("RTL-SDR: queued reads unavailable - ${it.message}") }.getOrNull()
+
+    /** A closed queue left transfers in the kernel: one coming back to a new queue, freed, would crash in native code. */
+    @Volatile private var notReturned = false
 
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
     private inner class Queued(size: Int) : SdrDevice.Stream {
@@ -263,9 +266,14 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
             val left = HashSet(reqs)
             var waits = 0
             while (left.isNotEmpty() && waits < 20) {
+                val t0 = System.nanoTime()
                 val r = try { conn.requestWait(50) } catch (_: Exception) { null }
-                if (r != null) left.remove(r) else waits++
+                if (r != null) { left.remove(r); continue }
+                waits++
+                // On a dongle that dropped off it returns at once: give the kernel the time all the same.
+                if (System.nanoTime() - t0 < 25_000_000L) try { Thread.sleep(25) } catch (_: InterruptedException) {}
             }
+            if (left.isNotEmpty()) { notReturned = true; log("RTL-SDR: ${left.size} of ${reqs.size} queued reads didn't come back after cancelling") }
             reqs.forEach { runCatching { it.close() } }
             reqs.clear()
         }
@@ -278,15 +286,20 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
 
     // ---- register access ----
 
-    /** Counts failed control transfers; a long unbroken run of them means the dongle is gone. */
-    private fun ctl(result: Int): Int {
+    /**
+     * Counts failed control transfers; a long unbroken run of them means the dongle is gone. Then none is sent any more: each
+     * waits out its 300 ms, and a silent dongle held an open for 37 s (log, 2026-12-13), its re-plug unnoticed meanwhile.
+     */
+    private inline fun ctl(transfer: () -> Int): Int {
+        if (lost) return -1
+        val result = transfer()
         if (result < 0) { ctlErrors++; if (++ctlFailRun >= LOST_AFTER_FAILS) lost = true } else ctlFailRun = 0
         return result
     }
     private fun writeArray(block: Int, addr: Int, data: ByteArray, len: Int = data.size): Int =
-        ctl(conn.controlTransfer(0x40, 0, addr, (block shl 8) or 0x10, data, len, 300))
+        ctl { conn.controlTransfer(0x40, 0, addr, (block shl 8) or 0x10, data, len, 300) }
     private fun readArray(block: Int, addr: Int, data: ByteArray, len: Int = data.size): Int =
-        ctl(conn.controlTransfer(0xC0, 0, addr, block shl 8, data, len, 300))
+        ctl { conn.controlTransfer(0xC0, 0, addr, block shl 8, data, len, 300) }
 
     private fun writeReg(block: Int, addr: Int, v: Int, len: Int) {
         val d = if (len == 1) byteArrayOf(v.toByte(), v.toByte()) else byteArrayOf((v shr 8).toByte(), v.toByte())
@@ -299,12 +312,12 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
 
     private fun demodWrite(page: Int, addr: Int, v: Int, len: Int) {
         val d = if (len == 1) byteArrayOf(v.toByte(), v.toByte()) else byteArrayOf((v shr 8).toByte(), v.toByte())
-        ctl(conn.controlTransfer(0x40, 0, (addr shl 8) or 0x20, 0x10 or page, d, len, 300))
+        ctl { conn.controlTransfer(0x40, 0, (addr shl 8) or 0x20, 0x10 or page, d, len, 300) }
         demodRead(0x0a, 0x01, 1)
     }
     private fun demodRead(page: Int, addr: Int, len: Int): Int {
         val d = ByteArray(2)
-        ctl(conn.controlTransfer(0xC0, 0, (addr shl 8) or 0x20, page, d, len, 300))
+        ctl { conn.controlTransfer(0xC0, 0, (addr shl 8) or 0x20, page, d, len, 300) }
         return ((d[1].toInt() and 0xff) shl 8) or (d[0].toInt() and 0xff)
     }
 
@@ -370,11 +383,17 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
     }
 
     private fun r82xxInit(): Boolean {
-        regs.fill(0); stale.fill(false)
-        r82xxWrite(0x05, INIT_ARRAY)
-        if (!setTvStandard()) return false
-        sysfreqSel()
-        return true
+        // A write missing from the setup leaves the tuner deaf for the whole session: all of it once more.
+        for (attempt in 0 until 2) {
+            val before = tunerWriteFails
+            regs.fill(0); stale.fill(false)
+            r82xxWrite(0x05, INIT_ARRAY)
+            if (!setTvStandard()) return false
+            sysfreqSel()
+            if (lost || tunerWriteFails == before) break
+            if (attempt == 0) log("RTL-SDR: part of the tuner's setup didn't arrive - once more")
+        }
+        return !lost
     }
 
     private fun r82xxStandby() {

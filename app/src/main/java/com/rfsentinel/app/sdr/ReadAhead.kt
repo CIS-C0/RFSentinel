@@ -7,7 +7,8 @@ import java.util.concurrent.TimeUnit
  * Keeps a read waiting on the dongle while the caller decodes the last one. The RTL-SDR's own buffer is small: with read,
  * decode, read, it overflows during each decode and samples go missing (a tester's log showed 85% arriving), which breaks
  * every POCSAG codeword that spans a gap. Where the device can ([SdrDevice.openStream]) several reads are queued at
- * once, as even one read at a time still lost samples between reads. [read] returns what the reads returned, in order.
+ * once, as even one read at a time still lost samples between reads. A queue that broke is tried again once plain reads work
+ * ([QUEUE_AGAIN]). [read] returns what the reads returned, in order.
  * On [close] the log says how many of the samples due arrived.
  */
 class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoCloseable {
@@ -24,17 +25,30 @@ class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoClo
         repeat(slots) { free.add(Chunk(ByteArray(size))) }
         thread = Thread({
             var stream: SdrDevice.Stream? = null
+            // Good plain reads in a row since the queue broke, and how many before it's tried again (0: there never was one).
+            var good = 0; var again = 0
             try {
                 stream = sdr.openStream(size)
                 queued = stream != null
+                if (queued) again = QUEUE_AGAIN
                 while (running) {
                     val c = free.take()
                     c.n = stream?.read(c.buf) ?: sdr.read(c.buf)
                     if (c.n < 0 && stream != null) {
                         // A broken stream: plain reads from here, which clear a stalled endpoint and notice an unplug.
                         log("${sdr.label}: queued reads failed - one read at a time from now")
-                        runCatching { stream.close() }; stream = null; queued = false
+                        runCatching { stream.close() }; stream = null; queued = false; good = 0
                         c.n = sdr.read(c.buf)
+                    }
+                    // A passing fault doesn't leave the rest of a long listen losing samples between plain reads.
+                    if (stream == null && again > 0) {
+                        good = if (c.n > 0) good + 1 else 0
+                        if (good >= again) {
+                            good = 0; again *= 2 // one that keeps breaking: less and less often
+                            stream = sdr.openStream(size)
+                            queued = stream != null
+                            if (queued) log("${sdr.label}: queued reads again")
+                        }
                     }
                     if (c.n > 0) bytes += c.n
                     full.put(c)
@@ -66,6 +80,8 @@ class ReadAhead(private val sdr: SdrDevice, size: Int, slots: Int = 8) : AutoClo
     private fun log(line: String) = runCatching { com.rfsentinel.app.util.HwLogs.sdr.log(line) }
 
     companion object {
+        /** Good plain reads in a row before the queue is tried again: 0.4 to 3 s of samples. */
+        internal const val QUEUE_AGAIN = 100
         /** Share of the samples due in [seconds] at [rate] that [bytes] (2 a sample) hold. */
         internal fun arrived(bytes: Long, seconds: Double, rate: Int) = bytes / 2.0 / (seconds * rate)
     }
