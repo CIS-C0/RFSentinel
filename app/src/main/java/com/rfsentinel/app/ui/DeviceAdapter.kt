@@ -47,7 +47,9 @@ data class DeviceRow(
     /** More boxes after the heard-by ones, label and colour ("NEAR 38 dB" on a talkgroup row). */
     val badges: List<Pair<String, Int>> = emptyList(),
     /** Would pulse, but you've seen it (touched the list): a steady tint, stronger than other flagged rows. */
-    val settled: Boolean = false
+    val settled: Boolean = false,
+    /** A row standing for several alike ones ([Lookalikes]): true folded, false open. Null: an ordinary row. */
+    val folded: Boolean? = null
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -223,7 +225,8 @@ class DeviceAdapter(
         // Smaller rows: the tag goes in front of the title instead of on a line of its own.
         b.titleText.text = if (row.tag != null && small)
             android.text.SpannableStringBuilder().also { appendBadge(it, row.tag, row.tagColor); it.append("  ").append(row.title) }
-        else row.title
+        else (when (row.folded) { true -> "▸  "; false -> "▾  "; null -> "" }) + row.title
+        androidx.core.view.ViewCompat.setStateDescription(b.root, when (row.folded) { true -> "collapsed"; false -> "expanded"; null -> null })
         b.titleText.setTypeface(b.titleText.typeface, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
         // Only an address is monospaced: names and distances read as normal text.
         val subtitle: CharSequence = if (row.subtitle.startsWith(row.mac)) android.text.SpannableString(row.subtitle).apply {

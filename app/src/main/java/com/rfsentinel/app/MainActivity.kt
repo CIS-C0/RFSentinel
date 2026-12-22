@@ -47,6 +47,8 @@ class MainActivity : AppCompatActivity() {
         private const val WAZE_ROW = "waze:"
         /** The quiet line closed with its X: alerts still show, and it comes back when the app restarts. */
         private var allClearClosed = false
+        /** Folds of alike rows the user opened: they stay open until folded again or the app restarts. */
+        private var openFolds = emptySet<String>()
         /** Alerts hidden with the banner's X: a new one, or one coming back, shows the banner again. */
         private var closedAlerts = emptySet<String>()
         private const val RADIO_ROW = "radio:"
@@ -168,7 +170,8 @@ class MainActivity : AppCompatActivity() {
         adapter = DeviceAdapter(
             onClick = {
                 val alert = alertEntries[it.mac]
-                if (alert != null) startActivity(com.rfsentinel.app.ui.AlertTarget.intent(this, alert.key, alert.mac, alert.lat, alert.lon))
+                if (it.folded != null) { openFolds = if (it.folded) openFolds + it.mac else openFolds - it.mac; render() }
+                else if (alert != null) startActivity(com.rfsentinel.app.ui.AlertTarget.intent(this, alert.key, alert.mac, alert.lat, alert.lon))
                 else if (it.mac.startsWith(CELL_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.CellTowersActivity::class.java))
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
                 else if (it.mac.startsWith(TG_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.P25Activity::class.java))
@@ -193,7 +196,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else DeviceActions.openDetails(this, it.mac)
             },
-            onLongPress = { if (it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW, RADIOFIX_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
+            onLongPress = { if (it.folded == null && it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW, RADIOFIX_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
             onMute = { row, forever -> toggleMute(row, forever) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -1088,6 +1091,10 @@ class MainActivity : AppCompatActivity() {
             // Under the default sort; another Sort by keeps its own order for the devices.
             fun ranked(rows: List<DeviceRow>) = if (com.rfsentinel.app.ui.DeviceOrder.sort(this) != com.rfsentinel.app.ui.DeviceOrder.Sort.ALERTS) rows
                 else rows.sortedWith(compareByDescending<DeviceRow> { it.tag?.startsWith("FOLLOWING") == true }.thenByDescending { it.confidence ?: 0 })
+            // Many rows that say the same thing become one, except while searching: then you're after one of them.
+            fun fold(rows: List<DeviceRow>) = if (query.isNotEmpty() || !Prefs.foldAlike(this)) rows
+                else com.rfsentinel.app.ui.Lookalikes.fold(rows, openFolds) { r -> r.highlight == null && !r.flashing && !r.muted &&
+                    !Favorites.contains(r.mac) && com.rfsentinel.app.data.DeviceNames.of(r.mac) == null }
             // Alerting devices from your own watchlist entries go above all of them.
             fun mine(s: DeviceRegistry.Snapshot) = com.rfsentinel.app.ui.LiveWindow.alerting(s, now) &&
                 s.hits.any { it.source == com.rfsentinel.app.oui.OuiEntry.YOURS }
@@ -1096,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
                 val (alerting, others) = devices.partition { it.best != null && !WhitelistCache.contains(it.mac) }
                 submitRows(yours.map { toRow(it, now, threshold) } +
                     ranked(alertRows + airUrgent + tgLive + radioLive + urgent + alerting.map { toRow(it, now, threshold) }) +
-                    others.map { toRow(it, now, threshold) } + airQuiet + tgOld + radioOld + tpms + sub + cells + quiet)
+                    fold(others.map { toRow(it, now, threshold) }) + airQuiet + tgOld + radioOld + tpms + sub + cells + quiet)
             } else {
                 // Grouped: everything the list shows has a group, not only Bluetooth and WiFi devices. What's
                 // urgent (Waze, radio, aircraft) joins the flagged devices in Alerts, at the top.
@@ -1107,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
                 submitRows(
                     block(alerts, alerts, yours.map { toRow(it, now, threshold) } +
                         ranked(alertRows + airUrgent + tgLive + radioLive + urgent + flagged.map { toRow(it, now, threshold) })) +
-                        sections.filter { it.header != alerts }.flatMap { sec -> block(sec.header.orEmpty(), sec.header.orEmpty(), sec.items.map { toRow(it, now, threshold) }) } +
+                        sections.filter { it.header != alerts }.flatMap { sec -> block(sec.header.orEmpty(), sec.header.orEmpty(), sec.items.map { toRow(it, now, threshold) }).let(::fold) } +
                         block("x:aircraft", "Aircraft", airQuiet) + block("x:talkgroups", "Talkgroups", tgOld) +
                         block("x:radio", "Radio transmissions", radioOld) + block("x:tpms", "Tire sensors", tpms) +
                         block("x:subghz", "Remotes & sensors", sub) +
@@ -2012,6 +2019,7 @@ class MainActivity : AppCompatActivity() {
         menu.findItem(R.id.action_waze_now)?.isVisible = wazeOn
         menu.findItem(R.id.action_waze_status)?.isVisible = wazeOn
         menu.findItem(R.id.action_fullscreen)?.isChecked = Prefs.fullscreen(this)
+        menu.findItem(R.id.action_fold_alike)?.isChecked = Prefs.foldAlike(this)
         menu.findItem(R.id.action_tetra_city)?.apply {
             isVisible = Prefs.radioTetraOn(this@MainActivity)
             isChecked = Prefs.radioTetraCity(this@MainActivity)
@@ -2192,6 +2200,7 @@ class MainActivity : AppCompatActivity() {
                 (application as RFSentinelApp).applyFullscreen(this)
                 true
             }
+            R.id.action_fold_alike -> { Prefs.setFoldAlike(this, !Prefs.foldAlike(this)); invalidateOptionsMenu(); render(); true }
             R.id.action_tetra_city -> {
                 val city = !Prefs.radioTetraCity(this)
                 Prefs.setRadioTetraCity(this, city)
