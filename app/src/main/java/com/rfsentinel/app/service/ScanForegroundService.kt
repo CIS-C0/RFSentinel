@@ -843,7 +843,8 @@ class ScanForegroundService : Service() {
         wifiPollJob = serviceScope.launch {
             while (isActive) {
                 holdAwake()
-                val interval = Prefs.scanIntervalMs(this@ScanForegroundService)
+                val interval = WifiScanEngine.pollMs(Prefs.scanIntervalMs(this@ScanForegroundService),
+                    Prefs.wifiScanThrottled(this@ScanForegroundService))
                 com.rfsentinel.app.ui.LiveWindow.wifiScanMs = interval
                 com.rfsentinel.app.ui.LiveWindow.usbQuickClear = Prefs.usbQuickClear(this@ScanForegroundService)
                 com.rfsentinel.app.ui.LiveWindow.wifiScanAt = System.currentTimeMillis()
