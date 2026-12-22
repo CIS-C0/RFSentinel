@@ -316,7 +316,8 @@ class ScanForegroundService : Service() {
     private val lastAlerted = ConcurrentHashMap<String, Long>()
     /** How sure the last alert for each was: a match that becomes strong alerts again inside the repeat window. */
     private val alertedTier = ConcurrentHashMap<String, com.rfsentinel.app.detect.Tier>()
-    private val lastLogged = ConcurrentHashMap<String, Long>()
+    /** When each was last logged, and how sure that match was. */
+    private val lastLogged = ConcurrentHashMap<String, Pair<Long, com.rfsentinel.app.detect.Tier>>()
     private val lastDroneOverhead = ConcurrentHashMap<String, Long>()
     private var wifiPollJob: Job? = null
     private var bleRestartJob: Job? = null
@@ -1557,9 +1558,11 @@ class ScanForegroundService : Service() {
 
     private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null) {
         if (via != null && !Prefs.saveLinked(this)) return
-        val prevLogged = lastLogged[a.mac] ?: 0L
-        if (now - prevLogged < LOG_THROTTLE_MS) return
-        lastLogged[a.mac] = now
+        // A maybe that became strong alerts at once, so its row doesn't wait either.
+        lastLogged[a.mac]?.let { (at, tier) ->
+            if (now - at < LOG_THROTTLE_MS && !com.rfsentinel.app.detect.Tier.becameStrong(tier, best.tier)) return
+        }
+        lastLogged[a.mac] = now to best.tier
         logDetection(a.mac, a.source.name, best, now, loc?.latitude, loc?.longitude,
             rssi = a.rssi, vendor = vendor, deviceName = a.name,
             radio = com.rfsentinel.app.detect.DeviceIntel.radioSummary(a),
@@ -2049,7 +2052,7 @@ class ScanForegroundService : Service() {
         val alertKeep = maxOf(Prefs.dedupeWindowMs(this), RADAR_HOLD_MS)
         lastAlerted.entries.removeAll { now - it.value > alertKeep }
         alertedTier.keys.retainAll(lastAlerted.keys)
-        lastLogged.entries.removeAll { now - it.value >= LOG_THROTTLE_MS }
+        lastLogged.entries.removeAll { now - it.value.first >= LOG_THROTTLE_MS }
         lastDroneOverhead.entries.removeAll { now - it.value >= DRONE_OVERHEAD_REPEAT_MS }
         // These two belong to the pipeline thread.
         pipeline.post {
