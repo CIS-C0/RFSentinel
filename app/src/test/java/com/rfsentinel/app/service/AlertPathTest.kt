@@ -14,6 +14,9 @@ import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.service.AlertDrive.Companion.ble
 import com.rfsentinel.app.service.AlertDrive.Companion.wifi
 import com.rfsentinel.app.util.Prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -143,8 +146,10 @@ class AlertPathTest {
             db.knownDeviceDao().upsertAll((0..9).map {
                 KnownDeviceEntity("$shop$it", t0 - 5 * day, t0 - day, 9, 9, "IBR900", "Cradlepoint Inc.", "Router") })
         }
+        val scope = CoroutineScope(Dispatchers.IO)
         Prefs.setAlertThreshold(app, 40)
         try {
+            com.rfsentinel.app.data.WhitelistCache.start(app, scope) // as the app does on its start
             val d = drive()
             val done = CountDownLatch(1)
             d.service.pipeline.post {
@@ -156,6 +161,7 @@ class AlertPathTest {
             assertEquals(emptyList<String>(), d.alerts.map { it.mac })
         } finally {
             Prefs.setAlertThreshold(app, 50)
+            scope.cancel()
             runBlocking { db.whitelistDao().clear() }
         }
     }
@@ -168,6 +174,46 @@ class AlertPathTest {
         d.service.updateLocationUpdates() // posted by the pipeline just before the stop
         val lm = app.getSystemService(LocationManager::class.java)
         assertEquals(0, lm.allProviders.sumOf { shadowOf(lm).getLocationRequests(it).size })
+    }
+
+    @Test fun wifiIsNeverDeafForLongUnderAndroidsLimit() {
+        // Android's rule: 4 accepted scans in any 2 minutes, the rest refused.
+        fun longestGap(interval: Long): Long {
+            val ok = ArrayList<Long>()
+            for (t in 0L until 20 * 60_000 step interval) if (ok.count { t - it < 120_000 } < 4) ok += t
+            return ok.zipWithNext().maxOf { (a, b) -> b - a }
+        }
+        assertEquals(105_000, longestGap(5_000))
+        assertEquals(30_000, longestGap(WifiScanEngine.pollMs(5_000, throttled = true)))
+        assertEquals(60_000, WifiScanEngine.pollMs(60_000, throttled = true))
+        assertEquals(5_000, WifiScanEngine.pollMs(5_000, throttled = false))
+    }
+
+    @Test fun aDeafScanSaysSo() {
+        val note = { type: Boolean?, ok: Boolean, heard: Boolean -> ScanForegroundService.blindNote(type, ok, heard, wanted = true) }
+        assertEquals("Phone scan blocked: open the app", note(false, true, false))
+        assertEquals("Phone scan blocked: allow location", note(false, false, false))
+        assertEquals(null, note(true, true, false))
+        assertEquals(null, note(false, true, true))
+        assertEquals(null, ScanForegroundService.blindNote(false, true, heard = false, wanted = false))
+    }
+
+    @Test fun openingTheAppGivesABackgroundScanItsLocationBack() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val d = drive()
+        fun set(owner: Any?, type: Class<*>, name: String, v: Any) = type.getDeclaredField(name).apply { isAccessible = true }.set(owner, v)
+        fun visible(n: Int) = set(null, com.rfsentinel.app.RFSentinelApp::class.java, "visibleActivities", n)
+        set(d.service, ScanForegroundService::class.java, "fgsLocation", false)
+        while (shadowOf(app).nextStartedService != null) { /* drain */ }
+        try {
+            d.service.regainLocation(t0)
+            assertEquals("not from the background", null, shadowOf(app).nextStartedService)
+            visible(1)
+            d.service.regainLocation(t0 + 10_000)
+            assertEquals(ScanForegroundService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+            d.service.regainLocation(t0 + 20_000)
+            assertEquals("once a minute at most", null, shadowOf(app).nextStartedService)
+        } finally { visible(0) }
     }
 
     private fun rows(mac: String) = runBlocking { AppDatabase.getInstance(app).detectionDao().forMac(mac).map { it.confidence } }

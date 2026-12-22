@@ -170,6 +170,7 @@ class ScanForegroundService : Service() {
         /** The first results wait at most this long for the whitelist and the maker lists. */
         private const val LISTS_WAIT_MS = 5_000L
         private const val STATUS_INTERVAL_MS = 10_000L
+        private const val REGAIN_GAP_MS = 60_000L
         /** Watch this place: heard this recently by a radio here counts; its "New device" match lasts this long. */
         private const val PLACE_HEARD_MS = 60_000L
         private const val PLACE_HIT_MS = 5 * 60_000L
@@ -716,6 +717,20 @@ class ScanForegroundService : Service() {
             bleWatchdogRestartAt = null; wifiWatchdogRestartAt = null
         }
         fgsLocation = location
+    }
+
+    private var regainAt = 0L
+
+    /**
+     * The scan runs without location access and the app is open: only a new start command from here gives the service the
+     * `location` type ([onForegroundType]). Without it the phone hears devices while the app shows and goes deaf again
+     * as soon as you switch to the maps.
+     */
+    @VisibleForTesting
+    internal fun regainLocation(now: Long) {
+        if (fgsLocation != false || !RFSentinelApp.inForeground || !hasFineLocation() || now - regainAt < REGAIN_GAP_MS) return
+        regainAt = now
+        runCatching { start(this) }.onFailure { Log.w(TAG, "Couldn't restart with location access", it) }
     }
 
     /** For the scan notification: the phone's own scans hear nothing (see [onForegroundType]), which looks the same as a quiet road. */
@@ -1911,6 +1926,7 @@ class ScanForegroundService : Service() {
                 pruneTimestamps(System.currentTimeMillis())
                 fixedPosition(System.currentTimeMillis())
                 watchdog()
+                regainLocation(System.currentTimeMillis())
             }
         }
     }
