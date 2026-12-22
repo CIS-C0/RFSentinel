@@ -4,14 +4,15 @@
 
     python tools/firmware_site.py <folder with rfs32-*.factory.bin>
 
-Copies the newest factory image of each board, writes one ESP Web Tools manifest per board and
+Puts the newest factory image of each board there in two parts, without the area that holds the Bluetooth
+pairings between them (so an update keeps them), writes one ESP Web Tools manifest per board and
 boards.json for the board picker, and removes images of older versions.
 """
 import glob
 import json
 import os
 import re
-import shutil
+import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +33,20 @@ NAME = re.compile(r"rfs32-(mesh|relay)-(.+)-(\d+\.\d+\.\d+)\.factory\.bin$")
 
 def vkey(v):
     return tuple(int(x) for x in v.split("."))
+
+
+def parts(image):
+    """[(offset, bytes)] of a factory image, leaving out the NVS partition. A factory image is made for an empty chip:
+    written whole, it blanks NVS, and every phone paired with the board has to be paired again."""
+    for at in range(0x8000, 0x8C00, 32):  # partition table: magic, type, subtype, offset, size, name, flags
+        magic, kind, sub, off, size = struct.unpack_from("<2sBBII", image, at)
+        if magic != b"\xaaP":
+            break
+        if (kind, sub) == (1, 2):
+            if image[off:off + size].strip(b"\xff"):
+                raise ValueError("the NVS area isn't empty")
+            return [(0, image[:off]), (off + size, image[off + size:])]
+    raise ValueError("no NVS partition")
 
 
 def main():
@@ -55,7 +70,12 @@ def main():
             continue
         path, ver, kind = newest[env]
         image = os.path.basename(path)
-        shutil.copy(path, os.path.join(DEST, image))
+        files = []
+        with open(path, "rb") as f:
+            for n, (offset, data) in enumerate(parts(f.read()), 1):
+                files.append({"path": image.replace(".factory.bin", f".part{n}.bin"), "offset": offset})
+                with open(os.path.join(DEST, files[-1]["path"]), "wb") as out:
+                    out.write(data)
         manifest = f"manifest-{env}.json"
         what = "RFS-32 Relay" if kind == "relay" else "RFS-32 Mesh (Meshtastic + relay)"
         with open(os.path.join(DEST, manifest), "w", encoding="utf-8", newline="\n") as f:
@@ -64,11 +84,11 @@ def main():
                 "version": ver,
                 "new_install_prompt_erase": True,  # the flasher asks; keeping Meshtastic settings is the default answer
                 "new_install_improv_wait_time": 0,  # no WiFi setup to offer afterwards
-                "builds": [{"chipFamily": chip, "parts": [{"path": image, "offset": 0}]}],
+                "builds": [{"chipFamily": chip, "parts": files}],
             }, f, indent=2)
             f.write("\n")
-        keep.update({image, manifest})
-        boards.append({"env": env, "name": label, "version": ver, "manifest": manifest, "image": image})
+        keep.update({manifest, *(x["path"] for x in files)})
+        boards.append({"env": env, "name": label, "version": ver, "manifest": manifest})
         print(f"{env}: {image}")
     with open(os.path.join(DEST, "boards.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(boards, f, indent=2)

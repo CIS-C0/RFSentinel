@@ -105,6 +105,8 @@ object PhoneLink {
 
     private val links = ArrayList<Link>()
     private val seen = SeenBatches()
+    private val liveRefs = LiveRefs()
+    private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
     private val lastTry = HashMap<String, Long>()
     private val waitingSince = HashMap<Long, Long>()
     private val lastAdvert = ConcurrentHashMap<String, Long>()
@@ -192,7 +194,7 @@ object PhoneLink {
     /** The group was joined, left or replaced: links of the old group end. */
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it) }
-        seen.clear(); waitingSince.clear(); lastTry.clear()
+        seen.clear(); waitingSince.clear(); lastTry.clear(); liveRefs.clear()
         loadGroup()
         refreshAdvert()
         if (sharing && groupKey == null) { sharing = false; maybeStopServer() }
@@ -821,11 +823,13 @@ object PhoneLink {
     fun meshIn(payload: ByteArray, viaNet: Boolean = false) = h.post {
         if (onBatch == null) return@post
         val key = meshKey ?: return@post
-        val m = MeshCodec.open(key, payload) ?: run { meshForeign++; changed(); return@post }
-        if (m.origin == myId) return@post
+        val got = MeshCodec.open(key, payload) ?: run { meshForeign++; changed(); return@post }
+        if (got.origin == myId) return@post
         val now = System.currentTimeMillis()
-        // Kept from being replayed much later (phones' clocks are close enough).
-        if (kotlin.math.abs(now - m.time) > MESH_MAX_SKEW_MS) { meshStale++; changed(); return@post }
+        // Kept from being replayed much later (phones' clocks are close enough; a board without one is held to its counter).
+        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) { meshStale++; changed(); return@post }
+        if (!counters.ok(got.origin, got.counter, timed = got.time != 0L)) return@post
+        val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
         val c = ctx ?: return@post
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
         lastHeard[m.origin] = now

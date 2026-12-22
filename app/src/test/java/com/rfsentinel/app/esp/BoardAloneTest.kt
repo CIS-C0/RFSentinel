@@ -48,7 +48,8 @@ class BoardAloneTest {
             val ll = u8(b, p); val label = String(b, p + 1, ll); p += 1 + ll
             listOf(kind, conf, cat, pat, label)
         }
-        assertEquals(b.size, p)
+        // What the firmware reads from 0.4.0 on: 2 bytes, the app reads short packets, hops.
+        assertArrayEquals(byteArrayOf(2, 1, 1), b.copyOfRange(p, b.size))
         assertEquals(listOf(1, 100, "CUSTOM", "AABBCCDDEEFF", "My own"), rules[0]) // your own entries first
         assertEquals(listOf(2, 90, "ALPR", "Flock", "Flock camera"), rules[1])
         assertEquals(listOf(1, 75, "BODY_CAM", "0025DF", "Axon"), rules[2])
@@ -93,5 +94,11 @@ class BoardAloneTest {
         assertNull(BoardAlone.rule(OuiEntry("adv:12345678", "x")))
         assertEquals(4 to "PoliceNet", BoardAlone.rule(OuiEntry("probe:PoliceNet", "x")))
         assertEquals(3 to "Flock-", BoardAlone.rule(OuiEntry("starts:Flock-", "x")))
+    }
+
+    @Test fun saysWhatTheBoardDidAlone() {
+        assertEquals("", BoardAlone.stateText(mapOf("alone" to "0"))) // 0.3.0 doesn't say
+        assertEquals("sending · 1 packet since power-on · 1 start since erased", BoardAlone.stateText(mapOf("state" to "sending", "sent" to "1", "boots" to "1")))
+        assertTrue(BoardAlone.stateText(mapOf("state" to "noregion", "sent" to "0", "boots" to "4")).startsWith("can't send: no LoRa region set"))
     }
 }

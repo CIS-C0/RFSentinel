@@ -19,7 +19,9 @@ import javax.crypto.spec.SecretKeySpec
  * device (address, radio, signal, age, name, and up to two matches). An aircraft packet (version [AIRCRAFT], which
  * older versions drop) starts the same way, then has one record per aircraft instead. A hardware packet (version
  * [HARDWARE], also dropped by older versions) has no position or name, only [LinkHardware]'s records. A place packet
- * (version [PLACE], dropped by older versions) has Watch this place's reports ([PlaceNote]) instead of devices.
+ * (version [PLACE], dropped by older versions) has Watch this place's reports ([PlaceNote]) instead of devices. A live
+ * packet (version [LIVE], from an RFS-32 0.4.0 board alone, also dropped by older versions) has only the [shortId] and
+ * signal of devices sent in full before ([LiveRefs]).
  */
 object MeshCodec {
     /** The Meshtastic channel RF Sentinel adds to the node; its key comes from the group key. */
@@ -29,6 +31,7 @@ object MeshCodec {
     private const val AIRCRAFT = 2
     private const val HARDWARE = 3
     private const val PLACE = 4
+    private const val LIVE = 5
     private const val HEADER = 18
     private const val GCM_TAG = 16
     /** Room for the body in one packet. */
@@ -58,7 +61,30 @@ object MeshCodec {
         val hardware: List<LinkHardware.Item>? = null,
         /** What its Watch this place reported: only in a place packet. */
         val place: List<PlaceNote>? = null,
-    )
+        /** Devices sent in full before, still heard: only in a live packet. */
+        val refs: List<Ref> = emptyList(),
+    ) {
+        fun with(time: Long, devices: List<Device>) = Message(origin, counter, time, lat, lon, name, devices, planes, hardware, place, refs)
+    }
+
+    /** A device by its [shortId], with its signal now. */
+    data class Ref(val id: Int, val rssi: Int)
+
+    /** 16 bits of an address (FNV-1a, folded), as the board makes them (firmware/src/RfsPlan.h); null when it isn't one. */
+    fun shortId(mac: String): Int? {
+        var h = 0x811c9dc5.toInt()
+        for (b in macBytes(mac) ?: return null) h = (h xor (b.toInt() and 0xFF)) * 0x01000193
+        return (h xor (h ushr 16)) and 0xFFFF
+    }
+
+    /** A live packet, as the board makes it. */
+    fun sealRefs(key: ByteArray, origin: Long, counter: Int, timeMs: Long, lat: Double, lon: Double, name: String?, refs: List<Ref>): ByteArray {
+        val body = base(timeMs, lat, lon, name)
+        val fit = refs.take(minOf(255, (MAX_BODY - body.size() - 1) / 3))
+        body.write(fit.size)
+        for (r in fit) { body.write(r.id shr 8); body.write(r.id); body.write(r.rssi.coerceIn(-128, 127)) }
+        return close(key, LIVE, origin, counter, body)
+    }
 
     /**
      * One Watch this place report: [kind] ([PLACE_GONE]...), the device's address, signal and [value] (as in
@@ -196,7 +222,7 @@ object MeshCodec {
     fun open(key: ByteArray, bytes: ByteArray): Message? = runCatching {
         if (bytes.size < HEADER + GCM_TAG || bytes[0].toInt() != MAGIC) return null
         val version = bytes[1].toInt()
-        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE) return null
+        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE) return null
         val header = bytes.copyOfRange(0, HEADER)
         if (!header.copyOfRange(2, 6).contentEquals(groupTag(key))) return null
         val hb = ByteBuffer.wrap(header, 6, 12)
@@ -231,6 +257,8 @@ object MeshCodec {
             }
             return Message(origin, counter, time, lat, lon, name, emptyList(), place = notes)
         }
+        if (version == LIVE) return Message(origin, counter, time, lat, lon, name, emptyList(),
+            refs = List(body.get().toInt() and 0xFF) { Ref(body.short.toInt() and 0xFFFF, body.get().toInt()) })
         val devices = ArrayList<Device>()
         while (body.remaining() >= 9) {
             val mac = ByteArray(6).also { body.get(it) }.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }

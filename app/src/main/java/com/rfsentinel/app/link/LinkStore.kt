@@ -147,6 +147,15 @@ object LinkStore {
     const val MESH_HOPS_MIN = 1
     const val MESH_HOPS_MAX = 7
 
+    /** The last packet number of a Sentinel whose packets carry no time ([CounterGuard]); 0: none. */
+    fun lastCounter(c: Context, origin: Long) = sp(c).getInt("counter_$origin", 0)
+    fun setLastCounter(c: Context, origin: Long, n: Int) = sp(c).edit { putInt("counter_$origin", n) }
+    /** Node [address] takes a phone without pairing (its Bluetooth is set to "No PIN"). */
+    fun meshOpen(c: Context, address: String) = sp(c).getString("mesh_open", null).equals(address, ignoreCase = true)
+    fun setMeshOpen(c: Context, address: String, open: Boolean) {
+        if (open) sp(c).edit { putString("mesh_open", address) } else if (meshOpen(c, address)) sp(c).edit { remove("mesh_open") }
+    }
+
     // ---- Internet relay (MQTT)
 
     /** Sentinel Link goes through an MQTT broker, with or without Bluetooth sharing (off until turned on). */

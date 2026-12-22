@@ -7,6 +7,7 @@
 //   [version u8 = 1][on u8] then, when on: [message key 32][group tag 4][channel key 32]
 //   [name len u8][name][category count u8]([len u8][category name])...
 //   [rule count u16]([kind u8][confidence u8][category u8][pattern len u8][pattern][label len u8][label])...
+//   optional: [length u8][flags u8: bit0 the app reads short packets (MeshCodec version 5) and packets without a time][hops u8]
 // Rule kinds: 1 address prefix (uppercase hex, 6 to 12 digits), 2 name contains, 3 name starts with,
 // 4 probe request for exactly this network, 5 name is exactly. Names compare without case (ASCII).
 // Kind | 0x80: your whitelist, checked first; a device it matches is never sent (category and label unused).
@@ -21,6 +22,7 @@ namespace rfsalone
 void begin();                              // main loop, once: loads the saved setup
 void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the command byte), from any task
 bool on();                                 // a setup is loaded and switched on
+size_t state(char *text, size_t cap);      // "state=..;sent=..;boots=..;": what it does or waits for, packets sent, starts since erased
 uint32_t setupHash();                      // FNV-1a of the setup in use, 0 when off: the app sends it again only when it differs
 void record(const uint8_t *r, size_t n);   // one relay record ([type][len u16][payload]) heard with no phone linked
 bool loop(bool linked);                    // main loop: applies a new setup, sends what matched; true when on() changed

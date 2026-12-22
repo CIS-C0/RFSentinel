@@ -119,7 +119,7 @@ class EspReader(
                 com.rfsentinel.app.util.HwLogs.esp.log("RFS-32 firmware over USB")
             }
             if (changed || configAt == 0L) { changed = false; configAt = now; SentinelBoard.commands(ctx).forEach { port.write(P.serial(it)) } }
-            else if (now - configAt >= 15_000) { configAt = now; port.write(P.serial(SentinelBoard.config(ctx))) }
+            else if (now - configAt >= 15_000) { configAt = now; SentinelBoard.repeat(ctx).forEach { port.write(P.serial(it)) } }
         }
 
         fun status() = if (started) " · " + SentinelBoard.status.ifEmpty { "board relay starting…" } else ""
@@ -321,6 +321,8 @@ class EspReader(
         }
     }
 
+    private val UNREAD_TIP = 20
+
     private fun readOuiSpy(already: String, buf: ByteArray) {
         var mode = OuiSpyReports.modeOf(already)
         val pending = StringBuilder()
@@ -328,13 +330,17 @@ class EspReader(
         // OUI SPY for the app (the Recon app firmware) prints `DET {...}` / `RID {...}` / `WD {...}` lines.
         var recon = false
         var reconIdle = false
+        var unread = 0 // lines that were neither a detection nor a known mode: another firmware or format
+        val app = "If the OUI-SPY app shows hits, the board runs its app firmware: unplug it, close that app and use Settings > Pair OUI-SPY board"
         fun status() = onStatus(when {
             reconIdle -> "OUI-SPY (Recon app firmware) · no mode running on the board: pick Detector or Sky Spy in the OUI SPY Recon app (Fleet > Board > Switch mode)"
             mode == OuiSpyReports.Mode.SELECTOR ->
                 "OUI-Spy is in its mode selector - join its Wi-Fi \"oui-spy\", open 192.168.4.1 and pick Flock-You, Detector, Sky Spy or AXEOFF"
             mode == OuiSpyReports.Mode.OTHER ->
                 "This OUI-Spy mode isn't used by RF Sentinel - pick Flock-You, Detector, Sky Spy or AXEOFF"
-            mode == null && count == 0 -> "ESP32 connected · waiting for detections (OUI-Spy reports only when it finds something; a V2X board only when equipped vehicles are in range)"
+            mode == null && count == 0 && unread >= UNREAD_TIP -> "ESP32 connected · it sends text RF Sentinel can't read as detections. $app. Else export the ESP32 log"
+            mode == null && count == 0 -> "ESP32 connected · waiting for detections. 0 is normal until the board finds something it looks for (a V2X board: until an equipped vehicle is near). $app"
+            count == 0 -> "OUI-Spy ${if (recon) "(Recon app firmware)" else mode?.label ?: ""} · live · 0 detections, normal with nothing it looks for nearby. $app"
             else -> "OUI-Spy ${if (recon) "(Recon app firmware)" else mode?.label ?: ""} · live · $count detection${if (count == 1) "" else "s"}"
         })
         fun consume(text: String) {
@@ -350,9 +356,13 @@ class EspReader(
                     OuiSpyRecon.Line.Other -> {}
                 }
                 OuiSpyReports.modeOf(line)?.let { if (it != mode) { mode = it; status() } }
-                OuiSpyReports.parse(line)?.let {
+                val hit = OuiSpyReports.parse(line)
+                if (hit != null) {
                     count++
-                    onSightings(listOf(it))
+                    onSightings(listOf(hit))
+                    status()
+                } else if (mode == null && line.isNotBlank() && ++unread == UNREAD_TIP) {
+                    com.rfsentinel.app.util.HwLogs.esp.log("ESP32: $unread lines read, none a detection (JSON: ${line.trim().startsWith("{")})") // never the text
                     status()
                 }
             }

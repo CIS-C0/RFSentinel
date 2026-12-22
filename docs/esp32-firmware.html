@@ -52,7 +52,7 @@
 <h2 id="flash">Flash it in three steps</h2>
 <ol>
 <li><b>Plug the board in</b> with a USB cable that carries data (a charge-only cable shows no port). In Chrome or Edge on a computer, or Chrome on Android with a USB OTG cable.</li>
-<li><b>Pick your board</b> below and press <b>Connect and flash</b>, choose the board's port, then <b>Install</b>. Leave <b>Erase device</b> unticked to keep your Meshtastic settings.</li>
+<li><b>Pick your board</b> below and press <b>Connect and flash</b>, choose the board's port, then <b>Install</b>. Leave <b>Erase device</b> unticked to keep your Meshtastic settings; tick it for a factory-fresh board, region and channels included.</li>
 <li><b>Press RESET</b> when it says done (about a minute), then <a href="#pair">connect it to RF Sentinel</a>.</li>
 </ol>
 <div class="flasher">
@@ -91,7 +91,7 @@
   });
 })();
 </script>
-<p>Offline or another browser: download <code>rfs32-&lt;mesh|relay&gt;-&lt;board&gt;-&lt;version&gt;.factory.bin</code> from the <a href="https://github.com/CIS-C0/RFSentinel/releases/latest">GitHub release</a> and run <code>esptool --chip auto write_flash 0x0 &lt;file&gt;</code>. To update, flash a newer version the same way; your settings stay.</p>
+<p>Offline or another browser: download <code>rfs32-&lt;mesh|relay&gt;-&lt;board&gt;-&lt;version&gt;.factory.bin</code> from the <a href="https://github.com/CIS-C0/RFSentinel/releases/latest">GitHub release</a> and run <code>esptool --chip auto write_flash 0x0 &lt;file&gt;</code>. To update, flash a newer version the same way; your Meshtastic settings stay, but this file also clears the Bluetooth pairings, so pair again afterwards. For a factory-fresh board, run <code>esptool --chip auto erase_flash</code> first.</p>
 
 <h2 id="pair">Connect it to RF Sentinel</h2>
 <p><b>Over USB-C</b>: plug the board into the phone with a USB OTG cable and allow RF Sentinel on Android's prompt. Nothing to pair; the board is recognised within about 10 seconds and the relay starts on its own. The ESP32 line in Settings → External hardware then reads <code>Board relay · …</code>.</p>
@@ -110,6 +110,9 @@
 <ul>
 <li><b>No Board relay button</b>: the board runs stock Meshtastic, or an older RFS-32 firmware that asks to be updated. Flash it as above.</li>
 <li><b>"WiFi off: the board's WiFi or Paxcounter is on"</b> (Meshtastic boards only): Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.</li>
+<li><b>It was paired and stopped connecting after a reflash</b>: the board forgot the phone. Tap the <b>Meshtastic node</b> line in RF Sentinel to pair again; if Android refuses, forget the board in Android's Bluetooth settings first.</li>
+<li><b>It doesn't show up over Bluetooth</b>: the board takes one phone at a time and hides while another phone or the Meshtastic app is connected. Disconnect that one, or use a USB cable, which needs no pairing.</li>
+<li><b>Did the erase work?</b> With 0.4.0 and later, the board's own line (Settings → External hardware, with <b>Keep watching without the phone</b> on, or the exported mesh radio log) says "1 start since erased" after a real erase.</li>
 <li><b>Numbers stay at 0</b>: Settings → External hardware → export the mesh radio log and attach it to a <a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, names or positions.</li>
 </ul>
 
@@ -124,7 +127,7 @@
 <li><b>WiFi</b>: listens on channels 1–13 (and the 5 GHz channels on an ESP32-C5) and relays networks, client devices, probe requests, deauthentication floods and drone Remote ID. Devices get the <b>ESP32</b> badge.</li>
 <li><b>Bluetooth</b>: a passive scan from the board's own antenna, usually further out than the phone's.</li>
 <li><b>Only while linked</b>: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.</li>
-<li><b>Keep watching without the phone</b> (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the strongest other devices it hears, one LoRa packet every 30 s at most.</li>
+<li><b>Keep watching without the phone</b> (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the other devices it hears. New devices go first, then short "still here" updates, as fast as the channel's quiet time and your region's rules allow. By our calculation 80 devices take about 1 to 2 minutes to show up on LongFast (3 to 4 on a busy mesh), and about 15 seconds on MediumFast or ShortFast, which reach less far and need every node on the same preset. It starts by itself after a power cut, no phone needed (0.4.0 and later; the phones of the group need RF Sentinel 2.56 or later). Over Bluetooth or USB it's live.</li>
 <li><b>Locked like Meshtastic</b>: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.</li>
 </ul>
 

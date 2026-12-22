@@ -678,7 +678,8 @@ class SettingsActivity : AppCompatActivity() {
         val radio = Prefs.meshRadio(this)
         binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
         else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" } +
-            com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty()
+            com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
+            com.rfsentinel.app.esp.SentinelBoard.aloneState.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty()
         binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
         boardRelayButton?.let { b ->
             val fw = Prefs.boardFirmware(this)
@@ -712,7 +713,10 @@ class SettingsActivity : AppCompatActivity() {
             "board keeps listening, checks what it hears against your watchlist (addresses, names, networks asked for; your own " +
             "entries first), skips everything you trust (whitelist, trusted networks, whitelist rules on addresses or names) " +
             "and sends matches to your Sentinel Link group over LoRa, then the strongest other devices it hears in the room " +
-            "left (one packet every 30 s at most; RFS-32 0.3.0 and later). Needs a Sentinel Link group. The board then " +
+            "left. New devices go first, then a short \"still here\" for the others, as fast as the channel's quiet time and your " +
+            "region's rules allow: with RFS-32 0.4.0 on LongFast, 80 devices take about 1 to 2 minutes to show up, longer on a busy " +
+            "mesh. MediumFast or ShortFast is several times faster with less range, but every node must use the same preset, and " +
+            "nodes on LongFast no longer hear yours. Over Bluetooth or USB it's live. Needs a Sentinel Link group. The board then " +
             "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
@@ -827,7 +831,9 @@ class SettingsActivity : AppCompatActivity() {
             if (labels.isEmpty()) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and no other app (Meshtastic, MeshCore) is connected to it.")
+                    .setMessage("Check that it has power, its Bluetooth is on, and no other phone or app (Meshtastic, MeshCore) is connected to it: it hides " +
+                        "while one is.\n\nOnly boards running Meshtastic, MeshCore or our RFS-32 firmware show up here. A new ESP32-S3 has to be " +
+                        "flashed first; an OUI-SPY board has its own button. A board plugged into the phone by USB needs no pairing.")
                     .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
                     .setNegativeButton("OK", null)
                     .show()

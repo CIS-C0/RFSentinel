@@ -78,7 +78,7 @@ object MeshBle {
             val g = gatt ?: return
             val ctx = appContext ?: return
             if (relayControl == null) return
-            if (relayWrites.isEmpty()) { relayWrites.addLast(SentinelBoard.config(ctx)); pump(g) }
+            if (relayWrites.isEmpty()) { relayWrites.addAll(SentinelBoard.repeat(ctx)); pump(g) }
             main.postDelayed(this, RELAY_REPEAT_MS)
         }
     }
@@ -175,6 +175,10 @@ object MeshBle {
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         if (!adapter.isEnabled) { lost("Mesh radio: Bluetooth is off"); return }
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return
+        // Sentinel Link pairs this node first: two askers at once made the pairing fail.
+        if (relayOnly && device.bondState != BluetoothDevice.BOND_BONDED && !com.rfsentinel.app.link.LinkStore.meshOpen(ctx, device.address)) {
+            lost("Mesh radio: waiting for the Meshtastic node to be paired"); return
+        }
         setStatus("Mesh radio: connecting…")
         gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
         main.postDelayed(stall, SETUP_TIMEOUT_MS)

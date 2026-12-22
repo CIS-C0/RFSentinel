@@ -20,6 +20,7 @@ object SentinelBoard {
     private const val FRESH_MS = 8_000L // the board repeats a network at most every 5 s
     private const val EMIT_MS = 2_000L
     private const val LOG_STATUS_MS = 60_000L
+    private const val TRUST_AGAIN_MS = 10 * 60_000L
 
     private val handler by lazy { Handler(HandlerThread("SentinelBoard").apply { start() }.looper) }
     private val log = HwLogs.meshRadio
@@ -33,6 +34,12 @@ object SentinelBoard {
     private var lastStatusAt = 0L
     /** What the linked board says it keeps for "works without the phone" ("0" = off); null = its firmware can't. */
     @Volatile private var boardAlone: String? = null
+    /** What [aloneSetup] was made from last time: made again only when one of them changed. */
+    @Volatile private var setupFrom: List<Any?>? = null
+    @Volatile private var trustFrom: List<Any?>? = null
+    @Volatile private var setupAt = 0L
+    /** What the linked board did or waited for on its own ("" when it doesn't say: firmware before 0.4.0). */
+    @Volatile var aloneState = ""; private set
 
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
@@ -69,13 +76,31 @@ object SentinelBoard {
         return listOf(config(context)) + BoardAlone.chunks(setup)
     }
 
+    /** [config], with the setup again when the group, the watchlist or what you trust changed since; call now and then. */
+    fun repeat(context: Context): List<ByteArray> {
+        val stale = boardAlone != null && (setupFrom != sources(context) ||
+            // Rules trust new addresses by themselves all the time, and each setup is written to the board's flash.
+            trustFrom != trusted() && System.currentTimeMillis() - setupAt >= TRUST_AGAIN_MS)
+        return if (stale) commands(context) else listOf(config(context))
+    }
+
+    private fun sources(context: Context): List<Any?> {
+        val link = com.rfsentinel.app.link.LinkStore
+        return listOf(Prefs.boardAlone(context), link.groupKey(context)?.contentHashCode(), link.myName(context), link.meshHops(context),
+            com.rfsentinel.app.oui.OuiWatchlist.version)
+    }
+
+    private fun trusted(): List<Any?> = listOf(com.rfsentinel.app.data.WhitelistCache.macs(), com.rfsentinel.app.data.TrustedNetworks.macs(),
+        com.rfsentinel.app.data.TrustedNetworks.rules, com.rfsentinel.app.data.TrustRules.macs(), com.rfsentinel.app.data.TrustRules.rules)
+
     private fun aloneSetup(context: Context): ByteArray {
+        setupFrom = sources(context); trustFrom = trusted(); setupAt = System.currentTimeMillis()
         if (!Prefs.boardAlone(context)) return BoardAlone.OFF
         val key = com.rfsentinel.app.link.LinkStore.groupKey(context) ?: return BoardAlone.OFF // no group to send to
         val list = com.rfsentinel.app.oui.OuiWatchlist
         if (list.allEntries().isEmpty()) list.load(context)
         return BoardAlone.setup(key, "${com.rfsentinel.app.link.LinkStore.myName(context)} board", list.allEntries(),
-            BoardAlone.ignoreRules(context))
+            BoardAlone.ignoreRules(context), com.rfsentinel.app.link.LinkStore.meshHops(context))
     }
 
     /**
@@ -86,6 +111,8 @@ object SentinelBoard {
         val fw = info["fw"] ?: "?"
         if (remember) Prefs.setBoardFirmware(context, fw)
         boardAlone = info["alone"]
+        aloneState = BoardAlone.stateText(info)
+        if (aloneState.isNotEmpty()) log.log("Board on its own: $aloneState")
         if (remember || boardAlone != null) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log.log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
@@ -110,7 +137,7 @@ object SentinelBoard {
 
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
-        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null
+        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""
         setStatus("")
     }
 
