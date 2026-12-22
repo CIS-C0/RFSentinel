@@ -35,6 +35,12 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
     private val audioA = exp(-2 * PI * AUDIO_CUT_HZ / rate); private var last = 0.0
     private val line = DoubleArray(2 * taps.size); private var lineAt = 0
     private val hist = DoubleArray(HIST)
+    // A burst's first and last symbols: a short moving average instead, which the noise next to them doesn't reach.
+    private val boxN = maxOf(1, (sps * 0.6).toInt())
+    private val box = DoubleArray(boxN); private var boxAt = 0; private var boxSum = 0.0
+    private val short = DoubleArray(HIST)
+    /** How many samples sooner a symbol shows in [short] than in [hist]. */
+    private val sooner = (taps.size - boxN) / 2.0 - audioA / (1 - audioA)
     private val xs = DoubleArray(SYNC_LEN)
     private var n = 0L
     private var best = 0.0; private var bestAt = -1L; private var bestPat = 0; private var lastSync = Long.MIN_VALUE / 2
@@ -102,6 +108,8 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         var y = 0.0
         for (k in taps.indices) y += taps[k] * line[lineAt + k]
         hist[(n and MASK).toInt()] = y
+        boxSum += v - box[boxAt]; box[boxAt] = v; if (++boxAt == boxN) boxAt = 0
+        short[(n and MASK).toInt()] = boxSum / boxN
         if (n > SYNC_LEN * sps + taps.size) {
             var sum = 0.0; var sq = 0.0
             for (k in 0 until SYNC_LEN) { val x = at(n - (SYNC_LEN - 1 - k) * sps); xs[k] = x; sum += x; sq += x * x }
@@ -121,9 +129,16 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         n++
     }
 
-    private fun at(t: Double): Double {
+    private fun at(t: Double, h: DoubleArray = hist): Double {
         val i = floor(t).toLong(); val f = t - i
-        return hist[(i and MASK).toInt()] * (1 - f) + hist[((i + 1) and MASK).toInt()] * f
+        return h[(i and MASK).toInt()] * (1 - f) + h[((i + 1) and MASK).toInt()] * f
+    }
+
+    /** Dibit [j] of the burst whose sync ends at [end], its level ([dc], [level]) known. */
+    private fun dibit(end: Double, j: Int, dc: Double, level: Double): Int {
+        val t = end + (j - SYNC_END) * sps
+        val v = if (j < EDGE || j >= BURST - EDGE) at(t - sooner, short) else at(t)
+        return P25Demod.slice(((if (inverted) -v else v) - dc) / (3 * level))
     }
 
     /** Pearson correlation of the last [SYNC_LEN] symbols with voice sync [p]. */
@@ -174,7 +189,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         val a = (dot + sx * S_SUM[x.pat] / SYNC_LEN) / S_E[x.pat]
         if (a <= 0) return
         val mean = (sx + a * S_SUM[x.pat]) / SYNC_LEN
-        dataBurst(IntArray(BURST) { j -> P25Demod.slice((pol * at(x.end + (j - SYNC_END) * sps) - mean) / (3 * a)) }, x.mine, x.end)
+        dataBurst(IntArray(BURST) { dibit(x.end, it, mean, a) }, x.mine, x.end)
     }
 
     /** The same from the burst's dibits; true when it held a checked link control or PI header. */
@@ -217,7 +232,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
             level = a; dc = (sx - a * S_SUM[x.pat]) / SYNC_LEN
         }
         if (level <= 0) { next = null; return }
-        val d = IntArray(BURST) { j -> P25Demod.slice((pol * at(x.end + (j - SYNC_END) * sps) - dc) / (3 * level)) }
+        val d = IntArray(BURST) { dibit(x.end, it, dc, level) }
         if (x.vc > 0) {
             val emb = IntArray(16) { i -> val k = if (i < 8) 54 + i / 2 else 74 + (i - 8) / 2; (d[k] shr (1 - i % 2)) and 1 }
             val e = decode(Nxdn.value(emb, 0, 16), QR, 2)
@@ -305,6 +320,8 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         /** Dibits in a burst: 54, the 24-dibit middle field (sync or EMB + embedded signalling), 54. */
         const val BURST = 132
         private const val HALF = 54
+        /** Symbols at each end of a burst the matched filter blurs with what is next to it. */
+        private const val EDGE = 2
         private const val SYNC_LEN = 24
         private const val SYNC_END = HALF + SYNC_LEN - 1
         /** Symbols from one burst of a slot to the next (60 ms), and from one slot to the other (30 ms). */
