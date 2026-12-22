@@ -169,7 +169,7 @@ class GnssAnalyzer {
                     val dt = (pending.to.gnssTime - pending.from.gnssTime) / 1000.0
                     val d = gapM(pending.from, pending.to)
                     report(out, f.systemTime, "jump", "GNSS spoofing signs",
-                        "The position jumped ${fmt(d / 1000)} km in ${fmt(dt)} s (${(d / dt * 3.6).toInt()} km/h) and stayed there. " +
+                        "The position jumped ${com.rfsentinel.app.util.Units.distance(d)} in ${fmt(dt)} s (${com.rfsentinel.app.util.Units.speed(d / dt)}) and stayed there. " +
                             "No car or plane moves like that; a spoofer moving the fake position can.", 55)
                 }
             } else jump = null // back where it was (one bad fix), or jumping about: no sign

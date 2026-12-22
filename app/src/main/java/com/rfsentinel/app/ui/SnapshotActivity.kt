@@ -109,8 +109,9 @@ class SnapshotActivity : AppCompatActivity() {
         adapter.submitList(sections.flatMap { sec ->
             listOfNotNull(sec.header?.let { DeviceRow.header(it, DeviceOrder.headerLabel(sec)) }) + sec.items.map { DeviceRows.saved(this, it) }
         })
+        val seen = devices.map { DeviceFilter.seen(it) }
         for ((f, chip) in filterChips) {
-            val n = devices.count { f.matches(it) }
+            val n = seen.count { f.matches(it) }
             chip.text = if (f == DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
         }
         binding.emptyText.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE

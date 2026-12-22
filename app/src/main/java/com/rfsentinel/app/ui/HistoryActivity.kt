@@ -295,6 +295,7 @@ class HistoryActivity : AppCompatActivity() {
     }
     override fun onStop() { engine?.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); engine?.onLowMemory() }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) engine?.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); engine?.onSaveInstanceState(outState) }
     override fun onDestroy() { engine?.onDestroy(); engine = null; map = null; super.onDestroy() }
 

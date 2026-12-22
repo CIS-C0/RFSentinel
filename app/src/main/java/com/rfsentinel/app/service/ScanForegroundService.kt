@@ -2071,7 +2071,11 @@ class ScanForegroundService : Service() {
         val adapterOn = runCatching {
             (getSystemService(BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true
         }.getOrDefault(false)
-        if (interactive && adapterOn && bleWanted() &&
+        // No location access and nothing heard since the scan started: not stuck, and a restart can't help ([onForegroundType]
+        // starts both again once the access comes).
+        val bleBlind = fgsLocation == false && lastBleResultAt < bleStartedAt
+        val wifiBlind = fgsLocation == false && lastWifiResultAt < wifiStartedAt
+        if (interactive && adapterOn && bleWanted() && !bleBlind &&
             now - maxOf(lastBleResultAt, bleStartedAt) > bleSilenceMs
         ) {
             Log.w(TAG, "Watchdog: no Bluetooth results for ${(now - maxOf(lastBleResultAt, bleStartedAt)) / 1000} s - restarting the scan")
@@ -2085,7 +2089,7 @@ class ScanForegroundService : Service() {
         val count = bleResults.getAndSet(0)
         val span = now - rateTickAt
         rateTickAt = now
-        val bleRunning = adapterOn && bleWanted() && bleEngine.isScanning()
+        val bleRunning = adapterOn && bleWanted() && bleEngine.isScanning() && !bleBlind
         var restarted = bleWatchdogRestartAt == now
         if (interactive && wasInteractive && bleRunning && !restarted) {
             if (bleRate.tick(count, span, now)) {
@@ -2110,7 +2114,7 @@ class ScanForegroundService : Service() {
         wasInteractive = interactive
         val wifiOn = runCatching { (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager).isScanAlwaysAvailable ||
             (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled }.getOrDefault(false)
-        if (wifiOn && wifiWanted() &&
+        if (wifiOn && wifiWanted() && !wifiBlind &&
             now - maxOf(lastWifiResultAt, wifiStartedAt) > maxOf(wifiSilenceMs, 4 * Prefs.scanIntervalMs(this))
         ) {
             Log.w(TAG, "Watchdog: no WiFi results - restarting the WiFi scan")

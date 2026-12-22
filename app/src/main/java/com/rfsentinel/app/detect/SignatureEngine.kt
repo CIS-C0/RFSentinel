@@ -221,6 +221,11 @@ object SignatureEngine {
         return hits.sortedByDescending { it.confidence }
     }
 
+    private val HEYCYAN_NAME = Regex("heycyan|nilox", RegexOption.IGNORE_CASE)
+    private val RAYBAN_NAME = Regex("ray-?ban", RegexOption.IGNORE_CASE)
+    private val FLOCK_SSID = Regex("flockos|flocksafety|pigvision|fs ext battery", RegexOption.IGNORE_CASE)
+    private val isCameraMaker = Memo { CAMERA_MAKER_NAME.containsMatchIn(it) }
+
     private fun classifyBle(a: Advert): List<Hit> {
         val hits = mutableListOf<Hit>()
         val name = a.name?.trim().orEmpty()
@@ -443,11 +448,11 @@ object SignatureEngine {
             a.serviceData.keys.any { it == HEYCYAN || it == HEYCYAN_REVERSED }) {
             hits += Hit(Category.GLASSES, "Camera smart glasses (HeyCyan SDK, e.g. Nilox Smart AI Glasses)", 68,
                 "HeyCyan glasses SDK service UUID (full 128-bit match)", "$ACAB (yj_nearbyglasses)")
-        } else if (Regex("heycyan|nilox", RegexOption.IGNORE_CASE).containsMatchIn(name)) {
+        } else if (HEYCYAN_NAME.containsMatchIn(name)) {
             hits += Hit(Category.GLASSES, "Camera smart glasses (HeyCyan SDK, e.g. Nilox Smart AI Glasses)", 55,
                 "Advertised name \"$name\" (HeyCyan / Nilox; names can be changed - verify)", "yj_nearbyglasses name tokens")
         }
-        if (CID_LUXOTTICA !in a.manufacturerData && Regex("ray-?ban", RegexOption.IGNORE_CASE).containsMatchIn(name)) {
+        if (CID_LUXOTTICA !in a.manufacturerData && RAYBAN_NAME.containsMatchIn(name)) {
             hits += Hit(Category.GLASSES, "Ray-Ban Meta smart glasses", 55,
                 "Advertised name \"$name\" (names can be changed - verify)", "yj_nearbyglasses name tokens")
         }
@@ -505,8 +510,10 @@ object SignatureEngine {
     private val LETTER_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])")
 
     /** [ssid] names a police service as a whole word ("SHERIFF-12", "PD_Unit4"). */
-    internal fun namesPolice(ssid: String) =
+    internal fun namesPolice(ssid: String): Boolean = policeName(ssid)
+    private val policeName = Memo { ssid ->
         ssid.lowercase().split(NON_ALNUM).any { w -> w in EMERGENCY_WORDS || w.split(LETTER_DIGIT).any { it in EMERGENCY_WORDS } }
+    }
 
     /**
      * Settings › Ignored network names: [ssid] has one of [words] where a word starts, any case ("Rogers-5G", "MyRogers";
@@ -591,8 +598,7 @@ object SignatureEngine {
                 "WiFi network \"$ssid\" (Flock- prefix: the vendor names its own AP)",
                 "$ACAB (ryanohoro, GainSec research)")
         }
-        else if (Regex("flockos|flocksafety|pigvision|fs ext battery", RegexOption.IGNORE_CASE).containsMatchIn(ssid) ||
-            Regex("^Penguin-\\d+$").matches(ssid)) {
+        else if (FLOCK_SSID.containsMatchIn(ssid) || PENGUIN.matches(ssid)) {
             hits += Hit(Category.ALPR, "Possible Flock Safety device", 60,
                 "WiFi network \"$ssid\" (Flock product name - verify)", "$ACAB (flock-detection / flock-you research)")
         }
@@ -668,7 +674,7 @@ object SignatureEngine {
                     "WiFi address in $vendor's registered block ${fmtPrefix(prefix)}", "$IEEE; $ACAB")
             }
             // Any other block registered to a camera / security maker.
-            if (listed == null) VendorDb.macVendor(a.mac)?.takeIf { CAMERA_MAKER_NAME.containsMatchIn(it) }?.let { owner ->
+            if (listed == null) VendorDb.macVendor(a.mac)?.takeIf { isCameraMaker(it) }?.let { owner ->
                 hits += Hit(Category.NETWORK_CAMERA, "${cameraMaker(owner)} camera, hub or recorder", 60,
                     "WiFi address registered to $owner", "$IEEE; $ACAB")
             }

@@ -965,7 +965,9 @@ class MainActivity : AppCompatActivity() {
         val flagged = all.filter { com.rfsentinel.app.ui.LiveWindow.alerting(it, now) }
         // The status's count: flagged devices and aircraft (the Flagged chip adds the Waze reports; the banner and radar still alert only for those in range).
         val aircraft = currentAircraft(now)
-        flaggedCount = all.count { com.rfsentinel.app.ui.DeviceFilter.FLAGGED.matches(it) } + aircraft.count { it.hit != null }
+        // What the filters look at, read once for all the chips, the filter and the groups.
+        val seen = all.map { com.rfsentinel.app.ui.DeviceFilter.seen(it) }
+        flaggedCount = seen.count { com.rfsentinel.app.ui.DeviceFilter.FLAGGED.matches(it) } + aircraft.count { it.hit != null }
         updateBanner(flagged, threshold)
         updateStatus()
 
@@ -982,7 +984,7 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size // Waze police reports stay under Flagged (issue #29)
                 com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) com.rfsentinel.app.sdr.RadioLog.current(now).size else 0
                 com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> currentTalkgroups(now).size
-                else -> all.count { f.matches(it) }
+                else -> seen.count { f.matches(it) }
             }
             val label = if (f == com.rfsentinel.app.ui.DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
             if (chip.text != label) chip.text = label
@@ -992,8 +994,8 @@ class MainActivity : AppCompatActivity() {
         }
         // Sort by / Group by from the ⋮ menu (alerts stay on top); the default is alerts, then closest.
         val sections = com.rfsentinel.app.ui.DeviceOrder.arrange(
-            all.filter { filter.matches(it) && matchesQuery(it) }.map { s ->
-                com.rfsentinel.app.ui.DeviceOrder.Item(s, com.rfsentinel.app.ui.DeviceFilter.seen(s),
+            all.zip(seen).filter { (s, e) -> filter.matches(e) && matchesQuery(s) }.map { (s, e) ->
+                com.rfsentinel.app.ui.DeviceOrder.Item(s, e,
                     com.rfsentinel.app.data.DeviceNames.of(s.mac) ?: s.best?.label ?: s.name ?: s.deviceType,
                     s.vendor, s.rssi, s.firstSeen, s.lastSeen)
             },
@@ -1789,8 +1791,8 @@ class MainActivity : AppCompatActivity() {
             confidence = best?.confidence?.takeIf { !whitelisted },
             canMute = alert,
             muted = muted,
-            badges = listOfNotNull(com.rfsentinel.app.ui.DeviceRows.status(s.history)
-                ?.takeIf { alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now) })
+            badges = listOfNotNull(if (alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now))
+                com.rfsentinel.app.ui.DeviceRows.status(DeviceRegistry.history(s.mac)) else null)
         )
     }
 

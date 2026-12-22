@@ -81,6 +81,9 @@ object HackerWatch {
         Regex("apeman|campark|crosstour|victure|dragon ?touch", RegexOption.IGNORE_CASE) to "Action camera"
     )
 
+    private val actionCamera = Memo { n -> ACTION_CAMERA_NAMES.firstOrNull { it.first.containsMatchIn(n) }?.second }
+    private val spyCamera = Memo { n -> HIDDEN_CAMERA_SSIDS.firstOrNull { it.ssid.matches(n) } }
+
     private fun otherCameras(a: Advert, name: String, prefix: String): Hit? {
         val reg = "IEEE / Bluetooth SIG registries"
         if (a.source == Advert.Source.BLE) {
@@ -98,12 +101,12 @@ object HackerWatch {
             if (name.startsWith("GoPro", ignoreCase = true)) return Hit(Category.OTHER_CAMERA, "GoPro camera", 70,
                 "Advertised name \"$name\"", reg)
         }
-        if (a.source == Advert.Source.WIFI) HIDDEN_CAMERA_SSIDS.firstOrNull { it.ssid.matches(name) }?.let { c ->
+        if (a.source == Advert.Source.WIFI) spyCamera(name)?.let { c ->
             return Hit(Category.OTHER_CAMERA, "Hidden / spy camera (${c.app} type)", c.confidence,
                 "WiFi network \"$name\": the setup hotspot of cheap ${c.app} WiFi cameras, often sold hidden in clocks, " +
                     "chargers and smoke detectors. Some are ordinary indoor cameras - check the room.", c.source)
         }
-        if (name.isNotEmpty()) ACTION_CAMERA_NAMES.firstOrNull { it.first.containsMatchIn(name) }?.let { (_, label) ->
+        if (name.isNotEmpty()) actionCamera(name)?.let { label ->
             return Hit(Category.OTHER_CAMERA, label, 65, "${if (a.source == Advert.Source.WIFI) "WiFi network" else "Advertised name"} " +
                 "\"$name\" (the camera's default name - names can be changed)", "Manufacturer defaults")
         }
@@ -184,6 +187,7 @@ object HackerWatch {
     private class Ap(val bssid: String, var secured: Boolean, var seen: Long)
     private val bySsid = LinkedHashMap<String, MutableList<Ap>>()
     private val twinsFlagged = HashSet<String>()
+    private val SECURED = Regex("WPA|WEP|RSN|SAE|OWE")
     private const val TWIN_WINDOW_MS = 5 * 60_000L
 
     /**
@@ -198,7 +202,7 @@ object HackerWatch {
         if (w.client || w.capabilities.isBlank()) return null
         val ssid = a.name?.trim().orEmpty()
         if (ssid.isEmpty()) return null
-        val secured = Regex("WPA|WEP|RSN|SAE|OWE").containsMatchIn(w.capabilities)
+        val secured = SECURED.containsMatchIn(w.capabilities)
         val list = bySsid.getOrPut(ssid) { ArrayList() }
         if (bySsid.size > 400) bySsid.remove(bySsid.keys.first())
         list.firstOrNull { it.bssid == a.mac }?.let { it.secured = secured; it.seen = a.timestamp; return null }
@@ -325,7 +329,8 @@ object HackerWatch {
             if (fake && mac !in n.evidence) n.evidence[mac] = Gone(at, t.best, t.invalidKey)
         }
         n.heard.remove(a.mac); n.heard[a.mac] = now
-        n.heard.entries.removeAll { now - it.value > FLOOD_WINDOW_MS }
+        // Oldest first (each address moves to the end when heard): stop at the first one still in the window.
+        n.heard.values.iterator().let { while (it.hasNext() && now - it.next() > FLOOD_WINDOW_MS) it.remove() }
         while (n.heard.size > FLOOD_MAX_HEARD) n.heard.remove(n.heard.keys.first())
         val iter = n.addrs.entries.iterator()
         while (iter.hasNext()) {

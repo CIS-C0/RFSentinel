@@ -68,17 +68,18 @@ class Advert(
     val isWifi get() = source == Source.WIFI
 
     companion object {
-        private const val BASE_UUID_SUFFIX = "-0000-1000-8000-00805f9b34fb"
+        /** The Bluetooth base UUID, 00000000-0000-1000-8000-00805F9B34FB: a 16-bit UUID is bits 32-47 of its first half. */
+        private const val BASE_MSB = 0x1000L
+        private const val BASE_LSB = -0x7FFFFF7FA064CB05L // 0x800000805F9B34FB
 
         /** Expands a SIG 16-bit UUID onto the Bluetooth base UUID. */
-        fun uuid16(short: Int): UUID =
-            UUID.fromString(String.format("%08x", short and 0xFFFF) + BASE_UUID_SUFFIX)
+        fun uuid16(short: Int): UUID = UUID(((short and 0xFFFF).toLong() shl 32) or BASE_MSB, BASE_LSB)
 
         /** The 16-bit short of a base-UUID-derived UUID, or null for a vendor 128-bit UUID. */
         fun shortOf(uuid: UUID): Int? {
-            val s = uuid.toString()
-            if (!s.endsWith(BASE_UUID_SUFFIX) || !s.startsWith("0000")) return null
-            return s.substring(4, 8).toInt(16)
+            val msb = uuid.mostSignificantBits
+            if (uuid.leastSignificantBits != BASE_LSB || msb and 0xFFFFL.shl(32).inv() != BASE_MSB) return null
+            return (msb ushr 32).toInt()
         }
     }
 }

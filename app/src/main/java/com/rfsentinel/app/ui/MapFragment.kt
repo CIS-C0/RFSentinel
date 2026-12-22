@@ -1342,6 +1342,11 @@ class MapFragment : Fragment() {
 
     override fun onLowMemory() { super.onLowMemory(); engine?.onLowMemory() }
 
+    /** The app left the screen: the map lets go of its tiles and textures (read back from its disk cache on return). */
+    private val trimmed = androidx.core.util.Consumer<Int> { if (it >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) engine?.onLowMemory() }
+    override fun onAttach(context: android.content.Context) { super.onAttach(context); act.addOnTrimMemoryListener(trimmed) }
+    override fun onDetach() { act.removeOnTrimMemoryListener(trimmed); super.onDetach() }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         engine?.onSaveInstanceState(outState)
@@ -1417,6 +1422,7 @@ class MapFragment : Fragment() {
     /** Chip labels with how many devices each filter would show ("Trackers 2"). */
     private fun updateFilterCounts(devices: List<DeviceRegistry.Snapshot>) {
         val placed = devices.filter { it.place != null }
+        val seen = placed.map { DeviceFilter.seen(it) }
         for ((f, chip) in filterChips) {
             val n = when (f) {
                 // What All draws (RfMap.drawLive): the placed devices, Waze, every aircraft, and the towers when they're on.
@@ -1424,10 +1430,10 @@ class MapFragment : Fragment() {
                     com.rfsentinel.app.online.PoliceAircraft.all().size + if (Prefs.showCellTowers(act)) rf?.towerCount ?: 0 else 0
                 DeviceFilter.CELLS -> rf?.towerCount ?: 0
                 DeviceFilter.WAZE -> com.rfsentinel.app.online.WazePolice.latest.size
-                DeviceFilter.FLAGGED -> placed.count { f.matches(it) } + com.rfsentinel.app.online.WazePolice.latest.size
+                DeviceFilter.FLAGGED -> seen.count { f.matches(it) } + com.rfsentinel.app.online.WazePolice.latest.size
                 DeviceFilter.AIRCRAFT -> com.rfsentinel.app.online.PoliceAircraft.all().size
                 DeviceFilter.RADIO, DeviceFilter.TALKGROUPS -> 0
-                else -> placed.count { f.matches(it) }
+                else -> seen.count { f.matches(it) }
             }
             chip.text = if (f == DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
         }
