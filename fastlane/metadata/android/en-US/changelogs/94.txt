@@ -1,0 +1,8 @@
+- Bluetooth adapters listen longer for ordinary devices
+- Fewer false alerts; only police talkgroups alert
+- A weak match that becomes strong alerts again
+- P25 and DMR: more speech from weak signals
+- USB WiFi and SDR adapters recover by themselves
+- Sentinel Link reconnects after Bluetooth drops
+- RFS-32 0.4.0: starts without the phone, faster updates
+- Lighter list, Help menu, units everywhere
