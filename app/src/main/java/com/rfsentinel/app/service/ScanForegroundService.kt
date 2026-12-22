@@ -286,7 +286,7 @@ class ScanForegroundService : Service() {
      * busy street never stalls the UI.
      */
     private lateinit var pipelineThread: HandlerThread
-    private lateinit var pipeline: Handler
+    @VisibleForTesting internal lateinit var pipeline: Handler
 
     private lateinit var bleEngine: BleScanEngine
     private lateinit var wifiEngine: WifiScanEngine
@@ -329,7 +329,7 @@ class ScanForegroundService : Service() {
     private var btStateReceiverRegistered = false
     private var lastHistoryFlush = 0L
 
-    @Volatile private var lastLocation: Location? = null
+    @VisibleForTesting @Volatile internal var lastLocation: Location? = null
     private var locationListening = false
     /** 0 = balanced, 1 = precise every 3 s, 2 = precise every second (pinpointing a flagged device). */
     private var locationMode = 0
@@ -963,7 +963,8 @@ class ScanForegroundService : Service() {
      * @param via the linked Sentinel that heard it (Sentinel Link), with [peerAt] where that Sentinel was;
      * null for what this phone and its hardware heard. [quiet]: listed and logged, no alert (Sentinel Link screen).
      */
-    private fun process(a: Advert, reportedRemoteId: RemoteId.Info? = null, broadcast: DeviceRegistry.GeoSample? = null,
+    @VisibleForTesting
+    internal fun process(a: Advert, reportedRemoteId: RemoteId.Info? = null, broadcast: DeviceRegistry.GeoSample? = null,
                         via: String? = null, peerAt: Location? = null, toMesh: Boolean = via == null, quiet: Boolean = false) {
         val now = a.timestamp
         val mac = a.mac
@@ -2031,7 +2032,8 @@ class ScanForegroundService : Service() {
      * Drops per-address timestamps old enough to make no difference any more (an entry past its window acts
      * the same as none), so a long scan past thousands of rotating addresses doesn't keep every one of them.
      */
-    private fun pruneTimestamps(now: Long) {
+    @VisibleForTesting
+    internal fun pruneTimestamps(now: Long) {
         val alertKeep = maxOf(Prefs.dedupeWindowMs(this), RADAR_HOLD_MS)
         lastAlerted.entries.removeAll { now - it.value > alertKeep }
         alertedTier.keys.retainAll(lastAlerted.keys)
