@@ -155,10 +155,11 @@ object ModeS {
          * in between and after, matched at each phase dump1090's demod_2400 checks (3 to 7 fifths).
          */
         private fun preamble(p: IntArray, j: Int): Boolean {
-            val p0 = p[j]; val p1 = p[j + 1]; val p2 = p[j + 2]; val p3 = p[j + 3]; val p4 = p[j + 4]; val p5 = p[j + 5]
-            val p8 = p[j + 8]; val p9 = p[j + 9]; val p10 = p[j + 10]; val p11 = p[j + 11]; val p12 = p[j + 12]
-            // A rising edge 0 -> 1 and a falling edge 12 -> 13.
-            if (!(p0 < p1 && p12 > p[j + 13])) return false
+            // A rising edge 0 -> 1 and a falling edge 12 -> 13: one test of both signs, as noise makes each a coin toss.
+            val p1 = p[j + 1]; val p12 = p[j + 12]
+            if (((p[j] - p1) and (p[j + 13] - p12)) >= 0) return false
+            val p2 = p[j + 2]; val p3 = p[j + 3]; val p4 = p[j + 4]; val p5 = p[j + 5]
+            val p8 = p[j + 8]; val p9 = p[j + 9]; val p10 = p[j + 10]; val p11 = p[j + 11]
             val high: Int; val signal: Int; val noise: Int
             if (p1 > p2 && p2 < p3 && p3 > p4 && p8 < p9 && p9 > p10 && p10 < p11) {
                 high = (p1 + p3 + p9 + p11 + p12) / 4; signal = p1 + p3 + p9; noise = p5 + p[j + 6] + p[j + 7]
@@ -183,14 +184,18 @@ object ModeS {
         private fun slice(m: IntArray, u0: Int, msg: ByteArray): Int {
             java.util.Arrays.fill(msg, 0)
             var len = 8
-            var i = 0
+            var i = 0; var k = u0 / 5; var phase = u0 % 5
             while (i < len) {
-                // Each bit is two symbols, 12 fifths of a sample.
-                val u = u0 + 12 * i
-                if (bit(m, u / 5, u % 5) > 0) msg[i / 8] = (msg[i / 8].toInt() or (0x80 ushr (i % 8))).toByte()
-                if (++i == 8) {
-                    len = when ((msg[0].toInt() and 0xff) ushr 3) { 17, 18 -> 112; 11 -> 56; else -> return 0 }
+                var byte = 0
+                repeat(8) {
+                    byte = (byte shl 1) or (-bit(m, k, phase) ushr 31) // the sign as the bit, without a branch
+                    // Each bit is two symbols, 12 fifths of a sample.
+                    k += 2; phase += 2
+                    if (phase >= 5) { phase -= 5; k++ }
                 }
+                msg[i / 8] = byte.toByte()
+                if (i == 0) len = when (byte ushr 3) { 17, 18 -> 112; 11 -> 56; else -> return 0 }
+                i += 8
             }
             return len
         }

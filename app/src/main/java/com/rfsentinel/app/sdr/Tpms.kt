@@ -39,8 +39,8 @@ object Tpms {
 
     /**
      * Feeds of unsigned 8-bit I/Q at [sampleRate] (a multiple of [RATE]) tuned [offsetHz] below the sensors' channel; each
-     * decoded message goes to [onReading]. [offsetHz] should be a multiple of [RATE] so the dongle's centre spike falls
-     * on a null of the integrate-and-dump.
+     * decoded message goes to [onReading]. [offsetHz] must be a multiple of [RATE]: the dongle's centre spike then falls on a
+     * null of the integrate-and-dump, and the mixer repeats every output sample, so it's a small table.
      */
     class Demod(sampleRate: Int, offsetHz: Double, private val onReading: (Reading) -> Unit) {
         /** Remotes, key fobs and weather sensors on the same channel ([SubGhz]): on/off over the floor, per sample. */
@@ -48,9 +48,12 @@ object Tpms {
         /** The noise floor in dB (for the jammer check); meaningful after the first 4 ms. */
         val floorDb get() = 10 * kotlin.math.log10(noise.coerceAtLeast(1e-9))
         private val decim = sampleRate / RATE
-        init { require(decim >= 1 && decim * RATE == sampleRate) { "sample rate $sampleRate is not a multiple of $RATE" } }
-        private var pr = 1.0; private var pi = 0.0
-        private val stepR = cos(-2 * PI * offsetHz / sampleRate); private val stepI = sin(-2 * PI * offsetHz / sampleRate)
+        init {
+            require(decim >= 1 && decim * RATE == sampleRate) { "sample rate $sampleRate is not a multiple of $RATE" }
+            require(offsetHz % RATE == 0.0) { "offset $offsetHz is not a multiple of $RATE" }
+        }
+        private val mixR = DoubleArray(decim) { cos(-2 * PI * offsetHz * it / sampleRate) }
+        private val mixI = DoubleArray(decim) { sin(-2 * PI * offsetHz * it / sampleRate) }
         private var accR = 0.0; private var accI = 0.0; private var accN = 0
         private var lastR = 0.0; private var lastI = 0.0
         // Power: a short average for the burst edges, the noise floor from outside bursts.
@@ -70,20 +73,19 @@ object Tpms {
             for (s in 0 until count) {
                 val i = (buf[k++].toInt() and 0xff) - 127.5
                 val q = (buf[k++].toInt() and 0xff) - 127.5
-                accR += i * pr - q * pi; accI += i * pi + q * pr
-                val nr = pr * stepR - pi * stepI; pi = pr * stepI + pi * stepR; pr = nr
+                val mr = mixR[accN]; val mi = mixI[accN]
+                accR += i * mr - q * mi; accI += i * mi + q * mr
                 if (++accN == decim) {
                     accN = 0
                     sample(accR, accI)
                     accR = 0.0; accI = 0.0
-                    val m = 1.5 - 0.5 * (pr * pr + pi * pi); pr *= m; pi *= m
                 }
             }
         }
 
         private fun sample(r: Double, i: Double) {
             val p = r * r + i * i
-            val f = atan2(i * lastR - r * lastI, r * lastR + i * lastI)
+            val pr = lastR; val pi = lastI
             lastR = r; lastI = i
             smooth += (p - smooth) / 8
             // The first 4 ms: the floor is the plain average (one sample alone can be far under it).
@@ -97,7 +99,8 @@ object Tpms {
                 if (on) { inBurst = true; len = 0; quiet = 0 }
             }
             if (!inBurst) return
-            if (len < maxLen) { freq[len] = f; power[len] = p; len++ }
+            // The frequency only inside a burst: the arctangent was most of the work, and the channel is quiet nearly all the time.
+            if (len < maxLen) { freq[len] = atan2(i * pr - r * pi, r * pr + i * pi); power[len] = p; len++ }
             quiet = if (smooth > noise * OFF) 0 else quiet + 1
             if (quiet >= gap || len >= maxLen) {
                 inBurst = false
