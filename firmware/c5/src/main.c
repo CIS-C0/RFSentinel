@@ -16,12 +16,12 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/ringbuf.h"
 #include "freertos/task.h"
-#include "freertos/timers.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
@@ -36,6 +36,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "RfsWire.h"
+#include "relay.h"
 
 void ble_store_config_init(void);
 
@@ -49,6 +50,8 @@ static const char *TAG = "rfs";
 #define PASSKEY 123456 // the board has no screen: a fixed PIN, like Meshtastic's default on screenless boards
 #define MAX_FRAME 512          // largest record batch in one notification or USB frame
 #define SERIAL_KEEP_MS 45000   // the app repeats its config every 15 s over USB
+#define USB_STUCK_MS 5000      // the host took nothing for this long: it is gone
+#define STRANGER_MS 60000      // time to enter the PIN; the board serves one phone at a time
 #define PORT_UART 1            // USB-serial bridge chip on UART0
 #define PORT_USJ 2             // the C5's own USB port
 
@@ -73,43 +76,21 @@ static atomic_uchar dwell10ms = 15;      // 150 ms per channel: one and a half b
 static atomic_uint channelMask = 0x1fff; // 2.4 GHz channels 1 to 13; 5 GHz always on
 
 // Main task only.
-static bool wifiReady, wifiOn, linkedBefore, usbBefore;
-static atomic_bool bleOn; // the host task clears it if the scan ends
+static bool wifiReady, wifiOn, bleOn, linkedBefore, usbBefore;
 static uint8_t usable[sizeof ALL_CHANNELS], usableCount, hopAt;
 static uint8_t *held; // a record taken from the ring that did not fit the last notification
 static size_t heldLen;
-static TimerHandle_t hopTimer;
-static uint32_t lastStatusMs, lastBleTryMs;
+static size_t owed; // bytes of the last USB frame the host has not taken yet
+static uint32_t owedMs, hopMs, lastStatusMs, lastBleTryMs, lastWifiTryMs, lastAdvMs;
+static Quiet quietWifi, quietBle;
+static atomic_uint connectedMs;
 static uint8_t ownAddrType;
 static uint16_t infoHandle, controlHandle, framesHandle;
 static char deviceName[20];
 
 static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-// ---- Duplicate filter: the air repeats itself (beacons ten times a second), the link is narrow.
-typedef struct {
-    uint32_t key, at;
-} Seen;
 static Seen seenWifi[512], seenBle[512]; // one table per writer task, so no lock
-
-static uint32_t mix(const uint8_t *p, size_t n, uint32_t h)
-{
-    for (size_t i = 0; i < n; i++)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
-}
-#define FNV 2166136261u
-
-// True when [key] went through less than [windowMs] ago; otherwise remembers it and lets it through.
-static bool repeat(Seen *table, uint32_t key, uint32_t now, uint32_t windowMs)
-{
-    Seen *s = &table[(key ^ (key >> 9)) & 511];
-    if (s->key == key && now - s->at < windowMs)
-        return true;
-    s->key = key;
-    s->at = now;
-    return false;
-}
 
 static bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body, size_t bodyLen)
 {
@@ -142,23 +123,17 @@ static void note(const char *fmt, ...)
 }
 
 // ---- WiFi. The callback runs in the WiFi driver task: filter, copy, return.
-static bool hasRemoteIdIe(const uint8_t *f, size_t n)
-{
-    static const uint8_t astm[] = {0xfa, 0x0b, 0xbc, 0x0d}; // ASTM F3411 vendor element
-    for (size_t i = 36; i + 2 <= n;) {
-        uint8_t id = f[i], len = f[i + 1];
-        if (id == 221 && len >= 4 && i + 6 <= n && !memcmp(f + i + 2, astm, 4))
-            return true;
-        i += 2 + len;
-    }
-    return false;
-}
-
 static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
 {
     const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
     size_t n = pkt->rx_ctrl.sig_len;
     n = n > 4 ? n - 4 : 0; // sig_len counts the 4-byte checksum
+#if CONFIG_SOC_WIFI_HE_SUPPORT
+    if (pkt->rx_ctrl.dump_len && pkt->rx_ctrl.dump_len < n)
+        n = pkt->rx_ctrl.dump_len; // what the buffer really holds
+#endif
+    if (n > 1500)
+        n = 1500; // the driver's buffers are 1600 bytes
     const uint8_t *f = pkt->payload;
     if (n < 24)
         return;
@@ -177,8 +152,10 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
         key = mix(f + 4, 6, key); // a client talking to its router
     } else if (ftype != 0) {
         return;
+    } else {
+        key = withName(key, f, n);
     }
-    if (repeat(seenWifi, key, now, window))
+    if (seen(seenWifi, key, now, window))
         return;
     uint8_t head[3] = {channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
     size_t cap = ftype == 2 ? DATA_CAP : WIFI_CAP;
@@ -188,14 +165,10 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
         n = cap;
         head[2] = 1;
     }
-    if (push(REC_WIFI, head, 3, f, n))
+    bool sent = push(REC_WIFI, head, 3, f, n);
+    remember(seenWifi, key, now, window, sent);
+    if (sent)
         wifiSent++;
-}
-
-static TickType_t dwellTicks(void)
-{
-    TickType_t t = pdMS_TO_TICKS(dwell10ms * 10u);
-    return t ? t : 1;
 }
 
 static bool wanted(uint8_t ch)
@@ -204,8 +177,11 @@ static bool wanted(uint8_t ch)
     return ch > 13 || ((m ? m : 0x1fff) & (1u << (ch - 1)));
 }
 
-static void hop(TimerHandle_t t)
+// On the main task, like every other WiFi call: a timer could change channel while the radio is being stopped.
+static void hop(void)
 {
+    if (!wifiOn || millis() - hopMs < dwell10ms * 10u)
+        return;
     for (int i = 0; i < usableCount; i++) {
         hopAt = (hopAt + 1) % usableCount;
         if (wanted(usable[hopAt]))
@@ -213,12 +189,11 @@ static void hop(TimerHandle_t t)
     }
     if (usable[hopAt] != channel && esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE) == ESP_OK)
         channel = usable[hopAt];
+    hopMs = millis();
 }
 
 static void stopWifi(void)
 {
-    if (hopTimer)
-        xTimerStop(hopTimer, 0);
     esp_wifi_set_promiscuous(false);
     esp_wifi_stop();
     esp_wifi_deinit();
@@ -234,6 +209,7 @@ static bool failWifi(const char *step, esp_err_t e)
 
 static bool startWifi(void)
 {
+    lastWifiTryMs = millis();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     cfg.nvs_enable = 0; // nothing of ours is stored
     wifi_promiscuous_filter_t filter = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA};
@@ -278,13 +254,9 @@ static bool startWifi(void)
     if ((e = esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE)) != ESP_OK)
         return failWifi("channel", e);
     channel = usable[hopAt];
-    if (!hopTimer)
-        hopTimer = xTimerCreate("rfsHop", dwellTicks(), pdTRUE, NULL, hop);
-    else
-        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
-    if (!hopTimer || xTimerStart(hopTimer, 0) != pdPASS)
-        note("WiFi channel hopping unavailable, staying on channel %d", channel);
     note("WiFi listening: %d ms per channel", dwell10ms * 10);
+    hopMs = millis();
+    quietReset(&quietWifi, wifiHeard, hopMs);
     wifiOn = true;
     return true;
 }
@@ -292,25 +264,25 @@ static bool startWifi(void)
 // ---- Bluetooth scan: passive, so the board never asks anyone for more. Runs in the host task.
 static int onScan(struct ble_gap_event *ev, void *arg)
 {
-    if (ev->type == BLE_GAP_EVENT_DISC_COMPLETE) {
-        bleOn = false; // the main task starts it again
-        return 0;
-    }
     if (ev->type != BLE_GAP_EVENT_DISC)
         return 0;
     const struct ble_gap_disc_desc *d = &ev->disc;
     bleHeard++;
     const uint8_t *addr = d->addr.val; // least significant byte first, as HCI sends it
     uint32_t now = millis(), byAddr = mix(addr, 6, FNV);
+    uint32_t advert = mix(d->data, d->length_data, byAddr);
     // At most four a second per device, and the same advert once every two seconds.
-    if (repeat(seenBle, byAddr, now, 250) || repeat(seenBle, mix(d->data, d->length_data, byAddr), now, 2000))
+    if (seen(seenBle, byAddr, now, 250) || seen(seenBle, advert, now, 2000))
         return 0;
     uint8_t head[9];
     head[0] = d->addr.type;
     memcpy(head + 1, addr, 6);
     head[7] = (uint8_t)d->rssi;
     head[8] = d->event_type;
-    if (push(REC_BLE, head, sizeof head, d->data, d->length_data))
+    bool sent = push(REC_BLE, head, sizeof head, d->data, d->length_data);
+    remember(seenBle, byAddr, now, 250, sent);
+    remember(seenBle, advert, now, 2000, sent);
+    if (sent)
         bleSent++;
     return 0;
 }
@@ -328,6 +300,7 @@ static bool startBle(void)
     lastBleTryMs = millis();
     int rc = ble_gap_disc_active() ? 0 : ble_gap_disc(ownAddrType, BLE_HS_FOREVER, &p, onScan, NULL);
     if (rc == 0) {
+        quietReset(&quietBle, bleHeard, lastBleTryMs);
         note("Bluetooth listening");
         return true;
     }
@@ -372,6 +345,9 @@ static void stopAll(void)
     void *p;
     while ((p = xRingbufferReceive(ring, &n, 0)))
         vRingbufferReturnItem(ring, p);
+    owed = 0;
+    memset(seenWifi, 0, sizeof seenWifi); // the next phone gets everything again
+    memset(seenBle, 0, sizeof seenBle);
 }
 
 static void apply(bool linked)
@@ -383,8 +359,6 @@ static void apply(bool linked)
         startWifi();
     else if (!wantWifi && wifiOn)
         stopWifi();
-    else if (wifiOn && hopTimer)
-        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
     if (wantBle && !bleOn)
         bleOn = startBle();
     else if (!wantBle && bleOn)
@@ -399,23 +373,22 @@ static size_t serialRoom(void)
     size_t free = 0;
     if (serialPort == PORT_UART)
         uart_get_tx_buffer_free_size(UART_NUM_0, &free);
-    else if (serialPort == PORT_USJ && usb_serial_jtag_is_connected())
+    else if (serialPort == PORT_USJ)
         free = 4 + MAX_FRAME; // its writes are all or nothing (below)
     return free > 4 ? free - 4 : 0;
 }
 
-static void serialSend(uint8_t *frame, size_t used)
+// False when the host did not take the frame: its buffer is full or the cable is out.
+static bool serialSend(uint8_t *frame, size_t used)
 {
     frame[0] = RFS_SERIAL_START1;
     frame[1] = RFS_SERIAL_START2;
     frame[2] = used >> 8;
     frame[3] = used & 0xff;
-    bool sent = serialPort == PORT_UART ? uart_write_bytes(UART_NUM_0, frame, 4 + used) == (int)(4 + used)
-                                        : usb_serial_jtag_write_bytes(frame, 4 + used, pdMS_TO_TICKS(50)) == (int)(4 + used);
-    if (!sent) {
-        dropped++;
-        serialUntil = millis(); // the host stopped reading: stop until it asks again
-    }
+    if (serialPort == PORT_UART)
+        return uart_write_bytes(UART_NUM_0, frame, 4 + used) == (int)(4 + used);
+    return usb_serial_jtag_is_connected() &&
+           usb_serial_jtag_write_bytes(frame, 4 + used, pdMS_TO_TICKS(20)) == (int)(4 + used);
 }
 
 // Packs whole records into notifications / USB frames as large as the links allow.
@@ -423,6 +396,14 @@ static void drain(bool ble, bool usb)
 {
     static uint8_t frame[4 + MAX_FRAME];
     uint8_t *out = frame + 4;
+    if (owed && usb && !serialSend(frame, owed)) {
+        if (millis() - owedMs < USB_STUCK_MS)
+            return;
+        dropped++;
+        serialUntil = millis(); // the host stopped reading: stop until it asks again
+        usb = false;
+    }
+    owed = 0;
     for (int k = 0; k < 3; k++) {
         if (ble && os_msys_num_free() < MIN_FREE_MBUFS)
             return; // the stack is still sending; try again next turn
@@ -448,8 +429,10 @@ static void drain(bool ble, bool usb)
         }
         if (!used)
             return;
-        if (usb)
-            serialSend(frame, used);
+        if (usb && !serialSend(frame, used)) {
+            owed = used; // a phone busy for a moment: the same frame again next turn
+            owedMs = millis();
+        }
         if (ble) {
             struct os_mbuf *om = ble_hs_mbuf_from_flat(out, used);
             if (!om || ble_gatts_notify_custom(connHandle, framesHandle, om) != 0) {
@@ -457,6 +440,8 @@ static void drain(bool ble, bool usb)
                 return;
             }
         }
+        if (owed)
+            return;
     }
 }
 
@@ -560,36 +545,17 @@ static size_t infoText(char *text, size_t cap)
 }
 
 // ---- USB: [0x94 0xc5 length u16 BE][command] frames from the app, on either port.
-typedef struct {
-    uint8_t buf[4 + 32];
-    size_t at;
-} Parser;
-
 static void serialFeed(Parser *p, uint8_t port, const uint8_t *b, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        uint8_t c = b[i];
-        if ((p->at == 0 && c != RFS_SERIAL_START1) || (p->at == 1 && c != RFS_SERIAL_START2)) {
-            p->at = c == RFS_SERIAL_START1; // a real start may follow a false one
-            p->buf[0] = c;
+        size_t len = feedByte(p, b[i]);
+        if (!len)
             continue;
-        }
-        p->buf[p->at++] = c;
-        if (p->at < 4)
-            continue;
-        size_t len = (p->buf[2] << 8) | p->buf[3];
-        if (len == 0 || len > sizeof p->buf - 4) {
-            p->at = 0;
-            continue;
-        }
-        if (p->at == 4 + len) {
-            p->at = 0;
-            if (port == PORT_UART)
-                esp_log_level_set("*", ESP_LOG_NONE); // log lines would land inside our frames
-            serialPort = port;
-            serialUntil = millis() + SERIAL_KEEP_MS;
-            command(p->buf + 4, len);
-        }
+        if (port == PORT_UART)
+            esp_log_level_set("*", ESP_LOG_NONE); // log lines would land inside our frames
+        serialPort = port;
+        serialUntil = millis() + SERIAL_KEEP_MS;
+        command(p->buf + 4, len);
     }
 }
 
@@ -713,6 +679,7 @@ static int onGap(struct ble_gap_event *ev, void *arg)
             advertise();
             break;
         }
+        connectedMs = millis();
         connHandle = ev->connect.conn_handle;
         checkSecurity(connHandle);
         ESP_LOGI(TAG, "phone connected");
@@ -732,11 +699,7 @@ static int onGap(struct ble_gap_event *ev, void *arg)
         break;
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (ev->subscribe.attr_handle == framesHandle) {
-            subscribed = ev->subscribe.cur_notify;
-            if (!subscribed) {
-                wantActive = false;
-                configDirty = true;
-            }
+            subscribed = ev->subscribe.cur_notify; // the main task stops the relay if no USB link needs it
         }
         break;
     case BLE_GAP_EVENT_MTU: {
@@ -777,7 +740,13 @@ static void onSync(void)
     ESP_LOGI(TAG, "advertising as %s", deviceName);
 }
 
-static void onReset(int reason) { ESP_LOGW(TAG, "Bluetooth reset (%d)", reason); }
+static void onReset(int reason)
+{
+    connHandle = NO_CONN;
+    subscribed = false;
+    secure = false;
+    ESP_LOGW(TAG, "Bluetooth reset (%d)", reason);
+}
 
 static void hostTask(void *arg)
 {
@@ -810,6 +779,37 @@ static void startBluetooth(void)
     nimble_port_freertos_init(hostTask);
 }
 
+// What nothing else would bring back: a lost advertisement, a phone that never pairs, a scan or a radio that went silent.
+static void revive(void)
+{
+    uint32_t now = millis();
+    if (connHandle == NO_CONN && now - lastAdvMs > 5000) {
+        lastAdvMs = now;
+        if (deviceName[0] && ble_hs_synced() && !ble_gap_adv_active())
+            advertise();
+    }
+    if (connHandle != NO_CONN && !secure && (int32_t)(now - connectedMs) > STRANGER_MS) {
+        connectedMs = now;
+        ble_gap_terminate(connHandle, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    if (bleOn && !ble_gap_disc_active())
+        bleOn = false;
+    if (bleOn && stalled(&quietBle, bleHeard, now)) {
+        uint32_t limit = quietBle.limitMs;
+        note("Bluetooth heard nothing for a while, starting it again");
+        stopBle();
+        bleOn = startBle();
+        quietBle.limitMs = limit;
+    }
+    if (wifiOn && stalled(&quietWifi, wifiHeard, now)) {
+        uint32_t limit = quietWifi.limitMs;
+        note("WiFi heard nothing for a while, starting it again");
+        stopWifi();
+        startWifi();
+        quietWifi.limitMs = limit;
+    }
+}
+
 void app_main(void)
 {
     esp_err_t e = nvs_flash_init(); // bonds only
@@ -826,7 +826,11 @@ void app_main(void)
     startSerial();
     ESP_LOGI(TAG, "RF Sentinel relay %s ready", FW_VERSION);
 
+    esp_task_wdt_add(NULL); // a main loop stuck in a driver restarts the board
     while (true) {
+        esp_task_wdt_reset();
+        revive();
+        hop();
         bool ble = connHandle != NO_CONN && subscribed && secure;
         bool usb = serialPort && (int32_t)(serialUntil - millis()) > 0;
         bool linked = ble || usb;
@@ -853,9 +857,14 @@ void app_main(void)
         if (linked && wantActive) {
             if ((wantFlags & CFG_BLE) && !bleOn && millis() - lastBleTryMs > 5000)
                 bleOn = startBle();
+            if ((wantFlags & CFG_WIFI) && !wifiOn && millis() - lastWifiTryMs > 15000)
+                startWifi();
             if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
                 sendStatus();
             wait = wifiOn || bleOn ? 20 : 250;
+            uint32_t on = millis() - hopMs, dwell = dwell10ms * 10u;
+            if (wifiOn && dwell < on + wait)
+                wait = dwell > on ? dwell - on : 1; // change channel on time
         } else if (linked && atomic_exchange(&statusNow, false)) {
             sendStatus();
         }

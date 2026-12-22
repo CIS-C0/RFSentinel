@@ -18,7 +18,10 @@ CONFIG_ESP_WIFI_NVS_ENABLED=n
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 CONFIG_FREERTOS_HZ=1000
-CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072
 
 # USB: logs only on UART0 (silenced while the app uses it); the C5's own USB port carries nothing but the relay.
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# The main task starts the radios, changes channel and packs records; a hang for 20 s restarts the board.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
