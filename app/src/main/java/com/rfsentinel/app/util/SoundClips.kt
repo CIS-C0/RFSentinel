@@ -56,7 +56,7 @@ object SoundClips {
         val p = pool(context, attributes)
         val id = p.ids[clip] ?: return 0
         if (id !in p.ready) return 0
-        return if (p.sound.play(id, 1f, 1f, 1, 0, 1f) != 0) clip.ms else 0
+        return if (p.sound.play(id, gain(context), gain(context), 1, 0, 1f) != 0) clip.ms else 0
     }
 
     /** A Settings preview: stops the previous preview first so two never overlap. */
@@ -67,7 +67,7 @@ object SoundClips {
         val id = p.ids[clip] ?: return false
         if (id !in p.ready) return false
         previewPool = p
-        previewStream = p.sound.play(id, 1f, 1f, 1, 0, 1f)
+        previewStream = p.sound.play(id, gain(context), gain(context), 1, 0, 1f)
         return previewStream != 0
     }
 
@@ -76,6 +76,8 @@ object SoundClips {
         if (previewStream != 0) previewPool?.sound?.stop(previewStream)
         previewStream = 0
     }
+
+    private fun gain(context: Context) = Beeper.gain(Prefs.alertSoundPercent(context))
 
     @Synchronized
     fun introPlaying() = intro != null
@@ -90,6 +92,7 @@ object SoundClips {
                 mp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
             mp.setAudioAttributes(attributes)
+            gain(context).let { mp.setVolume(it, it) }
             mp.setOnPreparedListener { it.start() }
             mp.setOnCompletionListener { synchronized(this) { if (intro === it) intro = null }; it.release(); onDone?.invoke() }
             mp.prepareAsync()

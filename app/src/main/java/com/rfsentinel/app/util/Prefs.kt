@@ -120,6 +120,11 @@ object Prefs {
     /** Speech rate for spoken alerts (1.0 = the engine's normal speed). */
     fun voiceRate(context: Context): Float = sp(context).getFloat("voice_rate", 1.0f)
 
+    /** How loud alert sounds and beeps play next to the voice, in percent of the chosen volume. Never silent: Alert sound turns them off. */
+    const val MIN_ALERT_SOUND = 20
+    fun alertSoundPercent(context: Context): Int = int(context, "alert_sound_percent", 100).coerceIn(MIN_ALERT_SOUND, 100)
+    fun setAlertSoundPercent(context: Context, percent: Int) = setInt(context, "alert_sound_percent", percent.coerceIn(MIN_ALERT_SOUND, 100))
+
     /** Extra loudness for spoken alerts, in dB (0..15): music in the car is often much louder than the voice. */
     fun voiceBoostDb(context: Context): Int = int(context, "voice_boost_db", 6).coerceIn(0, MAX_VOICE_BOOST_DB)
     fun setVoiceBoostDb(context: Context, db: Int) = setInt(context, "voice_boost_db", db.coerceIn(0, MAX_VOICE_BOOST_DB))

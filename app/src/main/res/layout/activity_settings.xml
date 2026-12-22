@@ -616,6 +616,17 @@
                 <RadioButton android:id="@+id/alertVolumeRing" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ringtone" />
             </RadioGroup>
 
+            <TextView android:id="@+id/alertSoundLabel" style="@style/SettingsLabel" android:text="Alert sound loudness" />
+
+            <com.google.android.material.slider.Slider
+                style="@style/SettingsControl"
+                android:id="@+id/alertSoundSlider"
+                android:contentDescription="Loudness of alert sounds and beeps, in percent"
+                android:stepSize="5"
+                android:value="100"
+                android:valueFrom="20"
+                android:valueTo="100" />
+
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/vibrateSwitch"
