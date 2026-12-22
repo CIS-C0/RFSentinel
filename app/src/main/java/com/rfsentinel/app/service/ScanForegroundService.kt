@@ -1212,7 +1212,8 @@ class ScanForegroundService : Service() {
             hardwareHere()?.takeIf { linkHwBeat.due(it, now) }?.let { hw ->
                 hardwarePacket(hw, now)?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it); linkHwBeat.sent(hw, now) }
             }
-            placePacket(com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH, now, loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
+            // Taken only with a phone to give it to: taking it marks it as sent.
+            if (com.rfsentinel.app.link.PhoneLink.linked.isNotEmpty()) placePacket(com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH, now, loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
                 ?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it) }
             if (now - linkPlanesAt >= LINK_PLANES_MS && sharing()) {
                 linkPlanesAt = now
