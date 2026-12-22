@@ -66,7 +66,8 @@ class RecordingBacktest {
         demod = P25Demod(0.0, mod = P25Demod.Mod.BOTH) { }
         demod.onPdu = { fr, soft -> pdus++; P25Pdu.decode(fr, soft)?.let { stages.merge(it.stage, 1, Int::plus); points += it.positions.size } }
         var tsbk = 0
-        val tsbkDemod = P25Demod(0.0, mod = P25Demod.Mod.BOTH) { fr -> if (P25Frame.decode(fr).tsbks.isNotEmpty()) tsbk++ }
+        lateinit var tsbkDemod: P25Demod
+        tsbkDemod = P25Demod(0.0, mod = P25Demod.Mod.BOTH) { fr -> if (P25Frame.decode(fr, tsbkDemod.soft).tsbks.isNotEmpty()) tsbk++ }
         var k = 0
         while (k + 1 < iq.size) { demod.feedChannel(iq[k], iq[k + 1]); tsbkDemod.feedChannel(iq[k], iq[k + 1]); k += 2 }
         s.append("\n  P25 data: PDU frames $pdus, stages $stages, LRRP points $points; TSBK frames $tsbk")

@@ -28,17 +28,19 @@ object P25Frame {
     class Decoded(val nid: Nid?, val tsbks: List<Tsbk>, val badBlocks: Int)
 
     /**
-     * [soft]: the frame's symbol values (±1 for ±3, as [P25Demod.soft]), same length as [frame]; null for hard decisions.
+     * [soft]: the frame's bits as [P25Demod.soft] gives them, two a dibit of [frame]; null for hard decisions.
      * [nac]: the channel's known NAC, for a NID too damaged otherwise ([nid]).
      */
     fun decode(frame: IntArray, soft: DoubleArray? = null, nac: Int? = null): Decoded {
         val d = stripStatus(frame)
-        val sd = soft?.takeIf { it.size == frame.size }?.let { stripStatus(it) }
+        val sd = soft(frame, soft)
         val nid = nid(d, sd, nac) ?: return Decoded(null, emptyList(), 0)
         if (nid.duid != DUID_TSDU) return Decoded(nid, emptyList(), 0)
         val out = ArrayList<Tsbk>(); var bad = 0
         var at = NID_DIBITS
         while (out.size + bad < 3 && at + BLOCK_DIBITS <= d.size) {
+            // A frame of one or two blocks: the next one's sync is where another block would be, so nothing was lost there.
+            if (at > NID_DIBITS && syncAt(frame, if (out.size + bad == 1) ONE_BLOCK else TWO_BLOCKS)) break
             val b = trellis(deinterleave(d, at), sd?.let { deinterleaveSoft(it, at) })
             at += BLOCK_DIBITS
             if (b == null || !crcOk(b)) { bad++; continue }
@@ -52,8 +54,13 @@ object P25Frame {
     /** Takes out the status symbols: every 36th dibit counting from the sync's first ([frame] starts after the sync). */
     fun stripStatus(frame: IntArray): IntArray =
         frame.filterIndexed { i, _ -> (i + SYNC_DIBITS + 1) % 36 != 0 }.toIntArray()
-    fun stripStatus(frame: DoubleArray): DoubleArray =
-        frame.filterIndexed { i, _ -> (i + SYNC_DIBITS + 1) % 36 != 0 }.toDoubleArray()
+    /** [frame]'s [soft] bits, status symbols out; null when there are none of the right length. */
+    internal fun soft(frame: IntArray, soft: DoubleArray?): DoubleArray? = soft?.takeIf { it.size == 2 * frame.size }
+        ?.filterIndexed { i, _ -> (i / 2 + SYNC_DIBITS + 1) % 36 != 0 }?.toDoubleArray()
+
+    /** The frame sync starts at dibit [at] of [frame], a third of it damaged at most. */
+    private fun syncAt(frame: IntArray, at: Int): Boolean =
+        at + SYNC_DIBITS <= frame.size && P25Demod.SYNC.indices.count { frame[at + it] == if (P25Demod.SYNC[it] > 0) 1 else 3 } >= SYNC_DIBITS * 2 / 3
 
     // ---- NID: 16 bits (NAC, DUID), 47 BCH parity bits, 1 parity bit ----
 
@@ -85,22 +92,21 @@ object P25Frame {
     }
 
     /**
-     * [nid], and when that fails with the channel's [nac] known: the closest of that NAC's NIDs to the [soft] symbol
-     * values (status symbols out), when it is the only closest and no more than 15 bits off. SDRTrunk's
+     * [nid], and when that fails with the channel's [nac] known: the closest of that NAC's NIDs to the [soft] bits
+     * (status symbols out), when it is the only closest and no more than 15 bits off. SDRTrunk's
      * P25P1MessageFramer.softDecodeNID: 7 candidates make a random word pass about once in 7,700.
      */
     fun nid(d: IntArray, soft: DoubleArray?, nac: Int?): Nid? {
         nid(d)?.let { return it }
-        if (nac == null || soft == null || soft.size < NID_DIBITS || d.size < NID_DIBITS) return null
+        if (nac == null || soft == null || soft.size < 2 * NID_DIBITS || d.size < NID_DIBITS) return null
         var best = -1; var bestDist = Double.MAX_VALUE; var second = Double.MAX_VALUE; var bestErr = 0
         for (duid in SOFT_DUIDS) {
             val cw = nidCodeword(nac shl 4 or duid) shl 1 // the 64th bit, a plain parity bit, either way
             var dist = 0.0; var err = 0
-            for (k in 0 until NID_DIBITS) {
-                val sent = (cw ushr (62 - 2 * k) and 3L).toInt()
-                dist += if (k < NID_DIBITS - 1) (soft[k] - LEVEL[sent]).let { it * it }
-                    else minOf((soft[k] - LEVEL[sent and 2]).let { it * it }, (soft[k] - LEVEL[sent or 1]).let { it * it })
-                err += Integer.bitCount((sent xor d[k]) and (if (k < NID_DIBITS - 1) 3 else 2))
+            for (k in 0 until 2 * NID_DIBITS - 1) {
+                val sent = (cw ushr (63 - k) and 1L).toInt()
+                dist += if (sent == 1) soft[k] else -soft[k]
+                err += sent xor (d[k / 2] shr (1 - k % 2) and 1)
             }
             if (dist < bestDist) { second = bestDist; bestDist = dist; best = duid; bestErr = err } else if (dist < second) second = dist
         }
@@ -119,12 +125,16 @@ object P25Frame {
     fun deinterleave(d: IntArray, from: Int): IntArray =
         IntArray(49) { k -> d[from + SYMBOL_AT[k]] shl 2 or d[from + SYMBOL_AT[k] + 1] }
 
-    /** The block's soft values in trellis order: symbol k's two dibits at [2k] and [2k + 1]. */
+    /** The block's [soft] bits in trellis order: symbol k's four from [4k]. */
     fun deinterleaveSoft(d: DoubleArray, from: Int): DoubleArray =
-        DoubleArray(98) { i -> d[from + SYMBOL_AT[i / 2] + i % 2] }
+        DoubleArray(196) { i -> d[2 * (from + SYMBOL_AT[i / 4]) + i % 4] }
 
-    /** Each dibit's symbol value (±1 for ±3): 01 → +1, 00 → +1/3, 10 → -1/3, 11 → -1. */
-    private val LEVEL = doubleArrayOf(1.0 / 3, 1.0, -1.0 / 3, -1.0)
+    /** What sending the 4-bit symbol [c] as the [t]th costs against [soft]: its bits' values, against the sign for a 0. */
+    internal fun cost(soft: DoubleArray, t: Int, c: Int): Double {
+        var sum = 0.0
+        for (b in 0 until 4) sum += if (c shr (3 - b) and 1 == 1) soft[4 * t + b] else -soft[4 * t + b]
+        return sum
+    }
 
     /** Rate-1/2 trellis: the symbol sent for input dibit [in] from state (the previous input) [s]: NEXT[s][in]. */
     val NEXT = arrayOf(intArrayOf(0x2, 0xC, 0x1, 0xF), intArrayOf(0xE, 0x0, 0xD, 0x3),
@@ -132,8 +142,8 @@ object P25Frame {
 
     /**
      * Viterbi decode of 49 symbols into 48 dibits (12 bytes; the 49th input is the flush). Null when too damaged.
-     * With [soft] (from [deinterleaveSoft]) the path is chosen by distance to the sent levels (about 2 dB better than
-     * counting bits); the damage limit still counts the bits the chosen path disagrees with.
+     * With [soft] (from [deinterleaveSoft]) the path is chosen by how sure each bit is, not by counting them; the damage
+     * limit still counts the bits the chosen path disagrees with.
      */
     fun trellis(sym: IntArray, soft: DoubleArray? = null): ByteArray? {
         val inf = Double.MAX_VALUE / 4
@@ -143,9 +153,7 @@ object P25Frame {
             val next = DoubleArray(4) { inf }
             for (s in 0 until 4) if (metric[s] < inf) for (input in 0 until 4) {
                 val c = NEXT[s][input]
-                val cost = if (soft == null) Integer.bitCount(c xor sym[t]).toDouble()
-                    else (soft[2 * t] - LEVEL[c shr 2]).let { it * it } + (soft[2 * t + 1] - LEVEL[c and 3]).let { it * it }
-                val m = metric[s] + cost
+                val m = metric[s] + if (soft == null) Integer.bitCount(c xor sym[t]).toDouble() else cost(soft, t, c)
                 if (m < next[input]) { next[input] = m; from[t][input] = s }
             }
             metric = next
@@ -157,7 +165,7 @@ object P25Frame {
         for (t in sym.indices.reversed()) { dibits[t] = s; s = from[t][s] }
         var errors = 0; var state = 0
         for (t in sym.indices) { errors += Integer.bitCount(NEXT[state][dibits[t]] xor sym[t]); state = dibits[t] }
-        if (errors > MAX_TRELLIS_ERRORS) return null
+        if (errors > if (soft == null) MAX_TRELLIS_ERRORS else MAX_SOFT_ERRORS) return null
         val out = ByteArray(12)
         for (i in 0 until 48) out[i / 4] = (out[i / 4].toInt() or (dibits[i] shl (6 - 2 * (i % 4)))).toByte()
         return out
@@ -192,6 +200,10 @@ object P25Frame {
     private const val SYNC_DIBITS = 24
     private const val NID_DIBITS = 32
     private const val BLOCK_DIBITS = 98
-    /** Bit errors the trellis path may carry before the block is dropped (the CRC catches the rest). */
+    /** Where the next frame's sync starts after a TSDU of one or two blocks, in dibits after this one's sync (whole 36-dibit slots). */
+    private const val ONE_BLOCK = 156
+    private const val TWO_BLOCKS = 264
+    /** Bit errors the trellis path may carry before the block is dropped (the CRC catches the rest): more when soft bits chose it. */
     private const val MAX_TRELLIS_ERRORS = 20
+    private const val MAX_SOFT_ERRORS = 30
 }

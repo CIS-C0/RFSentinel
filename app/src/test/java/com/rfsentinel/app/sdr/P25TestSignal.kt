@@ -40,6 +40,46 @@ object P25TestSignal {
         return IntArray(size) { i -> if ((i + 25) % 36 == 0) 2 else data.removeFirstOrNull() ?: 0 }
     }
 
+    /** Clean soft bits of [dibits], as [P25Demod.soft] gives them (two a dibit, 0 bits above 0), each off by [noise]. */
+    fun soft(dibits: IntArray, noise: () -> Double = { 0.0 }) =
+        DoubleArray(2 * dibits.size) { i -> (if (dibits[i / 2] shr (1 - i % 2) and 1 == 0) 0.7 else -0.7) + noise() }
+    fun dibits(soft: DoubleArray) = IntArray(soft.size / 2) { (if (soft[2 * it] < 0) 2 else 0) or (if (soft[2 * it + 1] < 0) 1 else 0) }
+
+    /**
+     * [dibits] as a simulcast (LSM) site sends them, at [P25Demod.CHANNEL_RATE] (I and Q in turn, size 1): a phase step per
+     * dibit, each symbol a raised cosine in time as wide as measured on real sites.
+     */
+    fun lsm(dibits: IntArray): DoubleArray {
+        val sps = P25Demod.SPS
+        val out = DoubleArray((dibits.size + 1) * sps * 2)
+        var phase = 0.0
+        for ((k, d) in dibits.withIndex()) {
+            phase += hz(d) / 1800 * 3 * kotlin.math.PI / 4 // +1800 Hz is +135°
+            for (n in -sps + 1 until sps) {
+                val x = n / (0.73 * sps); val at = 2 * (k * sps + n)
+                if (kotlin.math.abs(x) >= 1 || at < 0) continue
+                val p = 0.5 + 0.5 * kotlin.math.cos(kotlin.math.PI * x)
+                out[at] += p * kotlin.math.cos(phase); out[at + 1] += p * kotlin.math.sin(phase)
+            }
+        }
+        return out
+    }
+
+    /** [iq] heard from two transmitters: the second [delay] samples later, [gain] as strong and [beatHz] off, plus noise. */
+    fun twoPaths(iq: DoubleArray, delay: Int, gain: Double, beatHz: Double, noise: Double, seed: Long): DoubleArray {
+        val rnd = java.util.Random(seed); val start = rnd.nextDouble() * 2 * kotlin.math.PI
+        return DoubleArray(iq.size) { i ->
+            val n = i / 2; val m = n - delay
+            var v = iq[i] + rnd.nextGaussian() * noise
+            if (m >= 0) {
+                val w = start + 2 * kotlin.math.PI * beatHz * n / P25Demod.CHANNEL_RATE
+                v += gain * if (i % 2 == 0) iq[2 * m] * kotlin.math.cos(w) - iq[2 * m + 1] * kotlin.math.sin(w)
+                    else iq[2 * m] * kotlin.math.sin(w) + iq[2 * m + 1] * kotlin.math.cos(w)
+            }
+            v * 1000
+        }
+    }
+
     /** Sync + each of [payloads] as dongle I/Q: FM on [carrierHz] from the centre, 8-bit, with a little noise. */
     fun iq(payloads: List<IntArray>, carrierHz: Double): ByteArray {
         val dibits = IntArray(40) { (it * 7 + 3) % 4 } + payloads.flatMap { (SYNC + it).toList() } + IntArray(40) { it % 4 }

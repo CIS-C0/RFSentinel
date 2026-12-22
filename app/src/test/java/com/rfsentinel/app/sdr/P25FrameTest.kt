@@ -44,15 +44,29 @@ class P25FrameTest {
     }
 
     @Test
+    fun blocksPastTheEndOfAShortFrameAreNotLost() {
+        // A one-block frame (180 dibits with its sync), then the next frame: whatever becomes of its block, only that one counts.
+        fun air(vararg blocks: IntArray, size: Int) = (frame(0x293, P25Frame.DUID_TSDU, *blocks, size = size) + P25TestSignal.SYNC +
+            frame(0x293, P25Frame.DUID_TSDU, block(last))).copyOf(P25Demod.FRAME_DIBITS)
+        val broken = block(last).also { b -> for (i in 0 until 98 step 3) b[i] = b[i] xor 3 }
+        assertEquals(1, P25Frame.decode(air(broken, size = 156)).badBlocks)
+        assertEquals(0, P25Frame.decode(air(block(last), size = 156)).badBlocks)
+        val two = P25Frame.decode(air(broken, block(last), size = 264))
+        assertEquals(1, two.badBlocks); assertEquals(1, two.tsbks.size)
+        assertEquals(2, P25Frame.decode(air(broken, broken, size = 264)).badBlocks)
+        // Three blocks, all broken: all three lost.
+        assertEquals(3, P25Frame.decode(frame(0x293, P25Frame.DUID_TSDU, broken, broken, broken)).badBlocks)
+    }
+
+    @Test
     fun aDamagedNidIsReadWithTheKnownNac() {
-        val level = doubleArrayOf(1.0 / 3, 1.0, -1.0 / 3, -1.0)
         val sent = P25TestSignal.dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or P25Frame.DUID_TSDU) shl 1, 32)
         // 14 bits wrong: past what the hard decode takes.
         val d = sent.copyOf()
         for (k in 0 until 28 step 2) d[k] = d[k] xor 1
         assertNull(P25Frame.nid(d))
-        // Symbol values a little off where right, near the wrong level where wrong.
-        val soft = DoubleArray(32) { k -> level[d[k]] + (if (d[k] == sent[k]) 0.05 else -0.05) }
+        // The wrong bits a little less sure than the right ones.
+        val soft = P25TestSignal.soft(d).also { s -> for (k in 0 until 28 step 2) s[2 * k + 1] *= 0.8 }
         val n = P25Frame.nid(d, soft, 0x293)!!
         assertEquals(0x293, n.nac); assertEquals(P25Frame.DUID_TSDU, n.duid); assertEquals(14, n.errors)
         assertNull(P25Frame.nid(d, soft, null))
@@ -62,7 +76,7 @@ class P25FrameTest {
         var passed = 0
         repeat(2000) {
             val x = IntArray(32) { r.nextInt(4) }
-            if (P25Frame.nid(x) == null && P25Frame.nid(x, DoubleArray(32) { level[x[it]] }, 0x293) != null) passed++
+            if (P25Frame.nid(x) == null && P25Frame.nid(x, P25TestSignal.soft(x), 0x293) != null) passed++
         }
         assertTrue("$passed", passed <= 3)
     }

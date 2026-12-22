@@ -1,10 +1,15 @@
 package com.rfsentinel.app.sdr
 
+import kotlin.math.abs
+import kotlin.math.ceil
+
 /**
  * P25 Phase 1 voice, second step: a voice frame (LDU1 / LDU2, after its sync: [P25Demod] with [LDU_DIBITS]) to its
  * nine IMBE voice codewords, error-corrected. Each 144-bit codeword is de-interleaved into eight words; the first
  * (Golay 23,12) is corrected and seeds a PN sequence that unscrambles the next six; those are corrected (three
  * Golay 23,12, three Hamming 15,11) and the last 7 bits are taken as they are: 88 bits for the IMBE decoder.
+ * With the demodulator's soft bits each word is the likeliest one sent, not the nearest in bits: at the edge of range
+ * twice as many codewords can be played.
  * Link control / encryption sync sit between the codewords; from LDU2 the algorithm ID says whether the call is clear.
  * Layout and tables as in DSD and mbelib (ISC licence), after TIA-102.BAAA and BABA. Pure: unit-tested.
  */
@@ -19,7 +24,10 @@ object P25Voice {
     /** Public-safety cipher IDs (TIA-102.BAAC): DES-OFB, 2/3-key 3DES, AES-256, AES-128, DES-XL, DVI-XL, DVP-XL, ADP. */
     val CIPHERS = setOf(0x81, 0x82, 0x83, 0x84, 0x85, 0x9F, 0xA0, 0xA1, 0xAA)
 
-    /** One codeword: [bits] its 88 info bits (0 / 1), [errors] bits corrected, [first] of them in the first word. */
+    /**
+     * One codeword: [bits] its 88 info bits (0 / 1), [errors] bits corrected (decoded from soft bits: how doubtful it is, on
+     * the same scale: past 5 it isn't played), [first] of them in the first word.
+     */
     class Imbe(val bits: ByteArray, val errors: Int, val first: Int)
 
     /**
@@ -39,31 +47,37 @@ object P25Voice {
     private val HEX_AT = intArrayOf(176, 268, 360, 452, 544, 636)
 
     /**
-     * A voice frame, or null when it isn't one (or its NID is beyond repair). [soft] and [nac]: the frame's symbol values
-     * and the channel's NAC, for a damaged NID ([P25Frame.nid]).
+     * A voice frame, or null when it isn't one (or its NID is beyond repair). [soft]: the frame's bits as [P25Demod.soft]
+     * gives them; [nac]: the channel's NAC, for a damaged NID ([P25Frame.nid]).
      */
     fun decode(frame: IntArray, soft: DoubleArray? = null, nac: Int? = null): Frame? {
         val d = P25Frame.stripStatus(frame)
-        val nid = P25Frame.nid(d, soft?.takeIf { it.size == frame.size }?.let { P25Frame.stripStatus(it) }, nac) ?: return null
+        val sd = P25Frame.soft(frame, soft)
+        val nid = P25Frame.nid(d, sd, nac) ?: return null
         if (nid.duid != DUID_LDU1 && nid.duid != DUID_LDU2 || d.size < VOICE_AT.last() + 72) return null
-        val algid = if (nid.duid != DUID_LDU2) null else rsWords(d, 8)?.let { w -> w[12] shl 2 or (w[13] shr 4) }
-        return Frame(nid, VOICE_AT.map { imbe(d, it) }, algid, if (nid.duid == DUID_LDU1) lc(d) else null)
+        val algid = if (nid.duid != DUID_LDU2) null else rsWords(d, 8, sd)?.let { w -> w[12] shl 2 or (w[13] shr 4) }
+        val likeliest = sd?.let { Likeliest(it) }
+        val voice = VOICE_AT.map { at -> imbe(d, at).let { if (likeliest == null || it.errors == 0) it else likeliest.imbe(at, it.errors) } }
+        return Frame(nid, voice, algid, if (nid.duid == DUID_LDU1) lc(d, sd) else null)
     }
 
     /** The link control's 72 bits as 9 bytes, or null when it is beyond repair. */
-    internal fun lc(d: IntArray): IntArray? {
-        val w = rsWords(d, 12) ?: return null
+    internal fun lc(d: IntArray, soft: DoubleArray? = null): IntArray? {
+        val w = rsWords(d, 12, soft) ?: return null
         val out = IntArray(9)
         for (bit in 0 until 72) out[bit / 8] = out[bit / 8] shl 1 or (w[bit / 6] shr (5 - bit % 6) and 1)
         return out
     }
 
     /**
-     * The 24 hex words, each Hamming-corrected (one beyond that taken as read), then Reed-Solomon corrected with [parity]
-     * of them parity, as SDRTrunk's LDU1/LDU2 messages do; null when beyond repair.
+     * The 24 hex words, each Hamming-corrected (one beyond that taken as read; with [soft] bits, the likeliest), then
+     * Reed-Solomon corrected with [parity] of them parity, as SDRTrunk's LDU1/LDU2 messages do; null when beyond repair.
      */
-    internal fun rsWords(d: IntArray, parity: Int): IntArray? {
-        val w = IntArray(24) { i -> val at = HEX_AT[i / 4] + 5 * (i % 4); hex(d, at) ?: (d[at] shl 4 or (d[at + 1] shl 2) or d[at + 2]) }
+    internal fun rsWords(d: IntArray, parity: Int, soft: DoubleArray? = null): IntArray? {
+        val w = IntArray(24) { i ->
+            val at = HEX_AT[i / 4] + 5 * (i % 4)
+            if (soft != null) hex(soft, at) else hex(d, at) ?: (d[at] shl 4 or (d[at + 1] shl 2) or d[at + 2])
+        }
         return if (P25ReedSolomon.decode(w, parity) < 0) null else w
     }
 
@@ -77,6 +91,17 @@ object P25Voice {
         return if (bit < 0) null else (v xor (1 shl bit)) shr 4
     }
 
+    /** The likeliest hex word at dibit [at] of [soft]. */
+    private fun hex(soft: DoubleArray, at: Int): Int {
+        var best = 0; var most = Double.NEGATIVE_INFINITY
+        for (v in 0 until 64) {
+            val word = HEX_WORD[v]; var sum = 0.0
+            for (i in 0 until 10) sum += if (word shr (9 - i) and 1 == 1) -soft[2 * at + i] else soft[2 * at + i]
+            if (sum > most) { most = sum; best = v }
+        }
+        return best
+    }
+
     /** Hamming(10,6,3) parity of 6 data bits (TIA-102.BAAA; rows of G after its identity part). */
     internal fun hexParity(data: Int): Int {
         var p = 0
@@ -84,6 +109,7 @@ object P25Voice {
         return p
     }
     private val HEX_G = intArrayOf(0b1110, 0b1101, 0b1011, 0b0111, 0b0011, 0b1100)
+    private val HEX_WORD = IntArray(64) { it shl 4 or hexParity(it) }
     private val HEX_SYNDROME = IntArray(16) { -1 }.also { t ->
         for (bit in 0 until 10) { val e = 1 shl bit; t[hexParity(e shr 4) xor (e and 0xf)] = bit }
     }
@@ -108,11 +134,79 @@ object P25Voice {
         for (c in 1..3) golay(w[c]).let { (v, e) -> u[c] = v; errors += e }
         for (c in 4..6) hamming(w[c]).let { (v, e) -> u[c] = v; errors += e }
         u[7] = w[7]
+        return Imbe(infoBits(u), errors, e0)
+    }
+
+    private fun infoBits(u: IntArray): ByteArray {
         val bits = ByteArray(88)
         var b = 0
         for (c in 0 until 8) for (j in INFO[c] - 1 downTo 0) bits[b++] = (u[c] shr j and 1).toByte()
-        return Imbe(bits, errors, e0)
+        return bits
     }
+
+    /**
+     * The codewords of a frame from its [soft] bits: of all the words a transmitter could have sent (4,096 Golay, 2,048
+     * Hamming), the one that agrees best, each bit counting for how sure it is. Corrects past the 3 bits (or 1) a word is
+     * built for when the wrong ones were heard in a fade. One per frame: its work arrays are reused.
+     */
+    private class Likeliest(private val soft: DoubleArray) {
+        private val w = Array(8) { DoubleArray(23) }
+        private val low = DoubleArray(256); private val mid = DoubleArray(256); private val high = DoubleArray(128)
+        private var agreed = 0.0
+
+        /** The codeword at dibit [at]; [counted]: the errors found by counting bits, when that is the better news. */
+        fun imbe(at: Int, counted: Int): Imbe {
+            var all = 0.0
+            for (k in 0 until 72) {
+                val a = soft[2 * (at + k)]; val b = soft[2 * (at + k) + 1]
+                w[IW[k]][IX[k]] = a; w[IY[k]][IZ[k]] = b
+                all += abs(a) + abs(b)
+            }
+            agreed = 0.0
+            val u = IntArray(8)
+            val first = word(w[0], GOLAY_WORD)
+            u[0] = first shr 11
+            val pn = pn(u[0]); var k = 0
+            for (c in 1..6) for (j in SIZE[c] - 1 downTo 0) if (pn[k++] == 1) w[c][j] = -w[c][j]
+            for (c in 1..3) u[c] = word(w[c], GOLAY_WORD) shr 11
+            for (c in 4..6) u[c] = word(w[c], HAMMING_WORD) shr 4
+            for (j in 0 until SIZE[7]) { if (w[7][j] < 0) u[7] = u[7] or (1 shl j); agreed += abs(w[7][j]) }
+            // The bits it disagrees with, each for how sure it was, in average bits.
+            val doubt = if (all > 0) (all - agreed) / 2 / (all / 144) else 144.0
+            var fixed = 0
+            for (j in 0 until 23) if ((w[0][j] < 0) != (first shr j and 1 == 1)) fixed++
+            return Imbe(infoBits(u), minOf(counted, ceil(doubt * 5 / DOUBT).toInt()), fixed)
+        }
+
+        /** The word of [words] that agrees best with [l] (bit j's value at j); its agreement is added to [agreed]. */
+        private fun word(l: DoubleArray, words: IntArray): Int {
+            sums(l, 0, low); sums(l, 8, mid)
+            val long = words.size == 4096
+            if (long) sums(l, 16, high)
+            var best = 0; var most = Double.NEGATIVE_INFINITY
+            for (x in words) {
+                val v = low[x and 0xff] + mid[x shr 8 and 0xff] + if (long) high[x shr 16] else 0.0
+                if (v > most) { most = v; best = x }
+            }
+            agreed += most
+            return best
+        }
+
+        /** What every value of the bits from [from] agrees with [l], bit by bit from the value without its lowest 1. */
+        private fun sums(l: DoubleArray, from: Int, out: DoubleArray) {
+            var zero = 0.0
+            for (j in from until minOf(from + 8, l.size)) zero += l[j]
+            out[0] = zero
+            for (v in 1 until out.size) {
+                val j = from + Integer.numberOfTrailingZeros(v)
+                out[v] = out[v and (v - 1)] - 2 * (if (j < l.size) l[j] else 0.0)
+            }
+        }
+    }
+    /** The doubt a codeword is still played with: noise alone passes 3 times in 1,000, 8 dB signals 9 in 10. */
+    private const val DOUBT = 3.5
+    private val GOLAY_WORD by lazy { IntArray(4096) { it shl 11 or golayParity(it) } }
+    private val HAMMING_WORD by lazy { IntArray(2048) { it shl 4 or hammingSyndrome(it shl 4) } }
 
     /** The scrambling sequence for words 1-6, from word 0's 12 info bits (114 bits, 0 / 1). */
     internal fun pn(u0: Int): IntArray {
