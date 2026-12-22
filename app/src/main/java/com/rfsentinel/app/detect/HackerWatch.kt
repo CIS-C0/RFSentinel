@@ -188,6 +188,7 @@ object HackerWatch {
     private val bySsid = LinkedHashMap<String, MutableList<Ap>>()
     private val twinsFlagged = HashSet<String>()
     private val SECURED = Regex("WPA|WEP|RSN|SAE|OWE")
+    private val EXTENDER = Regex("extender|[ _-]ext$", RegexOption.IGNORE_CASE)
     private const val TWIN_WINDOW_MS = 5 * 60_000L
 
     /**
@@ -210,7 +211,8 @@ object HackerWatch {
         val rogue = list.any { a.timestamp - it.seen < TWIN_WINDOW_MS && !sameMaker(it.bssid, a.mac) && it.secured != secured }
         list += Ap(a.mac, secured, a.timestamp)
         if (!rogue || !twinsFlagged.add(ssid + "|" + a.mac)) return null
-        return Hit(Category.HACKER, "Possible evil twin WiFi network", 60,
+        // An extender keeps an open setup network of the same name beside the protected one.
+        return Hit(Category.HACKER, "Possible evil twin WiFi network", if (EXTENDER.containsMatchIn(ssid)) 30 else 60,
             "\"$ssid\" is broadcast by two different makers' hardware, one ${if (secured) "protected" else "OPEN"} and one " +
                 "${if (secured) "open" else "protected"}: one copy may be a fake set up to catch logins. Don't join it.", SRC)
     }

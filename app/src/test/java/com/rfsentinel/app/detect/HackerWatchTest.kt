@@ -61,6 +61,14 @@ class HackerWatchTest {
     }
 
     @Test
+    fun extenderSetupNetworkIsAWeakTwin() {
+        assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:11", "TP-Link_Extender", "[WPA2-PSK-CCMP][ESS]")))
+        assertEquals(30, HackerWatch.evilTwin(ap("66:77:88:00:00:13", "TP-Link_Extender", "[ESS]"))!!.confidence)
+        assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:12", "TextNext", "[WPA2-PSK-CCMP][ESS]")))
+        assertEquals(60, HackerWatch.evilTwin(ap("66:77:88:00:00:14", "TextNext", "[ESS]"))!!.confidence)
+    }
+
+    @Test
     fun spamFloodAfterManyNewPopups() {
         val popup = mapOf(0x004C to byteArrayOf(0x0F, 0x05))
         var hit: Hit? = null

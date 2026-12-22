@@ -506,13 +506,18 @@ object SignatureEngine {
 
     /** Words police put in their vehicles' network names, matched as whole words ("SHERIFF-12", "PD_Unit4"). Police only: fire / EMS and words they share (MDT, dispatch) left out on purpose. */
     private val EMERGENCY_WORDS = setOf("police", "pd", "sheriff", "trooper", "patrol", "k9")
+    private val PD_NUMBER = Regex("pd[0-9]+")
+    private val PAW_PATROL = Regex("paw[^a-z0-9]*patrol", RegexOption.IGNORE_CASE)
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val LETTER_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])")
 
     /** [ssid] names a police service as a whole word ("SHERIFF-12", "PD_Unit4"). */
     internal fun namesPolice(ssid: String): Boolean = policeName(ssid)
     private val policeName = Memo { ssid ->
-        ssid.lowercase().split(NON_ALNUM).any { w -> w in EMERGENCY_WORDS || w.split(LETTER_DIGIT).any { it in EMERGENCY_WORDS } }
+        // "pd" is two letters any serial can hold ("AB36PD"): alone or in front of a number only ("PD12").
+        !PAW_PATROL.containsMatchIn(ssid) && ssid.lowercase().split(NON_ALNUM).any { w ->
+            w in EMERGENCY_WORDS || PD_NUMBER.matches(w) || w.split(LETTER_DIGIT).any { it != "pd" && it in EMERGENCY_WORDS }
+        }
     }
 
     /**

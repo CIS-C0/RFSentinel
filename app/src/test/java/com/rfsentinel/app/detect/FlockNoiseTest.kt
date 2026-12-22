@@ -36,6 +36,17 @@ class FlockNoiseTest {
     }
 
     @Test
+    fun probeClueOnADeviceThatNamesItselfStaysListedButWeak() {
+        for (label in listOf("Possible Flock camera (probe request)", "Flock Safety camera (probe request)", "Possible Flock camera (probe shape)")) {
+            val probe = Hit(Category.ALPR, label, 60, "", "")
+            assertEquals(FlockNoise.NAMED, FlockNoise.filter(listOf(probe), "Living room TV", true).single().confidence)
+            for (name in listOf(null, " ", "Penguin-1234567890", "FS-ABC123"))
+                assertEquals(60, FlockNoise.filter(listOf(probe), name, true).single().confidence)
+        }
+        assertEquals(70, FlockNoise.filter(listOf(penguin), "Living room TV", true).single().confidence) // not a probe clue
+    }
+
+    @Test
     fun flockSwitchOffDropsOnlyFlockPlateCameras() {
         val raven = Hit(Category.AUDIO_SENSOR, "Flock Raven audio / gunshot sensor", 80, "", "")
         val other = Hit(Category.ALPR, "Motorola Vigilant plate reader", 70, "", "")

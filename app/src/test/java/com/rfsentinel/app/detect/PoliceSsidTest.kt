@@ -54,4 +54,12 @@ class PoliceSsidTest {
         for (name in listOf("SEATTLE-PD", "ATT-PD-12", "Virginia State Police", "Rogers Sheriff 3"))
             assertTrue(name, !SignatureEngine.ignoredSsid(name, words))
     }
+
+    @Test
+    fun pdInsideASerialOrACartoonIsNotPolice() {
+        for (name in listOf("AB36PD", "Living-2PD", "Paw Patrol", "PAW_PATROL 2", "pawpatrol"))
+            assertTrue(name, !SignatureEngine.namesPolice(name))
+        for (name in listOf("PD12", "PD-12", "Town PD", "police69", "12Sheriff", "Patrol 7"))
+            assertTrue(name, SignatureEngine.namesPolice(name))
+    }
 }
