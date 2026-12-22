@@ -27,7 +27,7 @@ object P25Pdu {
     /** Null when [frame] isn't a data packet or its header doesn't check. */
     fun decode(frame: IntArray, soft: DoubleArray? = null): Decoded? {
         val d = P25Frame.stripStatus(frame)
-        val sd = soft?.takeIf { it.size == frame.size }?.let { P25Frame.stripStatus(it) }
+        val sd = P25Frame.soft(frame, soft)
         val nid = P25Frame.nid(d)?.takeIf { it.duid == DUID_PDU } ?: return null
         val h = block(d, sd, 0)?.takeIf { P25Frame.crcOk(it) } ?: return null
         val header = Decoded(nid.nac, Stage.HEADER)
@@ -43,7 +43,7 @@ object P25Pdu {
         val per = if (confirmed) 16 else 12
         val data = ByteArray(blocks * per)
         for (i in 0 until blocks) {
-            val b = if (confirmed) confirmedBlock(d, i + 1) else block(d, sd, i + 1)
+            val b = if (confirmed) confirmedBlock(d, sd, i + 1) else block(d, sd, i + 1)
             b?.copyInto(data, i * per) ?: return header
         }
         val end = data.size - 4
@@ -66,10 +66,10 @@ object P25Pdu {
     }
 
     /** Block [n] at rate 3/4: its 16 data bytes when its CRC-9 checks, else null. */
-    private fun confirmedBlock(d: IntArray, n: Int): ByteArray? {
+    private fun confirmedBlock(d: IntArray, sd: DoubleArray?, n: Int): ByteArray? {
         val at = NID_DIBITS + n * BLOCK_DIBITS
         if (at + BLOCK_DIBITS > d.size) return null
-        val b = trellis34(P25Frame.deinterleave(d, at)) ?: return null
+        val b = trellis34(P25Frame.deinterleave(d, at), sd?.let { P25Frame.deinterleaveSoft(it, at) }) ?: return null
         if (!crc9Ok(b)) return null
         return b.copyOfRange(2, 18)
     }
@@ -157,23 +157,30 @@ object P25Pdu {
         intArrayOf(15, 0, 3, 12, 10, 5, 6, 9), intArrayOf(3, 12, 10, 5, 6, 9, 15, 0),
         intArrayOf(7, 8, 11, 4, 2, 13, 14, 1), intArrayOf(11, 4, 2, 13, 14, 1, 7, 8))
 
-    /** Viterbi decode of 49 symbols into 48 tribits (18 bytes; the 49th input is the flush). Null when too damaged. */
-    internal fun trellis34(sym: IntArray): ByteArray? {
-        val inf = Int.MAX_VALUE / 4
-        var metric = IntArray(8) { if (it == 0) 0 else inf }
+    /**
+     * Viterbi decode of 49 symbols into 48 tribits (18 bytes; the 49th input is the flush), by the [soft] bits when given
+     * ([P25Frame.deinterleaveSoft]). Null when too damaged.
+     */
+    internal fun trellis34(sym: IntArray, soft: DoubleArray? = null): ByteArray? {
+        val inf = Double.MAX_VALUE / 4
+        var metric = DoubleArray(8) { if (it == 0) 0.0 else inf }
         val from = Array(sym.size) { IntArray(8) }
         for (t in sym.indices) {
-            val next = IntArray(8) { inf }
+            val next = DoubleArray(8) { inf }
             for (s in 0 until 8) if (metric[s] < inf) for (input in 0 until 8) {
-                val m = metric[s] + Integer.bitCount(NEXT34[s][input] xor sym[t])
+                val c = NEXT34[s][input]
+                val m = metric[s] + if (soft == null) Integer.bitCount(c xor sym[t]).toDouble() else P25Frame.cost(soft, t, c)
                 if (m < next[input]) { next[input] = m; from[t][input] = s }
             }
             metric = next
         }
-        if (metric[0] > MAX_TRELLIS_ERRORS) return null
+        if (metric[0] >= inf) return null
         val tri = IntArray(sym.size)
         var s = 0
         for (t in sym.indices.reversed()) { tri[t] = s; s = from[t][s] }
+        var errors = 0; var state = 0
+        for (t in sym.indices) { errors += Integer.bitCount(NEXT34[state][tri[t]] xor sym[t]); state = tri[t] }
+        if (errors > MAX_TRELLIS_ERRORS) return null
         val out = ByteArray(18)
         for (i in 0 until 144) if (tri[i / 3] shr (2 - i % 3) and 1 != 0) out[i / 8] = (out[i / 8].toInt() or (0x80 ushr (i % 8))).toByte()
         return out

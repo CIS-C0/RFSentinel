@@ -194,7 +194,8 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
         carrierHz = 0L
         var good = false
         lateinit var demod: P25Demod
-        demod = P25Demod(OFFSET_HZ.toDouble(), mod = if (lock.lsm) P25Demod.Mod.LSM else P25Demod.Mod.C4FM) { f ->
+        // The LSM path at C4FM sites too: it reads C4FM's phase steps as well, and further down into the noise.
+        demod = P25Demod(OFFSET_HZ.toDouble(), mod = P25Demod.Mod.LSM) { f ->
             val d = P25Frame.decode(f, demod.soft, lock.nac)
             if (d.nid != null && d.nid.nac != lock.nac) { st.frames++; st.otherNac++; return@P25Demod }
             st.add(d)
@@ -516,7 +517,7 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
             val levels = IntArray(LEVEL_READS); var at = 0
             var heard = 0
             lateinit var demod: P25Demod
-            demod = P25Demod(OFFSET_HZ.toDouble()) { f ->
+            demod = P25Demod(OFFSET_HZ.toDouble(), mod = P25Demod.Mod.LSM) { f ->
                 val d = P25Frame.decode(f, demod.soft, nac)
                 if (d.nid?.nac != nac) return@P25Demod
                 for (t in d.tsbks) P25Tsbk.parseInbound(t)?.let { heard++; onRadio(it, levels.max()) }

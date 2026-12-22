@@ -8,9 +8,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** LSM demodulation, soft decoding, secondary control channels, inbound messages, Phase 2 marking, try order. */
 class P25ImprovementsTest {
@@ -26,7 +28,7 @@ class P25ImprovementsTest {
             phase += P25TestSignal.hz(d) / 1800.0 * 3 * PI / 4 // +1800 Hz ↔ +135°
             impR[k * sps] = cos(phase); impI[k * sps] = sin(phase)
         }
-        val rrc = P25Demod.rootRaisedCosine()
+        val rrc = rootRaisedCosine()
         val bbR = DoubleArray(impR.size); val bbI = DoubleArray(impI.size)
         for (n in impR.indices) for (t in rrc.indices) {
             val m = n - t; if (m < 0) break
@@ -46,6 +48,21 @@ class P25ImprovementsTest {
         return out
     }
 
+    /** Root-raised-cosine (roll-off 0.2, 8 symbols long) at 48 kS/s: a textbook CQPSK transmitter's filter. */
+    private fun rootRaisedCosine(beta: Double = 0.2, spanSymbols: Int = 8): DoubleArray {
+        val len = spanSymbols * P25Demod.SPS + 1
+        val t = DoubleArray(len) { k ->
+            val x = (k - (len - 1) / 2.0) / P25Demod.SPS // in symbols
+            when {
+                x == 0.0 -> 1 - beta + 4 * beta / PI
+                abs(abs(x) - 1 / (4 * beta)) < 1e-9 ->
+                    beta / sqrt(2.0) * ((1 + 2 / PI) * sin(PI / (4 * beta)) + (1 - 2 / PI) * cos(PI / (4 * beta)))
+                else -> (sin(PI * x * (1 - beta)) + 4 * beta * x * cos(PI * x * (1 + beta))) / (PI * x * (1 - (4 * beta * x).let { it * it }))
+            }
+        }
+        val sum = t.sum(); return DoubleArray(len) { t[it] / sum }
+    }
+
     @Test
     fun lsmFramesAreFound() {
         val rnd = java.util.Random(5)
@@ -63,7 +80,6 @@ class P25ImprovementsTest {
 
     private val grant = byteArrayOf(0x00, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x08)
     private val last = byteArrayOf(0x80.toByte(), 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x09)
-    private val level = doubleArrayOf(1.0 / 3, 1.0, -1.0 / 3, -1.0)
 
     @Test
     fun softDecisionsDecodeMoreBlocks() {
@@ -71,14 +87,14 @@ class P25ImprovementsTest {
         val rnd = java.util.Random(2)
         var hard = 0; var soft = 0
         repeat(200) {
-            val s = DoubleArray(clean.size) { level[clean[it]] + rnd.nextGaussian() * 0.2 }
-            val d = IntArray(s.size) { P25Demod.slice(s[it]) }
+            val s = P25TestSignal.soft(clean) { rnd.nextGaussian() * 0.5 }
+            val d = P25TestSignal.dibits(s)
             hard += P25Frame.decode(d).tsbks.size
             soft += P25Frame.decode(d, s).tsbks.size
         }
         assertTrue("soft $soft, hard $hard", soft > hard)
         // A clean frame decodes the same both ways; soft values of the wrong length are ignored.
-        assertEquals(2, P25Frame.decode(clean, DoubleArray(clean.size) { level[clean[it]] }).tsbks.size)
+        assertEquals(2, P25Frame.decode(clean, P25TestSignal.soft(clean)).tsbks.size)
         assertEquals(2, P25Frame.decode(clean, DoubleArray(5)).tsbks.size)
     }
 
