@@ -1067,10 +1067,12 @@ class ScanForegroundService : Service() {
         if (WhitelistCache.contains(mac)) return
         // Where it's heard from: this phone, or the linked Sentinel that heard it.
         val from = if (via != null) peerAt else lastLocation
-        if (!com.rfsentinel.app.detect.FixedRouter.quiet(mac, c.hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)) noteLocating(mac)
+        // A shop's router or printer you pass every day, near its usual spot, or a router on open or branch-router WiFi: listed and logged, no alert.
+        val shop = com.rfsentinel.app.detect.FixedRouter.quiet(mac, c.hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)
+        if (!shop) noteLocating(mac)
 
-        maybeLog(a, best, c.vendor, loc, now, via)
-        if (!quiet) maybeAlert(a, best, c.hits, now, via, from)
+        maybeLog(a, best, c.vendor, loc, now, via, shop)
+        if (!quiet && !shop) maybeAlert(a, best, c.hits, now, via)
         if (!quiet) radarHeard(mac, a.rssi)
         // Following is about this phone: a device near another Sentinel isn't following it.
         if (via != null) return
@@ -1586,7 +1588,7 @@ class ScanForegroundService : Service() {
             if (hits.isNotEmpty()) a else prev?.matched)
     }
 
-    private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null) {
+    private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null, shop: Boolean = false) {
         if (via != null && !Prefs.saveLinked(this)) return
         // A maybe that became strong alerts at once, so its row doesn't wait either.
         lastLogged[a.mac]?.let { (at, tier) ->
@@ -1596,12 +1598,14 @@ class ScanForegroundService : Service() {
         logDetection(a.mac, a.source.name, best, now, loc?.latitude, loc?.longitude,
             rssi = a.rssi, vendor = vendor, deviceName = a.name,
             radio = com.rfsentinel.app.detect.DeviceIntel.radioSummary(a),
-            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name))
+            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name), sign = !shop)
     }
 
     private fun logDetection(
         mac: String, source: String, hit: Hit, now: Long, latitude: Double?, longitude: Double?,
-        rssi: Int = 0, vendor: String? = null, deviceName: String? = null, radio: String? = null, heardBy: String? = null
+        rssi: Int = 0, vendor: String? = null, deviceName: String? = null, radio: String? = null, heardBy: String? = null,
+        /** Counts toward [EmergencyFusion]: not a shop's own router or printer. */
+        sign: Boolean = true
     ) {
         val tag = Prefs.gpsTaggingEnabled(this)
         val row = DetectionEntity(
@@ -1615,7 +1619,7 @@ class ScanForegroundService : Service() {
         }
         com.rfsentinel.app.link.TakCot.send(this, mac, hit.label, hit.category.shortTag, hit.confidence, latitude, longitude, now = now)
         // Swiped-away (muted) devices don't count as signs.
-        if (EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
+        if (sign && EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
             synchronized(emergencyFusion) { emergencyFusion.add(hit, now) }?.let { onEmergencyFused(it, now, latitude, longitude) }
     }
 
@@ -1648,12 +1652,10 @@ class ScanForegroundService : Service() {
         }
     }
 
-    private fun maybeAlert(a: Advert, best: Hit, hits: List<Hit>, now: Long, via: String? = null, from: Location? = null) {
+    private fun maybeAlert(a: Advert, best: Hit, hits: List<Hit>, now: Long, via: String? = null) {
         // Someone else's tracker nearby is normal; trackers only alert when they follow you.
         if (best.category == Category.TRACKER) return
         if (best.listOnly || best.confidence < Prefs.alertThreshold(this, best.category)) return
-        // A shop's router or printer you pass every day, near its usual spot, or a router on open or branch-router WiFi: listed and logged, no alert.
-        if (com.rfsentinel.app.detect.FixedRouter.quiet(a.mac, hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)) return
         // Acknowledged from the list: listed and logged, no alert.
         if (com.rfsentinel.app.data.AlertMutes.isMuted(this, a.mac, now)) return
         val window = Prefs.dedupeWindowMs(this)
