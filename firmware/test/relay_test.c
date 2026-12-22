@@ -1,0 +1,69 @@
+// Checks c5/src/relay.h on a computer, random bytes included. Any C11 compiler:
+//   gcc -std=c11 -fsanitize=address -Ifirmware/src -o relay_test firmware/test/relay_test.c && ./relay_test
+// SPDX-License-Identifier: GPL-3.0-only
+#include "../c5/src/relay.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(x) do { if (!(x)) { printf("FAILED line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+static uint32_t rnd(void)
+{
+    static uint32_t s = 2463534242u;
+    s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+    return s;
+}
+
+int main(void)
+{
+    for (int i = 0; i < 300000; i++) { // exact-size copies: the address sanitizer sees any read past the end
+        size_t n = 24 + rnd() % 100;
+        uint8_t *f = malloc(n);
+        for (size_t k = 0; k < n; k++)
+            f[k] = (uint8_t)rnd();
+        f[0] = i % 3 == 0 ? 0x80 : i % 3 == 1 ? 0x40 : 0x50;
+        if (n > 40 && i % 2) { f[24] = f[36] = 0; f[25] = f[37] = rnd() % 40; }
+        hasRemoteIdIe(f, n);
+        withName(1, f, n);
+        free(f);
+    }
+    uint8_t p[40] = {0x40};
+    p[25] = 1; p[26] = 'a';
+    uint32_t a = withName(1, p, 40);
+    p[26] = 'b';
+    CHECK(withName(1, p, 40) != a);
+    uint8_t b[43] = {0x80};
+    memcpy(b + 36, "\xdd\x05\xfa\x0b\xbc\x0d", 6);
+    CHECK(hasRemoteIdIe(b, 43) && !hasRemoteIdIe(b, 41));
+
+    static Seen t[512];
+    CHECK(!seen(t, 77, 100, 5000));
+    remember(t, 77, 100, 5000, true);
+    CHECK(seen(t, 77, 5099, 5000) && !seen(t, 77, 5100, 5000));
+    remember(t, 77, 100, 5000, false); // the queue was full: again soon, not in five seconds
+    CHECK(seen(t, 77, 599, 5000) && !seen(t, 77, 600, 5000));
+    remember(t, 78, 0xffffffffu, 100, true); // the clock wraps after 49 days
+    CHECK(seen(t, 78, 50, 100) && !seen(t, 78, 99, 100));
+
+    Quiet q;
+    quietReset(&q, 5, 0);
+    CHECK(!stalled(&q, 5, 59999) && stalled(&q, 5, 60000) && !stalled(&q, 5, 120000) && stalled(&q, 5, 180000));
+    CHECK(!stalled(&q, 6, 999999) && q.limitMs == 60000);
+
+    Parser s = {0};
+    int found = 0;
+    for (int i = 0; i < 3000000; i++) {
+        uint32_t r = rnd();
+        size_t n = feedByte(&s, r % 3 == 0 ? 0x94 : r % 3 == 1 ? 0xc5 : (uint8_t)(r >> 8) % 40);
+        CHECK(n <= 32 && s.at < sizeof s.buf);
+        found += n > 0;
+    }
+    CHECK(found > 0);
+    memset(&s, 0, sizeof s);
+    static const uint8_t in[] = {'h', 0x94, 0x94, 0xc5, 0, 2, 7};
+    for (size_t i = 0; i < sizeof in; i++)
+        CHECK(!feedByte(&s, in[i]));
+    CHECK(feedByte(&s, 8) == 2 && s.buf[4] == 7 && s.buf[5] == 8);
+    printf("relay_test passed\n");
+    return 0;
+}

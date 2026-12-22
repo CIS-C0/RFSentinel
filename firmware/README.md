@@ -68,7 +68,7 @@ python firmware/build.py seeed-xiao-s3 heltec-v3 esp32c5 --work <empty folder> -
 
 `build.py` fetches the pinned Meshtastic release, copies `src/` into it as a module, inserts the two hooks at exact
 anchors (and stops if Meshtastic moved them), and runs PlatformIO. `esp32c5` builds `c5/` instead and merges one image
-for offset 0. `.github/workflows/firmware.yml` builds every board
+for offset 0; `test/relay_test.c` checks its hardware-free parts (`c5/src/relay.h`) on a computer. `.github/workflows/firmware.yml` builds every board
 on each change and attaches the images to published releases.
 
 ## Protocol
