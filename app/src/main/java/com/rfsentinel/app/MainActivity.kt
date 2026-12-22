@@ -584,8 +584,8 @@ class MainActivity : AppCompatActivity() {
         }
         val visual = com.rfsentinel.app.ui.VisualMode.on(this, com.rfsentinel.app.ui.VisualMode.Screen.STATUS)
         binding.statusText.visibility = if (visual) View.GONE else View.VISIBLE
-        statusPanel.root.visibility = if (visual) View.VISIBLE else View.GONE
         if (visual) {
+            statusPanel.root.visibility = View.VISIBLE
             val now = System.currentTimeMillis()
             val locationOff = running && !locationOn() && !demoMode
             val warning = when {
@@ -598,31 +598,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 ).joinToString(" · ").ifEmpty { null }
             }
-            val hardware = if (!running) emptyList() else listOfNotNull(
-                com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                com.rfsentinel.app.usb.UsbWifi.status.takeIf { it.isNotBlank() }?.let {
-                    com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.MonitorFrames.frameCount.get() }, " frames/s")
-                },
-                com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() }?.let {
-                    val notice = com.rfsentinel.app.usb.UsbBluetooth.noticeShown
-                    com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.UsbBluetooth.reportCount.get() }.takeIf { !notice }, " adverts/s",
-                        onDismiss = if (notice) ({ com.rfsentinel.app.usb.UsbBluetooth.dismissNotice(this) }) else null)
-                },
-                com.rfsentinel.app.sdr.SdrRadio.status.takeIf { it.isNotBlank() }?.let {
-                    // One counter for every scan (only the one whose turn it is grows), so a change of turn isn't a jump.
-                    com.rfsentinel.app.ui.StatusPanel.Hardware(it, {
-                        com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages }
-                    }, " msg/s", phase = { com.rfsentinel.app.sdr.SdrRadio.mode?.let { m -> com.rfsentinel.app.ui.StatusPanel.Phase(
-                        m.short, m.color, counts = m != com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP) } })
-                },
-                com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
-                    ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::pairMeshNode) },
-                boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode) }
-            )
-            statusPanel.update(running, warning, hardware, when {
+            statusPanel.update(running, warning, if (running) hardwareCards() else emptyList(), when {
                     bannerDeaf -> null
                     locationOff -> ::openLocationSettings
                     running && !bluetoothOn() && !demoMode -> ::openBluetoothSettings
@@ -631,13 +607,17 @@ class MainActivity : AppCompatActivity() {
                 gpsInTitleBar(if (running && !locationOff) com.rfsentinel.app.ui.GpsDot.text(this, demoMode) else null))
             return
         }
+        // Hardware that needs the user gets the same card and button here; the lines below leave it out.
+        val needs = if (running) hardwareCards().filter { it.needsYou } else emptyList()
+        statusPanel.updateNeeds(needs)
+        statusPanel.root.visibility = if (needs.isEmpty()) View.GONE else View.VISIBLE
         val locationOff = running && !locationOn() && !demoMode
         val hardware = listOf(
             com.rfsentinel.app.esp.OuiSpyBle.status, com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
             com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status,
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }.orEmpty(),
-            com.rfsentinel.app.link.PhoneLink.status, meshStatus(), boardStatus()
-        ).filter { it.isNotBlank() }
+            com.rfsentinel.app.link.PhoneLink.status, meshStatus()
+        ).filter { it.isNotBlank() && needs.none { n -> n.status == it } }
         when {
             locationOff -> binding.statusText.setOnClickListener { openLocationSettings() }
             running && !bluetoothOn() && !demoMode -> binding.statusText.setOnClickListener { openBluetoothSettings() }
@@ -670,6 +650,63 @@ class MainActivity : AppCompatActivity() {
         binding.statusText.text = if (gps != null) android.text.SpannableStringBuilder(gps).append(" · ").append(line) else line
     }
 
+    /** One card per piece of hardware that has something to say; those that need the user get a button. */
+    private fun hardwareCards(): List<com.rfsentinel.app.ui.StatusPanel.Hardware> {
+        // While a board offers itself as the node, the old one's silence needs nothing.
+        fun help(status: String) = com.rfsentinel.app.ui.HardwareHelp.of(status)
+            .takeUnless { it == com.rfsentinel.app.ui.HardwareHelp.SILENT && boardStatus().isNotBlank() }
+        fun tap(status: String): (() -> Unit)? = help(status)?.let { h -> { helpHardware(h) } }
+        fun button(status: String) = help(status)?.button
+        fun card(status: String) = com.rfsentinel.app.ui.StatusPanel.Hardware(status, onTap = tap(status), button = button(status))
+        return listOfNotNull(
+            com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.usb.UsbWifi.status.takeIf { it.isNotBlank() }?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.MonitorFrames.frameCount.get() }, " frames/s")
+            },
+            com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() }?.let {
+                val notice = com.rfsentinel.app.usb.UsbBluetooth.noticeShown
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.UsbBluetooth.reportCount.get() }.takeIf { !notice }, " adverts/s",
+                    onDismiss = if (notice) ({ com.rfsentinel.app.usb.UsbBluetooth.dismissNotice(this) }) else null, onTap = tap(it), button = button(it))
+            },
+            com.rfsentinel.app.sdr.SdrRadio.status.takeIf { it.isNotBlank() }?.let {
+                // One counter for every scan (only the one whose turn it is grows), so a change of turn isn't a jump.
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, {
+                    com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages }
+                }, " msg/s", phase = { com.rfsentinel.app.sdr.SdrRadio.mode?.let { m -> com.rfsentinel.app.ui.StatusPanel.Phase(
+                    m.short, m.color, counts = m != com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP) } }, onTap = tap(it), button = button(it))
+            },
+            com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
+                ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
+            com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let(::card),
+            // The board that only needs its region comes before a node that stays silent: that one is the way out.
+            boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode, button = "Set it up") },
+            meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: ::pairMeshNode, button = button(it)) }
+        )
+    }
+
+    /** What a hardware card's button does. */
+    private fun helpHardware(help: com.rfsentinel.app.ui.HardwareHelp) {
+        fun settings(section: String) = startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_SECTION, section))
+        fun chooseNode() = startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java))
+        when (help) {
+            com.rfsentinel.app.ui.HardwareHelp.REGION, com.rfsentinel.app.ui.HardwareHelp.PAIR -> pairMeshNode()
+            com.rfsentinel.app.ui.HardwareHelp.SILENT -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("The node didn't answer")
+                .setMessage("Is it on, and within a few metres? It talks to one phone at a time: close the Meshtastic app and disconnect other phones.\n\n" +
+                    "If you use another node or board now, choose that one instead.")
+                .setPositiveButton("Try again") { _, _ -> pairMeshNode() }
+                .setNeutralButton("Choose another") { _, _ -> chooseNode() }
+                .setNegativeButton("Not now", null)
+                .show()
+            com.rfsentinel.app.ui.HardwareHelp.ALLOW -> askForAppSettings()
+            com.rfsentinel.app.ui.HardwareHelp.BLUETOOTH -> openBluetoothSettings()
+            com.rfsentinel.app.ui.HardwareHelp.CHOOSE -> chooseNode()
+            com.rfsentinel.app.ui.HardwareHelp.BOARD, com.rfsentinel.app.ui.HardwareHelp.FIRMWARE -> settings(SettingsActivity.SECTION_HARDWARE)
+            com.rfsentinel.app.ui.HardwareHelp.SCANS -> settings(SettingsActivity.SECTION_RADIO)
+        }
+    }
+
     /** Tapping the Meshtastic node's card ("not paired - tap here to pair"): Android's pairing PIN box, from the screen on top. */
     private fun pairMeshNode() {
         if (com.rfsentinel.app.link.MeshNode.needsRegion) { com.rfsentinel.app.ui.MeshRegionDialog.show(this); return }
@@ -685,7 +722,7 @@ class MainActivity : AppCompatActivity() {
         val link = com.rfsentinel.app.link.LinkStore
         val offer = com.rfsentinel.app.esp.BoardAlone.offerAsNode(com.rfsentinel.app.esp.SentinelBoard.needsRegion,
             com.rfsentinel.app.util.Prefs.meshRadio(this), link.meshNode(this).takeIf { link.meshOn(this) })
-        return if (offer) "RFS-32 board: connected, but it can't send to your group - tap here to set it up" else ""
+        return if (offer) "RFS-32 board: connected, but it can't send to your group yet" else ""
     }
 
     /** Makes the connected board Sentinel Link's node; its card then asks for the LoRa region ([pairMeshNode]). */
@@ -698,7 +735,7 @@ class MainActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Use $name for Sentinel Link?")
             .setMessage((if (other != null) "Sentinel Link is set to another node, $other. This changes it to $name, the board this phone is connected to.\n\n" else "") +
-                "The board has no LoRa region yet, so it can't send. Next, tap the Meshtastic node card to choose the region.")
+                "The board has no LoRa region yet, so it can't send. Next, tap Choose region on its card.")
             .setPositiveButton("Use it") { _, _ ->
                 link.setMeshNode(this, addr, name)
                 link.setMeshOn(this, true)
