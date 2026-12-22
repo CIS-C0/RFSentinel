@@ -48,6 +48,16 @@ class SdrTurnTest {
     }
 
     @Test
+    fun aSilentDongleIsTriedAgainLessAndLessOften() {
+        assertEquals(listOf(3_000L, 3_000L, 30_000L, 30_000L, 30_000L, 300_000L, 300_000L), (1..7).map(SdrRadio::stuckWaitMs))
+        assertEquals("RTL-SDR: couldn't get an answer from it · trying again in 3 s", SdrRadio.stuckLine("RTL-SDR", 1))
+        assertEquals(true, SdrRadio.stuckLine("RTL-SDR", 3).endsWith("Unplug it and plug it back in, or use a powered hub · trying again in 30 s"))
+        assertEquals(true, SdrRadio.stuckLine("RTL-SDR", 9).endsWith("trying again in 5 min"))
+        // The hardware list shows it as not working.
+        assertEquals(com.rfsentinel.app.ui.StatusPanel.State.ERROR, com.rfsentinel.app.ui.StatusPanel.stateOf(SdrRadio.stuckLine("RTL-SDR", 1)))
+    }
+
+    @Test
     fun aDongleBackAtOnceResetItself() {
         assertEquals(true, SdrRadio.resetBack("0bda:2838", 1_000L, "0bda:2838", 1_400L))
         // Back much later (unplugged and plugged in again), another dongle, or none dropped off: not a reset.
