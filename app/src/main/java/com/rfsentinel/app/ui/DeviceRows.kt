@@ -30,13 +30,22 @@ object DeviceRows {
      */
     fun status(history: List<com.rfsentinel.app.service.DeviceRegistry.Sample>): Pair<String, Int>? {
         if (history.isEmpty()) return null
-        fun median(l: List<Int>) = l.sorted()[l.size / 2]
         val level = median(history.takeLast(3).map { it.rssi })
-        val last = history.last().time
-        val before = history.filter { last - it.time in 15_000L..60_000L }.map { it.rssi }
-        val closing = before.isNotEmpty() && level - median(before) >= 6
+        val closing = trend(history) > 0
         val step = (when { level >= -55 -> 3; level >= -67 -> 2; level >= -80 -> 1; else -> 0 } + if (closing) 1 else 0).coerceAtMost(3)
         return (if (closing) "CLOSING" else STATUS[step].first) to STATUS[step].second
+    }
+
+    private fun median(l: List<Int>) = l.sorted()[l.size / 2]
+
+    /** 1 closing in, -1 moving away, 0 neither: the last 3 readings 6 dB or more off what they were 15 s to 1 min before. */
+    fun trend(history: List<com.rfsentinel.app.service.DeviceRegistry.Sample>): Int {
+        if (history.isEmpty()) return 0
+        val last = history.last().time
+        val before = history.filter { last - it.time in 15_000L..60_000L }.map { it.rssi }
+        if (before.isEmpty()) return 0
+        val change = median(history.takeLast(3).map { it.rssi }) - median(before)
+        return if (change >= 6) 1 else if (change <= -6) -1 else 0
     }
 
     /** A match's tag, the same on every kind of row: "BODY CAM · strong 90%". */

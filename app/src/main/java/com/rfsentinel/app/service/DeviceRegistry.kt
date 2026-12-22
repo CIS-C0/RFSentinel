@@ -159,6 +159,9 @@ object DeviceRegistry {
     @Volatile var sessionStart = 0L
         private set
 
+    /** Devices heard since the scan started. */
+    val checkedCount get() = tracks.size
+
     fun startSession(now: Long = System.currentTimeMillis()) {
         tracks.clear()
         sessionStart = now

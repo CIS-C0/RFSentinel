@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         /** Under this height (half of a split screen) the main screen's buttons move to a side rail, as in landscape. */
         private const val SHORT_WINDOW_DP = 560
         private const val WAZE_ROW = "waze:"
-        /** All clear closed with its X: alerts still show, and it comes back when the app restarts. */
+        /** The quiet line closed with its X: alerts still show, and it comes back when the app restarts. */
         private var allClearClosed = false
         /** Alerts hidden with the banner's X: a new one, or one coming back, shows the banner again. */
         private var closedAlerts = emptySet<String>()
@@ -202,8 +202,6 @@ class MainActivity : AppCompatActivity() {
         (binding.statusText.parent as android.view.ViewGroup).let { p ->
             p.addView(statusPanel.root, p.indexOfChild(binding.statusText) + 1)
         }
-        binding.threatBanner.setOnClickListener { bannerTarget?.let { DeviceActions.openDetails(this, it) } }
-        binding.threatBanner.isClickable = false // until it names a device
         binding.newAlertPill.setOnClickListener {
             binding.recyclerView.smoothScrollToPosition(0)
             showNewAlertPill(false)
@@ -588,8 +586,8 @@ class MainActivity : AppCompatActivity() {
             val now = System.currentTimeMillis()
             val locationOff = running && !locationOn() && !demoMode
             val warning = when {
-                locationOff -> LOCATION_OFF
-                running && !bluetoothOn() && !demoMode -> "Scanning WiFi only. Tap to turn on Bluetooth"
+                locationOff && !bannerDeaf -> LOCATION_OFF
+                running && !bluetoothOn() && !demoMode && !bannerDeaf -> "Scanning WiFi only. Tap to turn on Bluetooth"
                 else -> listOfNotNull(
                     com.rfsentinel.app.service.CellMonitor.lastAnomaly?.takeIf { now - it.first < 15 * 60_000L }?.second?.title,
                     ScanForegroundService.lastWatchdogRestart?.takeIf { now - it.first < 10 * 60_000L }?.let {
@@ -622,6 +620,7 @@ class MainActivity : AppCompatActivity() {
                 boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode) }
             )
             statusPanel.update(running, warning, hardware, when {
+                    bannerDeaf -> null
                     locationOff -> ::openLocationSettings
                     running && !bluetoothOn() && !demoMode -> ::openBluetoothSettings
                     else -> null
@@ -646,8 +645,8 @@ class MainActivity : AppCompatActivity() {
         binding.statusText.minHeight = if (binding.statusText.hasOnClickListeners()) (48 * resources.displayMetrics.density).toInt() else 0
         val line: CharSequence = when {
             !running -> "Idle. Tap Start to listen for nearby devices"
-            locationOff -> "⚠ $LOCATION_OFF"
-            !bluetoothOn() && !demoMode -> "Scanning WiFi only. Tap to turn on Bluetooth"
+            locationOff && !bannerDeaf -> "⚠ $LOCATION_OFF"
+            !bluetoothOn() && !demoMode && !bannerDeaf -> "Scanning WiFi only. Tap to turn on Bluetooth"
             else -> "Scanning · $deviceCount ${plural(deviceCount, "device", "devices")} nearby" +
                 (if (flaggedCount > 0) " · $flaggedCount flagged" else "") +
                 (com.rfsentinel.app.service.CellMonitor.lastAnomaly
@@ -1829,15 +1828,9 @@ class MainActivity : AppCompatActivity() {
 
     private var bannerAlerts = emptySet<String>()
 
-    /** The device the banner names: a tap opens it. Null for "All clear" and nearby cameras, aircraft or reports. */
-    private var bannerTarget: String? = null
-        set(value) {
-            if ((field == null) != (value == null)) {
-                binding.threatBanner.isClickable = value != null
-                binding.threatBanner.foreground = if (value == null) null else bannerRipple
-            }
-            field = value
-        }
+    /** The banner says the scan can't hear (location or Bluetooth off), so the status below doesn't repeat it. */
+    private var bannerDeaf = false
+
     private val bannerRipple by lazy {
         val tv = android.util.TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
@@ -1845,13 +1838,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateBanner(flagged: List<DeviceRegistry.Snapshot>, threshold: Int) {
-        val banner = binding.threatBanner
+        bannerDeaf = false
         if (!ScanForegroundService.isRunning && flagged.isEmpty()) {
-            banner.visibility = View.GONE
+            binding.threatBanner.visibility = View.GONE
             showBannerClose(false)
             return
         }
-        banner.visibility = View.VISIBLE
         val following = flagged.firstOrNull { it.following }
         val top = flagged.maxByOrNull { it.best!!.confidence }
         // A camera close by, a police aircraft or a Waze report, when it outranks the devices.
@@ -1864,41 +1856,82 @@ class MainActivity : AppCompatActivity() {
         }
         closedAlerts = closedAlerts intersect bannerAlerts
         if (bannerAlerts.isNotEmpty() && closedAlerts.containsAll(bannerAlerts)) {
-            banner.visibility = View.GONE
+            binding.threatBanner.visibility = View.GONE
             showBannerClose(false)
             return
         }
-        bannerTarget = null
-        // TalkBack reads a new device alert out; an ambient line's distance changes every update, so it stays quiet.
-        banner.accessibilityLiveRegion = if (ambient != null) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
         if (ambient != null) {
-            banner.text = "⚠ ${ambient.label}"
-            banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, when {
+            showBanner("⚠ ${ambient.label}", when (ambient.category) {
+                Category.ALPR -> "A camera on the map, not heard by radio"
+                Category.AIRCRAFT -> "An aircraft overhead"
+                Category.POLICE_REPORT -> "Reported on Waze by a driver"
+                else -> ""
+            }, when {
                 ambient.score >= 85 -> 0xFFB3261E.toInt()
                 ambient.score >= threshold -> 0xFFC8431A.toInt()
                 else -> WEAK_COLOR
-            }))
-            slimBanner(false)
-            showBannerClose(true)
+            }, onTap = if (ambient.category in PASSED_BY) ({ startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)) }) else null)
+            // Its distance changes every update: TalkBack stays quiet.
+            binding.bannerTitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
             return
         }
-        if (flagged.isEmpty() && allClearClosed) {
-            banner.visibility = View.GONE
+        val shown = following ?: top
+        if (shown == null) { quietBanner(); return }
+        val best = shown.best!!
+        val (color, title) = when {
+            following != null -> 0xFFB3261E.toInt() to "⚠ ${best.label} may be following you"
+            best.tier == Tier.STRONG -> 0xFFB3261E.toInt() to "⚠ ${best.label} nearby"
+            best.confidence >= Prefs.alertThreshold(this, best.category) -> 0xFFC8431A.toInt() to "${best.label} nearby"
+            else -> WEAK_COLOR to "Maybe nearby: ${best.label}"
+        }
+        showBanner(title, com.rfsentinel.app.ui.Answer.alertDetail(best.tier, best.confidence,
+            shown.distanceM.takeUnless { it.isNaN() }?.let { DeviceIntel.formatDistance(it) },
+            com.rfsentinel.app.ui.DeviceRows.trend(DeviceRegistry.history(shown.mac)), flagged.size - 1), color,
+            onTap = { DeviceActions.openDetails(this, shown.mac) })
+    }
+
+    /** Nothing flagged: what was checked so far, or what stops the scan from hearing (always shown, no X). */
+    private fun quietBanner() {
+        val line = com.rfsentinel.app.ui.Answer.quiet(System.currentTimeMillis() - DeviceRegistry.sessionStart, DeviceRegistry.checkedCount,
+            locationOn() || demoMode, bluetoothOn() || demoMode)
+        if (line.state == com.rfsentinel.app.ui.Answer.State.DEAF) {
+            bannerDeaf = true
+            showBanner("⚠ ${line.title}", line.detail, 0xFFE0A33A.toInt(), calm = true, closable = false,
+                onTap = { if (!locationOn()) openLocationSettings() else openBluetoothSettings() })
+            return
+        }
+        if (allClearClosed) {
+            binding.threatBanner.visibility = View.GONE
             showBannerClose(false)
             return
         }
-        val (color, text) = when {
-            following != null -> 0xFFB3261E.toInt() to "⚠ ${following.best!!.label} may be following you"
-            top == null -> 0xFF2E7D32.toInt() to "✓ All clear: no flagged equipment nearby"
-            top.best!!.tier == Tier.STRONG -> 0xFFB3261E.toInt() to "⚠ Strong match nearby: ${top.best!!.label}"
-            top.best!!.confidence >= Prefs.alertThreshold(this, top.best!!.category) -> 0xFFC8431A.toInt() to "Probable match nearby: ${top.best!!.label}"
-            else -> WEAK_COLOR to "Weak match only (verify): ${top.best!!.label}"
-        }
-        banner.text = if (flagged.size > 1 && following == null) "$text  (+${flagged.size - 1} more)" else text
-        bannerTarget = (following ?: top)?.mac
-        banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, color))
-        slimBanner(top == null && following == null)
-        showBannerClose(true)
+        val quiet = line.state == com.rfsentinel.app.ui.Answer.State.QUIET
+        showBanner(if (quiet) "✓ ${line.title}" else line.title, line.detail, 0xFF2E7D32.toInt(), calm = true, onTap = if (!quiet) null else ({
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(line.title)
+                .setMessage(com.rfsentinel.app.ui.Answer.explain(line)).setPositiveButton("OK", null).show()
+        }))
+    }
+
+    /** [calm]: a light tint with the theme's text colour; a full colour with white text is kept for alerts. */
+    private fun showBanner(title: String, detail: String, color: Int, calm: Boolean = false, closable: Boolean = true, onTap: (() -> Unit)?) {
+        val banner = binding.threatBanner
+        banner.visibility = View.VISIBLE
+        // TalkBack reads a new title out; the line under it changes every second and stays quiet.
+        binding.bannerTitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        com.rfsentinel.app.ui.VisualMode.text(binding.bannerTitle, title)
+        com.rfsentinel.app.ui.VisualMode.text(binding.bannerDetail, detail)
+        binding.bannerDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+        val ink = com.rfsentinel.app.ui.ThemeManager.ink(this, color)
+        banner.background.mutate().setTint(if (calm) com.rfsentinel.app.ui.VisualMode.tint(ink, 0x33) else ink)
+        val text = if (calm) com.rfsentinel.app.ui.ChipStyle.onSurface(this) else android.graphics.Color.WHITE
+        binding.bannerTitle.setTextColor(text)
+        binding.bannerDetail.setTextColor(text)
+        binding.bannerClose.imageTintList = android.content.res.ColorStateList.valueOf(text)
+        banner.setOnClickListener(onTap?.let { t -> View.OnClickListener { t() } })
+        banner.isClickable = onTap != null
+        val ripple = if (onTap == null) null else bannerRipple
+        if (banner.foreground !== ripple) banner.foreground = ripple
+        showBannerClose(closable)
     }
 
     /** The X on the banner, with room kept for it at the end of the text. Alerts still sound and stay in the list. */
@@ -1914,18 +1947,6 @@ class MainActivity : AppCompatActivity() {
         val banner = binding.threatBanner
         val dp = resources.displayMetrics.density
         banner.setPaddingRelative(banner.paddingStart, banner.paddingTop, ((if (show) 44 else 12) * dp).toInt(), banner.paddingBottom)
-    }
-
-    /** Visual style: "All clear" is a slim bar, so the map and list get the room; an alert gets the full size. */
-    private fun slimBanner(allClear: Boolean) {
-        val slim = allClear && com.rfsentinel.app.ui.VisualMode.on(this, com.rfsentinel.app.ui.VisualMode.Screen.STATUS)
-        val banner = binding.threatBanner
-        if (banner.getTag(R.id.visual_chip_color) == slim) return
-        banner.setTag(R.id.visual_chip_color, slim)
-        val dp = resources.displayMetrics.density
-        val v = ((if (slim) 2 else 6) * dp).toInt()
-        banner.setPaddingRelative((12 * dp).toInt(), v, banner.paddingEnd, v)
-        banner.textSize = if (slim) 12f else 14f
     }
 
     private fun bandOrder(band: String) = when (band) {

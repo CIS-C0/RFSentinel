@@ -130,7 +130,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         val flagged = CarUi.sorted(DeviceRegistry.snapshot()).filter { CarUi.isFlagged(it) }.take(MAX_ITEMS)
         val planes = policeAircraft()
         if (flagged.isEmpty() && planes.isEmpty()) {
-            return listOf(playable(INFO_CLEAR, "All clear", "No flagged equipment nearby", dot(CarUi.CLEAR_COLOR)))
+            return listOf(playable(INFO_CLEAR, com.rfsentinel.app.ui.Answer.QUIET, "Still listening", dot(CarUi.CLEAR_COLOR)))
         }
         // Police aircraft first (heard by the RTL-SDR or from the online feeds), then flagged devices.
         return planes.map { (seen, line) ->

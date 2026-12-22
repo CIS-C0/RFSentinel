@@ -38,20 +38,37 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
 
-        <TextView
+        <!-- The answer: what's near, or what was checked. Always the same two lines, so an alert doesn't move the screen. -->
+        <LinearLayout
             android:id="@+id/threatBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="4dp"
             android:background="@drawable/banner_bg"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="vertical"
             android:paddingStart="12dp"
-            android:paddingTop="6dp"
+            android:paddingTop="5dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="6dp"
-            android:textColor="#FFFFFF"
-            android:textSize="@dimen/text_body"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:paddingBottom="5dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/bannerTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="@dimen/text_subtitle"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/bannerDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="@dimen/text_caption" />
+        </LinearLayout>
 
         <ImageButton
             android:id="@+id/bannerClose"
