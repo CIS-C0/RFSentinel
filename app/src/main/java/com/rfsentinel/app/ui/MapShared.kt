@@ -58,7 +58,7 @@ internal object MapPins {
                     "Position = the vehicle's own GPS, broadcast over V2X (exact, not an estimate)."
                 else if (located != null)
                     "Position = pinpointed from the signal at the many spots you passed: very likely inside the circle " +
-                        "(${located.radiusM.toInt()} m). The more sides you pass it from, the smaller the circle."
+                        "(${com.rfsentinel.app.util.Units.length(located.radiusM)}). The more sides you pass it from, the smaller the circle."
                 else if (flagged)
                     "Position = where your phone was when this device's signal was strongest (approximate). " +
                         "Drive or walk past it from another side - around the block - to pinpoint it."
@@ -167,8 +167,8 @@ internal object MapDialogs {
         r.uasId?.let { append("ID: $it\n") }
         r.uaType?.let { append("Type: $it\n") }
         r.status?.let { append("Status: $it\n") }
-        r.heightM?.let { append(String.format(Locale.US, "Height: %.0f m\n", it)) }
-        r.altitudeGeoM?.let { append(String.format(Locale.US, "Altitude (GPS): %.0f m\n", it)) }
+        r.heightM?.let { append("Height: ${com.rfsentinel.app.util.Units.length(it)}\n") }
+        r.altitudeGeoM?.let { append("Altitude (GPS): ${com.rfsentinel.app.util.Units.length(it)}\n") }
         r.speedMs?.let { append("Speed: " + com.rfsentinel.app.util.Units.speed(it) + "\n") }
         r.directionDeg?.let { append("Heading: $it°\n") }
         r.operatorId?.let { append("Operator ID: $it\n") }

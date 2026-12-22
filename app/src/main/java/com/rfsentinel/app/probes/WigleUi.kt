@@ -43,7 +43,8 @@ object WigleUi {
     const val PRIVACY = "Searches WiGLE's database of networks mapped by wardrivers. Needs your own free WiGLE " +
         "account: the API name and token from wigle.net/account (not your login), stored encrypted on this phone.\n\n" +
         "What's sent to WiGLE: the name or address you search and, for a search near you, your position rounded " +
-        "to about 10 km. New accounts get only a few searches a day; an answer is kept on this phone for a day."
+        "to about 10 km. New accounts get only a few searches a day; an answer is kept on this phone for a day.\n\n" +
+        "Nothing you scan is uploaded. To add your own finds to WiGLE, export them as a WiGLE file and upload it yourself."
 
     /** The WiGLE account fields; [then] runs after saving when both are filled in. */
     fun account(a: AppCompatActivity, then: (() -> Unit)? = null) {
@@ -143,7 +144,7 @@ object WigleUi {
                 if (answer.nets.isEmpty() && answer.near) {
                     MaterialAlertDialogBuilder(a)
                         .setTitle("Nothing near you")
-                        .setMessage("WiGLE has no \"$text\" within ${Wigle.NEAR_KM.toInt()} km of you. Search worldwide?")
+                        .setMessage("WiGLE has no \"$text\" within ${com.rfsentinel.app.util.Units.km(Wigle.NEAR_KM.toInt())} of you. Search worldwide?")
                         .setPositiveButton("Search worldwide") { _, _ -> search(a, text, worldwide = true) }
                         .setNegativeButton("Cancel", null)
                         .show()
@@ -170,7 +171,7 @@ object WigleUi {
         }
         val nets = if (me == null) answer.nets
         else answer.nets.sortedBy { DeviceRegistry.metersBetween(me.first, me.second, it.lat, it.lon) }
-        val where = if (answer.near) "within ${Wigle.NEAR_KM.toInt()} km" else "worldwide"
+        val where = if (answer.near) "within ${com.rfsentinel.app.util.Units.km(Wigle.NEAR_KM.toInt())}" else "worldwide"
         val dp = a.resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
         val pad = px(20)

@@ -174,13 +174,13 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             .take(MAX_ITEMS)
             .toList()
         if (near.isEmpty()) {
-            return listOf(playable(INFO_NO_CAMERAS, "No known cameras within 5 km", null, dot(CarUi.CLEAR_COLOR)))
+            return listOf(playable(INFO_NO_CAMERAS, "No known cameras within ${com.rfsentinel.app.util.Units.distance(CAMERA_RADIUS_M)}", null, dot(CarUi.CLEAR_COLOR)))
         }
         val ordered = near.sortedByDescending { it.first.osmId == ahead?.osmId }
         return ordered.map { (cam, d) ->
             playable(CAMERA + cam.osmId, cam.label,
                 (if (cam.osmId == ahead?.osmId) "Ahead · " else "") + NearbyMapScreen.distanceText(d) +
-                    (cam.maxspeed?.let { " · $it km/h" } ?: "") + (cam.operator?.let { " · $it" } ?: ""),
+                    (cam.maxspeed?.let { " · ${com.rfsentinel.app.util.Units.limit(it)}" } ?: "") + (cam.operator?.let { " · $it" } ?: ""),
                 dot(NearbyMapScreen.cameraColor(cam.type)))
         }
     }
@@ -350,7 +350,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             val me = CarUi.currentLocation(this)
             val d = me?.let { DeviceRegistry.metersBetween(it.latitude, it.longitude, cam.lat, cam.lon) }
             Card(id, cam.label, listOfNotNull(d?.let { NearbyMapScreen.distanceText(it) + " away" }, cam.operator).joinToString(" · "),
-                cam.maxspeed?.let { "Limit $it km/h" }, NearbyMapScreen.cameraColor(cam.type),
+                cam.maxspeed?.let { "Limit ${com.rfsentinel.app.util.Units.limit(it)}" }, NearbyMapScreen.cameraColor(cam.type),
                 NearbyMapScreen.cameraLabel(cam.type).let { when (it) { "S" -> "SPEED"; "R" -> "RED LIGHT"; else -> "PLATES" } },
                 d?.let { NearbyMapScreen.distanceText(it) })
         }

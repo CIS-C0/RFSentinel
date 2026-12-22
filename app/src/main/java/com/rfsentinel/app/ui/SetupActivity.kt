@@ -181,7 +181,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun region() {
-        header("Where do you use it?", "Adds watchlists of equipment known to be used by police in that region. The built-in detection (body cams, Flock, drones, trackers, glasses) works everywhere.")
+        header("Where do you use it?", "Adds watchlists of equipment known to be used by police in that region. The built-in detection (body cams, Flock, drones, trackers, glasses) works everywhere. Country not listed? Keep Global.")
         val enabled = OuiWatchlist.getEnabledPresets(this).toMutableSet()
         listOf(
             "global" to "Global: body cams (Axon, Zepcam, WatchGuard...), Flock, ShotSpotter, traffic cameras, radios",
@@ -235,11 +235,7 @@ class SetupActivity : AppCompatActivity() {
             Prefs.threatBubble(this) && android.provider.Settings.canDrawOverlays(this), "Over other apps, like Waze or Google Maps.") { on ->
             Prefs.setThreatBubble(this, on)
             if (on && !android.provider.Settings.canDrawOverlays(this)) {
-                // Android asks for "Display over other apps" on its own screen.
-                runCatching {
-                    startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:$packageName")))
-                }
+                OverlayPermission.ask(this, "floating bubble", "come back here")
             }
         }
         switch("Discreet mode: hide details on the lock screen and in notifications", Prefs.discreetMode(this)) {
@@ -298,8 +294,8 @@ class SetupActivity : AppCompatActivity() {
         switch("Alert when the serving cell tower changes (frequent while driving; useful when parked)", Prefs.cellChangeAlerts(this)) {
             Prefs.setCellChangeAlerts(this, it)
         }
-        para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder; also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
-            "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU: ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
+        para("No extra hardware needed: the phone alone works. To hear farther, plug a USB WiFi or Bluetooth adapter, an RTL-SDR or an ESP32 board " +
+            "in while scanning and allow USB access. Which ones work: ⋮ › Help on the main screen, or the ⓘ of External hardware in Settings.", small = true)
     }
 
     private fun permissions() {
@@ -323,6 +319,7 @@ class SetupActivity : AppCompatActivity() {
         }
         para("Tip: in Android's battery settings, set RF Sentinel to \"Unrestricted\" so scanning keeps running in your pocket.", small = true)
         knownCamerasNearMe()
+        para("New to this? ⋮ › Help on the main screen answers the usual questions.", small = true)
         check("Start scanning when I tap Finish", startAfter) { startAfter = it }
     }
 

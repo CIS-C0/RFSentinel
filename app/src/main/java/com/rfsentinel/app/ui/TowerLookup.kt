@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.rfsentinel.app.detect.CellAnalyzer
 import com.rfsentinel.app.service.CellDb
+import com.rfsentinel.app.util.Units
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,7 +48,7 @@ object TowerLookup {
                     dialog.dismiss()
                     a.startActivity(Intent(a, MapActivity::class.java)
                         .putExtra(MapActivity.EXTRA_NAV_NAME, "Cell tower (beaconDB)")
-                        .putExtra(MapActivity.EXTRA_NAV_ADDRESS, "Within about ${look.accuracyM} m")
+                        .putExtra(MapActivity.EXTRA_NAV_ADDRESS, "Within about ${Units.length(look.accuracyM.toDouble())}")
                         .putExtra(MapActivity.EXTRA_NAV_LAT, look.lat)
                         .putExtra(MapActivity.EXTRA_NAV_LON, look.lon)
                         .putExtra(MapActivity.EXTRA_NAV_PLAN, false)
@@ -58,11 +59,11 @@ object TowerLookup {
     }
 
     internal fun text(look: CellDb.Look, heardLat: Double?, heardLon: Double?, heardWhat: String): String {
-        val at = String.format(Locale.US, "beaconDB puts this tower at %.5f, %.5f (within about %d m).", look.lat, look.lon, look.accuracyM)
+        val at = String.format(Locale.US, "beaconDB puts this tower at %.5f, %.5f (within about %s).", look.lat, look.lon, Units.length(look.accuracyM.toDouble()))
         if (heardLat == null || heardLon == null) return at
         val km = com.rfsentinel.app.service.DeviceRegistry.metersBetween(heardLat, heardLon, look.lat, look.lon) / 1000
         val far = km >= maxOf(CellAnalyzer.FAR_TOWER_KM, 3.0 * look.accuracyM / 1000)
-        return at + String.format(Locale.US, " That's %.1f km from %s.", km, heardWhat) +
+        return at + " That's ${Units.distance(km * 1000)} from $heardWhat." +
             if (far) " Much farther than a tower reaches: a fake station may be copying this real cell's identity." else ""
     }
 }

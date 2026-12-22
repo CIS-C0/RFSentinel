@@ -45,7 +45,7 @@ object GpsDot {
         val lv = if (demo) Level.GOOD else level(ScanForegroundService.gpsAt, acc, now, ScanForegroundService.gpsStaleMs)
         val b = SpannableStringBuilder("●")
         b.setSpan(ForegroundColorSpan(ThemeManager.ink(context, lv.color)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        b.append(if (lv == Level.NONE) " GPS - no position" else " GPS ${acc!!.toInt()} m")
+        b.append(if (lv == Level.NONE) " GPS - no position" else " GPS ${com.rfsentinel.app.util.Units.length(acc!!.toDouble())}")
         return b
     }
 }

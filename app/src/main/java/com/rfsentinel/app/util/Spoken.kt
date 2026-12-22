@@ -36,7 +36,7 @@ object Spoken {
         if (!short(context)) return cam.spoken
         return when (cam.type) {
             KnownCamera.Kind.ALPR -> "Plate camera"
-            KnownCamera.Kind.SPEED -> "Speed camera" + (cam.maxspeed?.let { ", $it" } ?: "")
+            KnownCamera.Kind.SPEED -> "Speed camera" + (cam.maxspeed?.let { ", ${Units.limitNumber(it)}" } ?: "")
             KnownCamera.Kind.RED_LIGHT -> "Red light camera"
         }
     }

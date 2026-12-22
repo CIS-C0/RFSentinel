@@ -47,7 +47,7 @@ data class KnownCamera(
             null -> "Speed camera"
             Section.END -> "Average speed section end"
             else -> "Average speed section"
-        } + (maxspeed?.let { " ($it km/h)" } ?: "")
+        } + (maxspeed?.let { " (${com.rfsentinel.app.util.Units.limit(it)})" } ?: "")
         Kind.RED_LIGHT -> "Red-light camera"
     }
 
@@ -58,7 +58,7 @@ data class KnownCamera(
             null -> "Speed camera ahead"
             Section.END -> "Average speed section ends"
             else -> "Average speed section ahead"
-        } + (maxspeed?.let { ", $it" } ?: "")
+        } + (maxspeed?.let { ", ${com.rfsentinel.app.util.Units.limitNumber(it)}" } ?: "")
         Kind.RED_LIGHT -> "Red-light camera ahead"
     }
 }
