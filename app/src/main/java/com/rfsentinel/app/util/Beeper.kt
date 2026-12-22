@@ -98,8 +98,11 @@ object Beeper {
         return out
     }
 
-    fun playTones(attributes: AudioAttributes, tones: List<Tone>): Int =
-        playPcm(attributes, tonePcm(tones), toneDurationMs(tones))
+    /** The amplitude for a loudness of [percent]: squared, so half sounds about half as loud. */
+    fun gain(percent: Int): Float = (percent / 100f).let { it * it }
+
+    fun playTones(attributes: AudioAttributes, tones: List<Tone>, gain: Float): Int =
+        playPcm(attributes, tonePcm(tones), toneDurationMs(tones), gain)
 
     /** 16-bit mono PCM for a pattern (pure; unit-tested). */
     fun pcm(pattern: List<Pair<Int, Int>>): ShortArray {
@@ -119,10 +122,10 @@ object Beeper {
     }
 
     /** Plays the pattern; returns how long it lasts (ms), or 0 if audio failed. */
-    fun play(attributes: AudioAttributes, pattern: List<Pair<Int, Int>>): Int =
-        playPcm(attributes, pcm(pattern), durationMs(pattern))
+    fun play(attributes: AudioAttributes, pattern: List<Pair<Int, Int>>, gain: Float): Int =
+        playPcm(attributes, pcm(pattern), durationMs(pattern), gain)
 
-    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int): Int {
+    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int, gain: Float): Int {
         return try {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
@@ -137,6 +140,7 @@ object Beeper {
                 .setBufferSizeInBytes(data.size * 2)
                 .build()
             track.write(data, 0, data.size)
+            track.setVolume(gain)
             track.play()
             Handler(Looper.getMainLooper()).postDelayed({ runCatching { track.release() } }, ms + 300L)
             ms

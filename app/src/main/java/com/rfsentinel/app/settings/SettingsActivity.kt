@@ -1564,6 +1564,9 @@ class SettingsActivity : AppCompatActivity() {
             "Navigation is the volume Maps' directions use (on most phones the media volume), and music dips under it. " +
             "Alarm is often the loudest.\n\nSilent, vibrate and Do Not Disturb still mute alerts. In the car they always " +
             "play through the car's speakers.")
+        info(binding.alertSoundLabel, "Turns the alert sounds, radar and Locate beeps and the intro down next to the voice, on the phone and in " +
+            "the car. The voice has its own slider, Voice loudness.\n\n100% is the full volume chosen above. To go louder, turn that volume " +
+            "up on the phone. Release the slider to hear it.")
         info(binding.radarTopLabel, "The way you face: the radar turns with the phone, like a compass, so N moves. North: N stays at the top.")
         info(binding.radarDotsLabel, "Most dots have no real direction (one antenna can't tell). Stay in place keeps them still; turn with north moves them with the compass.")
         locateFeedbackLabel?.let { info(it, "How Locate on a device's screen leads you to it. Vibration taps come at the beeps' pace, " +
@@ -3663,6 +3666,21 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setAlertVolume(this, Prefs.AlertVolume.entries[g.checkedIndex.coerceAtLeast(0)])
             com.rfsentinel.app.util.AlertPlayer.previewEffect(this, Prefs.detectorEffect(this))
         }
+        fun soundLabel(percent: Int) = "Alert sound loudness: $percent%"
+        binding.alertSoundSlider.value = (Prefs.alertSoundPercent(this) / 5 * 5).toFloat()
+        binding.alertSoundLabel.text = soundLabel(Prefs.alertSoundPercent(this))
+        binding.alertSoundSlider.setLabelFormatter { "${it.toInt()}%" }
+        binding.alertSoundSlider.clearOnChangeListeners()
+        binding.alertSoundSlider.addOnChangeListener { _, v, fromUser ->
+            binding.alertSoundLabel.text = soundLabel(v.toInt())
+            if (fromUser) Prefs.setAlertSoundPercent(this, v.toInt())
+        }
+        binding.alertSoundSlider.clearOnSliderTouchListeners()
+        binding.alertSoundSlider.addOnSliderTouchListener(object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) {}
+            override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) =
+                com.rfsentinel.app.util.AlertPlayer.testSound(this@SettingsActivity)
+        })
         binding.radarTopGroup.checkIndex(if (Prefs.radarNorthUp(this)) 1 else 0)
         binding.radarDotsGroup.checkIndex(if (Prefs.radarSpinDots(this)) 1 else 0)
         binding.radarNamesSwitch.isChecked = Prefs.radarNames(this)

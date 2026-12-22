@@ -6,6 +6,12 @@ import org.junit.Test
 
 class BeeperTest {
 
+    @Test fun quieterSoundsAreNeverSilent() {
+        org.junit.Assert.assertEquals(1f, Beeper.gain(100), 0f) // unchanged for whoever never moves the slider
+        org.junit.Assert.assertEquals(0.25f, Beeper.gain(50), 0.001f)
+        org.junit.Assert.assertTrue(Beeper.gain(Prefs.MIN_ALERT_SOUND) > 0.03f)
+    }
+
     @Test
     fun radarTicksSpeedUpAsTheSignalGetsStronger() {
         assertEquals(1300L, Beeper.tickIntervalMs(-100))

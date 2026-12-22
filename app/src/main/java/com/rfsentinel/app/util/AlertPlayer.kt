@@ -92,8 +92,8 @@ object AlertPlayer {
                     else -> 3
                 })
                 SoundClips.play(context, attrs, clip).takeIf { it > 0 }
-                    ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps))
-            } else Beeper.play(attrs, Beeper.pattern(beeps, following))
+                    ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps), gain(context))
+            } else Beeper.play(attrs, Beeper.pattern(beeps, following), gain(context))
             alertSoundUntil = System.currentTimeMillis() + beepMs
         }
         if (AlertKind.VIBRATE !in off && Prefs.vibrateEnabled(context)) {
@@ -131,13 +131,13 @@ object AlertPlayer {
         // Never over an alert sound that is still playing.
         if (System.currentTimeMillis() < alertSoundUntil) return
         val attrs = toneAttributes(context, inCar)
-        if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(70 to 0))
+        if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(70 to 0), gain(context))
     }
 
     /** The recorded detector pulse, or the synthesized chirp until the clips are loaded. */
     private fun detectorTick(context: Context, attrs: AudioAttributes) {
         val tick = SoundClips.Clip.tick(Prefs.detectorEffect(context).takeIf { it != 0 } ?: 1)
-        if (SoundClips.play(context, attrs, tick) == 0) Beeper.playTones(attrs, Beeper.detectorTick)
+        if (SoundClips.play(context, attrs, tick) == 0) Beeper.playTones(attrs, Beeper.detectorTick, gain(context))
     }
 
     /** Settings preview of a detector effect (0 = the strong one), whatever the alert settings. */
@@ -149,6 +149,14 @@ object AlertPlayer {
         // First use: the clips are still loading.
         retryPreview = Runnable { SoundClips.playPreview(context, attrs, clip) }
         main.postDelayed(retryPreview, 250L)
+    }
+
+    private fun gain(context: Context) = Beeper.gain(Prefs.alertSoundPercent(context))
+
+    /** The Settings loudness slider: the strong alert in the sound style in use. */
+    fun testSound(context: Context) {
+        if (Prefs.detectorSound(context)) previewEffect(context, Prefs.detectorEffect(context))
+        else Beeper.play(toneAttributes(context, false), Beeper.pattern(3, false), gain(context))
     }
 
     private var retryPreview = Runnable { }
@@ -182,7 +190,7 @@ object AlertPlayer {
         val how = Prefs.locateFeedback(context)
         if (how != Prefs.LocateFeedback.VIBRATION) {
             val attrs = toneAttributes(context, false)
-            if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(60 to 0))
+            if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(60 to 0), gain(context))
         }
         if (how != Prefs.LocateFeedback.BEEPS) Beeper.vibeTap(rssi).let { (ms, amp) ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator(context)?.vibrate(VibrationEffect.createOneShot(ms, amp))
@@ -193,7 +201,7 @@ object AlertPlayer {
     /** Locate: the device was just heard stronger than ever on this hunt ("warmer"): a short rising chirp and a tap (a double tap when silent). */
     fun locateWarmer(context: Context) {
         if (Prefs.locateFeedback(context) == Prefs.LocateFeedback.VIBRATION) { vibrate(context, longArrayOf(0, 25, 70, 25)); return }
-        Beeper.playTones(toneAttributes(context, false), listOf(Beeper.Tone(70, 2_100.0, 3_100.0)))
+        Beeper.playTones(toneAttributes(context, false), listOf(Beeper.Tone(70, 2_100.0, 3_100.0)), gain(context))
         vibrate(context, longArrayOf(0, 25))
     }
 
@@ -208,7 +216,7 @@ object AlertPlayer {
         if (!intro && !(Prefs.detectorSound(context) && Prefs.startupSweep(context))) return
         if (Prefs.alertsSilenced(context) || !Prefs.soundEnabled(context) || !(inCar || ringerAllowsSound(context))) return
         val attrs = toneAttributes(context, inCar)
-        if (intro) SoundClips.playIntro(context, attrs) else Beeper.playTones(attrs, Beeper.detectorStartup)
+        if (intro) SoundClips.playIntro(context, attrs) else Beeper.playTones(attrs, Beeper.detectorStartup, gain(context))
     }
 
     fun stopIntro() = SoundClips.stopIntro()
