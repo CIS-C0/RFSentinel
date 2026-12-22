@@ -813,6 +813,7 @@ class ScanForegroundService : Service() {
     }
 
     private fun startBle() {
+        if (!serviceScope.isActive) return // a watchdog restart posted just before the scan stopped
         bleStartedAt = System.currentTimeMillis()
         val watched = bleWatched()
         bleStartedWith = bleSettingsKey()
@@ -835,6 +836,7 @@ class ScanForegroundService : Service() {
     }
 
     private fun startWifiPolling() {
+        if (!serviceScope.isActive) return
         wifiStartedAt = System.currentTimeMillis()
         wifiEngine.start()
         wifiPollJob?.cancel()
@@ -868,6 +870,7 @@ class ScanForegroundService : Service() {
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
+        if (!serviceScope.isActive) return // posted just before the scan stopped: GPS would stay on for good
         val locating = Prefs.pinpointFlagged(this) && System.currentTimeMillis() < locatingUntil
         val wanted = hasFineLocation() &&
             (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
