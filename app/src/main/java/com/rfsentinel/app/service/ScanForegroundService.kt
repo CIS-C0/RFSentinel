@@ -116,6 +116,12 @@ class ScanForegroundService : Service() {
         private const val FUSED_SILENT_FAST_MS = 15_000L
         private const val FUSED_SILENT_MS = 30_000L
 
+        internal fun blindNote(locationType: Boolean?, permitted: Boolean, heard: Boolean, wanted: Boolean): String? = when {
+            locationType != false || heard || !wanted -> null
+            permitted -> "Phone scan blocked: open the app"
+            else -> "Phone scan blocked: allow location"
+        }
+
         private const val TAG = "ScanForegroundService"
         const val ACTION_STOP = "com.rfsentinel.app.action.STOP"
         /** Re-evaluates location updates, e.g. after trace recording starts or stops. */
@@ -711,6 +717,10 @@ class ScanForegroundService : Service() {
         }
         fgsLocation = location
     }
+
+    /** For the scan notification: the phone's own scans hear nothing (see [onForegroundType]), which looks the same as a quiet road. */
+    private fun blindNote(): String? = blindNote(fgsLocation, hasFineLocation(),
+        (bleWanted() && lastBleResultAt >= bleStartedAt) || (wifiWanted() && lastWifiResultAt >= wifiStartedAt), bleWanted() || wifiWanted())
 
     private fun hasFineLocation() = ContextCompat.checkSelfPermission(
         this, Manifest.permission.ACCESS_FINE_LOCATION
@@ -1880,7 +1890,7 @@ class ScanForegroundService : Service() {
                 val devices = DeviceRegistry.snapshot()
                 val flagged = devices.count { d -> com.rfsentinel.app.ui.LiveWindow.alerting(d) }
                 val place = runCatching { checkPlaceWatch(devices) }.onFailure { Log.w(TAG, "Place watch failed", it) }.getOrNull()
-                val text = "${devices.size} device${if (devices.size == 1) "" else "s"} nearby" +
+                val text = (blindNote()?.let { "$it · " } ?: "") + "${devices.size} device${if (devices.size == 1) "" else "s"} nearby" +
                     (if (flagged > 0) " · $flagged flagged" else "") + (place?.let { " · $it" } ?: "") +
                     (com.rfsentinel.app.sdr.SdrRadio.p25Hold?.let { " · holding P25 talkgroup $it" } ?: "")
                 NotificationHelper.updateServiceNotification(this@ScanForegroundService, text)
