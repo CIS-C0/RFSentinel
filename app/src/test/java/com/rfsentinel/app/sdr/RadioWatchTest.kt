@@ -139,6 +139,24 @@ class RadioWatchTest {
     }
 
     @Test
+    fun fftMatchesTheTransformsDefinition() {
+        for (n in intArrayOf(4, 8, 16, 32, 512, 1024)) {
+            val rnd = java.util.Random(n.toLong())
+            val x = DoubleArray(n) { rnd.nextGaussian() }; val y = DoubleArray(n) { rnd.nextGaussian() }
+            val re = x.copyOf(); val im = y.copyOf()
+            RadioWatch.fft(re, im)
+            for (k in 0 until n) {
+                var sr = 0.0; var si = 0.0
+                for (t in 0 until n) {
+                    val a = -2 * Math.PI * k * t / n
+                    sr += x[t] * Math.cos(a) - y[t] * Math.sin(a); si += x[t] * Math.sin(a) + y[t] * Math.cos(a)
+                }
+                assertEquals("n $n bin $k", sr, re[k], 1e-8); assertEquals("n $n bin $k", si, im[k], 1e-8)
+            }
+        }
+    }
+
+    @Test
     fun powerSpectrumPutsAToneInItsBin() {
         val count = 8192
         val iq = ByteArray(2 * count)
