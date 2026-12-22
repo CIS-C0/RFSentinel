@@ -11,8 +11,8 @@ class LinkOutbox(private val myId: Long) {
     private val sightings = LinkedHashMap<String, LinkCodec.Sighting>()
     private val radios = ArrayList<LinkCodec.Radio>()
     private var planes: List<com.rfsentinel.app.online.PoliceAircraft.Plane> = emptyList()
-    // Starts at the clock (seconds), so a restarted Sentinel's batches never repeat numbers the others already saw.
-    private var seq = (System.currentTimeMillis() / 1000).toInt()
+    // Starts anywhere, so a restarted Sentinel's batches don't repeat numbers the others already saw (the clock did, when set back).
+    private var seq = (LinkCrypto.randomId() and 0x3FFFFFFF).toInt()
 
     @Synchronized
     fun add(s: LinkCodec.Sighting) {
