@@ -36,7 +36,7 @@ object DemoData {
         val card = when (n) {
             0 -> com.rfsentinel.app.ui.AlertCards.Card("demo:0", "60:60:1F:00:00:01", "Axon body camera", "BWCDEVICE tag in advert payload",
                 com.rfsentinel.app.detect.Category.BODY_CAM, 92, false, -58, null, null, System.currentTimeMillis())
-            1 -> com.rfsentinel.app.ui.AlertCards.Card("demo:1", null, "Speed camera (50 km/h) ahead", "Mapped · OSM · limit 50 km/h",
+            1 -> com.rfsentinel.app.ui.AlertCards.Card("demo:1", null, "Speed camera (${com.rfsentinel.app.util.Units.limit(50)}) ahead", "Mapped · OSM · limit ${com.rfsentinel.app.util.Units.limit(50)}",
                 com.rfsentinel.app.detect.Category.ALPR, 70, false, null,
                 anchor?.let { it.first + 0.0043 }, anchor?.second, System.currentTimeMillis())
             else -> com.rfsentinel.app.ui.AlertCards.Card("demo:2", "60:60:1F:00:00:02", "Item tracker", "Seen with you for 9 minutes",

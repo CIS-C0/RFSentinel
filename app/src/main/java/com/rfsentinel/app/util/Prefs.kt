@@ -918,9 +918,14 @@ object Prefs {
     /** How many days the P25 call log is kept on the phone (0: not kept). */
     fun p25LogDays(context: Context): Int = int(context, "p25_log_days", 14).coerceIn(0, 60)
     fun setP25LogDays(context: Context, days: Int) = setInt(context, "p25_log_days", days.coerceIn(0, 60))
-    /** Alert when a talkgroup is much busier than usual for the hour ([com.rfsentinel.app.sdr.P25History.unusual]). Off by default. */
+    /** Alert when a law enforcement talkgroup is much busier than usual ([com.rfsentinel.app.sdr.P25History.unusual]). Off by default. */
     fun p25Unusual(context: Context): Boolean = bool(context, "p25_unusual", false)
     fun setP25Unusual(context: Context, v: Boolean) = setBool(context, "p25_unusual", v)
+    /** When each talkgroup's unusual activity was last reported ("system:talkgroup"): stopping the scan doesn't repeat it. */
+    fun p25UnusualAt(context: Context): Map<String, Long> = sdrPrivate(context).getString("p25_unusual_at", null).orEmpty().split(';')
+        .mapNotNull { e -> e.substringAfter('=', "").toLongOrNull()?.let { e.substringBefore('=') to it } }.toMap()
+    fun setP25UnusualAt(context: Context, at: Map<String, Long>) =
+        sdrPrivate(context).edit { putString("p25_unusual_at", at.entries.joinToString(";") { "${it.key}=${it.value}" }) }
     /** After a call starts, listen for a moment where its radio transmits: strong there, the radio is near you. Off by default. */
     fun p25Inputs(context: Context): Boolean = bool(context, "p25_inputs", false)
     fun setP25Inputs(context: Context, v: Boolean) = setBool(context, "p25_inputs", v)

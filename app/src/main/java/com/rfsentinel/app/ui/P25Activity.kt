@@ -41,6 +41,8 @@ class P25Activity : AppCompatActivity() {
     private var rows: List<P25Log.Row> = emptyList()
     /** History mode: the kept log per talkgroup, read every [HISTORY_MS] (null: showing the live control channel). */
     private var history: List<P25History.Summary>? = null
+    /** History mode: whose talkgroup each row is, from the lists kept for its system. */
+    private var services: Map<P25History.Summary, com.rfsentinel.app.sdr.P25Services.Service> = emptyMap()
     private var historyAt = 0L
     private var watched = P25Log.Watched()
     /** Names imported from RadioReference (read once, and again after an import). */
@@ -160,14 +162,63 @@ class P25Activity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** Talkgroup names from RadioReference for the system heard (its system ID), or the RadioReference system number typed in. */
+    /** Names, and which talkgroups are law enforcement (unusual-activity alerts), from RadioReference or a file. */
     private fun askNames() {
         val rrApi = com.rfsentinel.app.sdr.RadioReference
+        val services = com.rfsentinel.app.sdr.P25Services
+        val choices = listOfNotNull<Pair<String, () -> Unit>>(
+            "From RadioReference" to { askRadioReference() },
+            "From a file" to { askListSystem(); Unit },
+            ("Remove names" to { rrApi.namesFile(this).delete(); services.clear(this); namesChanged() })
+                .takeIf { rrApi.namesFile(this).exists() || services.any(this) })
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Talkgroup names")
+            .setItems(choices.map { it.first }.toTypedArray()) { _, i -> choices[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun namesChanged() { rrNames = null; historyAt = 0L; refresh() }
+
+    /** The system a list is for: the one heard now or one in the call log, asked when there are several. */
+    private fun askListSystem() = lifecycleScope.launch {
+        val calls = withContext(Dispatchers.IO) { P25History.read(this@P25Activity) }.mapNotNull { it.site?.substringBefore('-') }.groupingBy { it }.eachCount()
+        val here = SdrRadio.p25Log.summary().site?.let { "%03X".format(it.sysId) }
+        val systems = (listOfNotNull(here) + calls.entries.sortedByDescending { it.value }.map { it.key }).distinct()
+        fun open(system: String) { listSystem = system; listPicker.launch(arrayOf("*/*")) }
+        when (systems.size) {
+            0 -> toast("No P25 system heard yet: listen to its control channel first, then import its list")
+            1 -> open(systems[0])
+            else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this@P25Activity).setTitle("Which system?")
+                .setItems(systems.map { "System $it · " + (if (it == here) "heard now" else "${calls[it]} calls") }.toTypedArray()) { _, i -> open(systems[i]) }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private val listPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val system = listSystem
+        if (uri == null || system == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val api = com.rfsentinel.app.sdr.P25Services
+            val done = withContext(Dispatchers.IO) {
+                runCatching {
+                    val list = contentResolver.openInputStream(uri)?.use { api.parse(com.rfsentinel.app.sdr.FreqNames.readLimited(it)) }.orEmpty()
+                    if (list.isEmpty()) "No talkgroups found in that file: it needs a talkgroup number, a name and a service on each line"
+                    else {
+                        api.saveOwn(this@P25Activity, system, list)
+                        "${list.size} talkgroups imported for system $system, " +
+                            "${list.count { it.service == com.rfsentinel.app.sdr.P25Services.Service.LAW }} law enforcement"
+                    }
+                }.getOrDefault("Couldn't read that file")
+            }
+            toast(done); namesChanged()
+        }
+    }
+
+    /** Talkgroup names from RadioReference for the system heard (its system ID), or the RadioReference system number typed in. */
+    private fun askRadioReference() {
+        val rrApi = com.rfsentinel.app.sdr.RadioReference
         val auth = rrApi.auth(this)
-        val kept = rrApi.namesFile(this).exists()
         val sysId = SdrRadio.p25Log.summary().site?.sysId
         val b = com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Talkgroup names")
-        if (kept) b.setNeutralButton("Remove names") { _, _ -> rrApi.namesFile(this).delete(); rrNames = null; refresh() }
         if (auth == null) {
             b.setMessage("Names come from RadioReference.com: enter your RadioReference Premium login and developer key in " +
                 "Settings › RTL-SDR radio first.").setPositiveButton("OK", null).show()
@@ -176,7 +227,7 @@ class P25Activity : AppCompatActivity() {
         b.setMessage((if (sysId != null) "Import the talkgroup names RadioReference lists for this system (ID %03X)? ".format(sysId)
             else "No control channel heard yet: import by the RadioReference system number instead? ") +
             "This sends the system ID and your login to RadioReference. Watched talkgroups keep their own names.")
-            .setPositiveButton("Import") { _, _ -> if (sysId != null) importNames(auth, sysId) else askSystemNumber(auth) }
+            .setPositiveButton("Import") { _, _ -> if (sysId != null) importNames(auth, sysId) else askSystemNumber(auth, null) }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -184,31 +235,35 @@ class P25Activity : AppCompatActivity() {
         val systems = runCatching { com.rfsentinel.app.sdr.RadioReference.systems(auth, sysId) }
             .onFailure { toast("RadioReference: " + (it.message ?: "lookup failed")) }.getOrNull() ?: return@launch
         when (systems.size) {
-            0 -> askSystemNumber(auth, "RadioReference lists no system with ID %03X. ".format(sysId))
-            1 -> importSystem(auth, systems[0].sid)
+            0 -> askSystemNumber(auth, sysId, "RadioReference lists no system with ID %03X. ".format(sysId))
+            1 -> importSystem(auth, systems[0].sid, sysId)
             else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this@P25Activity)
                 .setTitle("Which system?")
-                .setItems(systems.map { it.name }.toTypedArray()) { _, i -> importSystem(auth, systems[i].sid) }
+                .setItems(systems.map { it.name }.toTypedArray()) { _, i -> importSystem(auth, systems[i].sid, sysId) }
                 .setNegativeButton("Cancel", null).show()
         }
     }
 
-    private fun askSystemNumber(auth: com.rfsentinel.app.sdr.RadioReference.Auth, why: String = "") {
+    private fun askSystemNumber(auth: com.rfsentinel.app.sdr.RadioReference.Auth, sysId: Int?, why: String = "") {
         val input = android.widget.EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; hint = "System number" }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("RadioReference system")
             .setMessage(why + "Its number is in the system page's address: radioreference.com/db/sid/1234.")
             .setView(input)
-            .setPositiveButton("Import") { _, _ -> input.text.toString().toIntOrNull()?.let { importSystem(auth, it) } }
+            .setPositiveButton("Import") { _, _ -> input.text.toString().toIntOrNull()?.let { importSystem(auth, it, sysId) } }
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun importSystem(auth: com.rfsentinel.app.sdr.RadioReference.Auth, sid: Int) = lifecycleScope.launch {
-        val names = runCatching { com.rfsentinel.app.sdr.RadioReference.talkgroups(auth, sid) }
+    private fun importSystem(auth: com.rfsentinel.app.sdr.RadioReference.Auth, sid: Int, sysId: Int?) = lifecycleScope.launch {
+        val list = runCatching { com.rfsentinel.app.sdr.RadioReference.talkgroups(auth, sid) }
             .onFailure { toast("RadioReference: " + (it.message ?: "lookup failed")) }.getOrNull() ?: return@launch
-        if (names.isEmpty()) { toast("RadioReference lists no talkgroups for this system"); return@launch }
-        withContext(Dispatchers.IO) { com.rfsentinel.app.sdr.RadioReference.saveNames(this@P25Activity, names) }
-        rrNames = null; refresh()
+        if (list.isEmpty()) { toast("RadioReference lists no talkgroups for this system"); return@launch }
+        val names = list.filter { it.name.isNotEmpty() }.associate { it.tg to it.name }
+        withContext(Dispatchers.IO) {
+            com.rfsentinel.app.sdr.RadioReference.saveNames(this@P25Activity, names)
+            if (sysId != null) com.rfsentinel.app.sdr.P25Services.saveRr(this@P25Activity, "%03X".format(sysId), list)
+        }
+        namesChanged()
         toast("${names.size} talkgroup names from RadioReference")
     }
 
@@ -281,7 +336,7 @@ class P25Activity : AppCompatActivity() {
     private fun bindHistory(b: ItemDetectionBinding, h: P25History.Summary) {
         val name = h.tg?.let { watched[it] }
         b.labelText.text = listOfNotNull(h.tg?.let { "Talkgroup $it" } ?: "Private call to radio ${h.target}", name?.ifEmpty { "watched" },
-            "EMERGENCY".takeIf { h.emergency }, "encrypted".takeIf { h.encrypted }).joinToString("  ·  ")
+            rr(h.tg)?.takeIf { name.isNullOrEmpty() }, "EMERGENCY".takeIf { h.emergency }, "encrypted".takeIf { h.encrypted }).joinToString("  ·  ")
         b.labelText.setTextColor(when {
             h.emergency -> EMERGENCY
             name != null -> ChipStyle.accent(this).first
@@ -291,6 +346,12 @@ class P25Activity : AppCompatActivity() {
         b.metaText.text = listOfNotNull(
             h.busiestHour?.let { String.format(Locale.US, "busiest %02d:00", it) },
             "${h.radios} radio${if (h.radios == 1) "" else "s"}",
+            when (services[h]) {
+                com.rfsentinel.app.sdr.P25Services.Service.LAW -> "law enforcement"
+                com.rfsentinel.app.sdr.P25Services.Service.OTHER -> "other service"
+                com.rfsentinel.app.sdr.P25Services.Service.UNKNOWN -> "service unknown"
+                null -> null
+            },
             DateUtils.getRelativeTimeSpanString(h.lastAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
         ).joinToString(" · ")
     }
@@ -336,12 +397,19 @@ class P25Activity : AppCompatActivity() {
         if (now - historyAt >= HISTORY_MS) {
             historyAt = now
             lifecycleScope.launch {
-                all = withContext(Dispatchers.IO) { P25History.summarize(P25History.read(this@P25Activity), System.currentTimeMillis()) }
+                val names = watched
+                val (rows, whose) = withContext(Dispatchers.IO) {
+                    val s = P25History.summarize(P25History.read(this@P25Activity), System.currentTimeMillis())
+                    val api = com.rfsentinel.app.sdr.P25Services
+                    val lists = s.mapNotNull { it.system }.distinct().associateWith { api.load(this@P25Activity, it) }
+                    s to s.filter { it.tg != null }.associateWith { api.of(it.tg!!, names, lists[it.system].orEmpty()) }
+                }
+                all = rows; services = whose
                 if (history != null) refreshHistory(binding.searchInput.text?.toString()?.trim().orEmpty())
             }
         }
         history = all.filter { h ->
-            q.isEmpty() || listOfNotNull(h.tg?.toString(), h.target?.toString(), h.tg?.let { watched[it] }).any { it.contains(q, ignoreCase = true) }
+            q.isEmpty() || listOfNotNull(h.tg?.toString(), h.target?.toString(), h.tg?.let { watched[it] }, rr(h.tg)).any { it.contains(q, ignoreCase = true) }
         }
         val days = Prefs.p25LogDays(this)
         header.text = if (days == 0) "The call log is off (Settings › RTL-SDR radio › Keep the P25 call log)."
@@ -367,6 +435,8 @@ class P25Activity : AppCompatActivity() {
         private const val MENU_EVENTS = 6
         private const val MENU_NAMES = 7
         private const val HISTORY_MS = 30_000L
+        /** The system the file being picked is for: the picker can outlive this screen. */
+        private var listSystem: String? = null
         private val EMERGENCY = 0xFFD0503C.toInt()
 
         /** "Talkgroup 1234", or "Private call to radio 123456". */

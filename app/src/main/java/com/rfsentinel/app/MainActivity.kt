@@ -56,10 +56,12 @@ class MainActivity : AppCompatActivity() {
         /** Police radio GPS rows: the key itself is [com.rfsentinel.app.sdr.SdrRadio.radioFixKey]. */
         private const val RADIOFIX_ROW = "radiogps:"
         private const val SUBGHZ_ROW = "subghz:"
-        /** Alerts that aren't about a device heard now (talkgroup, pager, camera, cell...) stay listed this long. */
+        /** Alerts that aren't about a device heard now (talkgroup, pager, cell...) stay listed this long. What you pass or what goes
+         *  out of range (a camera, a Waze report, an aircraft, a radio on the air) leaves after [ALERT_ROW_FRESH_MS] (issue #31). */
         private const val ALERT_ROW_MS = 15 * 60_000L
         /** ...pulsing for this long, then a steady tint. */
         private const val ALERT_ROW_FRESH_MS = 2 * 60_000L
+        private val PASSED_BY = setOf(Category.ALPR, Category.POLICE_REPORT, Category.AIRCRAFT)
         private const val CAMERA_BLIP = "cam:"
         /** Cameras on the radar: out to this far (its edge). */
         private const val CAMERA_RADAR_M = 500.0
@@ -1112,6 +1114,8 @@ class MainActivity : AppCompatActivity() {
                 "No aircraft yet.\nNeeds an RTL-SDR on USB, or the online feeds. Both are in Settings."
             filter == com.rfsentinel.app.ui.DeviceFilter.CELLS ->
                 "No cell towers yet. They're read every 15 s while scanning\n(needs Fake cell tower signs on in Settings › What to detect)."
+            filter == com.rfsentinel.app.ui.DeviceFilter.FLAGGED && flaggedCount == 0 ->
+                "Nothing flagged in range.\n${all.size} other ${if (all.size == 1) "device" else "devices"} heard, which is normal: ⋮ › Help says why."
             else -> "No devices match this filter."
         }
     }
@@ -1377,7 +1381,8 @@ class MainActivity : AppCompatActivity() {
     private fun alertRows(now: Long, shown: Set<String>): List<DeviceRow> {
         val f = filter
         fun inFilter(e: com.rfsentinel.app.data.AlertLog.Entry) = when (f) {
-            com.rfsentinel.app.ui.DeviceFilter.ALL, com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> true
+            com.rfsentinel.app.ui.DeviceFilter.ALL -> true
+            com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> !e.quiet
             com.rfsentinel.app.ui.DeviceFilter.RADIO -> e.categoryEnum == Category.RADIO && !e.key.startsWith("p25")
             com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> e.key.startsWith("p25")
             com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT -> e.categoryEnum == Category.AIRCRAFT
@@ -1385,32 +1390,33 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.ui.DeviceFilter.CELLS -> e.categoryEnum == Category.CELL_ANOMALY
             else -> false
         }
+        fun listedMs(e: com.rfsentinel.app.data.AlertLog.Entry) = if (e.categoryEnum in PASSED_BY || e.key.startsWith("radio:")) ALERT_ROW_FRESH_MS else ALERT_ROW_MS
         // The live row the same alert would have: a talkgroup's, else its own key (radio, aircraft, Waze, tire sensor).
         fun liveRow(key: String) = if (key.startsWith("p25")) TG_ROW + key.substringAfter(':') else key
         val q = query.trim()
-        val entries = com.rfsentinel.app.data.AlertLog.recent(this).filter { e ->
-            e.mac == null && now - e.time in 0..ALERT_ROW_MS && inFilter(e) && liveRow(e.key) !in shown && !hidden(e.key, now) &&
+        val entries = com.rfsentinel.app.data.AlertLog.recent(this, quiet = true).filter { e ->
+            e.mac == null && now - e.time in 0..listedMs(e) && inFilter(e) && liveRow(e.key) !in shown && !hidden(e.key, now) &&
                 (q.isEmpty() || e.label.contains(q, ignoreCase = true))
         }.distinctBy { it.key }
         alertEntries = entries.associateBy { it.key }
         return entries.map { e ->
             val color = com.rfsentinel.app.ui.ThemeManager.ink(this, (e.categoryEnum ?: Category.RADIO).colorArgb)
             val muted = com.rfsentinel.app.data.AlertMutes.isMuted(this, e.key, now)
-            val fresh = now - e.time <= ALERT_ROW_FRESH_MS && !muted
+            val fresh = now - e.time <= ALERT_ROW_FRESH_MS && !muted && !e.quiet
             DeviceRow(
                 mac = e.key,
                 title = e.label,
                 subtitle = e.evidence.substringBefore(". ").take(140),
-                meta = "Alerted " + com.rfsentinel.app.ui.DeviceRows.ago((now - e.time) / 1000),
-                tag = com.rfsentinel.app.ui.DeviceRows.matchTag(e.categoryEnum?.shortTag ?: "ALERT", e.confidence),
+                meta = (if (e.quiet) "No alert · " else "Alerted ") + com.rfsentinel.app.ui.DeviceRows.ago((now - e.time) / 1000),
+                tag = if (e.quiet) null else com.rfsentinel.app.ui.DeviceRows.matchTag(e.categoryEnum?.shortTag ?: "ALERT", e.confidence),
                 tagColor = color,
-                highlight = color,
+                highlight = color.takeIf { !e.quiet },
                 flashing = fresh,
                 bold = fresh,
                 confidence = e.confidence,
-                canMute = true,
+                canMute = !e.quiet,
                 muted = muted,
-                settled = !fresh
+                settled = !fresh && !e.quiet
             )
         }
     }
@@ -2145,6 +2151,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_whitelist -> { startActivity(Intent(this, com.rfsentinel.app.whitelist.WhitelistActivity::class.java)); true }
             R.id.action_probes -> { startActivity(Intent(this, com.rfsentinel.app.probes.ProbeListActivity::class.java)); true }
             R.id.action_export -> { Exporter.showExportMenu(this); true }
+            R.id.action_help -> { com.rfsentinel.app.ui.HelpDialog.show(this); true }
             R.id.action_traces -> { startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java)); true }
             R.id.action_snapshots -> {
                 startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java)

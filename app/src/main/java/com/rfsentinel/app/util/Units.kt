@@ -2,14 +2,15 @@ package com.rfsentinel.app.util
 
 import android.content.Context
 import com.rfsentinel.app.nav.NavFormat
+import com.rfsentinel.app.nav.SpeedLimits
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
  * The app's units (Settings > General > Units): metric, imperial, or Automatic - imperial where the phone's region
  * drives in miles. Everything that shows a distance, a length or a speed asks here: device estimates, navigation, the
- * map scale, cameras, Waze reports, aircraft, drones and the car screens. Posted speed limits are not converted: they
- * are shown as signed.
+ * map scale, cameras, Waze reports, aircraft, drones and the car screens. Posted speed limits too: they are kept in km/h
+ * whatever the sign says, so a 30 mph sign has to come back as 30.
  */
 object Units {
     /** Regions that use miles and feet. */
@@ -55,6 +56,12 @@ object Units {
     /** An aircraft's altitude from feet: "1,200 ft"; "365 m". */
     fun altitude(ft: Int, feet: Boolean = imperial): String =
         if (feet) String.format(Locale.US, "%,d ft", ft) else String.format(Locale.US, "%,d m", (ft * 0.3048).toInt())
+
+    /** A posted limit's number, for speech: 48 km/h is "50" in metric, "30" in imperial. */
+    fun limitNumber(kmh: Int, feet: Boolean = imperial): Int = SpeedLimits.shown(kmh, feet)
+
+    /** A posted limit: "50 km/h"; "30 mph". */
+    fun limit(kmh: Int, feet: Boolean = imperial): String = "${limitNumber(kmh, feet)} ${if (feet) "mph" else "km/h"}"
 
     /** A speed from metres per second: "36 km/h"; "22 mph". */
     fun speed(ms: Double, feet: Boolean = imperial): String = if (feet) "${(ms * 2.236936).roundToInt()} mph" else "${(ms * 3.6).roundToInt()} km/h"
