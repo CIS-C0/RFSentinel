@@ -1014,7 +1014,7 @@ class ScanForegroundService : Service() {
         val geo = if (via != null) loc?.let { DeviceRegistry.GeoSample(now, it.latitude, it.longitude) } else loc?.let { placeNow(it, now) }
         val here = lastLocation?.let { DeviceRegistry.GeoSample(now, it.latitude, it.longitude) }
         val isFirst = DeviceRegistry.report(a, c.hits, c.identity, c.vendor, remoteId, geo, now, broadcast, here, lora, via != null)
-        if (isFirst) serviceScope.launch { loadHistory(mac) }
+        if (isFirst) { carryAlert(mac); serviceScope.launch { loadHistory(mac) } }
         // Over the mesh too (Meshtastic node): not the user's own whitelisted devices.
         if (toMesh && sharing() && !WhitelistCache.contains(mac)) { meshOutbox?.add(a, c.hits, now); mqttOutbox?.add(a, c.hits, now) }
         if (TripRecorder.isRecording) {
@@ -1601,6 +1601,13 @@ class ScanForegroundService : Service() {
      */
     private fun alertsOff(category: Category, mac: String? = null, hits: List<Hit> = emptyList()): Set<AlertKind> =
         Prefs.categoryAlertsOff(this, category) + (if (mac != null) OuiWatchlist.alertsOff(mac, hits) else emptySet())
+
+    /** [mac] is a new address of a device already heard: its last alert counts for it too, or every address change would alert again. */
+    private fun carryAlert(mac: String) {
+        val before = DeviceRegistry.linkedFrom(mac) ?: return
+        lastAlerted[before]?.let { lastAlerted.putIfAbsent(mac, it) }
+        alertedTier[before]?.let { alertedTier.putIfAbsent(mac, it) }
+    }
 
     private fun maybeAlert(a: Advert, best: Hit, hits: List<Hit>, now: Long, via: String? = null, from: Location? = null) {
         // Someone else's tracker nearby is normal; trackers only alert when they follow you.
