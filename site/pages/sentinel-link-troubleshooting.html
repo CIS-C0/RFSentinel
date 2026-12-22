@@ -53,6 +53,10 @@
 <tr><td>Off / Choose a node</td><td>Turn on <b>Use a Meshtastic node</b> and tap <b>Choose a node</b>.</td></tr>
 <tr><td>Starts while scanning</td><td>Start a scan.</td></tr>
 <tr><td>not paired - tap here to pair</td><td>Tap the line. Android asks for a PIN: it's on the node's screen, or <code>123456</code>.</td></tr>
+<tr><td>pairing - connecting, try N of 4</td><td>RF Sentinel is reaching the node to pair with it. Keep it close.</td></tr>
+<tr><td>the node didn't answer</td><td>It's off, too far, or linked to another phone or the Meshtastic app: a node takes one at a time. Disconnect that one, then tap the line.</td></tr>
+<tr><td>wrong PIN, or the link dropped / no PIN was entered in time / too many tries</td><td>Tap the line to try again. After too many tries, restart the node and wait a minute.</td></tr>
+<tr><td>the node forgot this phone</td><td>It was reflashed or reset, and Android still has the old pairing. Tap the line: RF Sentinel removes the old pairing and pairs again. If Android refuses, forget the node in Android's Bluetooth settings, then tap again.</td></tr>
 <tr><td>pairing - enter the PIN Android asks for</td><td>Finish the PIN prompt in Android's notification or dialog.</td></tr>
 <tr><td>allow "Nearby devices" / Bluetooth is off</td><td>As for the Bluetooth link above.</td></tr>
 <tr><td>choose the node again</td><td>The saved node is gone (unpaired or reset). Tap <b>Choose a node</b>.</td></tr>
@@ -72,10 +76,10 @@
 <div class="table-wrap"><table>
 <thead><tr><th>The line says</th><th>Where it stops</th></tr></thead>
 <tbody>
-<tr><td>· nothing heard yet</td><td>This node hasn't received <b>any</b> packet from any other node since it connected. Its radio isn't reaching the mesh: see <a href="#radio">the radio checks</a>.</td></tr>
-<tr><td>· nothing from the group yet (the node hears other traffic)</td><td>The node's radio works (it hears other nodes) but nothing from your other phone's node arrives. Check the <b>other</b> node's line, then <a href="#radio">the radio checks</a> on both nodes.</td></tr>
+<tr><td>· no other node heard yet</td><td>This node hasn't received <b>any</b> packet from any other node since it connected. Its radio isn't reaching the mesh: see <a href="#radio">the radio checks</a>.</td></tr>
+<tr><td>· nothing from the group yet, the node hears other traffic</td><td>The node's radio works (it hears other nodes) but nothing from your other phone's node arrives. Check the <b>other</b> node's line, then <a href="#radio">the radio checks</a> on both nodes.</td></tr>
 <tr><td>· heard X ago</td><td>Packets from the group arrive. If devices are still missing, see <a href="#partial">only some devices arrive</a>.</td></tr>
-<tr><td>· N from another group or version</td><td>Packets on the RFSentinel channel that this phone can't open: the phones aren't in the same group, or they run different versions. Update both; if it keeps counting, leave the group on one phone and join again from the other (Bluetooth, close together).</td></tr>
+<tr><td>· hears RF Sentinel packets of another group / N from another group or version</td><td>Packets on the RFSentinel channel that this phone can't open: the phones aren't in the same group, or they run different versions. Update both; if it keeps counting, leave the group on one phone and join again from the other (Bluetooth, close together).</td></tr>
 <tr><td>· N too old (check the phones' clocks)</td><td>Packets more than 15 minutes off this phone's clock are refused (so they can't be replayed). Set both phones to automatic date and time.</td></tr>
 </tbody></table></div>
 <p>"Sent" means the phone handed the packet to its node over Bluetooth. Whether the node transmits it, and whether the other node hears it, is up to the radios.</p>
@@ -128,7 +132,7 @@
 <details class="faq" id="mesh-sent-not-received">
 <summary>RF Sentinel says "sent" over Meshtastic but the other phone shows nothing. Why?</summary>
 <div>
-<p>"Sent" only means RF Sentinel handed the packet to the phone's own node. Read the node line on the receiving phone: "nothing heard yet" means its node hears no LoRa traffic at all, "nothing from the group yet" means it hears other nodes but not yours. In both cases the two nodes aren't reaching each other: check the antennas, that both use the same region, modem preset, frequency slot and primary channel, and send a text between them in the Meshtastic app (<a href="#radio">radio checks</a>).</p>
+<p>"Sent" only means RF Sentinel handed the packet to the phone's own node. Read the node line on the receiving phone: "no other node heard yet" means its node hears no LoRa traffic at all, "nothing from the group yet" means it hears other nodes but not yours. In both cases the two nodes aren't reaching each other: check the antennas, that both use the same region, modem preset, frequency slot and primary channel, and send a text between them in the Meshtastic app (<a href="#radio">radio checks</a>).</p>
 </div>
 </details>
 

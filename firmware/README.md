@@ -34,10 +34,12 @@ From the browser: <https://cis-c0.github.io/RFSentinel/esp32-firmware.html#flash
 computer, Chrome on Android with an OTG cable). Or download `rfs32-<mesh|relay>-<board>-<version>.factory.bin`
 from the GitHub release and run `esptool --chip auto write_flash 0x0 <file>`.
 
-Meshtastic settings and Bluetooth pairing survive the flash unless you erase (the settings area is not written).
+Meshtastic settings survive the flash unless you erase (their area is not written). Bluetooth pairings survive the web
+flasher from 0.4.0 on; a whole `factory.bin` written at 0x0 clears them, so pair again (`esptool erase_flash` first for a
+factory-fresh board).
 Meshtastic boards can also update with the `.bin` (no `factory`) through Meshtastic's own update.
 
-`python tools/firmware_site.py <folder with the images>` puts the newest image of each board, its flasher manifest and
+`python tools/firmware_site.py <folder with the images>` puts the newest image of each board (in two parts, around the pairings), its flasher manifest and
 `boards.json` in `docs/firmware/` for the site.
 
 ## Pair with RF Sentinel
@@ -47,6 +49,15 @@ on boards without one. Close the Meshtastic app first: the radio serves one app 
 
 Working when the mesh radio line reads `Board relay · WiFi ch … · Bluetooth · … frames, … adverts` and devices get the
 **ESP32** badge. Settings → External hardware → export the mesh radio log to see each step (no addresses or names).
+
+## Without the phone
+
+With **Keep watching without the phone** on, the board sends its Sentinel Link group what it hears over LoRa
+(`src/RfsAlone.cpp`): whole records for new devices, then three bytes each for the ones still there. `src/RfsPlan.h`
+decides when, from the packets' air time, the channel's use and the region's duty cycle; `test/plan_test.cpp` checks it on
+a computer and prints how long 80 devices take. The setup blob's last bytes say whether the app reads the short packets;
+with an older app the board keeps 0.3.0's packets and pace. INFO ends with `state`, `sent` and `boots` (1 = first start
+since erased).
 
 ## Build
 

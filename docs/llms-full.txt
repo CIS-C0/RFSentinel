@@ -784,7 +784,7 @@ RFS-32 is RF Sentinel's own board firmware, in two versions. RFS-32 Mesh: it sta
 
 - Plug the board in with a USB cable that carries data (a charge-only cable shows no port). In Chrome or Edge on a computer, or Chrome on Android with a USB OTG cable.
 
-- Pick your board below and press Connect and flash, choose the board's port, then Install. Leave Erase device unticked to keep your Meshtastic settings.
+- Pick your board below and press Connect and flash, choose the board's port, then Install. Leave Erase device unticked to keep your Meshtastic settings; tick it for a factory-fresh board, region and channels included.
 
 - Press RESET when it says done (about a minute), then connect it to RF Sentinel.
 
@@ -796,7 +796,7 @@ The flasher needs the page opened over https.
 
 No port in the list? Hold the board's BOOT button while plugging it in, then try again. Not sure which board? See the list.
 
-Offline or another browser: download rfs32-<mesh|relay>-<board>-<version>.factory.bin from the GitHub release and run esptool --chip auto write_flash 0x0 <file>. To update, flash a newer version the same way; your settings stay.
+Offline or another browser: download rfs32-<mesh|relay>-<board>-<version>.factory.bin from the GitHub release and run esptool --chip auto write_flash 0x0 <file>. To update, flash a newer version the same way; your Meshtastic settings stay, but this file also clears the Bluetooth pairings, so pair again afterwards. For a factory-fresh board, run esptool --chip auto erase_flash first.
 
 ### Connect it to RF Sentinel
 
@@ -824,6 +824,12 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 
 - "WiFi off: the board's WiFi or Paxcounter is on" (Meshtastic boards only): Meshtastic's own WiFi or its Paxcounter module uses the radio. The board then relays Bluetooth only; turn those off in the Meshtastic app for WiFi too.
 
+- It was paired and stopped connecting after a reflash: the board forgot the phone. Tap the Meshtastic node line in RF Sentinel to pair again; if Android refuses, forget the board in Android's Bluetooth settings first.
+
+- It doesn't show up over Bluetooth: the board takes one phone at a time and hides while another phone or the Meshtastic app is connected. Disconnect that one, or use a USB cable, which needs no pairing.
+
+- Did the erase work? With 0.4.0 and later, the board's own line (Settings → External hardware, with Keep watching without the phone on, or the exported mesh radio log) says "1 start since erased" after a real erase.
+
 - Numbers stay at 0: Settings → External hardware → export the mesh radio log and attach it to a GitHub issue. The log holds no addresses, names or positions.
 
 ### Which boards
@@ -844,7 +850,7 @@ RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, 
 
 - Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
 
-- Keep watching without the phone (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the strongest other devices it hears, one LoRa packet every 30 s at most.
+- Keep watching without the phone (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the other devices it hears. New devices go first, then short "still here" updates, as fast as the channel's quiet time and your region's rules allow. By our calculation 80 devices take about 1 to 2 minutes to show up on LongFast (3 to 4 on a busy mesh), and about 15 seconds on MediumFast or ShortFast, which reach less far and need every node on the same preset. It starts by itself after a power cut, no phone needed (0.4.0 and later; the phones of the group need RF Sentinel 2.56 or later). Over Bluetooth or USB it's live.
 
 - Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
@@ -3687,6 +3693,14 @@ Each phone needs its own Meshtastic node (a LoRa board with the official firmwar
 
 | not paired - tap here to pair | Tap the line. Android asks for a PIN: it's on the node's screen, or 123456. |
 
+| pairing - connecting, try N of 4 | RF Sentinel is reaching the node to pair with it. Keep it close. |
+
+| the node didn't answer | It's off, too far, or linked to another phone or the Meshtastic app: a node takes one at a time. Disconnect that one, then tap the line. |
+
+| wrong PIN, or the link dropped / no PIN was entered in time / too many tries | Tap the line to try again. After too many tries, restart the node and wait a minute. |
+
+| the node forgot this phone | It was reflashed or reset, and Android still has the old pairing. Tap the line: RF Sentinel removes the old pairing and pairs again. If Android refuses, forget the node in Android's Bluetooth settings, then tap again. |
+
 | pairing - enter the PIN Android asks for | Finish the PIN prompt in Android's notification or dialog. |
 
 | allow "Nearby devices" / Bluetooth is off | As for the Bluetooth link above. |
@@ -3717,13 +3731,13 @@ Once connected, the node line adds "sent X ago" when this phone hands a packet t
 
 | The line says | Where it stops |
 
-| · nothing heard yet | This node hasn't received any packet from any other node since it connected. Its radio isn't reaching the mesh: see the radio checks. |
+| · no other node heard yet | This node hasn't received any packet from any other node since it connected. Its radio isn't reaching the mesh: see the radio checks. |
 
-| · nothing from the group yet (the node hears other traffic) | The node's radio works (it hears other nodes) but nothing from your other phone's node arrives. Check the other node's line, then the radio checks on both nodes. |
+| · nothing from the group yet, the node hears other traffic | The node's radio works (it hears other nodes) but nothing from your other phone's node arrives. Check the other node's line, then the radio checks on both nodes. |
 
 | · heard X ago | Packets from the group arrive. If devices are still missing, see only some devices arrive. |
 
-| · N from another group or version | Packets on the RFSentinel channel that this phone can't open: the phones aren't in the same group, or they run different versions. Update both; if it keeps counting, leave the group on one phone and join again from the other (Bluetooth, close together). |
+| · hears RF Sentinel packets of another group / N from another group or version | Packets on the RFSentinel channel that this phone can't open: the phones aren't in the same group, or they run different versions. Update both; if it keeps counting, leave the group on one phone and join again from the other (Bluetooth, close together). |
 
 | · N too old (check the phones' clocks) | Packets more than 15 minutes off this phone's clock are refused (so they can't be replayed). Set both phones to automatic date and time. |
 
@@ -3796,7 +3810,7 @@ If devices still go missing:
 Q: RF Sentinel says "sent" over Meshtastic but the other phone shows nothing. Why?
 A:
 
-"Sent" only means RF Sentinel handed the packet to the phone's own node. Read the node line on the receiving phone: "nothing heard yet" means its node hears no LoRa traffic at all, "nothing from the group yet" means it hears other nodes but not yours. In both cases the two nodes aren't reaching each other: check the antennas, that both use the same region, modem preset, frequency slot and primary channel, and send a text between them in the Meshtastic app (radio checks).
+"Sent" only means RF Sentinel handed the packet to the phone's own node. Read the node line on the receiving phone: "no other node heard yet" means its node hears no LoRa traffic at all, "nothing from the group yet" means it hears other nodes but not yours. In both cases the two nodes aren't reaching each other: check the antennas, that both use the same region, modem preset, frequency slot and primary channel, and send a text between them in the Meshtastic app (radio checks).
 
 Q: Why do only a few of the other phone's devices come through Meshtastic?
 A:
