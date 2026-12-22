@@ -39,7 +39,7 @@ object MeshNode {
     val SERVICE: UUID = UUID.fromString("6ba1b218-15a8-461f-9fa8-5dcae273eafd")
     private val TO_RADIO = UUID.fromString("f75c76d2-129e-4dad-a1dd-7866124401e7")
     private val FROM_RADIO = UUID.fromString("2c55e69e-4993-11ed-b878-0242ac120002")
-    private val FROM_NUM = UUID.fromString("ed9da18c-a800-4f66-a670-aa7547e34453")
+    internal val FROM_NUM: UUID = UUID.fromString("ed9da18c-a800-4f66-a670-aa7547e34453")
     private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     private const val MTU = 512
     private const val TICK_MS = 5_000L
@@ -48,6 +48,8 @@ object MeshNode {
     private const val BOND_WAIT_MS = 90_000L
     private const val RETRY_MIN_MS = 10_000L
     private const val RETRY_MAX_MS = 120_000L
+    private const val QUICK_TRIES = 3
+    private const val QUICK_MS = 2_000L
     /** While the node is out of reach, packets beyond this wait are dropped (they'd be stale). */
     private const val MAX_QUEUED = 12
     /** The node closes a phone session silent for 15 min (a watch-only phone sends nothing): a heartbeat keeps it open. */
@@ -67,6 +69,13 @@ object MeshNode {
     @Volatile var ready = false; private set
     @Volatile var lastSent = 0L; private set
     @Volatile var lastHeard = 0L; private set
+    /** Why nothing from the group came yet, from what the node does hear; "" when it did or can't be told. */
+    fun quietWords(): String = when {
+        !canSend || lastHeard > 0 -> ""
+        PhoneLink.meshForeign > 0 -> "hears RF Sentinel packets of another group: link the phones again"
+        lastAnyHeard > 0 -> "nothing from the group yet, the node hears other traffic: the others are off, out of range or not in this group"
+        else -> "no other node heard yet: both nodes need the same region and preset" + if (radioName.isEmpty()) "" else " (this one: $radioName)"
+    }
     /** Any packet from another node, on any channel: the node hears the mesh at all. */
     @Volatile var lastAnyHeard = 0L; private set
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -85,6 +94,10 @@ object MeshNode {
     private var fromRadio: BluetoothGattCharacteristic? = null
     private var connectStarted = 0L
     private var bondStarted = 0L
+    /** Connections in a row the paired node refused for lack of a shared key ([PairWords.FORGOT_AFTER]). */
+    private var refused = 0
+    /** A user is waiting for the node: the first tries to connect come soon after one another. */
+    private var quickTries = 0
     private var retryMs = RETRY_MIN_MS
     private var retryPending = false
     private var ticking = false
@@ -99,7 +112,11 @@ object MeshNode {
     /** The region the user picked, written at the next chance (0: none). */
     @Volatile private var pendingRegion = 0
     @Volatile private var txEnabled = true
+    /** Its region and preset ("US, LongFast"), "" until read. */
+    @Volatile private var radioName = ""
     private val channels = HashMap<Int, MeshProto.From.ChannelInfo>()
+    /** Our channel was moved to a lower slot once since [start]: never in a loop. */
+    private var tidied = false
     /** The node's buzzer / LED alert settings from this connection's config download. */
     private var extNotif: MeshProto.From.ExtNotif? = null
     /** The node's slot RF Sentinel sends on (1-7), -1 until set up. */
@@ -146,6 +163,7 @@ object MeshNode {
         if (running) teardown()
         running = true
         channelTries = 0
+        tidied = false
         retryMs = RETRY_MIN_MS
         startTicking()
         connect()
@@ -216,12 +234,21 @@ object MeshNode {
 
     /**
      * Pairs with the node now, while the user is looking (from a screen, so Android shows its PIN dialog
-     * rather than a notification): the PIN is on the node's screen, or 123456. False when it's already paired.
+     * rather than a notification): the PIN is on the node's screen, or 123456 ([NodePairing]). False when it's already paired.
      */
-    fun pair(context: Context, nodeAddress: String): Boolean = runCatching {
-        val d = context.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(nodeAddress) ?: return false
-        d.bondState == BluetoothDevice.BOND_NONE && d.createBond()
-    }.getOrDefault(false)
+    fun pair(context: Context, nodeAddress: String): Boolean {
+        NodePairing.changed = { h.post { lookAgain() } }
+        return NodePairing.start(context, nodeAddress)
+    }
+
+    /** Pairing moved on: show it, and connect at once when it's done. */
+    private fun lookAgain() {
+        if (!running) return
+        if (gatt != null && !ready && NodePairing.busy(address ?: return)) teardown() // the pairing needs the node to itself
+        if (gatt != null) return
+        if (NodePairing.active == null) { retryMs = RETRY_MIN_MS; quickTries = QUICK_TRIES }
+        connect()
+    }
 
     // ---------------------------------------------------------------- connection
 
@@ -239,13 +266,16 @@ object MeshNode {
         // Meshtastic nodes want a paired phone (PIN on the node's screen, or 123456). Pairing asked from the
         // background only gets Android's small "pairing request" notification, often cut off with no PIN box:
         // ours opens Sentinel Link, which asks in the foreground so Android shows its PIN dialog.
+        val pairing = NodePairing.words(addr)
+        if (NodePairing.busy(addr)) { setStatus("Meshtastic node: $pairing"); scheduleRetry(3_000L); return }
+        if (device.bondState == BluetoothDevice.BOND_NONE) NodePairing.setForgotten(addr, false)
         when (device.bondState) {
-            BluetoothDevice.BOND_NONE -> {
+            BluetoothDevice.BOND_NONE -> if (!LinkStore.meshOpen(c, addr)) {
                 if (bondStarted == 0L || SystemClock.elapsedRealtime() - bondStarted > BOND_WAIT_MS) {
                     bondStarted = SystemClock.elapsedRealtime()
                     com.rfsentinel.app.util.NotificationHelper.showMeshPairing(c)
                 }
-                setStatus("Meshtastic node: not paired - tap here to pair")
+                setStatus("Meshtastic node: ${pairing ?: "not paired - tap here to pair"}")
                 scheduleRetry(5_000L)
                 return
             }
@@ -253,7 +283,7 @@ object MeshNode {
         }
         if (bondStarted != 0L) com.rfsentinel.app.util.NotificationHelper.cancelMeshPairing(c)
         bondStarted = 0L
-        setStatus("Meshtastic node: connecting…")
+        if (!NodePairing.forgotten(addr)) setStatus("Meshtastic node: connecting…")
         connectStarted = SystemClock.elapsedRealtime()
         gatt = runCatching { device.connectGatt(c, false, callback, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
         if (gatt == null) { setStatus("Meshtastic node: can't connect"); scheduleRetry() }
@@ -272,15 +302,31 @@ object MeshNode {
     private fun scheduleRetry(delay: Long = retryMs) {
         if (!running || retryPending) return
         retryPending = true
-        if (delay == retryMs) retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
-        h.postDelayed({ retryPending = false; connect() }, delay)
+        val quick = quickTries > 0 && delay == retryMs
+        if (quick) quickTries-- else if (delay == retryMs) retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
+        h.postDelayed({ retryPending = false; connect() }, if (quick) QUICK_MS else delay)
     }
 
     private fun lost(why: String) {
         Log.i(TAG, "lost: $why")
         teardown()
-        setStatus("Meshtastic node: $why - retrying")
+        // Still tried now and then: a refusal can pass by itself.
+        setStatus(if (address?.let { NodePairing.forgotten(it) } == true) "Meshtastic node: ${PairWords.FORGOT}" else "Meshtastic node: $why - retrying")
         scheduleRetry()
+    }
+
+    /** The node refused an operation ([status]): for lack of a key again and again, it has forgotten this phone. */
+    private fun refusedOp(status: Int, why: String) {
+        val a = address
+        if (a == null || !PairWords.authRefused(status)) { lost(why); return }
+        val c = ctx
+        if (c != null && LinkStore.meshOpen(c, a)) { LinkStore.setMeshOpen(c, a, false); lost("it wants a PIN now"); return }
+        if (++refused >= PairWords.FORGOT_AFTER) {
+            refused = 0
+            NodePairing.setForgotten(a, true)
+            com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: refused this phone's key ${PairWords.FORGOT_AFTER} times (status $status)")
+        }
+        lost(why)
     }
 
     private fun startTicking() {
@@ -334,7 +380,11 @@ object MeshNode {
                 if (gatt !== g) { runCatching { g.close() }; return@post }
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> if (!g.requestMtu(MTU)) discover(g)
-                    BluetoothProfile.STATE_DISCONNECTED -> lost(if (ready) "out of reach" else "can't connect")
+                    BluetoothProfile.STATE_DISCONNECTED -> {
+                        if (!ready) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: link ended during setup, status $status")
+                        // 5: Android could not encrypt with the key it kept.
+                        if (ready) lost("out of reach") else refusedOp(if (status == 5) 5 else 0, "can't connect: off, out of range or linked to another phone")
+                    }
                 }
             }
         }
@@ -370,7 +420,7 @@ object MeshNode {
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             h.post {
                 if (gatt !== g) return@post
-                if (status != BluetoothGatt.GATT_SUCCESS) { lost("refused a message ($status)"); return@post }
+                if (status != BluetoothGatt.GATT_SUCCESS) { refusedOp(status, "refused a message ($status)"); return@post }
                 done()
             }
         }
@@ -464,7 +514,7 @@ object MeshNode {
     }
 
     private fun onRead(value: ByteArray, status: Int) {
-        if (status != BluetoothGatt.GATT_SUCCESS) { lost("can't read the node ($status)"); return }
+        if (status != BluetoothGatt.GATT_SUCCESS) { refusedOp(status, "can't read the node ($status)"); return }
         inFlight = null
         opSince = 0L
         if (value.isEmpty()) {
@@ -489,11 +539,14 @@ object MeshNode {
             is MeshProto.From.ExtNotif -> extNotif = m
             is MeshProto.From.Lora -> {
                 hopLimit = if (m.hopLimit in 1..7) m.hopLimit else 3; region = m.region; txEnabled = m.txEnabled; loraRaw = m.raw
+                radioName = MeshProto.radioName(m)
                 if (region != 0) { needsRegion = false; pendingRegion = 0 }
             }
             is MeshProto.From.ConfigComplete -> {
                 if (probeAt > 0) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: answered the settings check")
                 probeAt = 0L
+                refused = 0; quickTries = 0
+                address?.let { NodePairing.setForgotten(it, false) }
                 configDone()
             }
             is MeshProto.From.Packet -> {
@@ -522,9 +575,18 @@ object MeshNode {
         }
         // Never the primary (0): it's often a whole city's public channel.
         val wanted = ctx?.let { LinkStore.meshSlot(it) } ?: 0
-        val ours = channels.values.filter {
-            it.index in 1..7 && it.role != MeshProto.ROLE_DISABLED && it.name == MeshCodec.CHANNEL_NAME && it.psk.contentEquals(psk)
-        }.let { l -> if (wanted > 0) l.firstOrNull { it.index == wanted } else l.minByOrNull { it.index } }
+        val ours = MeshSlots.ours(channels.values, psk, wanted)
+        val move = if (ours != null && wanted == 0 && !tidied && myNode != 0L) MeshSlots.tidy(channels.values, psk) else null
+        if (move != null) {
+            tidied = true
+            com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: moving our channel from slot ${move.drop.joinToString()}" + (move.add?.let { " to $it" } ?: ""))
+            fun admin(b: ByteArray) = enqueue(Op.Write(MeshProto.packet(myNode, 0, MeshProto.PORT_ADMIN_APP, b, packetId(), 0, MeshProto.PRIORITY_RELIABLE)))
+            move.add?.let { admin(MeshProto.setChannel(it, MeshCodec.CHANNEL_NAME, psk)) }
+            move.drop.forEach { admin(MeshProto.clearChannel(it)) }
+            val g = gatt
+            h.postDelayed({ if (gatt === g && g != null && !ready) askConfig() }, 3_000L)
+            return
+        }
         if (ours != null) {
             channelIndex = ours.index
             ready = true
@@ -537,11 +599,7 @@ object MeshNode {
             stuck("couldn't add the ${MeshCodec.CHANNEL_NAME} channel")
             return
         }
-        // Only an empty slot or our own channel (another group's key): never a channel someone set up.
-        fun free(i: Int) = channels[i]?.let { it.role == MeshProto.ROLE_DISABLED || it.name == MeshCodec.CHANNEL_NAME } == true
-        val slot = if (wanted > 0) wanted.takeIf { free(it) }
-            else channels.values.firstOrNull { it.index in 1..7 && it.name == MeshCodec.CHANNEL_NAME }?.index
-                ?: (1..7).firstOrNull { channels[it]?.role == MeshProto.ROLE_DISABLED }
+        val slot = MeshSlots.free(channels.values, wanted)
         if (slot == null) {
             stuck(if (wanted > 0) "channel $wanted is in use - pick another slot" else "no free channel - free one in the Meshtastic app")
             return

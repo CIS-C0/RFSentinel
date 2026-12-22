@@ -56,6 +56,15 @@ object MeshProto {
         }
     }.bytes()
 
+    /** AdminMessage.set_channel that empties slot [index]. */
+    fun clearChannel(index: Int): ByteArray = W().apply { msg(33) { uint(1, index.toLong()); msg(2) {} } }.bytes()
+
+    /** LoRaConfig.modem_preset, by the names the Meshtastic app shows. */
+    private val PRESETS = listOf("LongFast", "LongSlow", "VeryLongSlow", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "LongModerate", "ShortTurbo", "LongTurbo")
+    /** "US, LongFast": what two nodes must have in common to hear each other. */
+    fun radioName(lora: From.Lora): String = (REGIONS[lora.region]?.substringBefore(" (") ?: "region ${lora.region}") + ", " +
+        if (lora.usePreset) PRESETS.getOrElse(lora.preset) { "preset ${lora.preset}" } else "custom preset"
+
     /**
      * AdminMessage.set_module_config with ModuleConfig.external_notification: the node's own settings as read
      * ([From.ExtNotif]), only "enabled" changed. Every field is a varint; zeros are proto3 defaults, left out.
@@ -114,7 +123,8 @@ object MeshProto {
         data class MyInfo(val nodeNum: Long) : From()
         class ChannelInfo(val index: Int, val role: Int, val name: String, val psk: ByteArray) : From()
         /** LoRaConfig: hop limit (0 = the firmware's default), region (0 = not set: the radio stays off); [raw] as sent, to write back. */
-        class Lora(val hopLimit: Int, val region: Int, val txEnabled: Boolean, val raw: ByteArray = ByteArray(0)) : From()
+        class Lora(val hopLimit: Int, val region: Int, val txEnabled: Boolean, val raw: ByteArray = ByteArray(0),
+                   val usePreset: Boolean = true, val preset: Int = 0) : From()
         data class ConfigComplete(val id: Long) : From()
         /** [hops]: how many nodes passed it on (null when the sender's firmware doesn't say). */
         class Packet(val from: Long, val to: Long, val channel: Int, val port: Int, val payload: ByteArray, val rxRssi: Int, val viaMqtt: Boolean = false,
@@ -324,18 +334,20 @@ object MeshProto {
         val r = R(b)
         r.fields { f, w ->
             if (f == 6 && w == 2) {
-                var hop = 0; var region = 0; var tx = false
+                var hop = 0; var region = 0; var tx = false; var use = false; var preset = 0
                 val raw = r.bytes()
                 val l = R(raw)
                 l.fields { lf, lw ->
                     when {
+                        lf == 1 && lw == 0 -> { use = l.varint() != 0L; true }
+                        lf == 2 && lw == 0 -> { preset = l.varint().toInt(); true }
                         lf == 7 && lw == 0 -> { region = l.varint().toInt(); true }
                         lf == 8 && lw == 0 -> { hop = l.varint().toInt(); true }
                         lf == 9 && lw == 0 -> { tx = l.varint() != 0L; true }
                         else -> false
                     }
                 }
-                out = From.Lora(hop, region, tx, raw)
+                out = From.Lora(hop, region, tx, raw, use, preset)
                 true
             } else false
         }
