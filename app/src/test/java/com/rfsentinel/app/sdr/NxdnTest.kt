@@ -49,51 +49,11 @@ class NxdnTest {
         assertEquals(2, dec.errors) // parity bits count too (TIA-102.BABA-1 5.5)
     }
 
-    /** A voice frame (LICH 0x56: voice in both halves) with SACCH quarter [part] of [msg], as clear dibits. */
-    private fun voiceFrame(part: Int, msg: IntArray, speech: IntArray): IntArray {
-        val d = IntArray(Nxdn.FRAME)
-        val lich = 0x56 shl 1 or ((0x56 shr 6 xor (0x56 shr 5) xor (0x56 shr 4) xor (0x56 shr 3)) and 1)
-        for (k in 0 until 8) d[k] = (lich shr (7 - k) and 1) shl 1 or 1
-        // SACCH: structure, RAN, the quarter, CRC-6, coded, punctured, interleaved.
-        val info = IntArray(32)
-        val sf = 3 - part
-        info[0] = sf shr 1; info[1] = sf and 1; info[7] = 1
-        for (i in 0 until 18) info[8 + i] = msg[part * 18 + i]
-        val crc = Nxdn.crc(info, 26, 6)
-        for (i in 0 until 6) info[26 + i] = crc shr (5 - i) and 1
-        val p = intArrayOf(1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0)
-        val coded = Nxdn.encode(info).filterIndexed { i, _ -> p[i % 12] == 1 }
-        val bits = IntArray(60) { coded[(it % 5) * 12 + it / 5] }
-        for (i in 0 until 30) d[8 + i] = bits[2 * i] shl 1 or bits[2 * i + 1]
-        // Four AMBE frames, through DSD's dibit map.
-        val fr = AmbeDecoderTest.ambeFrame(speech)
-        val nw = intArrayOf(0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2)
-        val nx = intArrayOf(23, 10, 22, 9, 21, 8, 20, 7, 19, 6, 18, 5, 17, 4, 16, 3, 15, 2, 14, 1, 13, 0, 12, 10, 11, 9, 10, 8, 9, 7, 8, 6, 7, 5, 6, 4)
-        val ny = intArrayOf(0, 2, 0, 2, 0, 2, 0, 2, 0, 3, 0, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3)
-        val nz = intArrayOf(5, 3, 4, 2, 3, 1, 2, 0, 1, 13, 0, 12, 22, 11, 21, 10, 20, 9, 19, 8, 18, 7, 17, 6, 16, 5, 15, 4, 14, 3, 13, 2, 12, 1, 11, 0)
-        for (b in 0 until 4) for (i in 0 until 36) d[38 + b * 36 + i] = fr[nw[i]][nx[i]] shl 1 or fr[ny[i]][nz[i]]
-        return d
-    }
-
     /** Dibits to an FM discriminator signal at [rate]: sync, scrambled frame, 2400 baud, ±3 = ±0.6 plus [dc]. */
     private fun air(frames: List<IntArray>, rate: Int, dc: Double, sign: Int): DoubleArray {
-        val sym = ArrayList<Int>()
-        repeat(20) { sym += if (it % 2 == 0) 3 else -3 } // preamble
-        for (f in frames) {
-            sym += Nxdn.SYNC.toList()
-            for (j in f.indices) sym += when (f[j] xor (Nxdn.PN[j] shl 1)) { 0 -> 1; 1 -> 3; 2 -> -1; else -> -3 }
-        }
-        repeat(40) { sym += 0 }
+        val sym = symbols(frames)
         val sps = rate.toDouble() / Nxdn.BAUD
         return DoubleArray((sym.size * sps).toInt()) { sign * 0.2 * sym[(it / sps).toInt()] + dc }
-    }
-
-    private fun vcall(cipher: Int): IntArray {
-        val m = IntArray(72)
-        m[7] = 1                                   // VCALL
-        m[56] = cipher shr 1; m[57] = cipher and 1
-        m[39] = 1                                  // source unit 1
-        return m
     }
 
     @Test
@@ -163,5 +123,53 @@ class NxdnTest {
             "cipher ${nx.cipher} AMBE errors ${nx.ambeErrors}")
         System.getenv("NXDN_OUT")?.let { java.io.File(it).writeBytes(P25Record.header(out.size(), 1, 8_000) + out.toByteArray()) }
         assertTrue(nx.voiceFrames > 0)
+    }
+
+    companion object {
+        /** A voice frame (LICH 0x56: voice in both halves) with SACCH quarter [part] of [msg], as clear dibits. */
+        fun voiceFrame(part: Int, msg: IntArray, speech: IntArray): IntArray {
+            val d = IntArray(Nxdn.FRAME)
+            val lich = 0x56 shl 1 or ((0x56 shr 6 xor (0x56 shr 5) xor (0x56 shr 4) xor (0x56 shr 3)) and 1)
+            for (k in 0 until 8) d[k] = (lich shr (7 - k) and 1) shl 1 or 1
+            // SACCH: structure, RAN, the quarter, CRC-6, coded, punctured, interleaved.
+            val info = IntArray(32)
+            val sf = 3 - part
+            info[0] = sf shr 1; info[1] = sf and 1; info[7] = 1
+            for (i in 0 until 18) info[8 + i] = msg[part * 18 + i]
+            val crc = Nxdn.crc(info, 26, 6)
+            for (i in 0 until 6) info[26 + i] = crc shr (5 - i) and 1
+            val p = intArrayOf(1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0)
+            val coded = Nxdn.encode(info).filterIndexed { i, _ -> p[i % 12] == 1 }
+            val bits = IntArray(60) { coded[(it % 5) * 12 + it / 5] }
+            for (i in 0 until 30) d[8 + i] = bits[2 * i] shl 1 or bits[2 * i + 1]
+            // Four AMBE frames, through DSD's dibit map.
+            val fr = AmbeDecoderTest.ambeFrame(speech)
+            val nw = intArrayOf(0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2)
+            val nx = intArrayOf(23, 10, 22, 9, 21, 8, 20, 7, 19, 6, 18, 5, 17, 4, 16, 3, 15, 2, 14, 1, 13, 0, 12, 10, 11, 9, 10, 8, 9, 7, 8, 6, 7, 5, 6, 4)
+            val ny = intArrayOf(0, 2, 0, 2, 0, 2, 0, 2, 0, 3, 0, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3)
+            val nz = intArrayOf(5, 3, 4, 2, 3, 1, 2, 0, 1, 13, 0, 12, 22, 11, 21, 10, 20, 9, 19, 8, 18, 7, 17, 6, 16, 5, 15, 4, 14, 3, 13, 2, 12, 1, 11, 0)
+            for (b in 0 until 4) for (i in 0 until 36) d[38 + b * 36 + i] = fr[nw[i]][nx[i]] shl 1 or fr[ny[i]][nz[i]]
+            return d
+        }
+
+        fun vcall(cipher: Int): IntArray {
+            val m = IntArray(72)
+            m[7] = 1                                   // VCALL
+            m[56] = cipher shr 1; m[57] = cipher and 1
+            m[39] = 1                                  // source unit 1
+            return m
+        }
+
+        /** Frames of dibits as sent: a preamble, then each sync and scrambled frame. */
+        fun symbols(frames: List<IntArray>): List<Int> {
+            val sym = ArrayList<Int>()
+            repeat(20) { sym += if (it % 2 == 0) 3 else -3 } // preamble
+            for (f in frames) {
+                sym += Nxdn.SYNC.toList()
+                for (j in f.indices) sym += when (f[j] xor (Nxdn.PN[j] shl 1)) { 0 -> 1; 1 -> 3; 2 -> -1; else -> -3 }
+            }
+            repeat(40) { sym += 0 }
+            return sym
+        }
     }
 }
