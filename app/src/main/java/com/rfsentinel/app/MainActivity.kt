@@ -280,9 +280,10 @@ class MainActivity : AppCompatActivity() {
         }
         binding.toolsButton.setOnClickListener { v ->
             androidx.appcompat.widget.PopupMenu(this, v).apply {
-                // In groups with a line between: the phone's own radios, WiFi, the RTL-SDR's screens, what was said.
-                menu.add(0, 1, 0, "Cell towers")
-                menu.add(0, 4, 1, "Satellites")
+                // In groups with a line between: what you connect, the phone's own radios, WiFi, the RTL-SDR's screens, what was said.
+                menu.add(0, 11, 0, "Hardware")
+                menu.add(4, 1, 1, "Cell towers")
+                menu.add(4, 4, 1, "Satellites")
                 menu.add(1, 2, 2, "WiFi channels")
                 menu.add(1, 3, 3, "WiFi spectrum")
                 menu.add(1, 5, 4, "Antenna check")
@@ -294,6 +295,7 @@ class MainActivity : AppCompatActivity() {
                 androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true)
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
+                        11 -> com.rfsentinel.app.ui.HardwareList.show(this@MainActivity)
                         7 -> startActivity(Intent(this@MainActivity, com.rfsentinel.app.ui.WaterfallActivity::class.java))
                         8 -> startActivity(Intent(this@MainActivity, com.rfsentinel.app.ui.P25Activity::class.java))
                         9 -> startActivity(Intent(this@MainActivity, com.rfsentinel.app.ui.PagerActivity::class.java))

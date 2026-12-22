@@ -189,7 +189,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:contentDescription="Tools: cell towers, WiFi channels, WiFi spectrum and satellites"
+            android:contentDescription="Tools: hardware, cell towers, WiFi channels, WiFi spectrum and satellites"
             android:minWidth="48dp"
             android:minHeight="44dp"
             android:insetTop="0dp"
