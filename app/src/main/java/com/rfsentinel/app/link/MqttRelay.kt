@@ -129,8 +129,9 @@ object MqttRelay {
 
     /** Closes [s]; the shared fields are cleared only while they're still [s]'s. */
     private fun closeSocket(s: Socket?) {
-        synchronized(this) { if (socket === s) { ready = false; out = null; socket = null } }
+        // Closed first: a write stuck on a dead connection holds the lock until then.
         runCatching { s?.close() }
+        synchronized(this) { if (socket === s) { ready = false; out = null; socket = null } }
     }
 
     private fun current(c: Config) = synchronized(this) { config === c }
@@ -156,14 +157,17 @@ object MqttRelay {
                     else -> throw Refused("The broker refused the connection (code $code)")
                 }
                 o.write(MqttCodec.subscribe(1, c.topic)); o.flush()
+                val since = System.currentTimeMillis()
                 synchronized(this) {
                     if (!current(c)) throw IOException("stopped")
                     socket = s; out = o; lastWrite = System.currentTimeMillis(); ready = true
                 }
-                retry = RETRY_MIN_MS
                 setStatus("Connected to ${c.broker.host}")
                 while (current(c)) {
                     val p = MqttCodec.read(input)
+                    // Only a connection that lasts resets the wait: a broker that drops it at once isn't tried every 5 s for ever.
+                    if (System.currentTimeMillis() - since > RETRY_MAX_MS) retry = RETRY_MIN_MS
+                    if (MqttCodec.refused(p)) throw Refused("The broker won't let this login read the group's topic: check its access rules")
                     if (p.type == MqttCodec.PUBLISH) MqttCodec.payload(p)?.let { (topic, data) -> if (topic == c.topic) packets(data) }
                 }
             } catch (e: Refused) {
@@ -201,8 +205,17 @@ object MqttRelay {
         }.socketFactory
 
     internal fun open(b: Broker, checkCert: Boolean): Socket {
-        val plain = Socket().apply { connect(InetSocketAddress(b.host, b.port), CONNECT_TIMEOUT_MS) }
-        if (!b.tls) return plain
+        val plain = Socket()
+        try {
+            plain.connect(InetSocketAddress(b.host, b.port), CONNECT_TIMEOUT_MS)
+            return if (b.tls) secure(plain, b, checkCert) else plain
+        } catch (e: Exception) {
+            runCatching { plain.close() } // else every failed try leaves a socket open
+            throw e
+        }
+    }
+
+    private fun secure(plain: Socket, b: Broker, checkCert: Boolean): Socket {
         val factory = if (checkCert) SSLSocketFactory.getDefault() as SSLSocketFactory else anyCert
         val s = factory.createSocket(plain, b.host, b.port, true) as SSLSocket
         s.soTimeout = CONNECT_TIMEOUT_MS
@@ -220,6 +233,7 @@ object MqttRelay {
 object MqttCodec {
     const val CONNACK = 2
     const val PUBLISH = 3
+    const val SUBACK = 9
     private const val MAX_PACKET = 64 * 1024
     val PINGREQ = byteArrayOf(0xC0.toByte(), 0)
     val DISCONNECT = byteArrayOf(0xE0.toByte(), 0)
@@ -252,6 +266,9 @@ object MqttCodec {
         b.write(payload)
         return packet(if (retain) 0x31 else 0x30, b.toByteArray())
     }
+
+    /** A subscription the broker said no to. */
+    fun refused(p: Packet) = p.type == SUBACK && p.body.size >= 3 && p.body[2].toInt() and 0x80 != 0
 
     /** A PUBLISH's topic and payload (its packet id skipped when the broker sent it above QoS 0). */
     fun payload(p: Packet): Pair<String, ByteArray>? {

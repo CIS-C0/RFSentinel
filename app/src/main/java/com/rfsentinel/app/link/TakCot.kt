@@ -42,6 +42,7 @@ object TakCot {
         if (!Prefs.takOn(context) || lat == null || lon == null || lat.isNaN() || lon.isNaN()) return
         if (now - (lastSent[uid] ?: 0L) < GAP_MS) return
         lastSent[uid] = now
+        if (lastSent.size > 500) lastSent.values.removeAll { now - it >= GAP_MS }
         val target = parse(Prefs.takTarget(context)) ?: return
         val xml = event(uid, label, category, confidence, lat, lon, air, now).toByteArray()
         io.execute {
