@@ -142,10 +142,12 @@ object UsbBluetooth {
                             main.postDelayed({ if (receiver != null) connect(app) }, UsbAttachActivity.ATTACH_GRACE_MS)
                         }
                         // A combo adapter's access is asked for by the WiFi side: its answer starts this side too.
-                        ACTION_PERMISSION, UsbWifi.ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> connect(app)
+                        ACTION_PERMISSION, UsbWifi.ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> { UsbDenied.answered(intent, deviceOf(intent)); connect(app) }
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             val d = deviceOf(intent)
-                            if (d != null && d.deviceName == runningDevice) stopAdapter("")
+                            d?.deviceName?.let { UsbDenied.paths -= it }
+                            // Android can report the plug-in before the unplug: the plug-in was skipped then, so look again.
+                            if (d != null && d.deviceName == runningDevice) { stopAdapter(""); connect(app, ask = false) }
                             else if (d != null && firmwareNeeded != null && btInterface(d) != null) { firmwareNeeded = null; status = "" }
                             else if (d != null && noBt.remove(d.deviceName) && runningDevice == null) status = ""
                         }
@@ -207,6 +209,7 @@ object UsbBluetooth {
         if (!mgr.hasPermission(d)) {
             // The WiFi side of a combo adapter asks for access itself, when it uses that adapter: one prompt, not two.
             if (!ask || UsbPick.chosen(context, UsbPick.Kind.WIFI, all)?.deviceName == d.deviceName) { status = "USB Bluetooth found - allow USB access on the prompt"; return }
+            if (d.deviceName in UsbDenied.paths) { status = "USB Bluetooth found - USB access was refused; plug it in again to be asked again"; return }
             com.rfsentinel.app.util.HwLogs.usbBt.log("BT: %04x:%04x plugged in - asking for USB access".format(d.vendorId, d.productId))
             val pi = PendingIntent.getBroadcast(context, 2, Intent(ACTION_PERMISSION).setPackage(context.packageName),
                 PendingIntent.FLAG_MUTABLE)
@@ -221,7 +224,10 @@ object UsbBluetooth {
         thread = Thread({
             try {
                 // A quick stop and start: the last session lets go of the adapter first.
-                previous?.join(3_000)
+                // One that dropped off USB can take several seconds (as UsbWifi's).
+                var waited = 0
+                while (previous?.isAlive == true && !mine.get() && waited++ < UsbWifi.PREVIOUS_WAIT_S) previous.join(1_000)
+                if (mine.get()) return@Thread
                 if (previous?.isAlive == true) status = "USB Bluetooth: the last session is still stopping - unplug and replug the adapter"
                 else run(context, mgr, d, mine)
             } catch (e: Exception) {
