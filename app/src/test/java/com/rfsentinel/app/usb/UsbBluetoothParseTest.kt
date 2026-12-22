@@ -139,4 +139,28 @@ class UsbBluetoothParseTest {
         assertEquals(0, w.restarts)
         assertTrue(w.due(6, 5 * 3_600_000L + 30_000))
     }
+
+    /** Runs a whole trial; [rate]: adverts a kind hears per turn. */
+    private fun trial(rate: (UsbBluetooth.ScanKind) -> Int): Pair<UsbBluetooth.ScanKind, List<UsbBluetooth.ScanKind>> {
+        val t = UsbBluetooth.ScanTrial(0, 100)
+        var kind = UsbBluetooth.ScanKind.BOTH; var count = 100L; var now = 0L
+        val used = mutableListOf(kind)
+        while (!t.done) {
+            now += UsbBluetooth.TRIAL_TURN_MS; count += rate(kind)
+            assertEquals(null, t.next(count, now - 1))
+            kind = t.next(count, now)!!; used += kind
+        }
+        assertEquals(null, t.next(count, now * 9))
+        return kind to used
+    }
+
+    @Test
+    fun theScanThatClearlyHearsMoreStays() {
+        val k = UsbBluetooth.ScanKind.entries
+        assertEquals(k + k.reversed() + k[2], trial { if (it == k[2]) 90 else 10 }.second)
+        assertEquals(k[1], trial { if (it == k[1]) 40 else 12 }.first)
+        assertEquals(k[0], trial { if (it == k[1]) 14 else 10 }.first)  // not clearly
+        assertEquals(k[0], trial { if (it == k[2]) 3 else 0 }.first)    // too few to tell
+        assertEquals(k[0], trial { 0 }.first)
+    }
 }

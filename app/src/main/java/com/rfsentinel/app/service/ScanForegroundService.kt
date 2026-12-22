@@ -274,7 +274,8 @@ class ScanForegroundService : Service() {
         }
     }
 
-    private class Classified(val time: Long, val hits: List<Hit>, val identity: DeviceIntel.Identity, val vendor: String?)
+    private class Classified(val time: Long, val hits: List<Hit>, val identity: DeviceIntel.Identity, val vendor: String?,
+                             val contents: com.rfsentinel.app.detect.AdvertContents)
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var wakeLock: PowerManager.WakeLock? = null
@@ -313,6 +314,8 @@ class ScanForegroundService : Service() {
 
     private val classified = ConcurrentHashMap<String, Classified>()
     private val lastAlerted = ConcurrentHashMap<String, Long>()
+    /** How sure the last alert for each was: a match that becomes strong alerts again inside the repeat window. */
+    private val alertedTier = ConcurrentHashMap<String, com.rfsentinel.app.detect.Tier>()
     private val lastLogged = ConcurrentHashMap<String, Long>()
     private val lastDroneOverhead = ConcurrentHashMap<String, Long>()
     private var wifiPollJob: Job? = null
@@ -735,7 +738,7 @@ class ScanForegroundService : Service() {
     private fun bleWatched() = OuiWatchlist.allEntries().filter { it.isCustom && com.rfsentinel.app.util.MacUtil.isValidMac(it.prefix) }.map { it.prefix }
     private fun bleSettingsKey() = "${bleMode()}|${bleEased()}|${bleWatched()}|${Prefs.blePassive(this)}|${Prefs.bleScreenOffAll(this)}"
 
-    /** Settings › Ease off for Bluetooth audio, with headphones, a car or a speaker connected. */
+    /** Settings › Ease off for Bluetooth audio, with headphones, a car or a speaker connected. Wireless Android Auto needs it too. */
     private fun bleEased(): Boolean {
         if (!Prefs.bleEaseForAudio(this)) return false
         val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return false
@@ -749,6 +752,9 @@ class ScanForegroundService : Service() {
     private fun bleMode(): Int = Prefs.bleScanMode(this).let {
         if (it == android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY && bleEased()) android.bluetooth.le.ScanSettings.SCAN_MODE_BALANCED else it
     }
+
+    /** Long range (LE Coded) left to a USB Bluetooth adapter that hears it: the phone's whole scan goes to ordinary Bluetooth. */
+    private fun bleOnlyOrdinary() = bleEased() || com.rfsentinel.app.usb.UsbBluetooth.hearsCoded
 
     /** Bluetooth audio coming and going re-checks the scan (restarted only when easing changes it). */
     private val audioDevices = object : android.media.AudioDeviceCallback() {
@@ -787,7 +793,7 @@ class ScanForegroundService : Service() {
         bleStartedAt = System.currentTimeMillis()
         val watched = bleWatched()
         bleStartedWith = bleSettingsKey()
-        bleEngine.start(bleMode(), watched, bleEased())
+        bleEngine.start(bleMode(), watched, bleOnlyOrdinary())
         bleRestartJob?.cancel()
         bleRestartJob = serviceScope.launch {
             while (isActive) {
@@ -795,7 +801,7 @@ class ScanForegroundService : Service() {
                 bleEngine.stop(forget = false)
                 delay(1_000)
                 bleStartedAt = System.currentTimeMillis()
-                bleEngine.start(bleMode(), watched, bleEased())
+                bleEngine.start(bleMode(), watched, bleOnlyOrdinary())
             }
         }
     }
@@ -985,8 +991,12 @@ class ScanForegroundService : Service() {
         val prev = classified[mac]
         // A newly heard address counts toward a Bluetooth spam flood (HackerWatch).
         val spam = if (prev == null) com.rfsentinel.app.detect.HackerWatch.bleSpam(a, now) else null
-        val c = if (prev == null || now - prev.time >= CLASSIFY_INTERVAL_MS) {
-            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a))).also { classified[mac] = it }
+        // Nothing matched yet and this packet says something its last ones didn't (its name came late): looked at now, not
+        // in 2 s, which a passing car may not leave.
+        val news = prev != null && prev.hits.isEmpty() && a.isBle && prev.contents.isNew(a)
+        val c = if (prev == null || news || now - prev.time >= CLASSIFY_INTERVAL_MS) {
+            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev?.contents)
+                .also { it.contents.isNew(a); classified[mac] = it }
         } else {
             prev
         }
@@ -1506,7 +1516,7 @@ class ScanForegroundService : Service() {
         }
     }
 
-    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList()): Classified {
+    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList(), contents: com.rfsentinel.app.detect.AdvertContents? = null): Classified {
         val macVendor = if (a.randomBle) null else VendorDb.macVendor(a.mac)
         val identity = DeviceIntel.identify(a, macVendor)
         val companyVendors = a.manufacturerData.keys.mapNotNull { VendorDb.company(it) }
@@ -1540,7 +1550,7 @@ class ScanForegroundService : Service() {
         // cameras off): listed like any other device, no colour, no alert, not logged.
         val quiet = if (hits.isEmpty()) EvidenceFusion.fuse(off).firstOrNull()?.takeIf { !it.listOnly } else null
         val named = quiet?.let { DeviceIntel.quietlyIdentified(identity, it) } ?: identity
-        return Classified(now, hits, named, vendor)
+        return Classified(now, hits, named, vendor, contents ?: com.rfsentinel.app.detect.AdvertContents())
     }
 
     private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null) {
@@ -1600,8 +1610,11 @@ class ScanForegroundService : Service() {
         if (com.rfsentinel.app.data.AlertMutes.isMuted(this, a.mac, now)) return
         val window = Prefs.dedupeWindowMs(this)
         val last = lastAlerted[a.mac] ?: 0L
-        if (now - last <= window) return
+        val again = now - last <= window
+        val stronger = again && com.rfsentinel.app.detect.Tier.becameStrong(alertedTier[a.mac], best.tier)
+        if (again && !stronger) return
         lastAlerted[a.mac] = now
+        alertedTier[a.mac] = best.tier
         // The ways your watchlist entry for it says not to alert.
         val off = alertsOff(best.category, a.mac, hits)
         NotificationHelper.sendAlert(this, a.mac, best, a.rssi, via = via, banner = AlertKind.BANNER !in off)
@@ -1613,7 +1626,7 @@ class ScanForegroundService : Service() {
             .filter { it.key == a.mac || com.rfsentinel.app.detect.WifiFingerprint.sameAccessPoint(a.mac, it.key) }
             .minByOrNull { it.value }?.key else null
         AlertPlayer.play(this, best.tier, com.rfsentinel.app.util.Spoken.device(this, best, via = via, ssid = a.name.takeIf { ap }),
-            off = off, voiceKey = voiceKey)
+            off = off, voiceKey = if (stronger && voiceKey != null) "$voiceKey strong" else voiceKey)
     }
 
     private fun knownAlprActive() = (Prefs.knownAlprAlerts(this) || Prefs.speedCameraAlerts(this)) &&
@@ -2020,6 +2033,7 @@ class ScanForegroundService : Service() {
     private fun pruneTimestamps(now: Long) {
         val alertKeep = maxOf(Prefs.dedupeWindowMs(this), RADAR_HOLD_MS)
         lastAlerted.entries.removeAll { now - it.value > alertKeep }
+        alertedTier.keys.retainAll(lastAlerted.keys)
         lastLogged.entries.removeAll { now - it.value >= LOG_THROTTLE_MS }
         lastDroneOverhead.entries.removeAll { now - it.value >= DRONE_OVERHEAD_REPEAT_MS }
         // These two belong to the pipeline thread.

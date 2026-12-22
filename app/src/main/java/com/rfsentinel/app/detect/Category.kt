@@ -53,6 +53,9 @@ enum class Tier(val label: String, val min: Int) {
         /** At or below this a match is "very weak": shown in the list, never an alert, sound or banner. */
         const val VERY_WEAK_MAX = 10
 
+        /** Alerted as [before], now [now]: worth a second alert, because it went from a maybe to a strong match. */
+        fun becameStrong(before: Tier?, now: Tier) = before != null && before != STRONG && now == STRONG
+
         fun of(confidence: Int): Tier = when {
             confidence >= STRONG.min -> STRONG
             confidence >= MEDIUM.min -> MEDIUM

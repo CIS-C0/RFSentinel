@@ -52,6 +52,8 @@ object UsbBluetooth {
     @Volatile var status: String = ""
         private set
     /** The live controller's name (e.g. "MT7921AU", "CSR"), null while none is scanning. */
+    /** The running scan covers LE Coded (long range) too, so the phone's own scan needn't. */
+    @Volatile var hearsCoded = false; private set
     @Volatile var runningChip: String? = null
         private set
     /** The controller waiting for its firmware (FOSS build): its name and file names; null when none. */
@@ -311,6 +313,10 @@ object UsbBluetooth {
             var lastLog = System.currentTimeMillis()
             var lastCount = reportCount.get()
             val silence = SilenceWatch(liveAt)
+            // Some controllers report far less in one kind of scan than in another (a Barrot dongle: about one advert a
+            // second in traffic), and only trying tells: each kind gets two short turns, then the best one stays.
+            val trial = if (ext && hearsCoded) ScanTrial(liveAt, reportCount.get()) else null
+            var kind = ScanKind.BOTH
             while (!halt.get()) {
                 Thread.sleep(500)
                 if (hci.unplugged) throw IOException("the adapter stopped answering")
@@ -320,19 +326,30 @@ object UsbBluetooth {
                 val now = System.currentTimeMillis()
                 val c = reportCount.get()
                 val tries = silence.restarts
-                if (silence.due(c, now)) {
+                val next = trial?.next(c, now)
+                if (next != null) {
+                    if (next != kind) { ext = startScan(hci, name, next); kind = next }
+                    only1m = kind != ScanKind.BOTH
+                    if (trial.done) {
+                        com.rfsentinel.app.util.HwLogs.usbBt.log("BT: adverts per kind of scan: ${trial.summary()} - staying with ${kind.label}")
+                        silence.lastRestart = now
+                        status = live()
+                    }
+                } else if (trial != null && !trial.done) {
+                    // still comparing
+                } else if (silence.due(c, now)) {
                     // Some controllers stop reporting without any error (seen for 17 minutes on a Barrot dongle): reset and
                     // scan again. An answer that doesn't come ends the session, and a new one starts. Every second try
                     // leaves LE Coded out, in case scanning two PHYs is what the controller can't keep up.
                     val codedToo = silence.restarts % 2 == 1
                     com.rfsentinel.app.util.HwLogs.usbBt.log("BT: nothing heard for ${silence.quietMs(now) / 1000} s - restarting the scan (try ${silence.restarts}${if (codedToo) "" else ", LE 1M only"})")
                     if (silence.restarts > 1) status = "USB Bluetooth ($name) · nothing heard for ${silence.quietMs(now) / 60_000} min, still trying"
-                    ext = startScan(hci, name, codedToo)
+                    ext = startScan(hci, name, if (kind != ScanKind.BOTH) kind else if (codedToo) ScanKind.BOTH else ScanKind.ONE_M)
                     only1m = !codedToo
                 } else if (tries > 0 && silence.restarts == 0) {
                     com.rfsentinel.app.util.HwLogs.usbBt.log("BT: hearing advertising again after $tries scan restart${if (tries > 1) "s" else ""}${if (only1m) ", on LE 1M only" else ""}")
                     status = live()
-                } else if (only1m && silence.restarts == 0 && now - silence.lastRestart > ONLY_1M_MS) {
+                } else if (only1m && kind == ScanKind.BOTH && silence.restarts == 0 && now - silence.lastRestart > ONLY_1M_MS) {
                     ext = startScan(hci, name) // long range comes back
                     only1m = false
                     silence.lastRestart = now
@@ -345,6 +362,7 @@ object UsbBluetooth {
             }
         } finally {
             runningChip = null
+            hearsCoded = false
             h?.let { hci ->
                 hci.onAdvertising = null
                 if (!hci.unplugged && halt.get()) {
@@ -358,6 +376,37 @@ object UsbBluetooth {
             runCatching { conn.close() }
         }
     }
+
+    /** Ways to ask a controller to listen. */
+    internal enum class ScanKind(val label: String) { BOTH("LE 1M + Coded"), ONE_M("LE 1M"), LEGACY("the older LE scan") }
+
+    /**
+     * Which kind of scan hears most here: each gets a turn, then again in reverse order, so driving into a busier or
+     * quieter place counts about the same for all. Long range is given up only for clearly more adverts (the phone takes it over).
+     */
+    internal class ScanTrial(start: Long, count: Long) {
+        private val order = ScanKind.entries + ScanKind.entries.reversed()
+        private val heard = IntArray(ScanKind.entries.size)
+        private var step = 0
+        private var stepAt = start
+        private var stepCount = count
+        var done = false; private set
+
+        /** The kind to scan with from now on, when it's time to change (or to decide); null in between. */
+        fun next(count: Long, now: Long): ScanKind? {
+            if (done || now - stepAt < TRIAL_TURN_MS) return null
+            heard[order[step].ordinal] += (count - stepCount).toInt()
+            stepAt = now; stepCount = count
+            if (++step < order.size) return order[step]
+            done = true
+            val best = ScanKind.entries.maxBy { heard[it.ordinal] }
+            val both = heard[ScanKind.BOTH.ordinal]
+            return if (heard[best.ordinal] >= both * 1.5 && heard[best.ordinal] - both >= 20) best else ScanKind.BOTH
+        }
+
+        fun summary() = ScanKind.entries.joinToString { "${it.label} ${heard[it.ordinal]}" }
+    }
+    internal const val TRIAL_TURN_MS = 10_000L
 
     /**
      * When a scan that hears nothing is due a restart: after 30 s, then after twice as long each time (at most
@@ -401,7 +450,7 @@ object UsbBluetooth {
      * The HCI core's init, the part an LE scanner needs (hci_init1..4 of the Linux core), then a
      * passive scan with duplicates kept. True when it's an extended scan (1M, plus Coded when the controller has it).
      */
-    private fun startScan(h: HciUsb, name: String, codedToo: Boolean = true): Boolean {
+    private fun startScan(h: HciUsb, name: String, kind: ScanKind = ScanKind.BOTH): Boolean {
         h.cmdOk(0x0C03) // Reset
         val features = h.cmdOk(0x1003) // Read Local Supported Features
         if (features.size < 9 || features[1 + 4].toInt() and 0x40 == 0) throw IOException("$name has no Bluetooth LE")
@@ -409,19 +458,28 @@ object UsbBluetooth {
         // Event mask: hardware error (bit 15) and LE meta (bit 61); command complete / status always come.
         h.cmdOk(0x0C01, byteArrayOf(0, 0x80.toByte(), 0, 0, 0, 0, 0, 0x20))
         val le = h.cmdOk(0x2003) // LE Read Local Supported Features
-        val extAdv = le.size >= 3 && le[1 + 1].toInt() and 0x10 != 0   // bit 12
-        val coded = codedToo && le.size >= 3 && le[1 + 1].toInt() and 0x08 != 0    // bit 11
+        val extAdv = kind != ScanKind.LEGACY && le.size >= 3 && le[1 + 1].toInt() and 0x10 != 0   // bit 12
+        val coded = kind == ScanKind.BOTH && le.size >= 3 && le[1 + 1].toInt() and 0x08 != 0    // bit 11
         // LE event mask: advertising report (bit 1), extended advertising report (bit 12).
         h.cmdOk(0x2001, byteArrayOf(0x02, if (extAdv) 0x10 else 0, 0, 0, 0, 0, 0, 0))
-        val interval = HciUsb.u16(0x0060); val window = HciUsb.u16(0x0030)
+        val interval = HciUsb.u16(0x0060)
+        hearsCoded = false
         return if (extAdv) {
             // Set Extended Scan Parameters: public own address, accept all, then per PHY: passive, interval, window.
             val phys = if (coded) 0x05 else 0x01
-            // Two PHYs share the interval, half each; one PHY alone listens the whole time (as the legacy scan below).
-            val per = byteArrayOf(0) + interval + (if (coded) window else interval)
-            h.cmdOk(0x2041, byteArrayOf(0, 0, phys.toByte()) + per + (if (coded) per else ByteArray(0)))
+            // Two PHYs share the interval. Nearly everything (body cameras, printers, trackers) is on 1M: it gets 100 of
+            // 120 ms, long range 20 ms (drones repeat theirs every second, and send it on 1M too). One PHY alone listens
+            // the whole time (as the legacy scan below). A controller that refuses the uneven split gets half each.
+            fun params(every: Int, on1m: Int, onCoded: Int) = byteArrayOf(0, 0, phys.toByte(), 0) + HciUsb.u16(every) + HciUsb.u16(on1m) +
+                (if (coded) byteArrayOf(0) + HciUsb.u16(every) + HciUsb.u16(onCoded) else ByteArray(0))
+            if (!coded) h.cmdOk(0x2041, params(0x60, 0x60, 0))
+            else try { h.cmdOk(0x2041, params(0xC0, 0xA0, 0x20)) } catch (e: IOException) {
+                com.rfsentinel.app.util.HwLogs.usbBt.log("BT: uneven scan split refused (${e.message}), half each")
+                h.cmdOk(0x2041, params(0x60, 0x30, 0x30))
+            }
             h.cmdOk(0x2042, byteArrayOf(1, 0, 0, 0, 0, 0)) // enable, duplicates kept, no duration, no period
             com.rfsentinel.app.util.HwLogs.usbBt.log("BT: $name extended passive scan on LE 1M" + if (coded) " + LE Coded" else "")
+            hearsCoded = coded
             true
         } else {
             // Legacy: passive, the same interval, the full window.
