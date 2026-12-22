@@ -831,7 +831,9 @@ class SettingsActivity : AppCompatActivity() {
             if (labels.isEmpty()) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and no other app (Meshtastic, MeshCore) is connected to it.")
+                    .setMessage("Check that it has power, its Bluetooth is on, and no other phone or app (Meshtastic, MeshCore) is connected to it: it hides " +
+                        "while one is.\n\nOnly boards running Meshtastic, MeshCore or our RFS-32 firmware show up here. A new ESP32-S3 has to be " +
+                        "flashed first; an OUI-SPY board has its own button. A board plugged into the phone by USB needs no pairing.")
                     .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
                     .setNegativeButton("OK", null)
                     .show()
