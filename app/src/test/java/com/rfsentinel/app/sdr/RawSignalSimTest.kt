@@ -136,6 +136,18 @@ class RawSignalSimTest {
         for (name in listOf("Bluetooth audio, 20 ch", "RC link, 80 ms hops", "WiFi ch 1/6/11 40%")) assertTrue(name, run(Src.MT_SHARED, air.getValue(name), 90_000.0).isEmpty())
     }
 
+    @Test fun noiseAt49GHzIsNoTransmitter() {
+        // The noisiest source: 3 captures of 4 FFT frames each on the ESP32.
+        val w = RawSignatures.Watch(); val noise = Air { emptyList() }
+        repeat(400) { k ->
+            val segs = listOf(4948.0, 4964.0, 4980.0).map { c ->
+                val caps = List(3) { val acc = DoubleArray(1024); repeat(4) { val f = frame(noise, 0.0, c, 20.0); for (i in acc.indices) acc[i] += f[i] }; db(acc) }
+                SdrWaterfall.segment((c * 1e6).toLong(), FloatArray(1024) { i -> caps.maxOf { it[i] } }, 20_000_000, 8e6, "4.9 GHz")
+            }
+            assertTrue(w.feed(segs, null, 800L * k).isEmpty())
+        }
+    }
+
     /** Prints the whole table (minutes): only with RAW_SIM (output file) and maybe RAW_SRC (one source) set, to compare before and after a change. */
     @Test fun table() {
         org.junit.Assume.assumeTrue(System.getenv("RAW_SIM") != null)
@@ -145,12 +157,12 @@ class RawSignalSimTest {
             for ((name, make) in listOf<Pair<String, (Long, Double) -> Air>>("hopper always on" to { s, d -> hopper(s, d) },
                 "hopper 12 of 50 ms" to { s, d -> hopper(s, d, 12.0, 50.0) }, "hopper 6 of 333 ms" to { s, d -> hopper(s, d, 6.0, 333.0) }, "hopper on, 12 ch" to { s, d -> hopper(s, d, n = 12) }))
                 for (level in listOf(20.0)) {
-                    val first = (1L..16L).map { s -> run(src, make(s, level), end).firstOrNull { it.second.kind == Kind.HOPPER }?.first }
-                    out.append("$src | $name $level dB | within 20 s ${first.count { it != null && it < 20_000 }}, 30 s ${first.count { it != null && it < 30_000 }}, 45 s ${first.count { it != null && it < 45_000 }}, 60 s ${first.count { it != null && it < 60_000 }}, 90 s ${first.count { it != null }} of 16\n")
+                    val first = (1L..8L).map { s -> run(src, make(s, level), end).firstOrNull { it.second.kind == Kind.HOPPER }?.first }
+                    out.append("$src | $name $level dB | within 20 s ${first.count { it != null && it < 20_000 }}, 30 s ${first.count { it != null && it < 30_000 }}, 45 s ${first.count { it != null && it < 45_000 }}, 60 s ${first.count { it != null && it < 60_000 }}, 90 s ${first.count { it != null }} of 8\n")
                 }
-            for (level in listOf(25.0)) for ((name, air) in confusers(level, 3)) {
+            for (level in listOf(12.0, 25.0, 40.0)) for ((name, air) in confusers(level, 3) + ("(real) narrow carrier" to Air { listOf(Sig(2447.3, .1, level)) })) {
                 val f = run(src, air, end)
-                if (f.isNotEmpty()) out.append("$src | FALSE $name $level dB | ${f.groupingBy { it.second.kind }.eachCount()}\n")
+                if (f.isNotEmpty()) out.append("$src | ${if ("real" in name) "found" else "FALSE"} $name $level dB | ${f.groupingBy { it.second.kind }.eachCount()}, first after ${(f[0].first / 1000).toInt()} s\n")
             }
             java.io.File(System.getenv("RAW_SIM") + "." + src).writeText(out.toString())
         }

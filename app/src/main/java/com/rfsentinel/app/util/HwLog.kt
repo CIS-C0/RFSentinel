@@ -50,11 +50,7 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
     /** Saves [bytes] as files/[RAW_DIR]/[name] (left out of backups), the newest [max] of those starting with [prefix]. Listed in [report], never sent with it. */
     fun keep(name: String, prefix: String, max: Int, bytes: ByteArray) {
         val at = dir?.let { File(it, RAW_DIR) } ?: return
-        runCatching {
-            at.mkdirs()
-            File(at, name).writeBytes(bytes)
-            recordings(at).filter { it.name.startsWith(prefix) }.drop(max).forEach { it.delete() }
-        }.onFailure { File(at, name).delete(); log("recording not saved: ${describe(it)}") }
+        runCatching { save(at, name, prefix, max, bytes) }.onFailure { File(at, name).delete(); log("recording not saved: ${describe(it)}") }
     }
 
     /** The lines in memory (this run only). */
@@ -85,6 +81,12 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
 
     companion object {
         private const val RAW_DIR = "sdrraw"
+        internal fun save(at: File, name: String, prefix: String, max: Int, bytes: ByteArray) {
+            at.mkdirs()
+            File(at, name).writeBytes(bytes)
+            // By name (its date): two written in the same second must not swap places.
+            recordings(at).filter { it.name.startsWith(prefix) }.sortedByDescending { it.name }.drop(max).forEach { it.delete() }
+        }
         /** The raw 2.4 GHz recordings in [at], newest first. */
         fun recordings(at: File): List<File> = at.listFiles { f -> f.name.endsWith(".iq") }.orEmpty().sortedByDescending { it.lastModified() }
         fun recordings(context: Context): List<File> = recordings(File(context.filesDir, RAW_DIR))

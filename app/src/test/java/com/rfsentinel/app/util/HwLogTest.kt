@@ -55,4 +55,13 @@ class HwLogTest {
         assertFalse(v6, "2001" in v6)
         assertTrue(v6, "10000ms" in v6)
     }
+
+    @Test fun recordingsAreCappedPerReason() {
+        val at = java.nio.file.Files.createTempDirectory("raw").toFile()
+        java.io.File(at, "iq_call.wav").writeText("a P25 capture") // the same folder: never touched
+        HwLog.save(at, "raw24_carrier_20260101_000000.iq", "raw24_carrier_", 2, ByteArray(1))
+        for (k in 1..4) HwLog.save(at, "raw24_hopper_20260101_00000$k.iq", "raw24_hopper_", 2, ByteArray(k))
+        org.junit.Assert.assertEquals(listOf("iq_call.wav", "raw24_carrier_20260101_000000.iq", "raw24_hopper_20260101_000003.iq", "raw24_hopper_20260101_000004.iq"), at.list()!!.sorted())
+        at.deleteRecursively()
+    }
 }
