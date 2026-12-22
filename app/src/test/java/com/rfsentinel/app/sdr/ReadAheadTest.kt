@@ -58,4 +58,35 @@ class ReadAheadTest {
             assertTrue(closed)
         }
     }
+
+    @Test fun `a queue that broke is tried again once plain reads work, less often each time`() {
+        val plainAt = ArrayList<Int>(); var opened = 0
+        val plain = object : SdrDevice by Counting() {
+            override fun read(buf: ByteArray): Int { plainAt += opened; buf.fill(1); return buf.size }
+            override fun openStream(size: Int): SdrDevice.Stream {
+                opened++
+                return object : SdrDevice.Stream {
+                    var n = 0
+                    override fun read(buf: ByteArray) = if (++n <= 5) { buf.fill(100); buf.size } else -1
+                    override fun close() {}
+                }
+            }
+        }
+        val into = ByteArray(16)
+        // 5 queued + 100 plain, 5 queued + 200 plain, 5 queued.
+        ReadAhead(plain, 16, slots = 3).use { ahead -> repeat(315) { assertEquals(16, ahead.read(into)); if (it == 106) assertEquals(100.toByte(), into[0]) } }
+        assertEquals(ReadAhead.QUEUE_AGAIN, plainAt.count { it == 1 })
+        assertEquals(2 * ReadAhead.QUEUE_AGAIN, plainAt.count { it == 2 })
+    }
+
+    @Test fun `a device without a queue is never asked again`() {
+        var asked = 0
+        val sdr = object : SdrDevice by Counting() {
+            override fun read(buf: ByteArray) = buf.size
+            override fun openStream(size: Int): SdrDevice.Stream? { asked++; return null }
+        }
+        val into = ByteArray(16)
+        ReadAhead(sdr, 16, slots = 3).use { ahead -> repeat(3 * ReadAhead.QUEUE_AGAIN) { ahead.read(into) } }
+        assertEquals(1, asked)
+    }
 }

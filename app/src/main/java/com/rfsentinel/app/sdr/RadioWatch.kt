@@ -437,14 +437,16 @@ class RadioWatch(
 
         private fun median(a: FloatArray): Float { a.sort(); return if (a.isEmpty()) 0f else a[a.size / 2] }
 
+        /** The noise level of a spectrum: its median (a primitive sort; boxing 1024 values took a third as long as their FFTs). */
+        fun noiseDb(psd: FloatArray) = median(psd.copyOf())
+
         /** dB above the noise (the spectrum's median) of the strongest bin within [widthHz] around [offsetHz] from the centre. */
         fun channelSnrDb(psd: FloatArray, sampleRate: Int, offsetHz: Long, widthHz: Long = STEP_HZ): Int {
             val binHz = sampleRate.toDouble() / psd.size
             val mid = psd.size / 2 + (offsetHz / binHz).roundToInt()
             val half = maxOf(1, (widthHz / 2 / binHz).roundToInt())
             val peak = (mid - half..mid + half).filter { it in psd.indices }.maxOfOrNull { psd[it] } ?: return 0
-            val noise = psd.sorted()[psd.size / 2]
-            return (peak - noise).roundToInt()
+            return (peak - noiseDb(psd)).roundToInt()
         }
 
         /**
@@ -483,14 +485,10 @@ class RadioWatch(
         fun powerSpectrum(iq: ByteArray, count: Int, n: Int = 1024): FloatArray {
             val acc = DoubleArray(n)
             val re = DoubleArray(n); val im = DoubleArray(n)
-            val win = DoubleArray(n) { 0.5 - 0.5 * cos(2 * PI * it / (n - 1)) }
             var frames = 0
             var s = 0
             while (s + n <= count) {
-                for (k in 0 until n) {
-                    re[k] = ((iq[2 * (s + k)].toInt() and 0xff) - 127.5) / 127.5 * win[k]
-                    im[k] = ((iq[2 * (s + k) + 1].toInt() and 0xff) - 127.5) / 127.5 * win[k]
-                }
+                window(iq, s, re, im)
                 fft(re, im)
                 for (k in 0 until n) acc[k] += re[k] * re[k] + im[k] * im[k]
                 frames++; s += n
@@ -498,6 +496,16 @@ class RadioWatch(
             return FloatArray(n) { k ->
                 val v = acc[(k + n / 2) % n] / maxOf(1, frames)
                 (10 * log10(v + 1e-20)).toFloat()
+            }
+        }
+
+        /** The I/Q pairs of [iq] from pair [s] on, unsigned 8-bit to -1..1, Hann-windowed into [re] and [im]. */
+        private fun window(iq: ByteArray, s: Int, re: DoubleArray, im: DoubleArray) {
+            val win = tables(re.size).win
+            var b = 2 * s
+            for (k in re.indices) {
+                re[k] = ((iq[b++].toInt() and 0xff) - 127.5) * win[k]
+                im[k] = ((iq[b++].toInt() and 0xff) - 127.5) * win[k]
             }
         }
 
@@ -509,16 +517,12 @@ class RadioWatch(
             val per = maxOf(1, (GROUP_MS / 1000 * sampleRate / n).roundToInt())
             val acc = DoubleArray(n); val part = DoubleArray(n)
             val re = DoubleArray(n); val im = DoubleArray(n)
-            val win = DoubleArray(n) { 0.5 - 0.5 * cos(2 * PI * it / (n - 1)) }
             val groups = ArrayList<FloatArray>()
             fun db(a: DoubleArray, frames: Int) = FloatArray(n) { k -> (10 * log10(a[(k + n / 2) % n] / maxOf(1, frames) + 1e-20)).toFloat() }
             var frames = 0; var inGroup = 0
             var s = 0
             while (s + n <= count) {
-                for (k in 0 until n) {
-                    re[k] = ((iq[2 * (s + k)].toInt() and 0xff) - 127.5) / 127.5 * win[k]
-                    im[k] = ((iq[2 * (s + k) + 1].toInt() and 0xff) - 127.5) / 127.5 * win[k]
-                }
+                window(iq, s, re, im)
                 fft(re, im)
                 for (k in 0 until n) { val p = re[k] * re[k] + im[k] * im[k]; acc[k] += p; part[k] += p }
                 frames++; s += n
@@ -527,33 +531,54 @@ class RadioWatch(
             return Bursts(db(acc, frames), groups.toTypedArray(), per * n * 1000.0 / sampleRate)
         }
 
-        /** In-place iterative radix-2 FFT. */
+        /** What an [n]-point FFT needs, worked out once per size: twiddles, bit-reversed order, Hann window scaled for 8-bit samples. */
+        private class Tables(n: Int) {
+            val cos = DoubleArray(n / 2) { cos(-2 * PI * it / n) }
+            val sin = DoubleArray(n / 2) { sin(-2 * PI * it / n) }
+            val rev = IntArray(n) { if (it == 0) 0 else Integer.reverse(it) ushr (Integer.numberOfLeadingZeros(n) + 1) }
+            val win = DoubleArray(n) { (0.5 - 0.5 * cos(2 * PI * it / (n - 1))) / 127.5 }
+        }
+        private val tables = java.util.concurrent.ConcurrentHashMap<Int, Tables>()
+        private fun tables(n: Int) = tables.getOrPut(n) { Tables(n) }
+
+        /** In-place FFT of a power of two, 4 or more: radix-4 passes, and a radix-2 one at the end when the size isn't a power of 4. */
         internal fun fft(re: DoubleArray, im: DoubleArray) {
             val n = re.size
-            var j = 0
+            val t = tables(n); val cos = t.cos; val sin = t.sin; val rev = t.rev
             for (i in 1 until n) {
-                var bit = n shr 1
-                while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-                j = j xor bit
-                if (i < j) { var t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t }
+                val j = rev[i]
+                if (i < j) { var x = re[i]; re[i] = re[j]; re[j] = x; x = im[i]; im[i] = im[j]; im[j] = x }
             }
-            var len = 2
-            while (len <= n) {
-                val ang = -2 * PI / len
-                val wr = cos(ang); val wi = sin(ang)
-                var i = 0
-                while (i < n) {
-                    var cr = 1.0; var ci = 0.0
-                    for (k in 0 until len / 2) {
-                        val ar = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci
-                        val ai = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr
-                        re[i + k + len / 2] = re[i + k] - ar; im[i + k + len / 2] = im[i + k] - ai
-                        re[i + k] += ar; im[i + k] += ai
-                        val t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t
+            // The first pass turns by quarters only: nothing to multiply.
+            for (i in 0 until n step 4) {
+                val ar = re[i] + re[i + 1]; val br = re[i] - re[i + 1]; val cr = re[i + 2] + re[i + 3]; val dr = re[i + 2] - re[i + 3]
+                val ai = im[i] + im[i + 1]; val bi = im[i] - im[i + 1]; val ci = im[i + 2] + im[i + 3]; val di = im[i + 2] - im[i + 3]
+                re[i] = ar + cr; im[i] = ai + ci; re[i + 2] = ar - cr; im[i + 2] = ai - ci
+                re[i + 1] = br + di; im[i + 1] = bi - dr; re[i + 3] = br - di; im[i + 3] = bi + dr
+            }
+            var q = 4
+            while (4 * q <= n) {
+                for (k in 0 until q) {
+                    val s = k * (n / (4 * q))
+                    val w1r = cos[2 * s]; val w1i = sin[2 * s]; val w2r = cos[s]; val w2i = sin[s]
+                    val w3r = w1r * w2r - w1i * w2i; val w3i = w1r * w2i + w1i * w2r
+                    for (a in k until n step 4 * q) {
+                        val b = a + q; val c = b + q; val d = c + q
+                        val br = re[b] * w1r - im[b] * w1i; val bi = re[b] * w1i + im[b] * w1r
+                        val cr = re[c] * w2r - im[c] * w2i; val ci = re[c] * w2i + im[c] * w2r
+                        val dr = re[d] * w3r - im[d] * w3i; val di = re[d] * w3i + im[d] * w3r
+                        val pr = re[a] + br; val pi = im[a] + bi; val mr = re[a] - br; val mi = im[a] - bi
+                        val sr = cr + dr; val si = ci + di; val tr = cr - dr; val ti = ci - di
+                        re[a] = pr + sr; im[a] = pi + si; re[c] = pr - sr; im[c] = pi - si
+                        re[b] = mr + ti; im[b] = mi - tr; re[d] = mr - ti; im[d] = mi + tr
                     }
-                    i += len
                 }
-                len = len shl 1
+                q *= 4
+            }
+            if (q < n) for (a in 0 until q) {
+                val b = a + q
+                val br = re[b] * cos[a] - im[b] * sin[a]; val bi = re[b] * sin[a] + im[b] * cos[a]
+                re[b] = re[a] - br; im[b] = im[a] - bi; re[a] += br; im[a] += bi
             }
         }
     }

@@ -75,12 +75,12 @@ object RadioReference {
                 val names = ArrayList<FreqNames.Name>()
                 for (c in calls.take(MAX_CALLSIGNS)) {
                     runCatching { callsignFreqs(a, c.callsign) }.getOrNull()?.forEach { hz ->
-                        names += FreqNames.Name(hz, "${c.licensee.take(60)} (${c.callsign}, %.1f km)".format(java.util.Locale.US, c.km), "RadioReference")
+                        names += FreqNames.Name(hz, "${c.licensee.take(60)} (${c.callsign}, ${com.rfsentinel.app.util.Units.distance(c.km * 1000)})", "RadioReference")
                     }
                 }
                 FreqNames.nearby = names
                 lastArea = area; lastAreaAt = System.currentTimeMillis()
-                status = if (calls.isEmpty()) "RadioReference: no FCC licences within $RANGE_KM km. It only covers the United States."
+                status = if (calls.isEmpty()) "RadioReference: no FCC licences within ${com.rfsentinel.app.util.Units.distance(RANGE_KM * 1000)}. It only covers the United States."
                     else "RadioReference: ${calls.size} licences, ${names.size} frequencies near you"
             }
         } catch (e: Exception) {

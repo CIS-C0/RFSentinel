@@ -42,27 +42,31 @@ class TetraWatch(
         val sent = HashMap<Long, Long>()
         var center = 0L; var swapAt = 0L; var turn = 0; var learnAt = clock(); var logAt = clock()
         var failed = 0; var unlocked = 0; var burstAt = Long.MIN_VALUE / 2
+        // Reads go on while a look is worked out: with one plain read after another the dongle was deaf meanwhile.
+        var ahead: ReadAhead? = null
         log("$label: TETRA watch, ${sdr.sampleRate} S/s, gain ${GAIN_TENTHS_DB / 10.0} dB")
-        while (!stop() && !sdr.lost) {
+        try { while (!stop() && !sdr.lost) {
             val mine = centers()
-            if (mine.isEmpty()) { note = "$label idle"; Thread.sleep(500); center = 0L; continue }
+            if (mine.isEmpty()) { ahead?.close(); ahead = null; note = "$label idle"; Thread.sleep(500); center = 0L; continue }
             val now0 = clock()
             val h = hops()
             // Hold: a radio still talking on this hop keeps the dongle here, never longer than MAX_HOLD_MS so the other hops get a look.
             val holding = h.hold && now0 - burstAt < HOLD_ON_MS && now0 - swapAt < MAX_HOLD_MS
             if (center !in mine || (mine.size > 1 && now0 - swapAt >= (if (h.fast) FAST_SWAP_MS else SWAP_MS) && !holding)) {
                 center = mine[turn++ % mine.size]; swapAt = now0; burstAt = Long.MIN_VALUE / 2
+                ahead?.close(); ahead = null // what's queued is still the last hop's
                 if (!sdr.tune(center)) { unlocked++; center = 0L; Thread.sleep(50); continue }
                 repeat(sdr.settleReads) { sdr.read(buf) }
                 note = "$label " + mine.joinToString(" + ") { half(it) }
             }
+            val reads = ahead ?: ReadAhead(sdr, XFER).also { ahead = it }
             var got = 0
             for (i in 0 until READS) {
-                val n = sdr.read(buf)
+                val n = reads.read(buf)
                 if (n <= 0) break
                 System.arraycopy(buf, 0, iq, got, n); got += n
             }
-            if (got < 2 * 1024) { if (++failed % 8 == 0) sdr.resetBuffer(); continue }
+            if (got < 2 * 1024) { if (++failed % 8 == 0) { ahead?.close(); ahead = null; sdr.resetBuffer() }; continue }
             failed = 0
             looks++
             val bursts = RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate)
@@ -83,7 +87,7 @@ class TetraWatch(
                 logAt = now
                 log("$label: TETRA watch: $looks looks, $reported reports, ${watch.busyChannels} always-busy channels, PLL unlocked $unlocked, USB errors ${sdr.ctlErrors}")
             }
-        }
+        } } finally { ahead?.close() }
         note = ""
         log("$label: TETRA watch stopped after $looks looks, $reported reports")
     }

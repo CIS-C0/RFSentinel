@@ -30,17 +30,18 @@ object SignalLog {
 
     /** Strong stretches of [s]: start Hz, end Hz, peak dB; with the noise level (median) it was measured against. */
     internal fun bursts(s: SdrWaterfall.Segment): Pair<Float, List<Triple<Long, Long, Float>>> {
-        val ok = s.db.filter { it > SdrWaterfall.NO_DATA }
-        if (ok.size < 8) return 0f to emptyList()
-        val noise = ok.sorted()[ok.size / 2]
+        val sorted = s.db.copyOf().also { it.sort() } // the blanks first
+        val from = sorted.count { it <= SdrWaterfall.NO_DATA }
+        if (sorted.size - from < 8) return 0f to emptyList()
+        val noise = sorted[from + (sorted.size - from) / 2]
         val binHz = (s.endHz - s.startHz).toDouble() / (s.db.size - 1).coerceAtLeast(1)
         val out = ArrayList<Triple<Long, Long, Float>>()
         var i = 0
         while (i < s.db.size) {
             if (s.db[i] < noise + ABOVE_NOISE_DB) { i++; continue }
-            val from = i; var peak = s.db[i]
+            val start = i; var peak = s.db[i]
             while (i < s.db.size && s.db[i] >= noise + ABOVE_NOISE_DB) { peak = maxOf(peak, s.db[i]); i++ }
-            out += Triple(s.startHz + (from * binHz).toLong(), s.startHz + ((i - 1) * binHz).toLong(), peak)
+            out += Triple(s.startHz + (start * binHz).toLong(), s.startHz + ((i - 1) * binHz).toLong(), peak)
         }
         return noise to out
     }

@@ -41,6 +41,8 @@ object SdrRadio {
     private const val NET = "net:"             // runningDevice of a network SDR
     private const val NET_RETRY_MS = 10_000L
     private const val ERROR_RETRY_MS = 30_000L
+    /** A session at least this long worked: the next silence of that dongle counts from one again ([stuck]). */
+    private const val WORKED_MS = 60_000L
     /** A dongle that drops off USB and is back within this reset itself (seen: ~0.4 s, a walkie-talkie next to the antenna). */
     private const val RESET_MS = 5_000L
     /** A second reset within this: advice on the status line. */
@@ -256,6 +258,17 @@ object SdrRadio {
     internal fun resetLine(label: String, resets: Int, biasTee: Boolean) =
         if (resets < 2) "$label reset itself"
         else "$label keeps resetting: keep transmitters a few metres from the antenna" + (if (biasTee) ", and turn off the bias-tee if there's no LNA" else "")
+
+    /** The dongle (USB device name) that stopped answering while still plugged in, and how many sessions in a row. */
+    @Volatile private var stuck = "" to 0
+
+    /** Until the next try on a dongle silent [tries] times in a row: soon at first, then rarely (plugging it in again starts at once). */
+    internal fun stuckWaitMs(tries: Int) = if (tries <= 2) 3_000L else if (tries <= 5) 30_000L else 300_000L
+
+    /** The status of a dongle that is plugged in and silent. */
+    internal fun stuckLine(label: String, tries: Int) = "$label: couldn't get an answer from it" +
+        (if (tries <= 2) "" else ". Unplug it and plug it back in, or use a powered hub") +
+        " · trying again in " + (stuckWaitMs(tries) / 1000).let { if (it < 60) "$it s" else "${it / 60} min" }
 
     /** The status while the sample stream stalls; after [restarts] in a row, what to try. */
     internal fun stalledLine(restarts: Int, network: Boolean) = "no samples from the SDR · restarting it" +
@@ -485,7 +498,12 @@ object SdrRadio {
                         ACTION_PERMISSION, com.rfsentinel.app.usb.UsbAttachActivity.ACTION_READY -> connect(app)
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             val d = deviceOf(intent)
-                            if (d != null && d.deviceName == runningDevice) { droppedOff(); halt(UNPLUGGED); clearUnpluggedSoon() }
+                            if (d != null && d.deviceName == runningDevice) {
+                                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel dropped off USB (unplugged, or it reset itself)")
+                                droppedOff(); halt(UNPLUGGED); clearUnpluggedSoon()
+                            }
+                            // Between two tries on a silent one: its status said "trying again".
+                            else if (d != null && d.deviceName == stuck.first && runningDevice == null) { stuck = "" to 0; droppedOff(); status = UNPLUGGED; clearUnpluggedSoon() }
                             else if (d != null && extras.remove(d.deviceName) != null) com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: an extra SDR was unplugged")
                         }
                     }
@@ -587,10 +605,26 @@ object SdrRadio {
         }
         // An extra one winding down (its TETRA watch was stopped): let it go before it becomes the first.
         extras.remove(d.deviceName)?.join(2_000)
-        val conn = mgr.openDevice(d) ?: run { status = "$deviceLabel: couldn't open it"; return }
+        val conn = openUsb(mgr, d) ?: run {
+            val wait = stuckAgain(d.deviceName, worked = false)
+            com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: couldn't open it, next try in ${wait / 1000} s")
+            main.postDelayed({ if (receiver != null) connect(context) }, wait)
+            return
+        }
         deviceKey = "%04x:%04x/%s".format(d.vendorId, d.productId, runCatching { d.serialNumber }.getOrNull().orEmpty())
         launch(d.deviceName, "%04x:%04x".format(d.vendorId, d.productId), { conn.close() }) { device(conn, d) }
         connectExtras(context, mgr, all, d.deviceName)
+    }
+
+    /** Null when it can't be opened: Android also throws when it went away since it was listed. */
+    private fun openUsb(mgr: UsbManager, d: UsbDevice) = runCatching { mgr.openDevice(d) }.getOrNull()
+
+    /** The dongle [name] is plugged in but silent, [worked]: after a session that ran. Its status, and how long until the next try. */
+    private fun stuckAgain(name: String, worked: Boolean): Long {
+        val tries = if (stuck.first == name && !worked) stuck.second + 1 else 1
+        stuck = name to tries
+        status = stuckLine(deviceLabel, tries)
+        return stuckWaitMs(tries)
     }
 
     private fun device(conn: android.hardware.usb.UsbDeviceConnection, d: UsbDevice): SdrDevice =
@@ -610,7 +644,7 @@ object SdrRadio {
                 runCatching { mgr.requestPermission(x, pi) }
                 return
             }
-            val conn = mgr.openDevice(x) ?: run { com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: couldn't open the second ${labelOf(x)}"); null } ?: continue
+            val conn = openUsb(mgr, x) ?: run { com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: couldn't open the second ${labelOf(x)}"); null } ?: continue
             launchExtra(x, conn)
         }
     }
@@ -620,12 +654,14 @@ object SdrRadio {
         val rx = "RX${extras.size + 2}"
         val t = Thread({
             val me = Thread.currentThread()
+            var worked = false
             try {
                 val sdr = device(conn, d)
                 if (!sdr.open()) { com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: $rx (${labelOf(d)}) couldn't start (see the USB log)"); return@Thread }
                 val w = TetraWatch(sdr, { centersFor(name) }, rx, { config }, { stop || extras[name] !== me || !tetraOn || gone(name) },
                     { e -> onEvent?.invoke(e) }, com.rfsentinel.app.util.HwLogs.sdr::log, hops = { tetraHops })
                 tetraWatches[name] = w
+                worked = true
                 w.run()
                 if (!sdr.lost && !gone(name)) sdr.close()
             } catch (e: Exception) {
@@ -636,6 +672,8 @@ object SdrRadio {
                 extras.remove(name, me)
                 // TETRA watch turned off: the dongle can play P25 calls instead.
                 if (!tetraOn && !stop && !gone(name)) main.post { voiceSettingsChanged() }
+                // It ran and then failed, still plugged in: one more go (none after a failed start).
+                else if (worked && !stop && !gone(name)) main.postDelayed({ tetraSettingsChanged() }, ERROR_RETRY_MS)
             }
         }, "tetra-sdr")
         extras[name] = t
@@ -656,7 +694,7 @@ object SdrRadio {
             runCatching { mgr.requestPermission(x, pi) }
             return
         }
-        val conn = mgr.openDevice(x) ?: run { com.rfsentinel.app.util.HwLogs.sdr.log("P25 voice: couldn't open the second ${labelOf(x)} - the first one plays calls"); return }
+        val conn = openUsb(mgr, x) ?: run { com.rfsentinel.app.util.HwLogs.sdr.log("P25 voice: couldn't open the second ${labelOf(x)} - the first one plays calls"); return }
         launchVoice(x, conn)
     }
 
@@ -671,12 +709,14 @@ object SdrRadio {
             val me = Thread.currentThread()
             var out: android.media.AudioTrack? = null
             var played = 0
+            var worked = false
             try {
                 val sdr = device(conn, d)
                 if (!sdr.open()) { com.rfsentinel.app.util.HwLogs.sdr.log("P25 voice: RX2 (${labelOf(d)}) couldn't start (see the USB log) - the first SDR plays calls"); return@Thread }
                 sdr.setSampleRate(P25Demod.SAMPLE_RATE); sdr.setGain(GAIN_TENTHS_DB)
                 out = newSpeaker()
                 com.rfsentinel.app.util.HwLogs.sdr.log("P25 voice: RX2 (${labelOf(d)}) plays calls, the first SDR stays on the control channel")
+                worked = true
                 val quit = { stop || voiceRx?.second !== me || sdr.lost || !voiceWanted() || gone(name) }
                 while (!quit()) {
                     val call = voiceNext.getAndSet(null)
@@ -696,6 +736,8 @@ object SdrRadio {
                 com.rfsentinel.app.util.HwLogs.sdr.log("P25 voice: RX2 stopped after $played calls played - the first SDR plays calls again")
                 // TETRA watch turned on: the dongle joins it.
                 if (tetraOn && !stop && !gone(name)) main.post { tetraSettingsChanged() }
+                // It ran and then failed, still plugged in: one more go (none after a failed start).
+                else if (worked && !stop && !gone(name)) main.postDelayed({ voiceSettingsChanged() }, ERROR_RETRY_MS)
             }
         }, "p25-voice")
         voiceRx = name to t
@@ -768,6 +810,7 @@ object SdrRadio {
             // off). Let it finish first, or that lands in the middle of this session's start.
             runCatching { previous?.join(3_000) }
             val sdr = open()
+            val began = System.currentTimeMillis()
             val result = runCatching { run(sdr, name, intro) }
             // An antenna check still waiting (the SDR failed or was unplugged): answer it, never silence.
             antennaCheck?.let { ask -> antennaCheck = null; ask(AntennaReading(0, 0, 0, 0, ok = false)) }
@@ -779,13 +822,16 @@ object SdrRadio {
                 worker = null
                 runningDevice = null
                 // Never leave the last "live" line behind: unplugged, failed, or just stopped answering.
-                if (gone(name) || result.getOrNull() == true) {
-                    com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: ${if (net) "can't reach it" else "unplugged or not answering"}")
+                val unplugged = gone(name)
+                if (unplugged || result.getOrNull() == true) {
                     if (!net) droppedOff()
-                    status = if (net) "$deviceLabel: " + ((sdr as? RtlTcp)?.why?.let { "can't connect, $it" } ?: "connection lost") + ", retrying" else UNPLUGGED
-                    if (!net) clearUnpluggedSoon()
+                    var wait = if (net) NET_RETRY_MS else 3_000L
+                    if (net) status = "$deviceLabel: " + ((sdr as? RtlTcp)?.why?.let { "can't connect, $it" } ?: "connection lost") + ", retrying"
+                    else if (unplugged) { status = UNPLUGGED; clearUnpluggedSoon() }
+                    else wait = stuckAgain(name, worked = System.currentTimeMillis() - began >= WORKED_MS)
+                    com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: " + if (net) "can't reach it" else if (unplugged) "unplugged" else "still plugged in but not answering (${stuck.second} in a row), next try in ${wait / 1000} s")
                     // Plugged back in (it gets a new name), only stuck, or the network server may be back: try again shortly.
-                    appContext?.let { main.postDelayed({ if (receiver != null) connect(it) }, if (net) NET_RETRY_MS else 3_000L) }
+                    appContext?.let { main.postDelayed({ if (receiver != null) connect(it) }, wait) }
                 } else if (failure != null) {
                     com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel stopped: ${com.rfsentinel.app.util.HwLog.describe(failure)}")
                     status = "$deviceLabel stopped: ${failure.message ?: "unknown error"} · trying again in ${ERROR_RETRY_MS / 1000} s"
@@ -803,10 +849,10 @@ object SdrRadio {
         com.rfsentinel.app.util.HwLogs.sdr.log("=== $deviceLabel radio activity watch ($intro) ===")
         if (!sdr.open()) {
             if (sdr.lost || gone(name)) return true
-            // Control transfers failing: the dongle is stuck (seen after a strong signal), not an unknown tuner.
-            status = if (sdr is HackRf) "HackRF: couldn't start it (see the USB log)"
-                else if (sdr.ctlErrors > 0) "$deviceLabel isn't answering. Unplug it and plug it back in"
-                else "RTL-SDR: this tuner isn't supported yet (R820T / R820T2 / R860 / R828D only)"
+            // Control transfers failing: the dongle is stuck (seen after a strong signal), not an unknown tuner. Tried again: it used
+            // to be left like that, and twice in a tester's log the SDR stayed off for hours.
+            if (sdr is HackRf || sdr.ctlErrors > 0) return true
+            status = "RTL-SDR: this tuner isn't supported yet (R820T / R820T2 / R860 / R828D only)"
             return false
         }
         sweepWatch = null; p25Hunt = null; p25Lock = null; pagerHz = null
@@ -967,6 +1013,8 @@ object SdrRadio {
         val buf = ByteArray(XFER)
         val iq = ByteArray(XFER * maxOf(READS_PER_CHUNK, SLOT_READS))
         var lastLog = 0L; var sweepStart = System.currentTimeMillis(); var sweepMs = 0L
+        // Where a sweep's time goes, for the log: the tuner, waiting for samples (the settling ones too); the rest is working them out.
+        var tuneNs = 0L; var readNs = 0L
         var events = 0; var unlocked = 0; var readErrors = 0; var failedChunks = 0; var emptyChunks = 0
         var rawPasses = 0; var rawMatched = 0
         // Each band's noise floor since the last log line (sum of chunk medians, chunks): a noisy band or a dead antenna shows here.
@@ -1026,7 +1074,10 @@ object SdrRadio {
                 fun skipped() {
                     if (SdrWaterfall.listening) show(center, SdrWaterfall.blank(center, sdr.sampleRate, RadioWatch.USABLE_HZ, bandOf(center)))
                 }
-                if (!sdr.tune(center)) { unlocked++; skipped(); continue }
+                val t0 = System.nanoTime()
+                val tuned = sdr.tune(center)
+                val t1 = System.nanoTime(); tuneNs += t1 - t0
+                if (!tuned) { unlocked++; skipped(); continue }
                 repeat(sdr.settleReads) { sdr.read(buf) }
                 // TETRA and DMR chunks also keep the power in 2 ms steps, to see a radio's time-slot bursts.
                 val slotted = cfg.bands.any { cfg.slotted(it) && RadioWatch.covers(it, center) }
@@ -1036,6 +1087,7 @@ object SdrRadio {
                     if (n <= 0) { readErrors++; break }
                     System.arraycopy(buf, 0, iq, got, n); got += n
                 }
+                readNs += System.nanoTime() - t1
                 if (got < 2 * 1024) {
                     // The sample stream stalled: restart it (as librtlsdr's reset_buffer) instead of sweeping on with nothing.
                     if (++failedChunks % STALL_CHUNKS == 0) {
@@ -1051,7 +1103,7 @@ object SdrRadio {
                 val bursts = if (slotted) RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate) else null
                 val psd = bursts?.psd ?: RadioWatch.powerSpectrum(iq, got / 2)
                 cfg.bands.firstOrNull { RadioWatch.covers(it, center) }?.let { b ->
-                    val med = psd.sorted()[psd.size / 2].toDouble()
+                    val med = RadioWatch.noiseDb(psd).toDouble()
                     noise.merge(b.startHz, med to 1) { a, c -> (a.first + c.first) to (a.second + c.second) }
                 }
                 if (SdrWaterfall.listening) show(center, SdrWaterfall.segment(center, psd, sdr.sampleRate, RadioWatch.USABLE_HZ, bandOf(center)))
@@ -1132,12 +1184,13 @@ object SdrRadio {
                      else "$deviceLabel · live · sweep ${sweepMs / 100 / 10.0} s · $events transmissions nearby so far") + turnNote()
             if (now - lastLog > (if (watch.sweeps < 20) 10_000 else 60_000)) {
                 lastLog = now
-                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: sweep ${watch.sweeps} in $sweepMs ms, ${watch.learnedChannels} channels, ${watch.busyChannels} always busy, " +
+                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: sweep ${watch.sweeps} in $sweepMs ms (tuner ${tuneNs / 1_000_000}, samples ${readNs / 1_000_000}), ${watch.learnedChannels} channels, ${watch.busyChannels} always busy, " +
                     "$events reported ($identified checked for P25, $p25Found were, $played played), PLL unlocked $unlocked, read errors $readErrors, chunks without samples $emptyChunks, " +
                     "tuner write failures ${sdr.tunerWriteFails}, USB errors ${sdr.ctlErrors}, noise " +
                     noise.entries.joinToString { (hz, v) -> "%.0f MHz %.0f dB".format(hz / 1e6, v.first / v.second) })
                 noise.clear()
             }
+            tuneNs = 0L; readNs = 0L
         }
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: radio sweep stopped after ${watch.sweeps} sweeps" +
             (if (rawPasses > 0) ", $rawPasses raw-signal passes, $rawMatched matches" else ""))
