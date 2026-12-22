@@ -9,12 +9,16 @@
 #include "FSCommon.h"
 #include "MeshService.h"
 #include "NodeDB.h"
+#include "RadioLibInterface.h"
 #include "RfsLed.h"
+#include "RfsPlan.h"
 #include "RfsWire.h"
 #include "Router.h"
 #include "SPILock.h"
+#include "airtime.h"
 #include "concurrency/LockGuard.h"
 #include "gps/RTC.h"
+#include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <mbedtls/gcm.h>
 #include <stdlib.h>
@@ -29,15 +33,15 @@ namespace
 constexpr size_t MAX_SETUP = 16 * 1024;
 constexpr uint16_t MAX_RULES = 1024;
 constexpr int MAX_CATS = 32;
-constexpr int MAX_SEEN = 24;
-constexpr int MAX_OTHERS = 32;              // devices no rule matched: they fill what room the matches leave
-constexpr uint32_t OTHER_AGAIN_MS = 5 * 60000; // an unmatched device still around is sent again this often
-constexpr uint32_t SEND_GAP_MS = 30000;     // at most one packet every 30 s: LoRa airtime is shared by all
-constexpr uint32_t FORGET_MS = 10 * 60000;  // a device not heard for 10 min is sent again as new
+constexpr int MAX_SEEN = 48;
+constexpr int MAX_OTHERS = 160;             // devices no rule matched: a street holds 70 to 100
+constexpr int MIN_OTHERS = 32;              // what a board short of memory keeps
+constexpr uint8_t EXT_LIVE = 0x01;          // the app reads short packets and packets without a time
 constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
 constexpr size_t HEADER = 18, TAG = 16, MAX_BODY = 233 - HEADER - TAG - 3; // as the app's MeshCodec
 constexpr const char *SETUP_FILE = "/prefs/rfsalone.bin";
 constexpr const char *COUNTER_FILE = "/prefs/rfsalone.ctr";
+constexpr const char *BOOTS_FILE = "/prefs/rfsboots.bin";
 constexpr const char *CHANNEL = "RFSentinel";
 
 enum Kind : uint8_t { PREFIX = 1, CONTAINS = 2, STARTS = 3, PROBE = 4, EXACT = 5, IGNORE = 0x80 };
@@ -49,9 +53,10 @@ struct Rule {
 
 struct Seen {
     uint8_t mac[6];
-    bool wifi, used;
-    int8_t rssi;
-    uint32_t firstMs, lastMs, sentMs;
+    bool wifi, used, clash; // clash: another device has the same short id, so neither may use it
+    int8_t rssi, sentRssi;
+    uint16_t id;            // [rfsplan::shortId]
+    rfsplan::Times at;
     uint16_t rule[2];
     uint8_t rules, nameLen;
     char name[24];
@@ -64,6 +69,8 @@ bool enabled;
 const uint8_t *msgKey, *groupTag, *chanKey;
 const char *name, *cats[MAX_CATS];
 uint8_t nameLen, catLen[MAX_CATS], ncat;
+bool live;    // the app reads short packets ([EXT_LIVE])
+uint8_t hops; // how many times other nodes pass a packet on, 0: the board's own setting
 Rule *rules;
 uint16_t nrules;
 uint32_t hash;
@@ -74,10 +81,13 @@ uint8_t *incoming, *complete;
 size_t inTotal, inGot, completeLen;
 
 // Sending (main loop only).
-Seen seen[MAX_SEEN], others[MAX_OTHERS];
+Seen *seen; // MAX_SEEN matches, then nothers other devices; only while the setup is on
+int nothers;
 uint8_t origin[8];
-uint32_t counter, counterEnd, lastSendMs;
-bool warnedClock, warnedChannel;
+uint32_t counter, counterEnd, lastSendMs, airMs, lastRefsMs, lastNameMs;
+uint32_t boots, sentPackets;
+const char *why = "off"; // what the board is doing or waiting for, for the app ([state])
+bool warnedChannel;
 
 uint32_t fnv(const uint8_t *p, size_t n)
 {
@@ -185,8 +195,18 @@ bool parse(uint8_t *b, size_t n)
         r.label = (const char *)b + p;
         p += r.labelLen;
     }
+    // From app 2.56 on, after the rules (older firmware stops before it): [length][flags][hops].
+    uint8_t flags = 0, hp = 0;
+    if (need(1) && need(1 + b[p])) {
+        if (b[p] >= 1)
+            flags = b[p + 1];
+        if (b[p] >= 2 && b[p + 2] <= 7)
+            hp = b[p + 2];
+    }
     free(rules);
     rules = rs;
+    live = flags & EXT_LIVE;
+    hops = hp;
     nrules = nr;
     msgKey = mk;
     groupTag = gt;
@@ -269,24 +289,39 @@ bool containsNoCase(const char *s, size_t n, const char *t, size_t m, bool start
     return false;
 }
 
-template <int N> Seen *slot(Seen (&table)[N], const uint8_t *mac, uint32_t now)
+// The tables, in PSRAM when the board has some. False: no memory, the board can't watch.
+bool makeTables()
 {
-    Seen *empty = nullptr, *oldest = &table[0];
-    for (auto &s : table) {
-        if (s.used && !memcmp(s.mac, mac, 6))
-            return &s;
-        if (s.used && now - s.lastMs > FORGET_MS)
-            s.used = false;
-        if (!s.used && !empty)
-            empty = &s;
-        if (s.lastMs < oldest->lastMs)
-            oldest = &s;
+    for (int n = MAX_OTHERS; !seen && n >= MIN_OTHERS; n /= 2) {
+        nothers = n;
+        seen = (Seen *)heap_caps_calloc_prefer(MAX_SEEN + n, sizeof(Seen), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_8BIT);
+    }
+    if (!seen)
+        LOG_ERROR("RFSentinel: no memory to watch without the phone");
+    return seen;
+}
+
+Seen *slot(Seen *table, int n, const uint8_t *mac, uint32_t now)
+{
+    Seen *empty = nullptr, *oldest = table;
+    for (Seen *s = table; s < table + n; s++) {
+        if (s->used && !memcmp(s->mac, mac, 6))
+            return s;
+        if (s->used && now - s->at.lastMs > rfsplan::FORGET_MS)
+            s->used = false;
+        if (!s->used && !empty)
+            empty = s;
+        if (now - s->at.lastMs > now - oldest->at.lastMs)
+            oldest = s;
     }
     Seen *s = empty ? empty : oldest;
     memset(s, 0, sizeof *s);
     memcpy(s->mac, mac, 6);
     s->used = true;
-    s->firstMs = now;
+    s->id = rfsplan::shortId(mac);
+    for (Seen *o = seen; o < seen + MAX_SEEN + nothers; o++)
+        if (o != s && o->used && o->id == s->id && memcmp(o->mac, mac, 6))
+            o->clash = s->clash = true;
     return s;
 }
 
@@ -316,17 +351,20 @@ void check(const uint8_t *mac, bool wifi, int8_t rssi, const char *nm, size_t nm
         if (!(rules[i].kind & IGNORE) && matches(rules[i]))
             hit[hits++] = i;
     uint32_t now = millis();
-    Seen *s = hits ? slot(seen, mac, now) : slot(others, mac, now);
-    if (hits && !s->lastMs) // newly seen: flash like the app's alert would
+    Seen *s = hits ? slot(seen, MAX_SEEN, mac, now) : slot(seen + MAX_SEEN, nothers, mac, now);
+    if (hits && !s->at.lastMs) // newly seen: flash like the app's alert would
         rfsled::flash();
     s->wifi = wifi;
     s->rssi = rssi;
-    s->lastMs = now;
+    s->at.lastMs = now ? now : 1;
     s->rules = hits;
     memcpy(s->rule, hit, sizeof hit);
     if (nmLen) {
-        s->nameLen = nmLen > sizeof s->name ? sizeof s->name : nmLen;
-        memcpy(s->name, nm, s->nameLen);
+        size_t keep = nmLen > sizeof s->name ? sizeof s->name : nmLen;
+        if (!s->nameLen) // its name only now: send it whole again
+            s->at.fullMs = 0;
+        s->nameLen = keep;
+        memcpy(s->name, nm, keep);
     }
 }
 
@@ -396,11 +434,14 @@ int ensureChannel()
     int slotIdx = -1;
     for (int k = 1; k < channels.getNumChannels(); k++) {
         meshtastic_Channel &c = channels.getByIndex(k);
-        if (c.role == meshtastic_Channel_Role_DISABLED || !strcasecmp(c.settings.name, CHANNEL)) {
+        if (c.role != meshtastic_Channel_Role_DISABLED && !strcasecmp(c.settings.name, CHANNEL)) {
             slotIdx = k; // an old RF Sentinel channel (another group) is replaced
-            if (c.role != meshtastic_Channel_Role_DISABLED)
-                break;
+            break;
         }
+        // Else the first empty slot, as the app does: the Meshtastic app shows every slot skipped below ours as an
+        // open "LongFast" channel.
+        if (c.role == meshtastic_Channel_Role_DISABLED && slotIdx < 0)
+            slotIdx = k;
     }
     if (slotIdx < 0) {
         if (!warnedChannel)
@@ -452,18 +493,14 @@ size_t deviceSize(const Seen &s)
     return n;
 }
 
-bool otherDue(const Seen &s, uint32_t now)
-{
-    return s.used && s.lastMs > s.sentMs && (!s.sentMs || now - s.sentMs >= OTHER_AGAIN_MS);
-}
-
+// [mac][flags][signal][age][name][matches], as the app's MeshCodec.
 void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
 {
     memcpy(body + n, s.mac, 6);
     n += 6;
     body[n++] = (s.wifi ? 1 : 0) | (s.nameLen ? 2 : 0) | (s.rules << 2);
     body[n++] = (uint8_t)s.rssi;
-    uint32_t age = (now - s.lastMs) / 1000;
+    uint32_t age = (now - s.at.lastMs) / 1000;
     body[n++] = age > 255 ? 255 : age;
     if (s.nameLen)
         text(body, n, s.name, s.nameLen, 24);
@@ -473,88 +510,150 @@ void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
         body[n++] = r.conf > 100 ? 100 : r.conf;
         text(body, n, r.label, r.labelLen, 32);
     }
-    s.sentMs = now;
+    s.at.sentMs = s.at.fullMs = now;
+    s.sentRssi = s.rssi;
 }
 
 void send(uint32_t now)
 {
-    bool pending = false;
-    for (auto &s : seen)
-        pending |= s.used && s.lastMs > s.sentMs;
-    for (auto &s : others)
-        pending |= otherDue(s, now);
-    if (!pending || (lastSendMs && now - lastSendMs < SEND_GAP_MS))
-        return;
-    uint32_t unix = getValidTime(RTCQualityFromNet);
-    if (!unix) {
-        if (!warnedClock)
-            LOG_WARN("RFSentinel: no clock yet (no phone, GPS or mesh time), matches wait");
-        warnedClock = true;
-        return;
-    }
-    int ch = ensureChannel();
-    if (ch < 0)
-        return;
-    uint8_t body[MAX_BODY];
-    size_t n = 0;
-    bool pos = (localPosition.latitude_i || localPosition.longitude_i) &&
-               (config.position.fixed_position || (localPosition.time && unix - localPosition.time < 900));
-    body[n++] = (pos ? 1 : 0) | (nameLen ? 2 : 0);
-    put32be(body + n, unix);
-    n += 4;
-    if (pos) {
-        put32be(body + n, (uint32_t)(int32_t)(localPosition.latitude_i / 100));
-        put32be(body + n + 4, (uint32_t)(int32_t)(localPosition.longitude_i / 100));
-        n += 8;
-    }
-    if (nameLen)
-        text(body, n, name, nameLen, 24);
-    int count = 0, matched = 0;
-    for (auto &s : seen) { // watchlist matches first
-        if (!s.used || s.lastMs <= s.sentMs || n + deviceSize(s) > MAX_BODY)
+    Seen *end = seen + MAX_SEEN + nothers;
+    int full = 0, refs = 0;
+    bool match = false, fresh = false, heard = false;
+    for (Seen *s = seen; s < end; s++) {
+        if (!s->used)
             continue;
-        put(body, n, s, now);
-        count++;
+        heard = true;
+        if (rfsplan::fullDue(s->at, s->rules, live, now)) {
+            full++;
+            fresh |= !s->at.fullMs;
+            match |= s->rules && !s->at.fullMs;
+        }
+        if (live && !s->clash && rfsplan::refDue(s->at, s->rssi - s->sentRssi, now))
+            refs++;
     }
-    matched = count;
-    while (true) { // then everything else it heard, strongest first, in the room left
-        Seen *best = nullptr;
-        for (auto &s : others)
-            if (otherDue(s, now) && n + deviceSize(s) <= MAX_BODY && (!best || s.rssi > best->rssi))
-                best = &s;
-        if (!best)
-            break;
-        put(body, n, *best, now);
-        count++;
+    if (config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET)
+        why = "noregion";
+    else if (!config.lora.tx_enabled || !RadioLibInterface::instance)
+        why = "txoff";
+    else if (!heard)
+        why = "nothing"; // heard no device yet
+    else {
+        if (!sentPackets)
+            why = "ready";
+        if (!full && !refs)
+            return;
+        float duty = config.lora.override_duty_cycle ? 100 : myRegion->dutyCycle;
+        float util = airTime->channelUtilizationPercent(), airTx = airTime->utilizationTXPercent();
+        if (!live) { // an older app's setup: the pace and packets it knows
+            if (lastSendMs && now - lastSendMs < rfsplan::OLD_GAP_MS)
+                return;
+        } else if (lastSendMs && now - lastSendMs < rfsplan::gapMs(airMs, fresh, match ? 0 : util, airTx, duty)) {
+            return;
+        }
+        if (!rfsplan::allowed(match, util, airTx, duty)) {
+            why = "busy";
+            return;
+        }
+        uint32_t unix = getValidTime(RTCQualityFromNet);
+        if (!unix && !live) {
+            why = "noclock"; // an older app drops a packet without a time
+            return;
+        }
+        int ch = ensureChannel();
+        if (ch < 0) {
+            why = "nochannel";
+            return;
+        }
+        bool useRefs = live && rfsplan::refsNext(full, refs, now - lastRefsMs) && !match;
+        uint8_t body[MAX_BODY];
+        size_t n = 0;
+        bool pos = unix && (localPosition.latitude_i || localPosition.longitude_i) &&
+                   (config.position.fixed_position || (localPosition.time && unix - localPosition.time < 900));
+        // The name now and then, like the app: the group remembers it, and it takes the room of two devices.
+        bool sayName = nameLen && (!live || !lastNameMs || now - lastNameMs >= rfsplan::FULL_AGAIN_LIVE_MS);
+        body[n++] = (pos ? 1 : 0) | (sayName ? 2 : 0);
+        put32be(body + n, unix); // 0: no clock (no phone, GPS or mesh time since it started), the app uses its own
+        n += 4;
+        if (pos) {
+            put32be(body + n, (uint32_t)(int32_t)(localPosition.latitude_i / 100));
+            put32be(body + n + 4, (uint32_t)(int32_t)(localPosition.longitude_i / 100));
+            n += 8;
+        }
+        if (sayName)
+            text(body, n, name, nameLen, 24);
+        int count = 0, matched = 0;
+        if (useRefs) {
+            size_t at = n++;
+            for (Seen *s = seen; s < end && n + 3 <= MAX_BODY && count < 255; s++) {
+                if (!s->used || s->clash || !rfsplan::refDue(s->at, s->rssi - s->sentRssi, now))
+                    continue;
+                body[n++] = s->id >> 8;
+                body[n++] = s->id;
+                body[n++] = (uint8_t)s->rssi;
+                s->at.sentMs = now;
+                s->sentRssi = s->rssi;
+                count++;
+            }
+            body[at] = count;
+            lastRefsMs = now;
+        } else {
+            for (int pass = 0; pass < 2; pass++) // watchlist matches first, then everything else in the room left
+                while (true) {
+                    Seen *best = nullptr;
+                    for (Seen *s = pass ? seen + MAX_SEEN : seen; s < (pass ? end : seen + MAX_SEEN); s++) {
+                        if (!s->used || !rfsplan::fullDue(s->at, s->rules, live, now) || n + deviceSize(*s) > MAX_BODY)
+                            continue;
+                        // Never sent before the repeats, then the strongest.
+                        if (!best || (!s->at.fullMs && best->at.fullMs) ||
+                            (!s->at.fullMs == !best->at.fullMs && s->rssi > best->rssi))
+                            best = s;
+                    }
+                    if (!best)
+                        break;
+                    put(body, n, *best, now);
+                    count++;
+                    matched += !pass;
+                }
+        }
+        uint32_t c;
+        if (!count || !nextCounter(c))
+            return;
+        uint8_t out[HEADER + MAX_BODY + TAG];
+        out[0] = 0x52; // the app's MeshCodec: magic, version 1 (devices) or 5 (short ids of devices already sent)
+        out[1] = useRefs ? 5 : 1;
+        memcpy(out + 2, groupTag, 4);
+        memcpy(out + 6, origin, 8);
+        put32be(out + 14, c);
+        mbedtls_gcm_context gcm;
+        mbedtls_gcm_init(&gcm);
+        bool ok = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, msgKey, 256) == 0 &&
+                  mbedtls_gcm_crypt_and_tag(&gcm, MBEDTLS_GCM_ENCRYPT, n, out + 6, 12, out, HEADER, body, out + HEADER, TAG,
+                                            out + HEADER + n) == 0;
+        mbedtls_gcm_free(&gcm);
+        if (!ok) {
+            LOG_ERROR("RFSentinel: could not seal the Sentinel Link packet");
+            return;
+        }
+        meshtastic_MeshPacket *p = router->allocForSending();
+        memcpy(p->decoded.payload.bytes, out, HEADER + n + TAG);
+        p->decoded.payload.size = HEADER + n + TAG;
+        p->decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+        p->channel = ch;
+        p->to = NODENUM_BROADCAST;
+        if (hops && hops < p->hop_limit) // the app's Hops, at most the board's own
+            p->hop_limit = hops;
+        p->priority = match ? meshtastic_MeshPacket_Priority_RELIABLE : meshtastic_MeshPacket_Priority_BACKGROUND;
+        // 16 bytes of LoRa header and about 5 of protobuf around the payload. The gap grows from this at each check.
+        airMs = RadioLibInterface::instance->getPacketTime(HEADER + n + TAG + 21);
+        service->sendToMesh(p, RX_SRC_LOCAL, false);
+        lastSendMs = now;
+        if (sayName)
+            lastNameMs = now;
+        sentPackets++;
+        why = "sending";
+        LOG_INFO("RFSentinel: sent %d device(s), %d matched, to the Sentinel Link group%s", count, matched,
+                 useRefs ? ", short" : ""); // never addresses or names
     }
-    uint32_t c;
-    if (!count || !nextCounter(c))
-        return;
-    uint8_t out[HEADER + MAX_BODY + TAG];
-    out[0] = 0x52; // the app's MeshCodec: magic, version 1 (devices)
-    out[1] = 1;
-    memcpy(out + 2, groupTag, 4);
-    memcpy(out + 6, origin, 8);
-    put32be(out + 14, c);
-    mbedtls_gcm_context gcm;
-    mbedtls_gcm_init(&gcm);
-    bool ok = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, msgKey, 256) == 0 &&
-              mbedtls_gcm_crypt_and_tag(&gcm, MBEDTLS_GCM_ENCRYPT, n, out + 6, 12, out, HEADER, body, out + HEADER, TAG,
-                                        out + HEADER + n) == 0;
-    mbedtls_gcm_free(&gcm);
-    if (!ok) {
-        LOG_ERROR("RFSentinel: could not seal the Sentinel Link packet");
-        return;
-    }
-    meshtastic_MeshPacket *p = router->allocForSending();
-    memcpy(p->decoded.payload.bytes, out, HEADER + n + TAG);
-    p->decoded.payload.size = HEADER + n + TAG;
-    p->decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
-    p->channel = ch;
-    p->to = NODENUM_BROADCAST;
-    service->sendToMesh(p, RX_SRC_LOCAL, false);
-    lastSendMs = now;
-    LOG_INFO("RFSentinel: sent %d device(s), %d matched, to the Sentinel Link group", count, matched); // never addresses or names
 }
 
 void use(uint8_t *b, size_t n)
@@ -569,8 +668,18 @@ void use(uint8_t *b, size_t n)
     blobLen = n;
     hash = enabled ? fnv(b, n) : 0;
     free(old);
-    memset(seen, 0, sizeof seen);
-    memset(others, 0, sizeof others);
+    if (seen && !enabled) {
+        free(seen);
+        seen = nullptr;
+    } else if (seen) {
+        memset(seen, 0, (MAX_SEEN + nothers) * sizeof(Seen));
+    } else if (enabled && !makeTables()) {
+        enabled = false;
+        why = "nomemory";
+        return;
+    }
+    why = enabled ? "ready" : "off";
+    lastNameMs = 0;
     warnedChannel = false;
     LOG_INFO("RFSentinel: works without the phone: %s, %u rules", enabled ? "on" : "off", (unsigned)nrules);
 }
@@ -580,6 +689,9 @@ void use(uint8_t *b, size_t n)
 void begin()
 {
     loadCounter();
+    readFile(BOOTS_FILE, (uint8_t *)&boots, sizeof boots);
+    boots++; // starts since the board was last erased: 1 = factory fresh
+    writeFile(BOOTS_FILE, (const uint8_t *)&boots, sizeof boots);
     uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
     if (!b)
         return;
@@ -637,6 +749,11 @@ bool on()
 uint32_t setupHash()
 {
     return hash;
+}
+
+size_t state(char *text, size_t cap)
+{
+    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", why, (unsigned)sentPackets, (unsigned)boots);
 }
 
 void record(const uint8_t *r, size_t n)

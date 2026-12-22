@@ -33,6 +33,7 @@ constexpr uint16_t WIFI_CAP = 500;       // longest 802.11 frame kept; longer on
 constexpr uint16_t DATA_CAP = 32;        // data frames: the addresses are all the app needs
 constexpr int MIN_FREE_MBUFS = 7;        // leave room for Meshtastic's own Bluetooth traffic
 constexpr uint16_t NO_CONN = 0xffff;
+constexpr size_t INFO_MAX = 240;              // under the smallest record a link carries (244)
 constexpr uint16_t MAX_FRAME = 512;           // largest record batch in one notification or USB frame
 constexpr uint32_t SERIAL_KEEP_MS = 45000;   // the app repeats its config every 15 s over USB
 constexpr uint32_t SERIAL_BYTES_PER_MS = 8;  // 70 % of 115200 baud: a UART bridge blocks while it sends
@@ -46,6 +47,9 @@ std::atomic<uint16_t> connHandle{NO_CONN};
 
 // What the phone asked for; the main loop applies it.
 std::atomic<bool> configDirty, wantActive, statusNow, infoNow;
+// The relay was asked for on this subscription. A bonded phone's old subscription comes back by itself when any app on it
+// connects (the Meshtastic app), and that alone must not stop the board from watching for itself.
+std::atomic<bool> asked;
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
 std::atomic<uint8_t> dwell10ms{15};         // 150 ms per channel: one and a half beacon intervals
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
@@ -304,7 +308,8 @@ size_t infoText(char *text, size_t cap)
     snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;alone=%x;", (unsigned)PROTOCOL, FW_VERSION,
              optstr(APP_VERSION_SHORT), optstr(APP_ENV), radioType != NO_RADIO,
              !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled), (unsigned)rfsalone::setupHash());
-    return strlen(text);
+    size_t n = strlen(text);
+    return n + rfsalone::state(text + n, cap - n);
 }
 
 void sendStatus()
@@ -493,7 +498,7 @@ class InfoCallbacks : public NimBLECharacteristicCallbacks
 {
     void onRead(NimBLECharacteristic *c) override
     {
-        char text[160];
+        char text[INFO_MAX];
         c->setValue((const uint8_t *)text, infoText(text, sizeof text));
     }
 } infoCallbacks;
@@ -506,6 +511,7 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks
         if (v.length() < 1)
             return;
         connHandle = desc->conn_handle;
+        asked = true;
         command(v.data(), v.length());
     }
 } controlCallbacks;
@@ -514,6 +520,7 @@ class FramesCallbacks : public NimBLECharacteristicCallbacks
 {
     void onSubscribe(NimBLECharacteristic *, ble_gap_conn_desc *desc, uint16_t subValue) override
     {
+        asked = false;
         if (subValue)
             connHandle = desc->conn_handle;
         else {
@@ -533,7 +540,7 @@ int32_t RFSentinelModule::runOnce()
         LOG_ERROR("RFSentinel: no memory for the relay buffer, relay off");
         return disable();
     }
-    bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0;
+    bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0 && asked;
     bool usb = serialOut && (int32_t)(serialUntil - millis()) > 0;
     bool linked = ble || usb;
     if (!begun) {
@@ -550,7 +557,7 @@ int32_t RFSentinelModule::runOnce()
         maxRecord = MAX_FRAME; // USB, or the board's own matching
     }
     if (infoNow.exchange(false) && linked) {
-        char text[160];
+        char text[INFO_MAX];
         push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text), nullptr, 0);
     }
     if (!linked && linkedBefore) {
