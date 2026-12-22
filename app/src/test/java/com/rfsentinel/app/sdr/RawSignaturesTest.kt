@@ -107,7 +107,21 @@ class RawSignaturesTest {
         // Drone ID over long-range Bluetooth (17 ms) and RC links (71 ms on a channel) hop across the band too.
         val w = RawSignatures.Watch()
         repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }
-        assertTrue((0 until 20).flatMap { k -> w.feed(quiet, quiet, 1000L * k, listOf((2_404_000_000L + k * 3_700_000L) to if (k % 2 == 0) 17 else 71)) }.isEmpty())
+        val moved = (0 until 20).count { k ->
+            assertTrue(w.feed(quiet, quiet, 1000L * k, listOf((2_404_000_000L + k * 3_700_000L) to if (k % 2 == 0) 17 else 71)).isEmpty())
+            w.moved
+        }
+        assertEquals(2, moved) // worth a recording, no more often looks
+        assertFalse(w.follow(19_000))
+    }
+
+    @Test fun heldSignalIsFollowedForAWhile() {
+        val w = RawSignatures.Watch()
+        repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }
+        w.feed(quiet, quiet, 10_000, listOf(2_410_000_000L to 110))
+        assertTrue(w.follow(10_000) && w.follow(39_000)); assertFalse(w.follow(40_000))
+        w.feed(quiet, quiet, 60_000, listOf(2_410_000_000L to 110)); assertFalse(w.follow(60_000)) // once per two minutes
+        w.feed(quiet, quiet, 131_000, listOf(2_410_000_000L to 110)); assertTrue(w.follow(131_000))
     }
 
     @Test fun pieceOfWifiAtASegmentEdgeIsNoMesh() {

@@ -139,7 +139,9 @@ object Mt7921Iq {
     private val WIN = DoubleArray(N) { 0.5 - 0.5 * cos(2 * PI * it / (N - 1)) }
 
     /** One dwell on a 40 MHz channel: DENSE40 samples in, an averaged power spectrum per time slice out. */
-    internal class Dwell(val look: Look, private val startMs: Long, private val lengthMs: Long) {
+    internal class Dwell(val look: Look, private val startMs: Long, private val lengthMs: Long, private val store: ByteArray? = null) {
+        /** Bytes of the blocks as they came, one after the other, at the start of [store]: all there is to keep of a match. */
+        var stored = 0; private set
         private val acc = Array(SLICES) { DoubleArray(N) }
         private val logs = Array(SLICES) { DoubleArray(N) }
         private val frames = IntArray(SLICES)
@@ -154,6 +156,7 @@ object Mt7921Iq {
             blocks++
             val slice = (((now - startMs) * SLICES) / lengthMs.coerceAtLeast(1)).toInt().coerceIn(0, SLICES - 1)
             if (cells.size >= MAX_BLOCKS || len < 4 * N) return
+            if (store != null && len == BLOCK && stored + len <= store.size) { System.arraycopy(b, from, store, stored, len); stored += len }
             for (k in 0 until N) {
                 val w = le32(b, from + 4 * k)
                 // Spare bits set: not a sample (libmt7921iq block_dense), counted and zeroed.

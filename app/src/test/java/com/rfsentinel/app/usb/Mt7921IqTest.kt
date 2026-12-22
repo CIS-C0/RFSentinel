@@ -160,8 +160,11 @@ class Mt7921IqTest {
             val ni = (rnd.nextGaussian() * 20).roundToInt(); val nq = (rnd.nextGaussian() * 20).roundToInt()
             put(quiet, ni, nq); put(tone, (cos(ph) * 2000).roundToInt() + ni, (sin(ph) * 2000).roundToInt() + nq)
         }
-        val d = Mt7921Iq.Dwell(look, 0, 120)
+        val store = ByteArray(20_000)
+        val d = Mt7921Iq.Dwell(look, 0, 120, store)
         for (i in 0 until 240) d.add(if (i in 50..89) tone else quiet, 68, 8192, i / 2L)
+        assertEquals(16_384, d.stored) // whole blocks only, as they came
+        assertEquals(quiet.copyOfRange(68, 68 + 8192).toList(), store.copyOfRange(8192, 16_384).toList())
         val b = d.bursts(120).single()
         assertEquals(2_448_000_000.0, b.centerHz.toDouble(), 400_000.0)
         assertEquals(20, b.ms)

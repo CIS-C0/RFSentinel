@@ -55,6 +55,9 @@ object RawSignatures {
     private const val HELD_CHANNELS = 4
     private const val HELD_SPAN_MHZ = 25
     private const val HELD_WINDOW_MS = 90_000L
+    /** After a new held signal, a shared radio looks more often for this long, once per gap at most: it's a matter of seconds when driving by. */
+    private const val FOLLOW_MS = 30_000L
+    private const val FOLLOW_GAP_MS = 120_000L
     /** A 4.9 GHz signal narrower than this has to come back: one bin over the noise once is no transmitter. */
     private const val PS49_WIDE_HZ = 700_000L
     private val PS49_BAND = 4_940_000_000L..4_990_000_000L
@@ -105,7 +108,19 @@ object RawSignatures {
         private val burstBaseline = HashMap<Long, Int>() // MHz with a long narrow burst in the first sweeps
         private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
 
-        fun reset() = synchronized(this) { rows = 0; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        private val moves = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of every timed burst, however short
+        private var followFrom = -FOLLOW_GAP_MS
+
+        /** A signal that may be a slow hopper turned up a moment ago: worth looking more often. */
+        fun follow(now: Long): Boolean = synchronized(this) { now - followFrom in 0 until FOLLOW_MS }
+
+        /** Narrow signals moved like a hopper but didn't stay [HELD_MS]: no match, worth a recording. True once per move. */
+        @Volatile var moved = false; private set
+
+        /** Not there from the start ([bursts] of [feed]). */
+        fun fresh(hz: Long): Boolean = synchronized(this) { rows >= BASELINE_ROWS && !own(burstBaseline, hz / 1_000_000) }
+
+        fun reset() = synchronized(this) { rows = 0; moves.clear(); moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
 
         private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long, near: Int = 1): Int {
             val q = map.getOrPut(key) { ArrayDeque() }
@@ -114,6 +129,14 @@ object RawSignatures {
             // A wide signal can straddle two keys.
             return (key - near..key + near).flatMapTo(HashSet()) { map[it].orEmpty() }.count { it > rows - WINDOW }
         }
+
+        /** The channels of [hops], 2 MHz apart or more: a carrier that drifts a little isn't on a new one. */
+        private fun channels(hops: Collection<Pair<Long, Long>>): List<Long> {
+            val out = ArrayList<Long>()
+            hops.map { it.second }.sorted().forEach { if (out.isEmpty() || it - out.last() >= 2) out += it }
+            return out
+        }
+        private fun spread(channels: List<Long>, count: Int, span: Int) = channels.size >= count && channels.last() - channels.first() >= span
 
         /** Counts [keys] (and their neighbours) once each into [map] while the first sweeps last. */
         private fun learn(map: HashMap<Long, Int>, keys: List<Long>) =
@@ -134,7 +157,7 @@ object RawSignatures {
          */
         fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long,
                  bursts: List<Pair<Long, Int>>? = null, blocks: List<Long>? = null): List<Found> = synchronized(this) {
-            rows++
+            rows++; moved = false
             val found = ArrayList<Found>()
             val wide = { r: Run -> r.whole && r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
             val steadyRuns = steady?.let(::runs).orEmpty()
@@ -166,17 +189,23 @@ object RawSignatures {
                     }
                     else if (n == 1 && bursts == null && r.whole) hops.addLast(now to r.center / 1_000_000)
                 }
-                bursts.orEmpty().filter { it.second >= HELD_MS && !own(burstBaseline, it.first / 1_000_000) }.forEach { hops.addLast(now to it.first / 1_000_000) }
+                for ((hz, ms) in bursts.orEmpty()) {
+                    val mhz = hz / 1_000_000
+                    if (own(burstBaseline, mhz)) continue
+                    moves.addLast(now to mhz)
+                    if (ms < HELD_MS) continue
+                    hops.addLast(now to mhz)
+                    if (now - followFrom >= FOLLOW_GAP_MS) followFrom = now
+                }
             }
             val timed = bursts != null
             while (hops.isNotEmpty() && now - hops.first().first > (if (timed) HELD_WINDOW_MS else HOP_WINDOW_MS)) hops.removeFirst()
-            // 2 MHz apart or more: a carrier that drifts a little isn't on a new channel.
-            val channels = ArrayList<Long>()
-            hops.map { it.second }.sorted().forEach { if (channels.isEmpty() || it - channels.last() >= 2) channels += it }
-            if (channels.size >= (if (timed) HELD_CHANNELS else 6) && channels.last() - channels.first() >= (if (timed) HELD_SPAN_MHZ else HOP_SPAN_MHZ)) {
+            while (moves.isNotEmpty() && now - moves.first().first > HELD_WINDOW_MS) moves.removeFirst()
+            val channels = channels(hops)
+            if (if (timed) spread(channels, HELD_CHANNELS, HELD_SPAN_MHZ) else spread(channels, 6, HOP_SPAN_MHZ)) {
                 found += Found(Kind.HOPPER, channels[channels.size / 2] * 1_000_000, 1_000_000L, 0)
-                hops.clear()
-            }
+                hops.clear(); moves.clear()
+            } else if (spread(channels(moves), HELD_CHANNELS, HELD_SPAN_MHZ)) { moved = true; moves.clear() }
             if (rows % WINDOW == 0) { prune(carrierSeen); prune(ps49Seen); prune(meshSeen); prune(cofdmSeen) }
             if (source.isEmpty()) found else found.map { it.copy(source = source) }
         }

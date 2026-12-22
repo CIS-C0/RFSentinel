@@ -94,7 +94,7 @@ class RawSignalSimTest {
 
     private enum class Src { MT_SHARED, MT_ONLY, HACKRF_BACK, HACKRF_VIEW, ESP }
     /** Matches from 30 s to [toMs]: (ms after it came on, match). */
-    private fun run(src: Src, air: Air, toMs: Double, blocks: Int = 240): List<Pair<Double, RawSignatures.Found>> {
+    private fun run(src: Src, air: Air, toMs: Double, blocks: Int = 240, follow: Boolean = System.getenv("RAW_NOFOLLOW") == null): List<Pair<Double, RawSignatures.Found>> {
         val w = RawSignatures.Watch(); val out = ArrayList<Pair<Double, RawSignatures.Found>>()
         var t = when (src) { Src.MT_SHARED -> 4_000.0; Src.HACKRF_BACK -> 10_000.0; else -> 26_500.0 } + rnd.nextInt(900)
         while (t < toMs) {
@@ -104,8 +104,8 @@ class RawSignalSimTest {
                     val d = Mt7921Iq.Dwell(look, 0, 120)
                     for (i in 0 until blocks) { val at = 120.0 * i / blocks; samples(frame(air, t + at, look.centerMhz.toDouble(), 40.0)); d.add(block, 0, 8192, at.toLong()) }
                     val (p, s) = d.finish()!!; peaks += p; steadies += s!!; bursts += d.bursts(120); wide += d.wide()
-                    // Shared: 6 WiFi hops of ~330 ms (dwell and switch, from a phone's log) between two raw dwells.
-                    t += if (src == Src.MT_SHARED) 6 * 333.0 + 300 else 300.0
+                    // Shared: 6 WiFi hops (2 while following a held signal) of ~330 ms (dwell and switch, from a phone's log) between two raw dwells.
+                    t += if (src == Src.MT_SHARED) (if (follow && w.follow(t.toLong())) 2 else 6) * 333.0 + 300 else 300.0
                 }
                 else -> {
                     val esp = src == Src.ESP
@@ -143,10 +143,10 @@ class RawSignalSimTest {
         for (src in Src.values().filter { it.name == (System.getenv("RAW_SRC") ?: it.name) }) {
             val end = if (src == Src.MT_SHARED || src == Src.HACKRF_BACK) 120_000.0 else 60_000.0
             for ((name, make) in listOf<Pair<String, (Long, Double) -> Air>>("hopper always on" to { s, d -> hopper(s, d) },
-                "hopper 12 of 50 ms" to { s, d -> hopper(s, d, 12.0, 50.0) }, "hopper 6 of 333 ms" to { s, d -> hopper(s, d, 6.0, 333.0) }))
+                "hopper 12 of 50 ms" to { s, d -> hopper(s, d, 12.0, 50.0) }, "hopper 6 of 333 ms" to { s, d -> hopper(s, d, 6.0, 333.0) }, "hopper on, 12 ch" to { s, d -> hopper(s, d, n = 12) }))
                 for (level in listOf(20.0)) {
-                    val first = (1L..4L).map { s -> run(src, make(s, level), end).firstOrNull { it.second.kind == Kind.HOPPER }?.first }
-                    out.append("$src | $name $level dB | within 30 s ${first.count { it != null && it < 30_000 }}, 60 s ${first.count { it != null && it < 60_000 }}, 90 s ${first.count { it != null }} of 4\n")
+                    val first = (1L..16L).map { s -> run(src, make(s, level), end).firstOrNull { it.second.kind == Kind.HOPPER }?.first }
+                    out.append("$src | $name $level dB | within 20 s ${first.count { it != null && it < 20_000 }}, 30 s ${first.count { it != null && it < 30_000 }}, 45 s ${first.count { it != null && it < 45_000 }}, 60 s ${first.count { it != null && it < 60_000 }}, 90 s ${first.count { it != null }} of 16\n")
                 }
             for (level in listOf(25.0)) for ((name, air) in confusers(level, 3)) {
                 val f = run(src, air, end)
