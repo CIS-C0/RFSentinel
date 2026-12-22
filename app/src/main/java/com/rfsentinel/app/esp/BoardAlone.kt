@@ -122,6 +122,15 @@ object BoardAlone {
             ?.let { PREFIX to it }
     }.takeIf { it == null || it.second.isNotBlank() }
 
+    fun noRegion(info: Map<String, String>) = info["state"] == "noregion"
+
+    /**
+     * Whether to offer [board] (the paired board, which has no LoRa region) as Sentinel Link's node, where its region
+     * gets chosen: not when it already is ([linkNode], null while the node is off).
+     */
+    fun offerAsNode(needsRegion: Boolean, board: String?, linkNode: String?) =
+        needsRegion && board != null && !board.equals(linkNode, ignoreCase = true)
+
     /** The board's own account ("state", "sent", "boots" of its details) in words; "" from firmware that doesn't say. */
     fun stateText(info: Map<String, String>): String {
         val sent = info["sent"] ?: return ""

@@ -461,6 +461,11 @@ class SentinelLinkActivity : AppCompatActivity() {
     private fun chooseNode() = withPermission {
         val names = ArrayList<String>()
         val addresses = ArrayList<String>()
+        // The board this phone already uses stops showing up in searches while it's connected.
+        com.rfsentinel.app.util.Prefs.meshRadio(this)?.takeIf { com.rfsentinel.app.esp.MeshBle.meshtasticLive }?.let { board ->
+            addresses += board
+            names += (runCatching { getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.getRemoteDevice(board).name }.getOrNull() ?: "RFS-32 board") + "  ·  connected"
+        }
         val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
         val hint = TextView(this).apply {
             textSize = 14f

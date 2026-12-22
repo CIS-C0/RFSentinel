@@ -96,6 +96,15 @@ class BoardAloneTest {
         assertEquals(3 to "Flock-", BoardAlone.rule(OuiEntry("starts:Flock-", "x")))
     }
 
+    @Test fun offersAConnectedBoardWithoutARegion() {
+        val no = BoardAlone.noRegion(mapOf("state" to "noregion"))
+        assertTrue(BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", null))                 // no node chosen
+        assertTrue(BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02"))  // another node, out of reach
+        assertEquals(false, BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", "aa:bb:cc:00:00:01")) // its own card asks
+        assertEquals(false, BoardAlone.offerAsNode(no, null, null))
+        assertEquals(false, BoardAlone.offerAsNode(BoardAlone.noRegion(mapOf("state" to "sending")), "AA:BB:CC:00:00:01", null))
+    }
+
     @Test fun saysWhatTheBoardDidAlone() {
         assertEquals("", BoardAlone.stateText(mapOf("alone" to "0"))) // 0.3.0 doesn't say
         assertEquals("sending · 1 packet since power-on · 1 start since erased", BoardAlone.stateText(mapOf("state" to "sending", "sent" to "1", "boots" to "1")))

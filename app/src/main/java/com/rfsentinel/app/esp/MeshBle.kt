@@ -59,6 +59,8 @@ object MeshBle {
     private var fromRadio: BluetoothGattCharacteristic? = null
     private var meshtastic: MeshtasticLog? = null
     private var meshCore: MeshCoreLog? = null
+    /** Connected to a Meshtastic node (not MeshCore, not a relay-only board). */
+    val meshtasticLive get() = live && meshtastic != null
     // RFS-32 board firmware: its relay service, when the radio has it ([SentinelBoard]).
     private var relayInfo: BluetoothGattCharacteristic? = null
     private var relayControl: BluetoothGattCharacteristic? = null

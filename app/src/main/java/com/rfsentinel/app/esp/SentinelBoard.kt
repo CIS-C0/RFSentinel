@@ -40,6 +40,8 @@ object SentinelBoard {
     @Volatile private var setupAt = 0L
     /** What the linked board did or waited for on its own ("" when it doesn't say: firmware before 0.4.0). */
     @Volatile var aloneState = ""; private set
+    /** The paired Bluetooth board can't send to the group: nobody chose its LoRa region yet. */
+    @Volatile var needsRegion = false; private set
 
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
@@ -112,6 +114,7 @@ object SentinelBoard {
         if (remember) Prefs.setBoardFirmware(context, fw)
         boardAlone = info["alone"]
         aloneState = BoardAlone.stateText(info)
+        needsRegion = remember && BoardAlone.noRegion(info)
         if (aloneState.isNotEmpty()) log.log("Board on its own: $aloneState")
         if (remember || boardAlone != null) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
@@ -137,7 +140,7 @@ object SentinelBoard {
 
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
-        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""
+        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
         setStatus("")
     }
 

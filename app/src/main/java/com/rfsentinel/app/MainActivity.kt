@@ -618,7 +618,8 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
                     ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
                 com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-                meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::pairMeshNode) }
+                meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::pairMeshNode) },
+                boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode) }
             )
             statusPanel.update(running, warning, hardware, when {
                     locationOff -> ::openLocationSettings
@@ -633,7 +634,7 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.esp.OuiSpyBle.status, com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
             com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status,
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }.orEmpty(),
-            com.rfsentinel.app.link.PhoneLink.status, meshStatus()
+            com.rfsentinel.app.link.PhoneLink.status, meshStatus(), boardStatus()
         ).filter { it.isNotBlank() }
         when {
             locationOff -> binding.statusText.setOnClickListener { openLocationSettings() }
@@ -675,6 +676,36 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.util.NotificationHelper.cancelMeshPairing(this)
             android.widget.Toast.makeText(this, "Android asks for a PIN: it's on the node's screen, or 123456", android.widget.Toast.LENGTH_LONG).show()
         } else startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java))
+    }
+
+    /** The paired board hears devices but can't send them, while Sentinel Link looks for another node or none. "" otherwise. */
+    private fun boardStatus(): String {
+        val link = com.rfsentinel.app.link.LinkStore
+        val offer = com.rfsentinel.app.esp.BoardAlone.offerAsNode(com.rfsentinel.app.esp.SentinelBoard.needsRegion,
+            com.rfsentinel.app.util.Prefs.meshRadio(this), link.meshNode(this).takeIf { link.meshOn(this) })
+        return if (offer) "RFS-32 board: connected, but it can't send to your group - tap here to set it up" else ""
+    }
+
+    /** Makes the connected board Sentinel Link's node; its card then asks for the LoRa region ([pairMeshNode]). */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun useBoardAsNode() {
+        val link = com.rfsentinel.app.link.LinkStore
+        val addr = com.rfsentinel.app.util.Prefs.meshRadio(this) ?: return
+        val name = runCatching { getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.getRemoteDevice(addr).name }.getOrNull() ?: "RFS-32 board"
+        val other = link.meshNodeName(this).takeIf { link.meshOn(this) && link.meshNode(this) != null }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Use $name for Sentinel Link?")
+            .setMessage((if (other != null) "Sentinel Link is set to another node, $other. This changes it to $name, the board this phone is connected to.\n\n" else "") +
+                "The board has no LoRa region yet, so it can't send. Next, tap the Meshtastic node card to choose the region.")
+            .setPositiveButton("Use it") { _, _ ->
+                link.setMeshNode(this, addr, name)
+                link.setMeshOn(this, true)
+                com.rfsentinel.app.link.MeshNode.pair(this, addr)
+                ScanForegroundService.refreshLink(this)
+                updateStatus()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     /** The Meshtastic node's line, with when the group was last heard over the mesh once the node is ready. */
