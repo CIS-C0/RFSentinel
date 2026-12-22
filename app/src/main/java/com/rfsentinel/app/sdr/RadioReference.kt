@@ -17,6 +17,8 @@ import java.net.URL
  * only when you're somewhere not looked up in the last day. FCC licences cover the US.
  * P25 talkgroups › Talkgroup names: the P25 system's talkgroup names (getTrsBySysid, getTrsTalkgroups), when asked;
  * sends the system ID heard on the control channel (or the RadioReference system number typed in). Kept in a file.
+ * With the switch on, unusual talkgroup alerts ask the same on their own, once a month per system, to tell law
+ * enforcement from the rest ([talkgroupsHeard], [P25Services]).
  */
 object RadioReference {
 
@@ -29,6 +31,9 @@ object RadioReference {
     /** RadioReference asks to keep proximity searches under ~3 miles. */
     private const val RANGE_KM = 4.5
     private const val MAX_CALLSIGNS = 25
+    private const val MAX_SYSTEMS = 6
+    /** Half the closest P25 channel spacing. */
+    private const val SAME_CHANNEL_HZ = 3_000L
     private const val REFRESH_MS = 24 * 3600_000L
 
     @Volatile var status: String = ""; private set
@@ -105,17 +110,38 @@ object RadioReference {
         parseSystems(call("getTrsBySysid", "<sysid xsi:type=\"xsd:string\">%X</sysid>".format(sysId), a))
     }
 
-    /** Talkgroup number -> name of system [sid]. */
-    suspend fun talkgroups(a: Auth, sid: Int): Map<Int, String> = withContext(Dispatchers.IO) {
-        parseTalkgroups(call("getTrsTalkgroups", "<sid xsi:type=\"xsd:int\">$sid</sid><tgCid xsi:type=\"xsd:int\">0</tgCid>" +
-            "<tgTag xsi:type=\"xsd:int\">0</tgTag><tgDec xsi:type=\"xsd:int\">0</tgDec>", a))
+    /** The talkgroups of system [sid]: name, and service from RadioReference's service tag. */
+    suspend fun talkgroups(a: Auth, sid: Int): List<P25Services.Entry> = withContext(Dispatchers.IO) {
+        val xml = call("getTrsTalkgroups", "<sid xsi:type=\"xsd:int\">$sid</sid><tgCid xsi:type=\"xsd:int\">0</tgCid>" +
+            "<tgTag xsi:type=\"xsd:int\">0</tgTag><tgDec xsi:type=\"xsd:int\">0</tgDec>", a)
+        // Tags can come as bare numbers: their names are asked, a missing one leaves the talkgroup's name to decide.
+        val tags = HashMap<Int, String>()
+        for (id in unnamedTags(xml)) runCatching { parseTag(call("getTag", "<id xsi:type=\"xsd:int\">$id</id>", a)) }.getOrNull()?.let { tags[id] = it }
+        parseEntries(xml, tags)
+    }
+
+    /** What tells apart systems that share a system ID. */
+    data class TrsDetails(val sid: Int, val country: String, val wacns: Set<Int>, val freqs: List<Long>)
+
+    /**
+     * The talkgroups of the system heard at [site], on the frequencies [heard]; empty when RadioReference lists none that
+     * fits it and the region set in the app. Throws when it can't be reached.
+     */
+    suspend fun talkgroupsHeard(context: Context, site: P25Tsbk.Site, heard: List<Long>): List<P25Services.Entry> = withContext(Dispatchers.IO) {
+        val a = auth(context) ?: throw java.io.IOException("RadioReference: no login")
+        val found = systems(a, site.sysId).take(MAX_SYSTEMS).map { s ->
+            val sid = "<sid xsi:type=\"xsd:int\">${s.sid}</sid>"
+            parseDetails(s.sid, call("getTrsDetails", sid, a), call("getTrsSites", sid, a))
+        }
+        pick(found, site.wacn, heard, com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(context))?.let { talkgroups(a, it) }.orEmpty()
     }
 
     /** The imported names, "1234 Name" lines ([P25Log.watched] reads them). */
     fun namesFile(context: Context) = java.io.File(context.filesDir, "p25_talkgroup_names.txt")
     fun saveNames(context: Context, names: Map<Int, String>) =
         namesFile(context).writeText(names.toSortedMap().entries.joinToString("\n") { (tg, n) -> "$tg ${n.replace('\n', ' ')}" })
-    fun names(context: Context): P25Log.Watched = namesFile(context).takeIf { it.exists() }?.let { P25Log.watched(it.readText()) } ?: P25Log.Watched()
+    fun names(context: Context): P25Log.Watched =
+        P25Log.watched(P25Services.nameLines(context) + "\n" + namesFile(context).takeIf { it.exists() }?.readText().orEmpty())
 
     private fun proxCallsigns(a: Auth, lat: Double, lon: Double): List<Callsign> {
         val xml = call("fccGetProxCallsigns",
@@ -183,20 +209,60 @@ object RadioReference {
         m["sid"]?.toIntOrNull()?.let { TrsSystem(it, m["sName"]?.takeIf { n -> n.isNotBlank() } ?: "System $it") }
     }.distinctBy { it.sid }
 
-    /**
-     * Each talkgroup's description, or its alpha tag when it has none. Read per <tgDec> (a talkgroup's tags are a nested
-     * list, which [items] would cut short); a talkgroup's fields come after its number.
-     */
-    fun parseTalkgroups(xml: String): Map<Int, String> {
-        val out = LinkedHashMap<Int, String>()
+    /** Each talkgroup's number, and its fields. Read per <tgDec> (its tags are a nested list, which [items] would cut short); they come after it. */
+    private fun talkgroupFields(xml: String): List<Pair<Int, String>> {
         val decs = Regex("<tgDec[^>]*>\\s*(\\d+)\\s*</tgDec>").findAll(xml).toList()
-        decs.forEachIndexed { i, m ->
-            val seg = xml.substring(m.range.last + 1, if (i + 1 < decs.size) decs[i + 1].range.first else xml.length)
-            fun field(tag: String) = Regex("<$tag[^>]*>([^<]*)</$tag>").find(seg)?.groupValues?.get(1)?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() }
-            val tg = m.groupValues[1].toIntOrNull()?.takeIf { it in 1..0xFFFF } ?: return@forEachIndexed
-            (field("tgDescr") ?: field("tgAlpha"))?.let { out[tg] = it.take(60) }
+        return decs.mapIndexedNotNull { i, m ->
+            m.groupValues[1].toIntOrNull()?.takeIf { it in 1..0xFFFF }
+                ?.let { it to xml.substring(m.range.last + 1, if (i + 1 < decs.size) decs[i + 1].range.first else xml.length) }
         }
-        return out
+    }
+
+    private fun field(xml: String, tag: String) =
+        Regex("<$tag\\b[^>]*>([^<]*)</$tag>").find(xml)?.groupValues?.get(1)?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Each talkgroup's description, or its alpha tag when it has none. */
+    fun parseTalkgroups(xml: String): Map<Int, String> = parseEntries(xml, emptyMap()).filter { it.name.isNotEmpty() }.associate { it.tg to it.name }
+
+    /** Each talkgroup with its service; [tags]: the names of the tags that came as numbers only. */
+    fun parseEntries(xml: String, tags: Map<Int, String>): List<P25Services.Entry> = talkgroupFields(xml).map { (tg, f) ->
+        val alpha = field(f, "tgAlpha").orEmpty(); val descr = field(f, "tgDescr").orEmpty()
+        val tag = field(f, "tagDescr") ?: field(f, "tagId")?.toIntOrNull()?.let { tags[it] }.orEmpty()
+        P25Services.Entry(tg, descr.ifEmpty { alpha }.take(60), P25Services.of(tag, "$alpha $descr"))
+    }.distinctBy { it.tg }
+
+    /** The tag numbers of talkgroups whose tag has no name in the answer. */
+    fun unnamedTags(xml: String): Set<Int> = talkgroupFields(xml).filter { (_, f) -> field(f, "tagDescr") == null }
+        .mapNotNull { (_, f) -> field(f, "tagId")?.toIntOrNull() }.toSet()
+
+    fun parseTag(xml: String): String? = field(xml, "tagDescr")
+
+    fun parseDetails(sid: Int, details: String, sites: String) = TrsDetails(sid, field(details, "sCountry").orEmpty(),
+        Regex("<wacn\\b[^>]*>\\s*([0-9A-Fa-f]+)\\s*</wacn>").findAll(details).mapNotNull { it.groupValues[1].toIntOrNull(16) }.toSet(),
+        Regex("<freq\\b[^>]*>\\s*([0-9.]+)\\s*</freq>").findAll(sites).mapNotNull { m -> m.groupValues[1].toDoubleOrNull()?.let { Math.round(it * 1e6) } }
+            .distinct().toList())
+
+    /** The preset a country is, as RadioReference may write it (its own country numbers 1 and 2 included); null for the others. */
+    private fun preset(country: String) = when (country.trim().lowercase()) {
+        "1", "us", "usa", "united states", "united states of america" -> "us"
+        "2", "ca", "canada" -> "canada"
+        else -> null
+    }
+
+    /**
+     * Which of the systems sharing the system ID heard is the one here: not one of another country than the [regions] set,
+     * nor of another network ([wacn]); then the one listed on most of the frequencies [heard]. Null when none is surely it.
+     */
+    fun pick(found: List<TrsDetails>, wacn: Int?, heard: List<Long>, regions: Set<String>): Int? {
+        val set = regions - "global"
+        val fits = found.filter { s ->
+            val country = preset(s.country)
+            (set.isEmpty() || country == null || country in set) && (wacn == null || s.wacns.isEmpty() || wacn in s.wacns)
+        }
+        val scored = fits.map { s -> s to heard.count { h -> s.freqs.any { kotlin.math.abs(it - h) <= SAME_CHANNEL_HZ } } }
+        val best = scored.maxOfOrNull { it.second } ?: return null
+        if (best == 0) return fits.singleOrNull()?.takeIf { wacn != null && wacn in it.wacns }?.sid
+        return scored.filter { it.second == best }.singleOrNull()?.first?.sid
     }
 
     fun parseProx(xml: String): List<Callsign> = items(xml).mapNotNull { m ->

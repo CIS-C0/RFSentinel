@@ -32,12 +32,16 @@ object AlertLog {
         val lon: Double? = null
     ) {
         val categoryEnum: Category? get() = runCatching { Category.valueOf(category) }.getOrNull()
+        /** Listed on the main screen without ever having alerted ([QUIET]). */
+        val quiet: Boolean get() = key.startsWith(QUIET)
         val tierEnum: Tier? get() = runCatching { Tier.valueOf(tier) }.getOrNull()
     }
 
     private const val PREFS = "alert_log"
     private const val KEY = "entries"
     const val MAX = 40
+    /** Key prefix of an unusual talkgroup that isn't law enforcement, or not known to be: a row, no sound, banner or tint. */
+    const val QUIET = "p25q:"
 
     private val gson = Gson()
     private val listType = object : TypeToken<List<Entry>>() {}.type
@@ -74,8 +78,9 @@ object AlertLog {
         save(context, l)
     }
 
+    /** The alerts; with [quiet], what was only listed too. */
     @Synchronized
-    fun recent(context: Context?): List<Entry> = list(context).toList()
+    fun recent(context: Context?, quiet: Boolean = false): List<Entry> = list(context).filter { quiet || !it.quiet }
 
     @Synchronized
     fun latestFor(context: Context?, mac: String): Entry? = list(context).firstOrNull { it.mac.equals(mac, ignoreCase = true) }

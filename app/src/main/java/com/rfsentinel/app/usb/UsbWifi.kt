@@ -609,7 +609,10 @@ object UsbWifi {
                     Driver.RTL8814AU -> Rtl8814auMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.MT7612U -> Mt7612uMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.MT7610U -> Mt7612uMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames, x0 = true) } }
-                    Driver.MT7921U -> Mt7921uMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
+                    Driver.MT7921U -> Mt7921uMonitor().let { m -> go(m::abort) {
+                        var tries = 0
+                        do { m.run(context, d, chip.name, onStatus, onFrames) } while (m.reopen && !s.stopped && tries++ < 2)
+                    } }
                     Driver.AR9271 -> Ar9271Monitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
                     Driver.RTL8852AU -> Rtl8852auMonitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
                 }

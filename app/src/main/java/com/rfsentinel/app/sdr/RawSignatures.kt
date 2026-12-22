@@ -8,7 +8,8 @@ package com.rfsentinel.app.sdr
  *  - wide and flat in bursts at one frequency: a tactical mesh radio (time-slotted OFDM, no Wi-Fi beacon).
  *  - steady, narrow, same frequency sweep after sweep: a continuous narrow transmitter (body-worn audio, wireless mic).
  *  - steady, narrow, a new frequency each time: a slow hopper (traffic-light preemption radio, in-car wireless mic).
- *    Bluetooth hops every 0.6 ms and Wi-Fi sends ms bursts, so neither survives the min.
+ *    Bluetooth hops every 0.6 ms and Wi-Fi sends ms bursts, so neither survives the min. A source that times its
+ *    signals (USB WiFi adapter) also gives the narrow ones that held a channel for 5 ms or more: a hopper too quick for the min.
  *  - anything at 4940-4990 MHz: licensed to public safety, consumer gear doesn't use it.
  * Receive-only, energy shape only, nothing decoded. Narrow signals already on in the first sweeps are the receiver's own
  * spurs (or something that was there before the scan started) and are left out.
@@ -41,6 +42,8 @@ object RawSignatures {
     private const val WINDOW = 12
     private const val BASELINE_ROWS = 3
     private const val HOP_WINDOW_MS = 30_000L
+    /** The hops span at least this: a microwave oven's or one device's drifting carrier wanders over less. */
+    private const val HOP_SPAN_MHZ = 12
     private val PS49_BAND = 4_940_000_000L..4_990_000_000L
     private val MESH_ONLY = 2_200_000_000L..2_390_000_000L // government / aeronautical: no consumer Wi-Fi
 
@@ -78,9 +81,10 @@ object RawSignatures {
         private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
         private val meshSeen = HashMap<Long, ArrayDeque<Int>>()
         private val cofdmSeen = HashMap<Long, ArrayDeque<Int>>()
+        private val burstBaseline = HashSet<Long>() // MHz with a long narrow burst in the first sweeps
         private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
 
-        fun reset() = synchronized(this) { rows = 0; baseline.clear(); carrierSeen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        fun reset() = synchronized(this) { rows = 0; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
 
         private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long): Int {
             val q = map.getOrPut(key) { ArrayDeque() }
@@ -94,8 +98,12 @@ object RawSignatures {
             map.values.removeAll { it.isEmpty() }
         }
 
-        /** One sweep: [peak] and [steady] cover the same frequencies ([steady] null when only one capture was taken). */
-        fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long): List<Found> = synchronized(this) {
+        /**
+         * One sweep: [peak] and [steady] cover the same frequencies ([steady] null when only one capture was taken).
+         * [bursts]: (Hz, ms) of the narrow signals that held a channel for a while, from a source that times them.
+         */
+        fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long,
+                 bursts: List<Pair<Long, Int>> = emptyList()): List<Found> = synchronized(this) {
             rows++
             val found = ArrayList<Found>()
             val wide = { r: Run -> r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
@@ -117,9 +125,14 @@ object RawSignatures {
                 if (n >= 8) found += Found(Kind.CARRIER, r.center, r.width, r.snr)
                 else if (n == 1) hops.addLast(now to r.center / 1_000_000)
             }
+            for ((hz, _) in bursts) {
+                val mhz = hz / 1_000_000
+                if (rows <= BASELINE_ROWS) burstBaseline += mhz
+                else if (mhz !in burstBaseline) hops.addLast(now to mhz)
+            }
             while (hops.isNotEmpty() && now - hops.first().first > HOP_WINDOW_MS) hops.removeFirst()
             val channels = hops.map { it.second }.toSet()
-            if (channels.size >= 6) {
+            if (channels.size >= 6 && channels.max() - channels.min() >= HOP_SPAN_MHZ) {
                 found += Found(Kind.HOPPER, channels.sorted()[channels.size / 2] * 1_000_000, 1_000_000L, 0)
                 hops.clear()
             }

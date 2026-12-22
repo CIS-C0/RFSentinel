@@ -155,11 +155,13 @@ object DeviceActions {
     fun markFalseAlert(activity: AppCompatActivity, mac: String, done: () -> Unit = {}) {
         val d = activity.resources.displayMetrics.density
         val note = EditText(activity).apply { hint = "What is it really? (optional)"; setSingleLine(false) }
+        val like = TrustRules.likeHit(DeviceRegistry.get(mac)?.hits)
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val p = (20 * d).toInt()
             setPadding(p, (8 * d).toInt(), p, 0)
-            addView(TextView(activity).apply { text = "Saved in History > False alerts to look at or export later. Its alerts are muted until you take it off that list." })
+            addView(TextView(activity).apply { text = "Saved in History > False alerts to look at or export later. Alerts are muted for this one device until you take it off that list." +
+                (like?.let { "\n\nThe same match on many devices, like a provider's routers? Ignore all like this stops every \"${it.label}\"." } ?: "") })
             addView(note)
         }
         MaterialAlertDialogBuilder(activity)
@@ -175,6 +177,7 @@ object DeviceActions {
                     done()
                 }
             }
+            .apply { if (like != null) setNeutralButton("Ignore all like this") { _, _ -> ignoreAllLikeThis(activity, mac) } }
             .setNegativeButton("Cancel", null)
             .show()
     }

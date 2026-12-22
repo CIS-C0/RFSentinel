@@ -92,4 +92,18 @@ class RawSignaturesTest {
         val found = (0 until 10).flatMap { k -> RawSignatures.feed(listOf(seg(2_412_000_000, (2_405_000_000L + k * 1_000_000L) to 1_000_000L)), quiet.subList(0, 1), 1000L * k) }
         assertTrue(found.isEmpty())
     }
+
+    @Test fun quickHopperFoundFromTimedBursts() {
+        val w = RawSignatures.Watch()
+        val own = listOf(2_440_200_000L to 40) // there from the start: a neighbour's or the receiver's own
+        repeat(3) { w.feed(quiet, quiet, it.toLong(), own) }
+        val found = (0 until 6).flatMap { k -> w.feed(quiet, quiet, 1000L * k, own + ((2_405_000_000L + k * 9_000_000L) to 12)) }
+        assertEquals(Kind.HOPPER, found.single().kind)
+    }
+
+    @Test fun driftingCarrierIsNoHopper() {
+        val w = RawSignatures.Watch()
+        repeat(3) { w.feed(quiet, quiet, it.toLong()) }
+        assertTrue((0 until 8).flatMap { k -> w.feed(quiet, quiet, 1000L * k, listOf((2_452_000_000L + k * 1_000_000L) to 8)) }.isEmpty())
+    }
 }
