@@ -72,7 +72,7 @@ class MeshOutbox(private val maxRepeatMs: Long = Long.MAX_VALUE) {
     }
 
     private fun isDue(e: Entry, now: Long) =
-        now - e.seen < FRESH_MS && (e.sent == 0L || e.hits != e.sentHits || now - e.sent >= minOf(repeatMs(e.priority), maxRepeatMs))
+        now - e.seen < FRESH_MS && (e.sent == 0L || e.hits != e.sentHits || now - e.sent !in 0 until minOf(repeatMs(e.priority), maxRepeatMs))
 
     /** Something is due to go out (for the automatic pace). */
     @Synchronized

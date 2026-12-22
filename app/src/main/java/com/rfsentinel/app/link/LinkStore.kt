@@ -47,9 +47,16 @@ object LinkStore {
         cachedKey?.let { return it }
         val k = SecureStore.get(c, KEY_NAME)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
             ?.takeIf { it.size == LinkCrypto.KEY_BYTES }
+        if (k == null && !keyLost && sp(c).contains("members")) {
+            keyLost = true
+            log("the group key can't be read from Android's keystore, link the phones again")
+        }
         cachedKey = k
         return k
     }
+
+    private var keyLost = false
+    private fun log(s: String) = com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: $s")
 
     fun hasGroup(c: Context) = groupKey(c) != null
 
@@ -64,6 +71,7 @@ object LinkStore {
     fun saveGroup(c: Context, key: ByteArray, members: List<LinkCodec.Member>) {
         SecureStore.put(c, KEY_NAME, Base64.encodeToString(key, Base64.NO_WRAP))
         cachedKey = key
+        if (SecureStore.get(c, KEY_NAME) == null) log("Android's keystore didn't keep the group key: the group is lost when the app restarts")
         sp(c).edit { remove("members") }
         addMembers(c, members)
     }

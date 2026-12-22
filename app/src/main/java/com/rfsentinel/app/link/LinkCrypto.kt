@@ -111,6 +111,9 @@ object LinkCrypto {
     /** Says "one of ours" in an advert; changes every [SLOT_MS]. */
     fun groupTag(groupKey: ByteArray, slot: Long): ByteArray = hmac(groupKey, "g".toByteArray(), long(slot)).copyOf(4)
 
+    /** The slot each group tag up to a day either way stands for: one not next to [slot] comes from a Sentinel with a wrong clock. */
+    fun groupSlots(groupKey: ByteArray, slot: Long): Map<Int, Long> = (slot - 96..slot + 96).associateBy { ByteBuffer.wrap(groupTag(groupKey, it)).int }
+
     /** Says which phone, to phones of the group only; changes every [SLOT_MS]. */
     fun nodeTag(groupKey: ByteArray, slot: Long, nodeId: Long): ByteArray =
         hmac(groupKey, "n".toByteArray(), long(slot), long(nodeId)).copyOf(4)

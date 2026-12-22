@@ -78,6 +78,8 @@ object PhoneLink {
     /** Android has this long to say the Bluetooth service is up. */
     private const val SERVER_UP_MS = 15_000L
     private const val SERVER_FAILED = "Bluetooth link failed to start, trying again. If it stays, turn Bluetooth off and on"
+    private const val CLOCK_OFF = "a Sentinel's clock is wrong, set the date and time to automatic on both phones"
+    private const val SUMMARY_MS = 10 * 60_000L
     /** More waiting than this and the link is too slow: new batches skip it rather than pile up. */
     private const val MAX_QUEUED_BYTES = 256 * 1024
     private const val PAIR_TIMEOUT_MS = 3 * 60_000L
@@ -120,9 +122,20 @@ object PhoneLink {
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
     private val policy = LinkPolicy()
+    private val backlog = LinkBacklog()
+    // For the log's summary line.
+    private var summaryAt = 0L
+    private var sentCount = 0
+    private var gotCount = 0
+    private var repeatCount = 0
+    private var skipCount = 0
+    private var resentCount = 0
+    private var badCount = 0
+    private var meshReplayed = 0
     private val lastAdvert = ConcurrentHashMap<String, Long>()
     private var tagSlot = Long.MIN_VALUE
-    private var groupTags: List<Pair<Long, ByteArray>> = emptyList()
+    private var groupTags: Map<Int, Long> = emptyMap()
+    private var clockLogged = false
     private var problem: String? = null
     private var ticking = false
 
@@ -196,7 +209,8 @@ object PhoneLink {
     fun stop() = h.post {
         if (!sharing) return@post
         sharing = false
-        links.filter { !it.pairing }.forEach { close(it) }
+        links.filter { !it.pairing }.forEach { close(it, "sharing stopped") }
+        backlog.clear()
         refreshAdvert()
         maybeStopServer()
         updateStatus()
@@ -204,8 +218,8 @@ object PhoneLink {
 
     /** The group was joined, left or replaced: links of the old group end. */
     fun groupChanged() = h.post {
-        links.filter { !it.pairing }.forEach { close(it) }
-        seen.clear(); seenMesh.clear(); policy.clear(); liveRefs.clear()
+        links.filter { !it.pairing }.forEach { close(it, "the group changed") }
+        seen.clear(); seenMesh.clear(); policy.clear(); backlog.clear(); clockLogged = false; liveRefs.clear()
         loadGroup()
         stopAdvert() // the slot is the same, the tag isn't: without this the old group's stays on air up to 15 minutes
         refreshAdvert()
@@ -219,10 +233,12 @@ object PhoneLink {
     /** What this phone heard in the last second, to every linked Sentinel. */
     fun send(b: LinkCodec.Batch) = h.post {
         if (!sharing) return@post
-        val to = links.filter { it.ready && it.queuedBytes < MAX_QUEUED_BYTES }
-        if (to.isEmpty()) return@post // nobody linked: nothing to pack
-        val bytes = LinkCodec.batch(b)
-        to.forEach { sendSealed(it, bytes) }
+        toAll(backlog.add(b, null, SystemClock.elapsedRealtime()))
+    }
+
+    /** Packed only when a Sentinel is linked; one that comes back within a minute gets it from the backlog. */
+    private fun toAll(e: LinkBacklog.Entry) = links.filter { it.ready }.forEach {
+        if (it.queuedBytes < MAX_QUEUED_BYTES) { sendSealed(it, e.bytes, e); sentCount++ } else skipCount++
     }
 
     /**
@@ -231,8 +247,7 @@ object PhoneLink {
      */
     fun sendHardware(packet: ByteArray) = h.post {
         if (!sharing) return@post
-        val bytes = byteArrayOf(LinkCodec.HARDWARE.toByte()) + packet
-        links.filter { it.ready }.forEach { if (it.queuedBytes < MAX_QUEUED_BYTES) sendSealed(it, bytes) }
+        toAll(backlog.add(null, byteArrayOf(LinkCodec.HARDWARE.toByte()) + packet, SystemClock.elapsedRealtime()))
     }
 
     /**
@@ -276,9 +291,9 @@ object PhoneLink {
         val now = SystemClock.elapsedRealtime()
         for (l in links.toList()) {
             when {
-                !l.ready && !l.pairing && now - l.createdAt > SETUP_TIMEOUT_MS -> close(l)
-                now - l.lastRx > IDLE_TIMEOUT_MS && !l.pairing -> close(l)
-                l.busy && now - l.busySince > SEND_STUCK_MS -> close(l)
+                !l.ready && !l.pairing && now - l.createdAt > SETUP_TIMEOUT_MS -> close(l, if (l.open) "no proof of the group in time" else "Bluetooth didn't connect in time")
+                now - l.lastRx > IDLE_TIMEOUT_MS && !l.pairing -> close(l, "nothing heard for ${IDLE_TIMEOUT_MS / 1000} s")
+                l.busy && now - l.busySince > SEND_STUCK_MS -> close(l, "a message didn't go out in ${SEND_STUCK_MS / 1000} s")
                 l.ready && now - l.lastTx > KEEPALIVE_MS -> sendInfo(l)
             }
         }
@@ -287,6 +302,12 @@ object PhoneLink {
         if (server != null && !serverReady && now - serverSince > SERVER_UP_MS) { log("the Bluetooth service didn't start, trying again"); serverFailed(); updateStatus() }
         // Bluetooth turned on or "Nearby devices" allowed since: start now.
         if (sharing && server == null && now >= serverRetryAt) { ensureServer(); updateStatus() }
+        if (now - summaryAt >= SUMMARY_MS) {
+            if (summaryAt > 0 && sentCount + gotCount + repeatCount + skipCount + resentCount + badCount > 0)
+                log("last ${SUMMARY_MS / 60_000} min: ${links.count { it.ready }} linked, sent $sentCount, sent after a gap $resentCount, " +
+                    "got $gotCount, $repeatCount came twice, $skipCount skipped (link too slow), $badCount unreadable")
+            summaryAt = now; sentCount = 0; gotCount = 0; repeatCount = 0; skipCount = 0; resentCount = 0; badCount = 0
+        }
         refreshAdvert()
         if (sharing || pairing != null || links.isNotEmpty()) h.postDelayed(::tick, TICK_MS) else ticking = false
     }
@@ -347,9 +368,9 @@ object PhoneLink {
      * always saying so. All of it goes, so the next tick starts over once Bluetooth is back.
      */
     private fun bluetoothGone() {
-        log("Bluetooth went off, links closed")
+        log("Bluetooth went off")
         pairing?.let { endPairing(it, "Bluetooth went off: turn it on and try again") }
-        links.toList().forEach { close(it) }
+        links.toList().forEach { close(it, "Bluetooth went off") }
         stopServer()
         policy.clear()
         serverRetryAt = 0L; serverRetryMs = TICK_MS; advertRetryAt = 0L
@@ -361,12 +382,17 @@ object PhoneLink {
         val c = ctx ?: return
         if (watchingBluetooth) return
         watchingBluetooth = true
+        onBluetoothOff(c, h) { if (server != null || links.isNotEmpty() || pairing != null) bluetoothGone() }
+    }
+
+    /** Runs [block] on [on] each time Bluetooth goes off, for as long as the app lives. */
+    internal fun onBluetoothOff(c: Context, on: Handler, block: () -> Unit) {
         val off = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, i: android.content.Intent) {
-                if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF && server != null) bluetoothGone()
+                if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF) block()
             }
         }
-        androidx.core.content.ContextCompat.registerReceiver(c, off, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), null, h,
+        androidx.core.content.ContextCompat.registerReceiver(c, off, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), null, on,
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
@@ -381,7 +407,7 @@ object PhoneLink {
 
     private fun maybeStopServer() {
         if (sharing || pairing != null) return
-        links.toList().forEach { close(it) }
+        links.toList().forEach { close(it, "nothing to share") }
         stopServer()
     }
 
@@ -413,7 +439,7 @@ object PhoneLink {
             if (newState == BluetoothProfile.STATE_DISCONNECTED) h.post {
                 if (!current) return@post
                 serverMtu.remove(device.address)
-                serverLink(device, false)?.let { close(it, cancel = false) }
+                serverLink(device, false)?.let { close(it, "disconnected, status $status", cancel = false) }
             }
         }
 
@@ -432,7 +458,7 @@ object PhoneLink {
                 if (!current) return@post
                 val on = value?.firstOrNull()?.toInt() == 1
                 // It subscribes again on the same connection (its app restarted): a new session, not the old one's keys.
-                if (on) serverLink(device, false)?.takeIf { it.open }?.let { close(it, cancel = false) }
+                if (on) serverLink(device, false)?.takeIf { it.open }?.let { close(it, "the other phone started over", cancel = false) }
                 val l = serverLink(device, true) ?: return@post
                 l.open = on
                 pump(l)
@@ -462,7 +488,7 @@ object PhoneLink {
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             // A piece that didn't go out breaks the message it belongs to: start the link over.
-            h.post { if (current) serverLink(device, false)?.let { if (status == BluetoothGatt.GATT_SUCCESS) onSent(it) else close(it) } }
+            h.post { if (current) serverLink(device, false)?.let { if (status == BluetoothGatt.GATT_SUCCESS) onSent(it) else close(it, "a message was refused, status $status") } }
         }
     }
 
@@ -515,7 +541,8 @@ object PhoneLink {
             advertCallback = cb
             advertised = want.first
         } catch (e: Exception) {
-            Log.w(TAG, "advertising unavailable", e)
+            advertRetryAt = SystemClock.elapsedRealtime() + ADVERT_RETRY_MS
+            log("Bluetooth advertising unavailable: ${e.javaClass.simpleName}")
         }
     }
 
@@ -532,12 +559,21 @@ object PhoneLink {
         val slot = LinkCrypto.slot(System.currentTimeMillis())
         if (slot != tagSlot) {
             tagSlot = slot
-            groupTags = (slot - 1..slot + 1).map { it to LinkCrypto.groupTag(gk, it) }
+            groupTags = LinkCrypto.groupSlots(gk, slot)
         }
-        val g = d.copyOfRange(1, 5)
-        val s = groupTags.firstOrNull { it.second.contentEquals(g) }?.first ?: return false to null
+        val s = groupTags[java.nio.ByteBuffer.wrap(d, 1, 4).int] ?: return false to null
+        if (kotlin.math.abs(s - slot) > 1) { clockOff((s - slot) * LinkCrypto.SLOT_MS / 60_000); return false to null }
         val n = d.copyOfRange(5, 9)
         return true to names.keys.firstOrNull { LinkCrypto.nodeTag(gk, s, it).contentEquals(n) }
+    }
+
+    /** One of ours, but its tag is of another time: said, not answered (an advert played back later would look the same). */
+    private fun clockOff(minutes: Long) {
+        if (!clockLogged) {
+            clockLogged = true
+            log("a Sentinel's clock is about ${kotlin.math.abs(minutes)} min ${if (minutes > 0) "ahead of" else "behind"} this phone's, not linking")
+        }
+        if (problem == null) { problem = CLOCK_OFF; updateStatus() }
     }
 
     private fun onMemberAdvert(device: BluetoothDevice, d: ByteArray) {
@@ -545,6 +581,8 @@ object PhoneLink {
         val (ours, id) = identify(d)
         if (!ours || id == myId) return
         val now = SystemClock.elapsedRealtime()
+        if (id != null) links.filter { it.ready && it.peer?.id == id && LinkPolicy.stale(it.lastRx, now) }
+            .forEach { close(it, "silent though its phone is in range") }
         if (id != null && links.any { it.ready && it.peer?.id == id }) return
         if (links.any { it.address == device.address }) return
         if (links.count { !it.pairing && (it.ready || it.isClient) } >= MAX_LINKS) return
@@ -553,6 +591,11 @@ object PhoneLink {
     }
 
     // ---------------------------------------------------------------- links
+
+    /** Part of a message to write; [last]: with it, all of that message went out. */
+    private class Piece(val bytes: ByteArray, val last: LinkBacklog.Entry?)
+    /** Links have no name in the log, only a number. */
+    private var linkCount = 0
 
     private abstract class Link(val address: String) {
         var pairing = false
@@ -563,7 +606,9 @@ object PhoneLink {
         var peer: LinkCodec.Member? = null
         val reasm by lazy { LinkFrames.Reassembler(if (isClient) LinkFrames.MAX_FRAME else LinkFrames.MAX_STRANGER_FRAME) }
         var payload = 20
-        val queue = ArrayDeque<ByteArray>()
+        val number = ++linkCount
+        val queue = ArrayDeque<Piece>()
+        var sending: Piece? = null
         var queuedBytes = 0
         var busy = false
         var busySince = 0L
@@ -639,7 +684,7 @@ object PhoneLink {
                     if (newState == BluetoothProfile.STATE_CONNECTED) {
                         if (!g.requestMtu(MTU)) discover(l, g)
                         else h.postDelayed({ if (l.gatt === g) discover(l, g) }, MTU_FALLBACK_MS)
-                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) close(l, cancel = false)
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) close(l, "disconnected, status $status", cancel = false)
                 }
             }
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
@@ -652,7 +697,7 @@ object PhoneLink {
                     val rx = svc?.getCharacteristic(RX)
                     val tx = svc?.getCharacteristic(TX)
                     val cccd = tx?.getDescriptor(CCCD)
-                    if (rx == null || cccd == null) { close(l); return@post }
+                    if (rx == null || cccd == null) { close(l, "its Sentinel Link service isn't there, status $status"); return@post }
                     l.rx = rx
                     g.setCharacteristicNotification(tx, true)
                     val ok = runCatching {
@@ -662,13 +707,13 @@ object PhoneLink {
                             @Suppress("DEPRECATION") g.writeDescriptor(cccd)
                         }
                     }.getOrDefault(false)
-                    if (!ok) close(l)
+                    if (!ok) close(l, "Android refused to subscribe")
                 }
             }
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
                 h.post {
                     if (l.gatt !== g) return@post
-                    if (status != BluetoothGatt.GATT_SUCCESS) { close(l); return@post }
+                    if (status != BluetoothGatt.GATT_SUCCESS) { close(l, "subscribing refused, status $status"); return@post }
                     l.open = true
                     onClientOpen(l)
                 }
@@ -676,7 +721,7 @@ object PhoneLink {
             override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
                 h.post {
                     if (l.gatt !== g) return@post
-                    if (status != BluetoothGatt.GATT_SUCCESS) close(l) else onSent(l)
+                    if (status != BluetoothGatt.GATT_SUCCESS) close(l, "a message was refused, status $status") else onSent(l)
                 }
             }
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
@@ -690,7 +735,8 @@ object PhoneLink {
                 h.post { if (l.gatt === g) onData(l, v) }
             }
         }
-        val g = runCatching { device.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull() ?: return null
+        val g = runCatching { device.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
+            ?: run { log("Android refused to connect"); return null }
         l.gatt = g
         links += l
         startTicking()
@@ -703,12 +749,21 @@ object PhoneLink {
     private fun discover(l: ClientLink, g: BluetoothGatt) {
         if (l.discovering) return
         l.discovering = true
-        if (!g.discoverServices()) close(l)
+        if (!g.discoverServices()) close(l, "Android refused to look at its services")
     }
 
-    private fun close(l: Link, cancel: Boolean = true) {
+    private fun opener(l: Link) = if (l.isClient) "opened here" else "opened by the other phone"
+
+    private fun close(l: Link, why: String, cancel: Boolean = true) {
         if (l.closed) return
         l.closed = true
+        val took = SystemClock.elapsedRealtime() - l.createdAt
+        log(when {
+            l.ready -> "link ${l.number} ended after ${took / 1000} s: $why" + if (l.queue.isEmpty()) "" else ", ${l.queuedBytes} bytes not sent"
+            l.pairing -> "linking connection ${l.number} ended: $why"
+            else -> "connection ${l.number}, ${opener(l)}, failed after $took ms: $why"
+        })
+        if (l.ready) l.peer?.let { backlog.dropped(it.id, l.lastRx) }
         links.remove(l)
         l.disconnect(cancel)
         val p = pairing
@@ -716,9 +771,10 @@ object PhoneLink {
         if (l.ready) updateStatus()
     }
 
-    private fun send(l: Link, payload: ByteArray) {
+    private fun send(l: Link, payload: ByteArray, entry: LinkBacklog.Entry? = null) {
         if (l.closed) return
-        LinkFrames.chunks(LinkFrames.frame(payload), l.payload).forEach { l.queue.addLast(it); l.queuedBytes += it.size }
+        val pieces = LinkFrames.chunks(LinkFrames.frame(payload), l.payload)
+        pieces.forEachIndexed { i, p -> l.queue.addLast(Piece(p, entry.takeIf { i == pieces.lastIndex })); l.queuedBytes += p.size }
         pump(l)
     }
 
@@ -726,17 +782,18 @@ object PhoneLink {
         if (l.busy || l.retrying || !l.open || l.closed) return
         val next = l.queue.firstOrNull()
         if (next == null) {
-            if (l.closeWhenDrained) h.postDelayed({ close(l) }, 1_500L)
+            if (l.closeWhenDrained) h.postDelayed({ close(l, "done") }, 1_500L)
             return
         }
-        if (l.write(next)) {
+        if (l.write(next.bytes)) {
             l.queue.removeFirst()
-            l.queuedBytes -= next.size
+            l.queuedBytes -= next.bytes.size
+            l.sending = next
             l.busy = true
             l.busySince = SystemClock.elapsedRealtime()
             l.refused = 0
         } else if (++l.refused >= WRITE_RETRIES) {
-            close(l) // the stack refuses every write: without this the link retries for ever
+            close(l, "Android refused every write for a minute") // the stack refuses every write: without this the link retries for ever
         } else {
             // One retry waiting at a time: each new batch would start another chain and use up the tries.
             l.retrying = true
@@ -747,16 +804,18 @@ object PhoneLink {
     private fun onSent(l: Link) {
         l.busy = false
         l.lastTx = SystemClock.elapsedRealtime()
+        l.peer?.let { l.sending?.last?.taken?.put(it.id, l.lastTx) }
+        l.sending = null
         pump(l)
     }
 
     private fun onData(l: Link, chunk: ByteArray) {
         if (l.closed) return
         l.lastRx = SystemClock.elapsedRealtime()
-        val messages = try { l.reasm.feed(chunk) } catch (e: Exception) { close(l); return }
+        val messages = try { l.reasm.feed(chunk) } catch (e: Exception) { close(l, "a broken message"); return }
         for (m in messages) {
             if (l.closed) return
-            try { handle(l, m) } catch (e: Exception) { Log.w(TAG, "bad message", e); com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: bad message, link closed: ${com.rfsentinel.app.util.HwLog.describe(e)}"); close(l); return }
+            try { handle(l, m) } catch (e: Exception) { Log.w(TAG, "bad message", e); close(l, "bad message, ${com.rfsentinel.app.util.HwLog.describe(e)}"); return }
         }
     }
 
@@ -766,7 +825,7 @@ object PhoneLink {
             LinkCodec.PAIR_REPLY, LinkCodec.PAIR_COMMIT, LinkCodec.PAIR_NONCE, LinkCodec.PAIR_OPEN -> pairStep(l, m)
             LinkCodec.PAIR_CONFIRM -> hostPairConfirm(l, m)
             LinkCodec.PAIR_GROUP -> joinerPairGroup(l, m)
-            LinkCodec.PAIR_CANCEL -> pairing?.takeIf { it.link === l }?.let { endPairing(it, "The other phone cancelled") } ?: close(l)
+            LinkCodec.PAIR_CANCEL -> pairing?.takeIf { it.link === l }?.let { endPairing(it, "The other phone cancelled") } ?: close(l, "the other phone isn't linking")
             LinkCodec.HELLO -> serverHello(l, m)
             LinkCodec.HELLO_REPLY -> clientHelloReply(l, m)
             LinkCodec.SEALED -> sealedIn(l, m)
@@ -777,15 +836,15 @@ object PhoneLink {
 
     private fun onClientOpen(l: ClientLink) {
         if (l.pairing) { joinerOpen(l); return }
-        val gk = groupKey ?: run { close(l); return }
+        val gk = groupKey ?: run { close(l, "no group"); return }
         send(l, LinkCodec.hello(LinkCodec.HELLO, l.nonce, LinkCrypto.proof(gk, "c", l.nonce)))
     }
 
     private fun serverHello(l: Link, m: ByteArray) {
         val gk = groupKey
-        if (l.isClient || l.txKey != null || gk == null || !sharing) { close(l); return }
+        if (l.isClient || l.txKey != null || gk == null || !sharing) { close(l, "a hello out of turn"); return }
         val (nc, proof) = LinkCodec.readHello(m)
-        if (!MessageDigest.isEqual(proof, LinkCrypto.proof(gk, "c", nc))) { close(l); return }
+        if (!MessageDigest.isEqual(proof, LinkCrypto.proof(gk, "c", nc))) { close(l, "not of this group"); return }
         send(l, LinkCodec.hello(LinkCodec.HELLO_REPLY, l.nonce, LinkCrypto.proof(gk, "s", nc, l.nonce)))
         l.txKey = LinkCrypto.sessionKey(gk, nc, l.nonce, toServer = false)
         l.rxKey = LinkCrypto.sessionKey(gk, nc, l.nonce, toServer = true)
@@ -795,18 +854,18 @@ object PhoneLink {
 
     private fun clientHelloReply(l: Link, m: ByteArray) {
         val gk = groupKey
-        if (!l.isClient || l.txKey != null || gk == null) { close(l); return }
+        if (!l.isClient || l.txKey != null || gk == null) { close(l, "a hello out of turn"); return }
         val (ns, proof) = LinkCodec.readHello(m)
-        if (!MessageDigest.isEqual(proof, LinkCrypto.proof(gk, "s", l.nonce, ns))) { close(l); return }
+        if (!MessageDigest.isEqual(proof, LinkCrypto.proof(gk, "s", l.nonce, ns))) { close(l, "not of this group"); return }
         l.txKey = LinkCrypto.sessionKey(gk, l.nonce, ns, toServer = true)
         l.rxKey = LinkCrypto.sessionKey(gk, l.nonce, ns, toServer = false)
         sendInfo(l)
     }
 
-    private fun sendSealed(l: Link, inner: ByteArray) {
+    private fun sendSealed(l: Link, inner: ByteArray, entry: LinkBacklog.Entry? = null) {
         val key = l.txKey ?: return
         val c = l.txCounter++
-        send(l, LinkCodec.sealed(c, LinkCrypto.seal(key, c, inner)))
+        send(l, LinkCodec.sealed(c, LinkCrypto.seal(key, c, inner)), entry)
     }
 
     private fun sendInfo(l: Link) {
@@ -816,10 +875,10 @@ object PhoneLink {
     }
 
     private fun sealedIn(l: Link, m: ByteArray) {
-        val key = l.rxKey ?: run { close(l); return }
+        val key = l.rxKey ?: run { close(l, "a sealed message before the hello"); return }
         val (counter, data) = LinkCodec.readSealed(m)
-        if (counter <= l.rxCounter) { close(l); return }
-        val plain = LinkCrypto.open(key, counter, data) ?: run { close(l); return }
+        if (counter <= l.rxCounter) { close(l, "a message came twice"); return }
+        val plain = LinkCrypto.open(key, counter, data) ?: run { close(l, "a message that doesn't open"); return }
         l.rxCounter = counter
         when (plain[0].toInt() and 0xFF) {
             LinkCodec.INFO -> onInfo(l, plain)
@@ -835,7 +894,7 @@ object PhoneLink {
     private fun onInfo(l: Link, plain: ByteArray) {
         val c = ctx ?: return
         val (them, known) = LinkCodec.readInfo(plain)
-        if (them.id == myId || them.id == 0L) { close(l); return }
+        if (them.id == myId || them.id == 0L) { close(l, "the other phone has this one's id"); return }
         val renamed = l.peer?.name != them.name
         l.peer = them
         lastHeard[them.id] = System.currentTimeMillis()
@@ -843,9 +902,15 @@ object PhoneLink {
         if (!l.ready) {
             l.ready = true
             l.readyAt = System.currentTimeMillis()
-            policy.linked(them.id, l.address, l.isClient)
-            Log.i(TAG, "linked")
+            log("link ${l.number} up in ${SystemClock.elapsedRealtime() - l.createdAt} ms, ${opener(l)}")
             keepOneLink(l)
+            links.firstOrNull { it.ready && it.peer?.id == them.id }?.let { policy.linked(them.id, it.address, it.isClient) }
+            if (problem == CLOCK_OFF) problem = null
+            if (!l.closed) for (e in backlog.missed(them.id, SystemClock.elapsedRealtime())) {
+                if (l.queuedBytes > MAX_QUEUED_BYTES / 2) break
+                sendSealed(l, e.bytes, e)
+                resentCount++
+            }
             updateStatus()
         } else if (renamed) updateStatus()
     }
@@ -856,14 +921,16 @@ object PhoneLink {
         val now = SystemClock.elapsedRealtime()
         for (other in links.filter { it !== l && it.ready && it.peer?.id == id }) {
             val stays = LinkPolicy.newStays(myId, id, l.isClient, other.isClient, other.lastRx, now)
-            close(if (stays) other else l, cancel = false)
+            close(if (stays) other else l, "two links to the same Sentinel", cancel = false)
             if (!stays) return
         }
     }
 
     private fun onBatchIn(l: Link, plain: ByteArray) {
-        val b = LinkCodec.readBatch(plain) ?: return
-        if (b.origin == myId || !isNew(b)) return
+        val b = LinkCodec.readBatch(plain) ?: run { badCount++; return }
+        if (b.origin == myId) return
+        if (!isNew(b)) { repeatCount++; return }
+        gotCount++
         lastHeard[b.origin] = System.currentTimeMillis()
         l.peer?.id?.let { lastHeard[it] = System.currentTimeMillis() }
         onBatch?.invoke(b, nameOf(b.origin), Path.BLUETOOTH)
@@ -895,12 +962,23 @@ object PhoneLink {
     private fun meshTake(payload: ByteArray, viaNet: Boolean) {
         if (onBatch == null) return
         val key = meshKey ?: return
-        val got = MeshCodec.open(key, payload) ?: run { meshForeign++; changed(); return }
+        val got = MeshCodec.open(key, payload) ?: run {
+            if (meshForeign++ % 100 == 0) log("a mesh or relay packet of another group or version ($meshForeign so far)")
+            changed()
+            return
+        }
         if (got.origin == myId) return
         val now = System.currentTimeMillis()
         // Kept from being replayed much later (phones' clocks are close enough; a board without one is held to its counter).
-        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) { meshStale++; changed(); return }
-        if (!counters.ok(got.origin, got.counter, timed = got.time != 0L)) return
+        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) {
+            if (meshStale++ % 100 == 0) log("a mesh or relay packet ${(now - got.time) / 60_000} min old by this phone's clock, dropped ($meshStale so far)")
+            changed()
+            return
+        }
+        if (!counters.ok(got.origin, got.counter, timed = got.time != 0L)) {
+            if (meshReplayed++ % 100 == 0) log("a packet without a time whose number isn't new, dropped ($meshReplayed so far)")
+            return
+        }
         val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
         val c = ctx ?: return
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
@@ -975,6 +1053,7 @@ object PhoneLink {
         refreshAdvert()
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No phone joined in time") }, PAIR_TIMEOUT_MS)
+        log("linking a phone: waiting for it")
         tell(p) { onStatus("On the other phone, tap \"Join a Sentinel\"…") }
     }
 
@@ -1001,6 +1080,7 @@ object PhoneLink {
         }
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No Sentinel found - tap \"Link up a Sentinel\" on the other phone") }, PAIR_TIMEOUT_MS)
+        log("linking a phone: looking for it")
         tell(p) { onStatus("Looking for the other phone…") }
     }
 
@@ -1027,6 +1107,7 @@ object PhoneLink {
         if (pairing === p) pairing = null
         val wasDone = p.done
         p.done = true
+        if (!wasDone) log("linking a phone ended: ${message ?: "cancelled here"}")
         p.scan?.let { cb -> runCatching { adapter()?.bluetoothLeScanner?.stopScan(cb) } }
         p.scan = null
         p.link?.let { l ->
@@ -1034,7 +1115,7 @@ object PhoneLink {
                 send(l, byteArrayOf(LinkCodec.PAIR_CANCEL.toByte()))
                 l.closeWhenDrained = true
                 pump(l)
-                h.postDelayed({ close(l) }, 3_000L)
+                h.postDelayed({ close(l, "linking ended") }, 3_000L)
             }
         }
         refreshAdvert()
@@ -1061,7 +1142,7 @@ object PhoneLink {
     }
 
     private fun joinerOpen(l: ClientLink) {
-        val p = pairing?.takeIf { it.link === l && !it.host } ?: run { close(l); return }
+        val p = pairing?.takeIf { it.link === l && !it.host } ?: run { close(l, "linking was over"); return }
         send(l, p.exchange.hello())
     }
 
@@ -1080,7 +1161,7 @@ object PhoneLink {
 
     /** The rest of the exchange, on either phone. */
     private fun pairStep(l: Link, m: ByteArray) {
-        val p = pairing?.takeIf { it.link === l } ?: run { close(l); return }
+        val p = pairing?.takeIf { it.link === l } ?: run { close(l, "linking was over"); return }
         val answer = try { p.exchange.take(m) } catch (e: Exception) {
             log("linking stopped, the other phone's answer failed a check: ${com.rfsentinel.app.util.HwLog.describe(e)}")
             endPairing(p, "The other phone's answer failed a safety check. Try again")
@@ -1092,13 +1173,13 @@ object PhoneLink {
 
     private fun showCode(p: Pairing) {
         val code = p.exchange.code ?: return
-        if (p.exchange.old) log("linking with an older version of RF Sentinel (or something made it look so): warned")
+        log("linking a phone: code shown" + if (p.exchange.old) ", with the warning: the other phone seems to have an older version" else "")
         tell(p) { onCode(code, p.exchange.old) }
     }
 
     private fun hostPairConfirm(l: Link, m: ByteArray) {
-        val p = pairing?.takeIf { it.link === l && it.host } ?: run { close(l); return }
-        val key = p.exchange.fromPeer ?: run { close(l); return }
+        val p = pairing?.takeIf { it.link === l && it.host } ?: run { close(l, "linking was over"); return }
+        val key = p.exchange.fromPeer ?: run { close(l, "a linking message out of turn"); return }
         val plain = LinkCrypto.open(key, 0, m.copyOfRange(1, m.size)) ?: run { endPairing(p, "The codes didn't match"); return }
         p.peer = LinkCodec.readMember(plain)
         if (!hostFinish(p)) tell(p) { onStatus("The other phone confirmed - check the code and tap Confirm") }
@@ -1121,6 +1202,7 @@ object PhoneLink {
         p.done = true
         pairing = null
         refreshAdvert()
+        log("linking a phone: done, group sent")
         main.post { p.listener.onLinked(peer.name) }
         // Linked Sentinels learn about the new one.
         links.filter { it.ready }.forEach { sendInfo(it) }
@@ -1130,15 +1212,16 @@ object PhoneLink {
 
     private fun joinerPairGroup(l: Link, m: ByteArray) {
         val c = ctx ?: return
-        val p = pairing?.takeIf { it.link === l && !it.host && it.confirmed } ?: run { close(l); return }
-        val key = p.exchange.fromPeer ?: run { close(l); return }
+        val p = pairing?.takeIf { it.link === l && !it.host && it.confirmed } ?: run { close(l, "a group before the code was confirmed"); return }
+        val key = p.exchange.fromPeer ?: run { close(l, "a linking message out of turn"); return }
         val plain = LinkCrypto.open(key, 0, m.copyOfRange(1, m.size)) ?: run { endPairing(p, "The codes didn't match"); return }
         val (gk, members) = LinkCodec.readGroup(plain)
         if (gk.size != LinkCrypto.KEY_BYTES) { endPairing(p, "The other phone sent a bad answer"); return }
         LinkStore.saveGroup(c, gk, members)
         p.done = true
         pairing = null
-        close(l)
+        close(l, "linked")
+        log("linking a phone: done, group received")
         main.post { p.listener.onLinked(members.firstOrNull()?.name ?: "Sentinel") }
         groupChanged()
         h.post { maybeStopServer() }

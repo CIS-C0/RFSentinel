@@ -20,10 +20,10 @@ class LinkOutbox(private val myId: Long) {
         val key = "${s.kind}|${a.mac}"
         val hitsKey = s.hits.hashCode() * 31 + s.probed.hashCode()
         val last = lastSent[key]
-        if (last != null && a.timestamp - last.at < REPEAT_MS && kotlin.math.abs(a.rssi - last.rssi) < RSSI_STEP && last.hits == hitsKey) return
+        if (last != null && a.timestamp - last.at in 0 until REPEAT_MS && kotlin.math.abs(a.rssi - last.rssi) < RSSI_STEP && last.hits == hitsKey) return
         lastSent[key] = Sent(a.timestamp, a.rssi, hitsKey)
         sightings[key] = s // the latest for this device replaces one still waiting
-        if (lastSent.size > MAX_TRACKED) lastSent.entries.removeAll { a.timestamp - it.value.at > REPEAT_MS }
+        if (lastSent.size > MAX_TRACKED) lastSent.entries.removeAll { a.timestamp - it.value.at !in 0..REPEAT_MS }
     }
 
     @Synchronized

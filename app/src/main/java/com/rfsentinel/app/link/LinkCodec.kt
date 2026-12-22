@@ -197,7 +197,8 @@ object LinkCodec {
     /** A batch unpacked: a real one (400 devices) is under 300 KB; a few KB could unpack to hundreds of MB. */
     private const val MAX_BATCH_BYTES = 4 * 1024 * 1024
 
-    private class Capped(input: InputStream, private var left: Int) : FilterInputStream(input) {
+    /** Refuses to give more than [left] bytes. */
+    internal class Capped(input: InputStream, private var left: Int) : FilterInputStream(input) {
         private fun count(n: Int): Int { left -= n; if (left < 0) throw IOException("batch too big"); return n }
         override fun read(): Int = super.read().also { if (it >= 0) count(1) }
         override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }

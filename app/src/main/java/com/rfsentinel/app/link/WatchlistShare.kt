@@ -1,6 +1,5 @@
 package com.rfsentinel.app.link
 
-import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -16,7 +15,6 @@ import java.util.zip.GZIPOutputStream
  * a topic made from the secret, and the phone's IP. The importer refuses shares older than [MAX_AGE_MS].
  */
 object WatchlistShare {
-    private const val TAG = "WatchlistShare"
     /** A public broker that keeps retained messages, with its public login if it needs one. */
     class Server(val broker: MqttRelay.Broker, val user: String? = null, val password: String? = null)
     /**
@@ -29,6 +27,8 @@ object WatchlistShare {
     const val MAX_AGE_MS = 7 * 86_400_000L
     /** Under the MQTT reader's 64 KB packet cap. */
     const val MAX_BYTES = 60_000
+    /** Unpacked: anyone can make a code whose few KB unpack to hundreds of MB. */
+    private const val MAX_UNPACKED = 4 * 1024 * 1024
     /** Base-32 characters a share may add to the link: keeps the QR code readable by a phone camera off a screen. */
     const val MAX_INLINE_CHARS = 2_000
     /** What the app opens (the web page forwards to it). */
@@ -119,7 +119,7 @@ object WatchlistShare {
         if (bytes.size < 2 || bytes[0] != VERSION) return null
         val plain = LinkCrypto.open(key(secret), 0, bytes.copyOfRange(1, bytes.size)) ?: return null
         return runCatching {
-            val all = GZIPInputStream(plain.inputStream()).use { it.readBytes() }
+            val all = LinkCodec.Capped(GZIPInputStream(plain.inputStream()), MAX_UNPACKED).use { it.readBytes() }
             Opened(String(all, 8, all.size - 8), ByteBuffer.wrap(all, 0, 8).long)
         }.getOrNull()
     }
@@ -135,7 +135,7 @@ object WatchlistShare {
                     // The broker sends retained messages to new subscribers: getting ours back means it was kept.
                     waitFor(input, topic)?.contentEquals(sealed) == true
                 }
-            }.onFailure { Log.d(TAG, "upload to a broker failed: ${it.javaClass.simpleName}") }.getOrDefault(false)
+            }.onFailure { log("upload to a server failed", it) }.getOrDefault(false)
         }
     }
 
@@ -148,11 +148,14 @@ object WatchlistShare {
                     out.write(MqttCodec.subscribe(1, topic)); out.flush()
                     waitFor(input, topic)
                 }
-            }.onFailure { Log.d(TAG, "download from a broker failed: ${it.javaClass.simpleName}") }
+            }.onFailure { log("download from a server failed", it) }
                 .getOrNull()?.let { return it }
         }
         return null
     }
+
+    /** The error's type only: its message can name the server. */
+    private fun log(what: String, e: Throwable) = com.rfsentinel.app.util.HwLogs.relay.log("Watchlist share: $what (${e.javaClass.simpleName})")
 
     private fun <T> session(b: Server, body: (DataInputStream, java.io.OutputStream) -> T): T {
         val s = MqttRelay.open(b.broker, checkCert = true)
