@@ -47,6 +47,12 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
         log(s.ifEmpty { "$who: stopped" })
     }
 
+    /** Saves [bytes] as files/[RAW_DIR]/[name] (left out of backups), the newest [max] of those starting with [prefix]. Listed in [report], never sent with it. */
+    fun keep(name: String, prefix: String, max: Int, bytes: ByteArray) {
+        val at = dir?.let { File(it, RAW_DIR) } ?: return
+        runCatching { save(at, name, prefix, max, bytes) }.onFailure { File(at, name).delete(); log("recording not saved: ${describe(it)}") }
+    }
+
     /** The lines in memory (this run only). */
     fun text(): String = synchronized(lines) { lines.joinToString("\n") }
 
@@ -74,6 +80,17 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
     }
 
     companion object {
+        private const val RAW_DIR = "sdrraw"
+        internal fun save(at: File, name: String, prefix: String, max: Int, bytes: ByteArray) {
+            at.mkdirs()
+            File(at, name).writeBytes(bytes)
+            // By name (its date): two written in the same second must not swap places.
+            recordings(at).filter { it.name.startsWith(prefix) }.sortedByDescending { it.name }.drop(max).forEach { it.delete() }
+        }
+        /** The raw 2.4 GHz recordings in [at], newest first. */
+        fun recordings(at: File): List<File> = at.listFiles { f -> f.name.endsWith(".iq") }.orEmpty().sortedByDescending { it.lastModified() }
+        fun recordings(context: Context): List<File> = recordings(File(context.filesDir, RAW_DIR))
+
         @Volatile private var dir: File? = null
 
         /** Where the log files go; set when the app starts. */
@@ -125,5 +142,11 @@ object HwLogs {
 
     /** [log] as Settings › Export a hardware log sends it, and adb reads it ([LogProvider]). */
     fun report(context: Context, log: HwLog): String =
-        log.report(context, status(log), if (log in listOf(usbWifi, usbBt, sdr, esp)) com.rfsentinel.app.usb.UsbWifi.usbDevices(context) else null)
+        log.report(context, status(log), if (log in listOf(usbWifi, usbBt, sdr, esp)) com.rfsentinel.app.usb.UsbWifi.usbDevices(context) +
+            (if (log == usbWifi) recordings(context) else "") else null)
+
+    private fun recordings(context: Context): String {
+        val files = HwLog.recordings(context)
+        return if (files.isEmpty()) "" else "\nRaw 2.4 GHz recordings on this phone (not in this file):\n" + files.joinToString("") { "  ${it.name}, ${it.length() / 1024} KB\n" }
+    }
 }

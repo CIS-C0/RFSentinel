@@ -80,7 +80,7 @@ class RawSignaturesTest {
     @Test fun slowHopperMovesChannels() {
         repeat(3) { RawSignatures.feed(quiet, quiet, it.toLong()) }
         val found = (0 until 8).flatMap { k ->
-            val c = 2_405_000_000L + k * 3_000_000L
+            val c = 2_405_000_000L + k * 2_500_000L
             val row = listOf(seg(2_412_000_000, c to 500_000L))
             RawSignatures.feed(row, row, 1000L * k)
         }
@@ -95,17 +95,51 @@ class RawSignaturesTest {
         assertTrue(found.isEmpty())
     }
 
-    @Test fun quickHopperFoundFromTimedBursts() {
+    @Test fun hopperFoundFromTimedBursts() {
         val w = RawSignatures.Watch()
         val own = listOf(2_440_200_000L to 40) // there from the start: a neighbour's or the receiver's own
         repeat(3) { w.feed(quiet, quiet, it.toLong(), own) }
-        val found = (0 until 6).flatMap { k -> w.feed(quiet, quiet, 1000L * k, own + ((2_405_000_000L + k * 9_000_000L) to 12)) }
+        val found = (0 until 4).flatMap { k -> w.feed(quiet, quiet, 1000L * k, own + ((2_405_000_000L + k * 9_000_000L) to 110)) }
         assertEquals(Kind.HOPPER, found.single().kind)
+    }
+
+    @Test fun shortStaysAreNoHopper() {
+        // Drone ID over long-range Bluetooth (17 ms) and RC links (71 ms on a channel) hop across the band too.
+        val w = RawSignatures.Watch()
+        repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }
+        val moved = (0 until 20).count { k ->
+            assertTrue(w.feed(quiet, quiet, 1000L * k, listOf((2_404_000_000L + k * 3_700_000L) to if (k % 2 == 0) 17 else 71)).isEmpty())
+            w.moved
+        }
+        assertEquals(2, moved) // worth a recording, no more often looks
+        assertFalse(w.follow(19_000))
+    }
+
+    @Test fun heldSignalIsFollowedForAWhile() {
+        val w = RawSignatures.Watch()
+        repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }
+        w.feed(quiet, quiet, 10_000, listOf(2_410_000_000L to 110))
+        assertTrue(w.follow(10_000) && w.follow(39_000)); assertFalse(w.follow(40_000))
+        w.feed(quiet, quiet, 60_000, listOf(2_410_000_000L to 110)); assertFalse(w.follow(60_000)) // once per two minutes
+        w.feed(quiet, quiet, 131_000, listOf(2_410_000_000L to 110)); assertTrue(w.follow(131_000))
+    }
+
+    @Test fun pieceOfWifiAtASegmentEdgeIsNoMesh() {
+        // Channel 6 (2428-2446 MHz) in bursts, caught in one segment only: 4 MHz up to its edge.
+        val row = listOf(seg(2_424_000_000, 2_437_000_000L to 18_000_000L), seg(2_440_000_000))
+        assertTrue((1..12).flatMap { RawSignatures.feed(row, quiet, it * 1000L) }.isEmpty())
+    }
+
+    @Test fun oneNarrowBlipAt49GHzIsNotEnough() {
+        val row = listOf(seg(4_964_000_000, 4_965_000_000L to 40_000L)); val none = listOf(seg(4_964_000_000))
+        assertTrue(RawSignatures.feed(row, null, 0).isEmpty())
+        assertTrue((1..12).flatMap { RawSignatures.feed(none, null, it * 1000L) }.isEmpty())
+        assertEquals(Kind.PS49, (13..15).flatMap { RawSignatures.feed(row, null, it * 1000L) }.single().kind)
     }
 
     @Test fun driftingCarrierIsNoHopper() {
         val w = RawSignatures.Watch()
         repeat(3) { w.feed(quiet, quiet, it.toLong()) }
-        assertTrue((0 until 8).flatMap { k -> w.feed(quiet, quiet, 1000L * k, listOf((2_452_000_000L + k * 1_000_000L) to 8)) }.isEmpty())
+        assertTrue((0 until 8).flatMap { k -> w.feed(quiet, quiet, 1000L * k, listOf((2_452_000_000L + k * 1_000_000L) to 110)) }.isEmpty())
     }
 }

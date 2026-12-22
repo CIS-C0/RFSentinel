@@ -556,7 +556,18 @@ class Mt7921uMonitor {
         var polledAt = 0L; var stopFails = 0; var pausedUntil = 0L
         /** Narrow signals that stayed on one channel for a while, since the last log line ([Mt7921Iq.Burst]). */
         val long = ArrayList<Mt7921Iq.Burst>(); var longLogAt = 0L
-        val sweepBursts = ArrayList<Mt7921Iq.Burst>()
+        val sweepBursts = ArrayList<Mt7921Iq.Burst>(); val sweepWide = ArrayList<Long>()
+        /** The dwell being received, and the sweep's one with the longest new burst: swapped, never copied. */
+        var store = ByteArray(0); var kept = ByteArray(0); var keptLen = 0; var keptMs = 0; var keptMhz = 0; var keptBlocks = 0
+        /** Per reason, when its last recording was saved. */
+        val savedAt = HashMap<String, Long>()
+        /** The dwell just read into [store]: kept when it holds a longer burst than the sweep's others, of a signal that is new. */
+        fun keep(d: Mt7921Iq.Dwell, bursts: List<Mt7921Iq.Burst>) {
+            val ms = bursts.filter { raw.fresh(it.centerHz) }.maxOfOrNull { it.heldMs } ?: return
+            if (ms <= keptMs || d.stored == 0) return
+            val free = kept
+            kept = store; store = free; keptLen = d.stored; keptMs = ms; keptMhz = d.look.centerMhz; keptBlocks = d.blocks
+        }
         fun summary() = if (dwells == 0 && fails == 0) "" else
             ", raw: $sweeps sweeps, $dwells dwells, $blocks blocks, $found matches, $fails failed starts" +
                 (if (malformed + stale > 0) ", $malformed malformed / $stale late blocks" else "") +
@@ -576,7 +587,8 @@ class Mt7921uMonitor {
 
     /**
      * The raw-signal schedule, on the receive loop's tick. Dedicated ([UsbWifi.rawDedicated]): dwells back to back.
-     * Shared: one dwell every [IQ_EVERY_HOPS] WiFi hops, so a full 2.4 GHz raw sweep every ~5 s next to the WiFi scan.
+     * Shared: one dwell every [IQ_EVERY_HOPS] WiFi hops, so a full 2.4 GHz raw sweep every ~7 s next to the WiFi scan;
+     * every [IQ_FOLLOW_HOPS] for the half minute after a signal that may be a slow hopper turned up, while all goes well.
      * Each dwell: tune to 40 MHz (and wait for the firmware's answer), start the stream, collect [IQ_DWELL_MS], stop it.
      * True while the dwell holds the radio (the caller then hops nowhere and sends no command).
      */
@@ -587,7 +599,7 @@ class Mt7921uMonitor {
                 if (st.locked != null || AntennaCheck.lockChannel != 0 || st.pendingSeq >= 0) return false
                 if (now < iq.pausedUntil) return false
                 val dedicated = UsbWifi.rawDedicated()
-                if (!dedicated && (iq.hopsSince < IQ_EVERY_HOPS || now - st.hopAt < DWELL_MS)) return false
+                if (!dedicated && (iq.hopsSince < (if (iq.failRun == 0 && iq.stopFails == 0 && iq.raw.follow(now)) IQ_FOLLOW_HOPS else IQ_EVERY_HOPS) || now - st.hopAt < DWELL_MS)) return false
                 val (control, center) = Mt7921Iq.channels(look.centerMhz)
                 runCatching { tune40(control, center) }
                 st.pendingSeq = seq; st.sentAt = now
@@ -606,7 +618,8 @@ class Mt7921uMonitor {
                 }
                 iq.failRun = 0
                 iq.since = System.currentTimeMillis()
-                iq.dwell = Mt7921Iq.Dwell(look, iq.since, IQ_DWELL_MS)
+                if (iq.store.isEmpty()) iq.store = ByteArray(IQ_STORE)
+                iq.dwell = Mt7921Iq.Dwell(look, iq.since, IQ_DWELL_MS, iq.store)
                 iq.state = IQ_LIVE
                 return true
             }
@@ -632,7 +645,8 @@ class Mt7921uMonitor {
                 d?.let { iq.garbage += it.garbage }
                 val seg = d?.finish()
                 if (seg == null) UsbWifi.log("MT7921AU: raw dwell at ${look.centerMhz} MHz: no samples (${d?.blocks ?: 0} blocks)")
-                else { iq.peaks += seg.first; seg.second?.let { iq.steadies += it }; iq.sweepBursts += d.bursts(IQ_DWELL_MS); st.lastFrameAt = now }
+                else { iq.peaks += seg.first; seg.second?.let { iq.steadies += it }; iq.sweepWide += d.wide(); st.lastFrameAt = now
+                    val bursts = d.bursts(IQ_DWELL_MS); iq.sweepBursts += bursts; iq.keep(d, bursts) }
                 iq.look = (iq.look + 1) % Mt7921Iq.LOOKS.size
                 if (iq.look == 0) iqSweepDone(now, chipName, onStatus)
                 st.hopAt = 0L
@@ -645,24 +659,46 @@ class Mt7921uMonitor {
     /** A full sweep: one row for RawSignatures (its matches to the scan service) and the 2.4 GHz waterfall. */
     private fun iqSweepDone(now: Long, chipName: String, onStatus: (String) -> Unit) {
         val peaks = iq.peaks.toList(); val steadies = iq.steadies.toList()
-        val bursts = iq.sweepBursts.toList()
-        iq.peaks.clear(); iq.steadies.clear(); iq.sweepBursts.clear()
+        val bursts = iq.sweepBursts.toList(); val wide = iq.sweepWide.toList()
+        iq.peaks.clear(); iq.steadies.clear(); iq.sweepBursts.clear(); iq.sweepWide.clear()
         logBursts(bursts, now)
-        if (peaks.isEmpty()) return
-        // shortcut: RawSignatures keeps one baseline shared by every raw source (ESP32, HackRF, this); reset only at the first sweep.
+        if (peaks.isEmpty()) { iq.keptMs = 0; return }
         if (iq.sweeps == 0L) { UsbWifi.log("MT7921AU: first raw sweep done, 2.4 GHz raw-signal checks on") }
         iq.sweeps++
-        iq.raw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now, bursts.map { it.centerHz to it.ms })
-            .also { iq.found += it.size }.forEach { f ->
+        val matches = iq.raw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now, bursts.map { it.centerHz to it.heldMs }, wide)
+        matches.also { iq.found += it.size }.forEach { f ->
                 UsbWifi.log("MT7921AU: raw match ${f.kind.name} at ${f.centerHz / 1_000_000} MHz, ${f.widthHz / 1000} kHz wide, ${f.snrDb} dB")
                 com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(f)
             }
+        when {
+            matches.any { it.kind == com.rfsentinel.app.sdr.RawSignatures.Kind.HOPPER } -> saveRaw("hopper", now)
+            // Moved across the band but left each channel sooner than a hopper should: the numbers may be wrong, not the signal.
+            iq.raw.moved -> saveRaw("moving", now)
+            matches.any { m -> m.kind == com.rfsentinel.app.sdr.RawSignatures.Kind.CARRIER &&
+                bursts.any { it.heldMs == iq.keptMs && kotlin.math.abs(it.centerHz - m.centerHz) < 1_000_000L } } -> saveRaw("carrier", now)
+        }
+        iq.keptMs = 0
         com.rfsentinel.app.sdr.SdrWaterfall.background(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks, tuned = false, at = now, sweep = iq.sweeps))
         if (UsbWifi.rawDedicated() && now - iq.statusAt > 2000) {
             iq.statusAt = now
             val (aps, clients) = frames.live(now, 10_000L)
             onStatus("$chipName · raw signals · 2.4 GHz sweep ${iq.sweeps} · $aps access points · $clients devices")
         }
+    }
+
+    /**
+     * The sweep's best dwell as it came off the adapter, to tune the checks with: on this phone only, [IQ_KEEP] per [why], one
+     * every [IQ_SAVE_GAP_MS]. 8 KB blocks of 2048 samples (32-bit little-endian: I in bits 29:16, Q in 13:0) at 40 MS/s, with
+     * gaps between blocks: the name gives the centre and how many blocks the 120 ms brought (the file may hold fewer).
+     */
+    private fun saveRaw(why: String, now: Long) {
+        if (iq.keptMs == 0 || now - (iq.savedAt[why] ?: 0L) < IQ_SAVE_GAP_MS) return
+        iq.savedAt[why] = now
+        val bytes = iq.kept.copyOf(iq.keptLen)
+        val name = "raw24_${why}_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(now))}_${iq.keptMhz}MHz_40MSps_${iq.keptBlocks}blocks.iq"
+        UsbWifi.log("MT7921AU: raw recording kept on this phone ($why, longest stay ${iq.keptMs} ms, ${bytes.size / 1024} KB)")
+        // Off the thread that empties the USB pipe.
+        kotlin.concurrent.thread(name = "raw24-save") { com.rfsentinel.app.util.HwLogs.usbWifi.keep(name, "raw24_${why}_", IQ_KEEP, bytes) }
     }
 
     /** Raw signals off for the rest of the session; the adapter carries on as a WiFi scanner. */
@@ -747,8 +783,8 @@ class Mt7921uMonitor {
         iq.longLogAt = now
         if (iq.long.isEmpty()) return
         UsbWifi.log("MT7921AU: raw, narrow signals of ${Mt7921Iq.LONG_BURST_MS} ms or more: ${iq.long.size} on " +
-            "${iq.long.map { it.centerHz / 1_000_000 }.toSet().size} MHz, longest: " +
-            iq.long.sortedByDescending { it.ms }.take(6).joinToString { "%.1f MHz %d ms %d dB".format(java.util.Locale.US, it.centerHz / 1e6, it.ms, it.snrDb) })
+            "${iq.long.map { it.centerHz / 1_000_000 }.toSet().size} MHz, ${iq.long.count { it.heldMs >= com.rfsentinel.app.sdr.RawSignatures.HELD_MS }} held a channel ${com.rfsentinel.app.sdr.RawSignatures.HELD_MS} ms or more, longest: " +
+            iq.long.sortedByDescending { it.heldMs }.take(6).joinToString { "%.1f MHz %d ms, held %d ms, %d dB".format(java.util.Locale.US, it.centerHz / 1e6, it.ms, it.heldMs, it.snrDb) })
         iq.long.clear()
     }
 
@@ -817,9 +853,12 @@ class Mt7921uMonitor {
             listOf(5, 21, 37, 53, 69, 85, 101, 117, 133, 149, 165, 181, 197, 213, 229).map { 2 to it }
         private const val DWELL_MS = 150L
         private const val IQ_IDLE = 0; private const val IQ_TUNING = 1; private const val IQ_LIVE = 2; private const val IQ_STOPPING = 3
-        /** Shared with WiFi: one raw dwell every this many hops (~15% of the time, a full raw sweep every ~5 s). */
+        /** Shared with WiFi: one raw dwell every this many hops (~12% of the time, a full raw sweep every ~7 s); while following a signal. */
         private const val IQ_EVERY_HOPS = 6
+        private const val IQ_FOLLOW_HOPS = 2
         private const val IQ_DWELL_MS = 120L
+        /** Raw recordings: bytes of a dwell kept at most (384 blocks), files per reason, and the gap between two of a reason. */
+        private const val IQ_STORE = 3 * 1024 * 1024; private const val IQ_KEEP = 2; private const val IQ_SAVE_GAP_MS = 600_000L
         private const val IQ_MAX_FAILS = 4
         private const val IQ_ARM_TIMEOUT_MS = 2000L; private const val IQ_STOP_TIMEOUT_MS = 2000L; private const val IQ_START_TIMEOUT_MS = 100L
         /** How often a stopping stream is looked at, and the pause after a stop the firmware never confirmed. */

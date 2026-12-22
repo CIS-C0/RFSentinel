@@ -8,8 +8,10 @@ package com.rfsentinel.app.sdr
  *  - wide and flat in bursts at one frequency: a tactical mesh radio (time-slotted OFDM, no Wi-Fi beacon).
  *  - steady, narrow, same frequency sweep after sweep: a continuous narrow transmitter (body-worn audio, wireless mic).
  *  - steady, narrow, a new frequency each time: a slow hopper (traffic-light preemption radio, in-car wireless mic).
- *    Bluetooth hops every 0.6 ms and Wi-Fi sends ms bursts, so neither survives the min. A source that times its
- *    signals (USB WiFi adapter) also gives the narrow ones that held a channel for 5 ms or more: a hopper too quick for the min.
+ *    A source that times its signals (USB WiFi adapter) gives how long each held its channel instead: Bluetooth, drone ID,
+ *    cordless phones and RC links all leave within [HELD_MS], a hopper that stays 333 ms doesn't.
+ *  Only a signal seen whole counts for these shapes: with quiet spectrum on both sides, not the piece of a Wi-Fi channel
+ *  left by a segment's edge or by fading.
  *  - anything at 4940-4990 MHz: licensed to public safety, consumer gear doesn't use it.
  * Receive-only, energy shape only, nothing decoded. Narrow signals already on in the first sweeps are the receiver's own
  * spurs (or something that was there before the scan started) and are left out.
@@ -31,7 +33,9 @@ object RawSignatures {
     /** Set by the scan service; called on the radio's thread. */
     @Volatile var onFound: ((Found) -> Unit)? = null
 
-    internal class Run(val startHz: Long, val endHz: Long, val db: List<Float>, val noise: Float) {
+    /** [openLeft], [openRight]: it runs into the segment's edge there, or into something weaker: its real width is unknown. */
+    internal class Run(val startHz: Long, val endHz: Long, val db: List<Float>, val noise: Float, val openLeft: Boolean = false, val openRight: Boolean = false) {
+        val whole get() = !openLeft && !openRight
         val width get() = endHz - startHz
         val center get() = (startHz + endHz) / 2
         val peak get() = db.max()
@@ -44,8 +48,18 @@ object RawSignatures {
     private const val WINDOW = 12
     private const val BASELINE_ROWS = 3
     private const val HOP_WINDOW_MS = 30_000L
-    /** The hops span at least this: a microwave oven's or one device's drifting carrier wanders over less. */
+    /** The hops span at least this: one device's drifting carrier wanders over less. */
     private const val HOP_SPAN_MHZ = 12
+    /** Timed sources: held this long on a channel, on this many channels this far apart (a microwave oven drifts over ~20 MHz). */
+    internal const val HELD_MS = 90
+    private const val HELD_CHANNELS = 4
+    private const val HELD_SPAN_MHZ = 25
+    private const val HELD_WINDOW_MS = 90_000L
+    /** After a new held signal, a shared radio looks more often for this long, once per gap at most: it's a matter of seconds when driving by. */
+    private const val FOLLOW_MS = 30_000L
+    private const val FOLLOW_GAP_MS = 120_000L
+    /** A 4.9 GHz signal narrower than this has to come back: one bin over the noise once is no transmitter. */
+    private const val PS49_WIDE_HZ = 700_000L
     private val PS49_BAND = 4_940_000_000L..4_990_000_000L
     private val MESH_ONLY = 2_200_000_000L..2_390_000_000L // government / aeronautical: no consumer Wi-Fi
 
@@ -63,10 +77,17 @@ object RawSignatures {
                 if (s.db[i] < noise + ABOVE_DB) { i++; continue }
                 val from = i
                 while (i < s.db.size && s.db[i] >= noise + ABOVE_DB) i++
-                val r = Run(s.startHz + (from * binHz).toLong(), s.startHz + ((i - 1) * binHz).toLong(), s.db.slice(from until i), noise)
+                // Quiet 0.3 to 0.8 MHz beyond each end, or the run is a piece of something wider.
+                val gap = (300_000 / binHz).toInt(); val span = (500_000 / binHz).toInt().coerceAtLeast(1)
+                fun open(a: Int, b: Int): Boolean {
+                    val side = (a.coerceAtLeast(0)..b.coerceAtMost(s.db.size - 1)).map { s.db[it] }.filter { it > SdrWaterfall.NO_DATA }
+                    return side.isNotEmpty() && side.average() > noise + ABOVE_DB / 2
+                }
+                val r = Run(s.startHz + (from * binHz).toLong(), s.startHz + ((i - 1) * binHz).toLong(), s.db.slice(from until i), noise,
+                    from <= 2 || open(from - gap - span, from - gap - 1), i >= s.db.size - 2 || open(i + gap, i + gap + span - 1))
                 val last = out.lastOrNull()
                 // Same signal over two segments' shared edge (or a pilot notch / DC dip of a couple of bins).
-                if (last != null && r.startHz - last.endHz <= 3 * binHz) out[out.size - 1] = Run(last.startHz, r.endHz, last.db + r.db, minOf(last.noise, r.noise))
+                if (last != null && r.startHz - last.endHz <= 3 * binHz) out[out.size - 1] = Run(last.startHz, r.endHz, last.db + r.db, minOf(last.noise, r.noise), last.openLeft, r.openRight)
                 else out += r
             }
         }
@@ -79,21 +100,49 @@ object RawSignatures {
      */
     class Watch(private val source: String = "") {
         private var rows = 0
-        private val baseline = HashSet<Long>()
+        private val baseline = HashMap<Long, Int>() // sweeps of the first ones it was in
         private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
         private val meshSeen = HashMap<Long, ArrayDeque<Int>>()
         private val cofdmSeen = HashMap<Long, ArrayDeque<Int>>()
-        private val burstBaseline = HashSet<Long>() // MHz with a long narrow burst in the first sweeps
+        private val ps49Seen = HashMap<Long, ArrayDeque<Int>>()
+        private val burstBaseline = HashMap<Long, Int>() // MHz with a long narrow burst in the first sweeps
         private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
 
-        fun reset() = synchronized(this) { rows = 0; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        private val moves = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of every timed burst, however short
+        private var followFrom = -FOLLOW_GAP_MS
 
-        private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long): Int {
+        /** A signal that may be a slow hopper turned up a moment ago: worth looking more often. */
+        fun follow(now: Long): Boolean = synchronized(this) { now - followFrom in 0 until FOLLOW_MS }
+
+        /** Narrow signals moved like a hopper but didn't stay [HELD_MS]: no match, worth a recording. True once per move. */
+        @Volatile var moved = false; private set
+
+        /** Not there from the start ([bursts] of [feed]). */
+        fun fresh(hz: Long): Boolean = synchronized(this) { rows >= BASELINE_ROWS && !own(burstBaseline, hz / 1_000_000) }
+
+        fun reset() = synchronized(this) { rows = 0; moves.clear(); moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+
+        private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long, near: Int = 1): Int {
             val q = map.getOrPut(key) { ArrayDeque() }
             if (q.lastOrNull() != rows) q.addLast(rows)
             while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst()
-            return q.size
+            // A wide signal can straddle two keys.
+            return (key - near..key + near).flatMapTo(HashSet()) { map[it].orEmpty() }.count { it > rows - WINDOW }
         }
+
+        /** The channels of [hops], 2 MHz apart or more: a carrier that drifts a little isn't on a new one. */
+        private fun channels(hops: Collection<Pair<Long, Long>>): List<Long> {
+            val out = ArrayList<Long>()
+            hops.map { it.second }.sorted().forEach { if (out.isEmpty() || it - out.last() >= 2) out += it }
+            return out
+        }
+        private fun spread(channels: List<Long>, count: Int, span: Int) = channels.size >= count && channels.last() - channels.first() >= span
+
+        /** Counts [keys] (and their neighbours) once each into [map] while the first sweeps last. */
+        private fun learn(map: HashMap<Long, Int>, keys: List<Long>) =
+            keys.flatMapTo(HashSet()) { listOf(it - 1, it, it + 1) }.forEach { map.merge(it, 1, Int::plus) }
+        /** There from the start: in two of the first sweeps, so a hopper passing through once isn't taken for a spur. */
+        private fun own(map: HashMap<Long, Int>, key: Long) = (map[key] ?: 0) >= 2
 
         private fun prune(map: HashMap<Long, ArrayDeque<Int>>) {
             map.values.forEach { q -> while (q.isNotEmpty() && q.first() <= rows - WINDOW) q.removeFirst() }
@@ -102,43 +151,62 @@ object RawSignatures {
 
         /**
          * One sweep: [peak] and [steady] cover the same frequencies ([steady] null when only one capture was taken).
-         * [bursts]: (Hz, ms) of the narrow signals that held a channel for a while, from a source that times them.
+         * [bursts]: (Hz, ms) each narrow signal held its channel, from a source that times them (then only they make a hopper);
+         * null from one that doesn't. [blocks]: centre (Hz) of what was 2 to 11 MHz wide at one instant, from the same sources:
+         * Bluetooth's channels add up to a flat block in a peak hold, a mesh radio's block is one.
          */
         fun feed(peak: List<SdrWaterfall.Segment>, steady: List<SdrWaterfall.Segment>?, now: Long,
-                 bursts: List<Pair<Long, Int>> = emptyList()): List<Found> = synchronized(this) {
-            rows++
+                 bursts: List<Pair<Long, Int>>? = null, blocks: List<Long>? = null): List<Found> = synchronized(this) {
+            rows++; moved = false
             val found = ArrayList<Found>()
-            val wide = { r: Run -> r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
+            val wide = { r: Run -> r.whole && r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
             val steadyRuns = steady?.let(::runs).orEmpty()
             for (r in runs(peak)) {
-                if (r.center in PS49_BAND) { found += Found(Kind.PS49, r.center, r.width, r.snr); continue }
+                if (r.center in PS49_BAND) {
+                    if (r.width < PS49_WIDE_HZ && seen(ps49Seen, r.center / 100_000) < 3) continue
+                    found += Found(Kind.PS49, r.center, r.width, r.snr); continue
+                }
                 if (!(wide(r) || (r.center in MESH_ONLY && r.width >= 1_000_000L))) continue
                 val key = r.center / 1_000_000
                 val alsoSteady = steadyRuns.any { s -> wide(s) && kotlin.math.abs(s.center - r.center) < 1_000_000L }
                 if (alsoSteady) { if (seen(cofdmSeen, key) >= WINDOW / 2) found += Found(Kind.COFDM, r.center, r.width, r.snr) }
-                else if (seen(meshSeen, key) >= 3) found += Found(Kind.MESH, r.center, r.width, r.snr)
+                else if ((blocks == null || blocks.any { kotlin.math.abs(it - r.center) < 1_500_000L }) && seen(meshSeen, key) >= 3) found += Found(Kind.MESH, r.center, r.width, r.snr)
             }
-            for (r in steadyRuns) {
-                if (r.width >= 1_500_000L || r.center in PS49_BAND) continue
-                val key = r.center / 100_000
-                if (rows <= BASELINE_ROWS) { baseline += key; baseline += key - 1; baseline += key + 1; continue }
-                if (key in baseline) continue
-                val n = seen(carrierSeen, key)
-                if (n >= 8) found += Found(Kind.CARRIER, r.center, r.width, r.snr)
-                else if (n == 1) hops.addLast(now to r.center / 1_000_000)
+            val narrow = steadyRuns.filter { it.width < 1_500_000L && it.center !in PS49_BAND }
+            if (rows <= BASELINE_ROWS) {
+                learn(baseline, narrow.map { it.center / 100_000 })
+                learn(burstBaseline, bursts.orEmpty().map { it.first / 1_000_000 })
+            } else {
+                var carriers = emptyList<Run>() // one per transmitter: the strongest line of an analog video hump, not each of them
+                for (r in narrow.sortedByDescending { it.snr }) {
+                    val key = r.center / 100_000
+                    if (own(baseline, key)) continue
+                    val n = seen(carrierSeen, key, near = 0)
+                    if (n >= 8) {
+                        if (carriers.any { kotlin.math.abs(it.center - r.center) < 5_000_000L }) continue
+                        carriers = carriers + r
+                        found += Found(Kind.CARRIER, r.center, r.width, r.snr)
+                    }
+                    else if (n == 1 && bursts == null && r.whole) hops.addLast(now to r.center / 1_000_000)
+                }
+                for ((hz, ms) in bursts.orEmpty()) {
+                    val mhz = hz / 1_000_000
+                    if (own(burstBaseline, mhz)) continue
+                    moves.addLast(now to mhz)
+                    if (ms < HELD_MS) continue
+                    hops.addLast(now to mhz)
+                    if (now - followFrom >= FOLLOW_GAP_MS) followFrom = now
+                }
             }
-            for ((hz, _) in bursts) {
-                val mhz = hz / 1_000_000
-                if (rows <= BASELINE_ROWS) burstBaseline += mhz
-                else if (mhz !in burstBaseline) hops.addLast(now to mhz)
-            }
-            while (hops.isNotEmpty() && now - hops.first().first > HOP_WINDOW_MS) hops.removeFirst()
-            val channels = hops.map { it.second }.toSet()
-            if (channels.size >= 6 && channels.max() - channels.min() >= HOP_SPAN_MHZ) {
-                found += Found(Kind.HOPPER, channels.sorted()[channels.size / 2] * 1_000_000, 1_000_000L, 0)
-                hops.clear()
-            }
-            if (rows % WINDOW == 0) { prune(carrierSeen); prune(meshSeen); prune(cofdmSeen) }
+            val timed = bursts != null
+            while (hops.isNotEmpty() && now - hops.first().first > (if (timed) HELD_WINDOW_MS else HOP_WINDOW_MS)) hops.removeFirst()
+            while (moves.isNotEmpty() && now - moves.first().first > HELD_WINDOW_MS) moves.removeFirst()
+            val channels = channels(hops)
+            if (if (timed) spread(channels, HELD_CHANNELS, HELD_SPAN_MHZ) else spread(channels, 6, HOP_SPAN_MHZ)) {
+                found += Found(Kind.HOPPER, channels[channels.size / 2] * 1_000_000, 1_000_000L, 0)
+                hops.clear(); moves.clear()
+            } else if (spread(channels(moves), HELD_CHANNELS, HELD_SPAN_MHZ)) { moved = true; moves.clear() }
+            if (rows % WINDOW == 0) { prune(carrierSeen); prune(ps49Seen); prune(meshSeen); prune(cofdmSeen) }
             if (source.isEmpty()) found else found.map { it.copy(source = source) }
         }
     }
@@ -158,10 +226,10 @@ object RawSignatures {
             Kind.COFDM -> "A flat block that stayed on through every capture: the shape of a COFDM video sender, as used by police " +
                 "drones, aircraft downlinks, surveillance vans, bomb robots and body-worn cameras. Broadcast crews and hobby FPV use it too."
             Kind.MESH -> "A flat block in bursts at one frequency, with no Wi-Fi network behind it: the shape of a tactical mesh radio " +
-                "(tactical teams, robots, command posts). Some industrial links look alike."
+                "(tactical teams, robots, command posts). Drone video links and some industrial links look alike."
             Kind.CARRIER -> "A narrow signal that never stops, at one frequency: the shape of a body-worn audio transmitter, a wireless " +
                 "microphone or an analog audio/video sender. Baby monitors and some toys look alike."
-            Kind.HOPPER -> "A narrow signal that stays on each channel for a while then moves (6+ channels within 30 s): the shape of a " +
+            Kind.HOPPER -> "A narrow signal that stays on each channel for a while then moves across several channels: the shape of a " +
                 "radio that asks traffic lights for a green. Fire trucks carry it, and so do whole bus fleets in some cities; the traffic " +
                 "lights answer on the same radio. An in-car wireless microphone looks alike. Listed only, it never alerts. Bluetooth " +
                 "hops too fast to look like this. Experimental: not yet checked against recordings."

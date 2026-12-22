@@ -139,8 +139,11 @@ object Mt7921Iq {
     private val WIN = DoubleArray(N) { 0.5 - 0.5 * cos(2 * PI * it / (N - 1)) }
 
     /** One dwell on a 40 MHz channel: DENSE40 samples in, an averaged power spectrum per time slice out. */
-    internal class Dwell(val look: Look, private val startMs: Long, private val lengthMs: Long) {
+    internal class Dwell(val look: Look, private val startMs: Long, private val lengthMs: Long, private val store: ByteArray? = null) {
+        /** Bytes of the blocks as they came, one after the other, at the start of [store]: all there is to keep of a match. */
+        var stored = 0; private set
         private val acc = Array(SLICES) { DoubleArray(N) }
+        private val logs = Array(SLICES) { DoubleArray(N) }
         private val frames = IntArray(SLICES)
         private val re = DoubleArray(N); private val im = DoubleArray(N)
         var blocks = 0; private set
@@ -153,6 +156,7 @@ object Mt7921Iq {
             blocks++
             val slice = (((now - startMs) * SLICES) / lengthMs.coerceAtLeast(1)).toInt().coerceIn(0, SLICES - 1)
             if (cells.size >= MAX_BLOCKS || len < 4 * N) return
+            if (store != null && len == BLOCK && stored + len <= store.size) { System.arraycopy(b, from, store, stored, len); stored += len }
             for (k in 0 until N) {
                 val w = le32(b, from + 4 * k)
                 // Spare bits set: not a sample (libmt7921iq block_dense), counted and zeroed.
@@ -165,16 +169,34 @@ object Mt7921Iq {
             cells += levels(pw)
             if (frames[slice] >= MAX_FRAMES) return
             val a = acc[slice]
-            for (k in 0 until N) a[k] += pw[k]
+            // dB averaged, not power: a dongle that is on a quarter of the time isn't steady, however strong.
+            val l = logs[slice]
+            for (k in 0 until N) { a[k] += pw[k]; l[k] += 10 * log10(pw[k] + 1e-20) }
             frames[slice]++
         }
 
         /** Signals of this dwell ([ms] long) that held one narrow channel for [LONG_BURST_MS] or more, inside the [look]'s slice. */
-        fun bursts(ms: Long): List<Burst> = longBursts(cells, ms).mapNotNull { (cell, length, db) ->
+        fun bursts(ms: Long): List<Burst> = longBursts(cells, ms).let { all -> all.mapNotNull { (cell, length, db, held) ->
             val hz = (look.centerMhz * 1e6 + ((cell + 0.5) * CELL - N / 2) * RATE / N).toLong()
             // The receiver's own spike at the centre is no signal.
             if (hz < look.fromMhz * 1e6 || hz >= look.toMhz * 1e6 || kotlin.math.abs(hz - look.centerMhz * 1_000_000L) < 600_000L) null
-            else Burst(hz, length, db)
+            // Several channels in one dwell: a quick hopper, however often it comes back to one of them.
+            else Burst(hz, length, db, if (all.size > 3) length else held)
+        } }
+
+        /** Centres (Hz) of what was 2 to 11 MHz wide at one instant, in [WIDE_BLOCKS] blocks or more. */
+        fun wide(): List<Long> {
+            val count = HashMap<Int, Int>() // by half cell: first + last
+            for (b in cells) {
+                var c = 0
+                while (c < b.size) {
+                    if (b[c] < WIDE_DB) { c++; continue }
+                    val from = c
+                    while (c < b.size && b[c] >= WIDE_DB) c++
+                    if (c - from in 4..22) count.merge(from + c - 1, 1, Int::plus)
+                }
+            }
+            return count.filter { it.value >= WIDE_BLOCKS }.keys.map { (look.centerMhz * 1e6 + ((it + 1) * CELL / 2.0 - N / 2) * RATE / N).toLong() }
         }
 
         /** Peak and steady (min-hold) slices of the 2.4 GHz band, or null with nothing usable. */
@@ -184,23 +206,30 @@ object Mt7921Iq {
             }
             if (psds.isEmpty()) return null
             val peak = psds.reduce { a, b -> FloatArray(N) { maxOf(a[it], b[it]) } }
-            val steady = if (psds.size >= 2) psds.reduce { a, b -> FloatArray(N) { minOf(a[it], b[it]) } } else null
+            val steady = if (psds.size < 2) null else (0 until SLICES).filter { frames[it] > 0 }
+                .map { s -> FloatArray(N) { k -> (logs[s][(k + N / 2) % N] / frames[s]).toFloat() } }.reduce { a, b -> FloatArray(N) { minOf(a[it], b[it]) } }
             return cut(look, peak) to steady?.let { cut(look, it) }
         }
     }
 
     /**
      * A narrow signal that held one channel for [ms]. Bluetooth leaves a channel within 3.1 ms and Wi-Fi is 16 MHz wide or
-     * more, so one of [LONG_BURST_MS] is neither: a slow hopper (a preemption radio, an in-car microphone), or a carrier.
+     * more, so one of [LONG_BURST_MS] is neither. Drone ID and RC links do last that long: [heldMs], from its first burst on
+     * the channel to its last (time slots leave gaps), tells them from a slow hopper (a preemption radio) or a carrier.
      */
-    data class Burst(val centerHz: Long, val ms: Int, val snrDb: Int)
+    data class Burst(val centerHz: Long, val ms: Int, val snrDb: Int, val heldMs: Int = ms)
     internal const val LONG_BURST_MS = 5
     /** Bins per cell (0.5 MHz); a cell counts as on this far over the block's noise; widest run of cells still narrow (1.5 MHz). */
     internal const val CELL = 13
     private const val ON_DB = 12f
+    private const val WIDE_DB = 9f
+    private const val WIDE_BLOCKS = 3
     private const val NARROW_CELLS = 3
     /** Blocks kept per dwell: USB brings about 4 a millisecond at best. */
     private const val MAX_BLOCKS = 800
+
+    /** A channel ([cell]) in a dwell: its longest burst [ms], strongest [db], and first to last burst on it ([held], ms). */
+    internal data class Held(val cell: Int, val ms: Int, val db: Int, val held: Int)
 
     /** The FFT-shifted power [pw] per cell, in dB over the block's noise (its 20th percentile). */
     internal fun levels(pw: DoubleArray): FloatArray {
@@ -216,19 +245,18 @@ object Mt7921Iq {
     }
 
     /**
-     * (cell, length in ms, strongest dB) of each narrow signal that stayed for [LONG_BURST_MS] or more in [blocks], taken
-     * evenly over [ms]. One block in a row may miss: a hop to another channel lasts longer than that. Blocks are timed by
+     * Each channel where a narrow signal stayed for [LONG_BURST_MS] or more in [blocks], taken evenly over [ms]. One block in a row may miss: a hop to another channel lasts longer than that. Blocks are timed by
      * their order, not by when they were read: the reading thread takes up to 16 in one go.
      */
-    internal fun longBursts(blocks: List<FloatArray>, ms: Long): List<Triple<Int, Int, Int>> {
+    internal fun longBursts(blocks: List<FloatArray>, ms: Long): List<Held> {
         if (blocks.size < 20) return emptyList() // too few for a time axis
         val step = ms.toDouble() / blocks.size
-        val out = ArrayList<Triple<Int, Int, Int>>()
-        class Run(var cell: Int, val from: Int, var to: Int, var db: Float)
+        class Run(val cell: Int, val from: Int, var to: Int, var db: Float) { var hits = 1 }
+        val long = ArrayList<Run>()
         val open = ArrayList<Run>()
         fun close(r: Run) {
-            val length = ((r.to - r.from + 1) * step).toInt()
-            if (length >= LONG_BURST_MS) out += Triple(r.cell, length, r.db.toInt())
+            // First block to last, mostly there: with few blocks, packets a moment apart would pass for one.
+            if ((r.to - r.from) * step >= LONG_BURST_MS && r.hits * 4 >= (r.to - r.from + 1) * 3) long += r
         }
         for ((i, b) in blocks.withIndex()) {
             var c = 0
@@ -240,13 +268,22 @@ object Mt7921Iq {
                 val top = (from until c).maxByOrNull { b[it] }!!
                 val r = open.firstOrNull { kotlin.math.abs(it.cell - top) <= 1 && it.to < i }
                 if (r == null) open += Run(top, i, i, b[top])
-                else { r.to = i; if (b[top] > r.db) { r.db = b[top]; r.cell = top } }
+                else { r.to = i; r.hits++; r.db = maxOf(r.db, b[top]) }
             }
             val done = open.filter { i - it.to >= 2 }
             done.forEach(::close); open.removeAll(done)
         }
         open.forEach(::close)
-        return out
+        val out = ArrayList<Held>()
+        while (long.isNotEmpty()) {
+            val top = long.maxByOrNull { it.db }!!
+            val same = long.filter { kotlin.math.abs(it.cell - top.cell) <= 1 }
+            long.removeAll(same.toSet())
+            val length = same.maxOf { ((it.to - it.from + 1) * step).toInt() }
+            // Twice on a channel can be chance; three times is staying there.
+            out += Held(top.cell, length, top.db.toInt(), if (same.size < 3) length else ((same.maxOf { it.to } - same.minOf { it.from } + 1) * step).toInt())
+        }
+        return out.sortedBy { it.cell }
     }
 
     /** The [Look]'s slice of a FFT-shifted spectrum, with the receiver's own spike at the centre levelled to the noise beside it. */

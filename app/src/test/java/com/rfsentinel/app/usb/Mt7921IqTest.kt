@@ -124,12 +124,19 @@ class Mt7921IqTest {
     fun slowHopsAreTimedAndBluetoothIsNot() {
         // 240 blocks in 120 ms: half a millisecond each.
         val found = Mt7921Iq.longBursts(blocks(240, 10 to (0..24), 40 to (30..59), 60 to (100..105)), 120)
-        assertEquals(listOf(10 to 12, 40 to 15), found.map { it.first to it.second }) // 12.5 and 15 ms; the 3 ms packet is out
+        assertEquals(listOf(10 to 12, 40 to 15), found.map { it.cell to it.ms }) // 12.5 and 15 ms; the 3 ms packet is out
         // One block that misses doesn't cut a signal in two; a longer gap does.
         assertEquals(1, Mt7921Iq.longBursts(blocks(240, 10 to (0..10), 10 to (12..24)), 120).size)
         assertTrue(Mt7921Iq.longBursts(blocks(240, 10 to (0..8), 10 to (12..20)), 120).isEmpty())
         // Too few blocks for a time axis.
         assertTrue(Mt7921Iq.longBursts(blocks(10, 10 to (0..9)), 120).isEmpty())
+    }
+
+    @Test
+    fun timeSlotsOnOneChannelAreHeld() {
+        // 12 ms of every 48 on one channel: 12 ms bursts, held 108 ms. Two on a channel can be chance: not held.
+        assertEquals(listOf(12 to 108), Mt7921Iq.longBursts(blocks(240, 10 to (0..23), 10 to (96..119), 10 to (192..215)), 120).map { it.ms to it.held })
+        assertEquals(listOf(12 to 12), Mt7921Iq.longBursts(blocks(240, 10 to (0..23), 10 to (192..215)), 120).map { it.ms to it.held })
     }
 
     @Test
@@ -153,8 +160,11 @@ class Mt7921IqTest {
             val ni = (rnd.nextGaussian() * 20).roundToInt(); val nq = (rnd.nextGaussian() * 20).roundToInt()
             put(quiet, ni, nq); put(tone, (cos(ph) * 2000).roundToInt() + ni, (sin(ph) * 2000).roundToInt() + nq)
         }
-        val d = Mt7921Iq.Dwell(look, 0, 120)
+        val store = ByteArray(20_000)
+        val d = Mt7921Iq.Dwell(look, 0, 120, store)
         for (i in 0 until 240) d.add(if (i in 50..89) tone else quiet, 68, 8192, i / 2L)
+        assertEquals(16_384, d.stored) // whole blocks only, as they came
+        assertEquals(quiet.copyOfRange(68, 68 + 8192).toList(), store.copyOfRange(8192, 16_384).toList())
         val b = d.bursts(120).single()
         assertEquals(2_448_000_000.0, b.centerHz.toDouble(), 400_000.0)
         assertEquals(20, b.ms)
