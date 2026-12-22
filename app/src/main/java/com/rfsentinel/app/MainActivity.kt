@@ -1176,8 +1176,9 @@ class MainActivity : AppCompatActivity() {
         // Not scanning: the Start button right under the note, where the eyes are.
         binding.emptyStartButton.visibility = if (all.isEmpty() && !ScanForegroundService.isRunning) View.VISIBLE else View.GONE
         binding.emptyText.text = when {
-            all.isEmpty() && !ScanForegroundService.isRunning -> "Not scanning."
-            all.isEmpty() -> "Listening... no devices heard yet."
+            all.isEmpty() && !ScanForegroundService.isRunning ->
+                "Not listening yet.\nStart, and it tells you when police gear, a tracker or a camera is near. It only listens: it sends nothing to them."
+            all.isEmpty() -> "Listening…\nWhat it hears shows here, usually within seconds. A long list is normal: neighbours' WiFi, phones, headphones."
             filter == com.rfsentinel.app.ui.DeviceFilter.WAZE ->
                 "No Waze reports in range.\nTurn on Waze police reports in Settings and keep scanning."
             filter == com.rfsentinel.app.ui.DeviceFilter.RADIO ->
