@@ -161,6 +161,8 @@ class ScanForegroundService : Service() {
         /** Re-run identification/signatures per device at most this often; RSSI still updates every advert. */
         private const val CLASSIFY_INTERVAL_MS = 2_000L
 
+        /** The first results wait at most this long for the whitelist and the maker lists. */
+        private const val LISTS_WAIT_MS = 5_000L
         private const val STATUS_INTERVAL_MS = 10_000L
         /** Watch this place: heard this recently by a radio here counts; its "New device" match lasts this long. */
         private const val PLACE_HEARD_MS = 60_000L
@@ -446,7 +448,15 @@ class ScanForegroundService : Service() {
         super.onCreate()
         NotificationHelper.createChannels(this)
         OuiWatchlist.load(this)
-        serviceScope.launch {
+        val lists = serviceScope.launch(Dispatchers.IO) {
+            // What the first packets are judged by. The app loads these too, but a scan started with it (boot, the car) can be
+            // faster: your own whitelisted device would alert, and a maker's match wait for the next WiFi scan.
+            runCatching {
+                com.rfsentinel.app.data.TrackerMutes.load(this@ScanForegroundService)
+                com.rfsentinel.app.data.TrustedNetworks.load(this@ScanForegroundService)
+                com.rfsentinel.app.data.TrustRules.load(this@ScanForegroundService)
+                VendorDb.load { assets.open(it) }
+            }.onFailure { Log.w(TAG, "Lists not loaded before the scan", it) }
             val today = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
             }.timeInMillis
@@ -455,11 +465,19 @@ class ScanForegroundService : Service() {
                 val macs = db.knownDeviceDao().familiarFixed(com.rfsentinel.app.detect.FixedRouter.MIN_SESSIONS, today)
                 // In chunks: older Androids' SQLite takes at most 999 values in one query.
                 com.rfsentinel.app.detect.FixedRouter.load(macs, macs.chunked(500).flatMap { db.detectionDao().spots(it) })
+                // The whitelist's mirror fills from the database on its own: until it has what the table holds.
+                val mine = db.whitelistDao().list().map { it.mac }
+                while (!WhitelistCache.macs().containsAll(mine)) delay(20)
             }
         }
 
         pipelineThread = HandlerThread("rf-pipeline").apply { start() }
         pipeline = Handler(pipelineThread.looper)
+        // Results queue behind this (each keeps the time it was heard); a slow phone starts without the lists after a while.
+        pipeline.post {
+            if (kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(LISTS_WAIT_MS) { lists.join() } } == null)
+                com.rfsentinel.app.util.HwLogs.phone.log("Whitelist and maker lists still loading after ${LISTS_WAIT_MS / 1000} s: scan goes on without them")
+        }
         bleEngine = BleScanEngine(this) { r ->
             val t = System.currentTimeMillis()
             lastBleResultAt = t
