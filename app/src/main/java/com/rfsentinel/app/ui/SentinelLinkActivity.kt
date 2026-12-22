@@ -23,6 +23,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
+import com.rfsentinel.app.link.LinkGuide
 import com.rfsentinel.app.link.LinkHardware
 import com.rfsentinel.app.link.LinkStore
 import com.rfsentinel.app.link.MeshNode
@@ -38,10 +39,14 @@ import com.rfsentinel.app.util.applySystemBarInsets
 class SentinelLinkActivity : AppCompatActivity() {
 
     companion object {
+        private const val INTRO_LINKED = "Linked phones show the same devices on their list, radar and map, with what any phone's external " +
+            "hardware hears, whichever phone heard them first. They share while they scan. A Meshtastic node and an internet relay below " +
+            "reach Sentinels further away, each on its own switch, with Bluetooth sharing on or off."
         /** Opened from the "Pair your Meshtastic node" notification: pair now. */
         const val EXTRA_PAIR = "pair_mesh_node"
     }
 
+    private lateinit var intro: TextView
     private lateinit var status: TextView
     private lateinit var share: SwitchMaterial
     private lateinit var watchOnlyBox: LinearLayout
@@ -77,13 +82,9 @@ class SentinelLinkActivity : AppCompatActivity() {
         title = "Sentinel Link"
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        val intro = TextView(this).apply {
+        intro = TextView(this).apply {
             textSize = 14f
             setLineSpacing(0f, 1.2f)
-            text = "Link RF Sentinel phones near each other over Bluetooth: each one shows the same devices on its list, " +
-                "radar and map - with what any phone's external hardware hears - whichever phone heard them first. " +
-                "Linked phones share while they scan. A Meshtastic node and an internet relay below reach Sentinels " +
-                "further away, each on its own switch, with Bluetooth sharing on or off."
         }
         status = TextView(this).apply { textSize = 14f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad(12), 0, 0) }
 
@@ -199,7 +200,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "RF Sentinel only sends on it: never on the primary channel 0 or a channel you set up, and never to MQTT. " +
                 "Others only see encrypted packets. LoRa is slow: watchlist matches go " +
                 "first, then flagged devices, then every other device, a few per packet. While RF Sentinel uses the node, " +
-                "the Meshtastic app on this phone can't."
+                "the Meshtastic app on this phone can't.\n\nEach phone needs its own board, on the same LoRa region. The mesh radio in " +
+                "Settings is something else: it lists the nodes a board hears and shares nothing."
         }
         meshSwitch = SwitchMaterial(this).apply {
             text = "Use a Meshtastic node"
@@ -543,12 +545,14 @@ class SentinelLinkActivity : AppCompatActivity() {
         if (ownOffApplied != null && ownOff != ownOffApplied && ScanForegroundService.isRunning) ScanForegroundService.start(this)
         ownOffApplied = ownOff
         val grouped = LinkStore.hasGroup(this)
-        status.text = when {
-            !grouped -> "Not linked yet"
-            !LinkStore.enabled(this) -> "Bluetooth sharing off"
-            !ScanForegroundService.isRunning -> "Links while scanning - start a scan to share"
-            else -> PhoneLink.status.ifBlank { "Starting…" }
-        }
+        val scanning = ScanForegroundService.isRunning
+        intro.text = if (!grouped) LinkGuide.STEPS else INTRO_LINKED
+        status.text = if (!grouped) "Not linked yet" else listOfNotNull(
+            LinkGuide.phones(LinkStore.members(this).size, PhoneLink.linked.size),
+            LinkGuide.bluetooth(LinkStore.enabled(this), scanning, PhoneLink.status),
+            LinkGuide.mesh(LinkStore.meshOn(this), LinkStore.meshNode(this) != null, scanning, MeshNode.needsRegion, MeshNode.status),
+            LinkGuide.relay(LinkStore.mqttOn(this), scanning, MqttRelay.status)
+        ).joinToString("\n")
         share.visibility = if (grouped) View.VISIBLE else View.GONE
         watchOnlyBox.visibility = if (grouped) View.VISIBLE else View.GONE
         leave.visibility = if (grouped) View.VISIBLE else View.GONE
@@ -708,8 +712,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                 refresh()
                 MaterialAlertDialogBuilder(this@SentinelLinkActivity)
                     .setTitle("Linked")
-                    .setMessage("Linked with $name. " + if (ScanForegroundService.isRunning) "Sharing starts now."
-                        else "Sharing starts when both phones scan.")
+                    .setMessage("Linked with $name. " + (if (ScanForegroundService.isRunning) "Sharing starts now."
+                        else "Sharing starts when both phones scan.") +
+                        " Close together they use Bluetooth. To share far apart, set up a LoRa board on each phone, or the internet relay, on this screen.")
                     .setPositiveButton("OK", null)
                     .show()
             }

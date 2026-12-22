@@ -651,7 +651,7 @@ object MeshNode {
         val raw = loraRaw ?: return
         val code = pendingRegion
         pendingRegion = 0  // once: a node that doesn't take it asks again, no write loop
-        setStatus("Meshtastic node: setting its LoRa region to ${MeshProto.REGIONS[code]}, it restarts…")
+        setStatus("Meshtastic node: setting its LoRa region to ${MeshProto.REGIONS[code]}, it restarts, this can take a minute…")
         enqueue(Op.Write(MeshProto.packet(myNode, 0, MeshProto.PORT_ADMIN_APP, MeshProto.setRegion(raw, code), packetId(), 0, MeshProto.PRIORITY_RELIABLE)))
         // Restarting is the node's answer ([MeshProto.From.Rebooted] reconnects); if it doesn't, read its settings again.
         val g = gatt
