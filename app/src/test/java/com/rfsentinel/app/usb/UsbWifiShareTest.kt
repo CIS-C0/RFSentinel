@@ -66,4 +66,12 @@ class UsbWifiShareTest {
         assertEquals(dual, UsbWifi.linkSplit(dual, 1L, emptyMap()))
         assertTrue(5975 in UsbWifi.linkSplit(dual + 5975, 1L, mapOf(2L to true, 3L to true)))
     }
+
+    @Test
+    fun anAdapterThatStopsByItselfIsTriedThreeTimesThenLeft() {
+        var n = 0
+        val waits = List(5) { n = UsbWifi.failuresNow(n, 5_000); UsbWifi.RETRY_WAITS_MS.getOrNull(n - 1) }
+        assertEquals(listOf(3_000L, 10_000L, 30_000L, null, null), waits)
+        assertEquals(1, UsbWifi.failuresNow(n, 61_000)) // it held a minute: the count starts over
+    }
 }

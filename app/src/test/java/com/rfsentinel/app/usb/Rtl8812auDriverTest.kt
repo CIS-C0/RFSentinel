@@ -84,6 +84,16 @@ class Rtl8812auDriverTest {
     }
 
     @Test
+    fun withinABandOnlyTheChannelPartIsWritten() {
+        for (ch in intArrayOf(6, 44)) {
+            val all = T.channelTune(ch, 0, 2); val hop = T.channelTune(ch, 0, 2, band = false)
+            assertTrue("less than two thirds", hop.size * 3 < all.size * 2)
+            assertTrue("the tail of the full tune", all.takeLast(hop.size).zip(hop).all { (a, b) -> a.contentEquals(b) })
+            assertTrue("starts at the channel", hop[0].take(3) == listOf(T.BB, 0x860, 0x1FFE0000))
+        }
+    }
+
+    @Test
     fun cckSignalUsesThe8812aSteps() {
         assertEquals(-100, T.cckRssi(7, 30)); assertEquals(-90, T.cckRssi(7, 22))
         assertEquals(-48, T.cckRssi(6, 2)); assertEquals(-24, T.cckRssi(3, 7)); assertEquals(14, T.cckRssi(0, 0))

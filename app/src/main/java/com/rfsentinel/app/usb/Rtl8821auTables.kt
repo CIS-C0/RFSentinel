@@ -731,8 +731,10 @@ object Rtl8821auTables {
      * Tunes to [ch]: the 2.4 GHz table below (unchanged), or the 5 GHz one. With [bandSwitch]
      * the RTL8811AU's external antenna band switch is set too (one-antenna modules such as the
      * ALFA AWUS036ACS need it to hear 5 GHz); off, 2.4 GHz tuning is exactly as before.
+     * [band] false: the radio is already in its band, only the channel and bandwidth part.
      */
-    fun channelTune(ch: Int, bandSwitch: Boolean = false): Array<IntArray> = when {
+    fun channelTune(ch: Int, bandSwitch: Boolean = false, band: Boolean = true): Array<IntArray> = when {
+        !band -> (if (ch > 14) tune5g(ch) else tune24(ch)).let { it.copyOfRange(BAND_OPS, it.size) }
         ch > 14 -> extBandSwitch(5) + tune5g(ch)
         bandSwitch -> extBandSwitch(2) + tune24(ch)
         else -> tune24(ch)
@@ -782,6 +784,9 @@ object Rtl8821auTables {
             intArrayOf(RF, 0x18, 0xC00, 0x3)
         )
     }
+
+    /** The first writes of [tune24] and [tune5g] set up the band, the same for each of its channels. */
+    private const val BAND_OPS = 12
 
     private fun tune24(ch: Int): Array<IntArray> = arrayOf(
         intArrayOf(BB, 0x808, 0x30000000, 0x3),

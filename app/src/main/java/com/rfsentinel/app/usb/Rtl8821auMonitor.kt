@@ -67,6 +67,7 @@ class Rtl8821auMonitor {
     /** Power-on and MAC / BB / RF set-up, tuned to [ch]; false when the MAC didn't come on. Run again by [revive]. */
     private fun bringUp(conn: UsbDeviceConnection, ch: Int, onStatus: (String) -> Unit): Boolean {
         rfShadow.clear() // the radio is reloaded from its table
+        tunedBand = null
         onStatus("RTL8821AU · powering on…")
         resetMac(conn)
         if (!powerOn(conn)) UsbWifi.log("RTL8821AU: power-on poll timed out (continuing)")
@@ -140,8 +141,13 @@ class Rtl8821auMonitor {
     /** Hop round [k]: 2.4 GHz, and with 5 GHz on the common 5 GHz channels plus two radar (DFS) ones in turn, as the RTL8822BU driver. */
     private fun round(k: Int) = UsbWifi.hops(if (scan5g) Rtl8822buMonitor.hopCycle(k) else HOP_24)
 
+    /** The band the radio is in (true: 5 GHz); null: set it up whatever it was. */
+    private var tunedBand: Boolean? = null
+
+    /** As rtw88xxa_set_channel, the band's registers (more than half of them all) only when the band changes. */
     private fun channelTune(conn: UsbDeviceConnection, ch: Int) {
-        for (op in Rtl8821auTables.channelTune(ch, bandSwitch = scan5g)) {
+        val band = tunedBand != (ch > 14)
+        for (op in Rtl8821auTables.channelTune(ch, bandSwitch = scan5g, band = band)) {
             val kind = op[0]; val addr = op[1]; val mask = op[2]; val v = op[3]
             when (kind) {
                 Rtl8821auTables.RF -> rfMask(conn, addr, mask, v)
@@ -150,6 +156,7 @@ class Rtl8821auMonitor {
                 else -> bbMask(conn, addr, mask, v)
             }
         }
+        tunedBand = ch > 14
     }
 
     private class RxState {
@@ -178,7 +185,10 @@ class Rtl8821auMonitor {
         val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
         if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
         if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
-            if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = round(++st.round) // same length every round
+            if (lock < 0 && st.hopIdx + 1 >= HOP.size) { // same length every round
+                HOP = round(++st.round)
+                tunedBand = null // once a round the band is written again, should a write have been lost
+            }
             val ni = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
             if (ni != st.hopIdx) { st.hopIdx = ni; runCatching { channelTune(conn, HOP[st.hopIdx]) } }
             val (aps, clients) = frames.live(now, FRESH_MS)

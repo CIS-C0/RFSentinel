@@ -65,8 +65,10 @@ class Mt7612uMonitor {
     private var freqOffsetX0 = 0
     private var antCfgX0 = 0 to 0
     private var antConf2X0 = 0
-    /** Chain 1's RSSI offsets (the EEPROM words' high bytes, as mt76x2_read_rx_gain reads them). */
-    private var rssiOff2g1 = 0; private var rssiOff5g1 = 0
+    /** The EEPROM (MT7612U), and what turns the current channel's raw RSSI into dBm. */
+    private var eeprom = ByteArray(EE_SIZE)
+    private var gain = RxGain(0, 0, 0)
+    private var initCalDone = false
     private val lastCalMs = HashMap<Int, Long>()
     @Volatile private var ctlErrors = 0
 
@@ -77,7 +79,7 @@ class Mt7612uMonitor {
         if (running) return
         this.x0 = x0; tag = if (x0) "MT7610U" else "MT7612U"
         capable = ALL_HOP; HOP = UsbWifi.hops(capable)
-        running = true; stop = false; frames.clear(); lastCalMs.clear(); mcuLogged = 0; ctlErrors = 0; mcuAsked = 0; mcuMissed = 0; mcuAnswered = 0; uncalibrated = false
+        running = true; stop = false; frames.clear(); lastCalMs.clear(); mcuLogged = 0; ctlErrors = 0; mcuAsked = 0; mcuMissed = 0; mcuAnswered = 0; uncalibrated = false; initCalDone = false
         val mgr = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val c = mgr.openDevice(device) ?: run { onStatus("$chipName: couldn't reopen adapter"); running = false; return }
         conn = c
@@ -144,11 +146,11 @@ class Mt7612uMonitor {
             mcuCmd(cmdOut, CMD_POWER_SAVING_OP, leWords(RADIO_ON, 0), false)
             macReset()
             val ee = readEeprom()
-            mcuGain = computeMcuGain(ee)
-            computeRssiCal(ee)
-            UsbWifi.log("MT7612U: EEPROM MAC %s:xx:xx:xx, NIC_CONF 0x%04x/0x%04x, mcu_gain 0x%08x, rssi_off 2g %d 5g %d, lna 2g %d 5g %d".format(
+            eeprom = ee
+            mcuGain = mcuGain(ee)
+            UsbWifi.log("MT7612U: EEPROM MAC %s:xx:xx:xx, NIC_CONF 0x%04x/0x%04x, mcu_gain 0x%08x, ch 6 %s, ch 36 %s".format(
                 (0 until 3).joinToString(":") { "%02x".format(ee[EE_MAC_ADDR + it].toInt() and 0xff) },
-                le16(ee, EE_NIC_CONF_0), le16(ee, EE_NIC_CONF_1), mcuGain, rssiOff2g, rssiOff5g, lna2g, lna5g))
+                le16(ee, EE_NIC_CONF_0), le16(ee, EE_NIC_CONF_1), mcuGain, rxGain(ee, 6), rxGain(ee, 36)))
             fixupXtal(ee)
             regRmw(US_CYC_CFG, 0xff, 0x1e)
             regWr(TXOP_CTRL_CFG, 0x583f)
@@ -310,7 +312,7 @@ class Mt7612uMonitor {
         regWr(WMM_AIFSN, 0x2273); regWr(WMM_CWMIN, 0x2344); regWr(WMM_CWMAX, 0x34aa)
         regClear(MAC_SYS_CTRL, SYS_CTRL_RESET_CSR or SYS_CTRL_RESET_BBP)
         regClear(COEXCFG0, COEX_EN)
-        regSet(EXT_CCA_CFG, 0xf000)
+        regRmw(EXT_CCA_CFG, 0xffff, 0xf1e4) // energy detect on, and mt76x2u_phy_set_channel's order for 20 MHz
         regClear(TX_ALC_CFG_4, 1 shl 31)
     }
 
@@ -324,7 +326,10 @@ class Mt7612uMonitor {
         regRd(CH_BUSY); regRd(CH_IDLE)
     }
 
-    /** Hops use the firmware's quick channel switch; the full calibration runs on the first tune and every 30 s per channel. */
+    /**
+     * As mt76x2u_phy_set_channel: every switch, hops included, sets the receive gain and the DC offset for the channel
+     * and waits for each answer; a hop skips the transmit side. A firmware that doesn't answer isn't waited for on hops.
+     */
     private fun tune(ep: UsbEndpoint, ch: Int, scan: Boolean) {
         if (x0) { tuneX0(ep, ch, scan); return }
         val is5 = if (ch <= 14) 0 else 1
@@ -332,24 +337,23 @@ class Mt7612uMonitor {
         else { regClear(TX_BAND_CFG, 1 shl 2); regSet(TX_BAND_CFG, 1 shl 1) }
         regRmw(BBP_CORE1, 0x18, 0)
         regRmw(BBP_AGC0, 0x7000, 1 shl 12)
-        val wait = !scan
+        gain = rxGain(eeprom, ch)
+        val wait = !scan || mcuMissed < MCU_SILENT
         val m = byteArrayOf(ch.toByte(), if (scan) 1 else 0, 0, 0, 0x03, 0x00, 0x00, 0x00)
         mcuCmd(ep, CMD_SWITCH_CHANNEL_OP, m, wait); sleep(6)
         m[6] = 0xe0.toByte()
         mcuCmd(ep, CMD_SWITCH_CHANNEL_OP, m, wait)
 
-        val now = System.currentTimeMillis()
-        if (!scan || now - (lastCalMs[ch] ?: 0L) > CAL_TTL_MS) {
-            mcuCmd(ep, CMD_INIT_GAIN_OP, leWords(ch or (1 shl 31), mcuGain), wait)
-            regSet(BBP_RXO13, 1 shl 10)
-            mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_RXDCOC, ch), wait)
-            mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_RC, 0), wait)
-            regWr(BBP_AGC61, 0xff64a4e2.toInt()); regWr(BBP_AGC7, 0x08081010)
-            regWr(BBP_AGC11, 0x00000404); regWr(BBP_AGC2, 0x00007070)
-            regWr(TXOP_CTRL_CFG, 0x04101b3f)
-            regSet(BBP_TXO4, 1 shl 25); regSet(BBP_RXO13, 1 shl 8)
-            lastCalMs[ch] = now
-        }
+        mcuCmd(ep, CMD_INIT_GAIN_OP, leWords(ch or (1 shl 31), mcuGain), wait)
+        regSet(BBP_RXO13, 1 shl 10)
+        if (!initCalDone && eeprom[EE_BT_RCAL_RESULT].toInt() != -1) mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_R, 0), wait)
+        mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_RXDCOC, ch), wait)
+        if (!initCalDone) mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_RC, 0), wait)
+        initCalDone = true
+        regWr(BBP_AGC61, 0xff64a4e2.toInt()); regWr(BBP_AGC7, 0x08081010)
+        regWr(BBP_AGC11, 0x00000404); regWr(BBP_AGC2, 0x00007070)
+        regWr(TXOP_CTRL_CFG, 0x04101b3f)
+        regSet(BBP_TXO4, 1 shl 25); regSet(BBP_RXO13, 1 shl 8)
         if (scan) return
         if (is5 == 1) mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_LC, 0), true)
         mcuCmd(ep, CMD_CALIBRATION_OP, leWords(MCU_CAL_TX_LOFT, is5), true)
@@ -397,25 +401,6 @@ class Mt7612uMonitor {
         mcuCmd(ep, CMD_LOAD_CR, m, true)
     }
 
-    private fun mcuCmd(ep: UsbEndpoint, cmd: Int, payload: ByteArray, waitResp: Boolean) {
-        seq = (seq + 1) and 0xf; if (seq == 0) seq = 1
-        val rounded = (payload.size + 3) and 3.inv()
-        val txinfo = (rounded and 0xffff) or (2 shl 27) or (seq shl 16) or (cmd shl 20) or (1 shl 30)
-        val buf = ByteArray(4 + rounded + 4)
-        putLe32(buf, 0, txinfo); System.arraycopy(payload, 0, buf, 4, payload.size)
-        if (conn.bulkTransfer(ep, buf, buf.size, 1000) < 0) ctlErrors++
-        if (!waitResp) return
-        val rep = epResp ?: run { sleep(10); return }
-        val rb = ByteArray(512)
-        val n = conn.bulkTransfer(rep, rb, rb.size, 300)
-        mcuAsked++; if (n > 0) mcuAnswered++
-        if (mcuLogged < 6) {
-            mcuLogged++
-            UsbWifi.log(if (n > 0) "MT7612U: MCU cmd $cmd answered ($n B, 0x%08x)".format(if (n >= 4) le32(rb, 0) else 0)
-                        else "MT7612U: MCU cmd $cmd - no answer ($n)")
-        }
-    }
-
     private fun drainCmdResp() {
         val ep = epResp ?: return
         val tmp = ByteArray(512)
@@ -438,7 +423,7 @@ class Mt7612uMonitor {
 
     private class RxState {
         var hopAt = 0L; var lastEmit = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
-        var badLogged = 0; var revivals = 0
+        var badLogged = 0; var revivals = 0; var silences = 0; var tuneMs = 0L
     }
 
     private fun rxLoop(chipName: String, epCmd: UsbEndpoint, ep: UsbEndpoint,
@@ -448,20 +433,21 @@ class Mt7612uMonitor {
         val stats = BulkRx.Stats(tag)
         val total = BulkRx.run(tag, conn, ep, 24, RX_BUF, { stop || UsbCtl.gone }, onData@{ b, n ->
             stats.transfer(n)
-            st.lastRxAt = System.currentTimeMillis()
+            st.lastRxAt = System.currentTimeMillis(); st.silences = 0
             stats.sample("$n bytes, DMA header + RXWI", b, 0, DMA_HDR + 16)
             val ch = HOP[st.hopIdx]
             val f = parseRx(b, n, onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ },
                 why = { if (st.badLogged < MAX_BAD_LOGS) { st.badLogged++; UsbWifi.log("$tag: transfer dropped - $it") } }) ?: return@onData
-            val rssi = f.rawRssi?.let { if (ch <= 14) it + rssiOff2g - lna2g else it + rssiOff5g - lna5g }
-            val rssi1 = f.rawRssi1?.takeUnless { x0 }?.let { if (ch <= 14) it + rssiOff2g1 - lna2g else it + rssiOff5g1 - lna5g } // MT7610U: one chain
-            stats.frame(rssi)
-            frames.frame(b, f.start, f.end, ch, rssi, pathA = rssi, pathB = rssi1)
+            val rssi = f.rawRssi?.let { it + gain.off0 - gain.lna }
+            val rssi1 = f.rawRssi1?.takeUnless { x0 }?.let { it + gain.off1 - gain.lna } // MT7610U: one chain
+            val best = if (rssi1 != null && rssi1 <= 0 && (rssi == null || rssi1 > rssi)) rssi1 else rssi // the stronger antenna, as mt76_rx_signal
+            stats.frame(best)
+            frames.frame(b, f.start, f.end, ch, best, pathA = rssi, pathB = rssi1)
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 val busy = regRd(CH_BUSY); val rs0 = regRd(RX_STAT_0) // clear on read
-                "ch ${HOP[st.hopIdx]}, $aps access points, $clients devices, channel busy $busy, " +
+                "ch ${HOP[st.hopIdx]} (tuned in ${st.tuneMs} ms), $aps access points, $clients devices, channel busy $busy, " +
                     "radio drops: ${rs0 and 0xffff} checksum / ${(rs0 ushr 16) and 0xffff} PHY, USB errors $ctlErrors"
             }
             if (now - st.lastCheck > 3000) {
@@ -477,7 +463,7 @@ class Mt7612uMonitor {
                     // back on and fully retune.
                     val sys = regRd(MAC_SYS_CTRL)
                     if (st.revivals < 5) UsbWifi.log("$tag: nothing received for ${(now - st.lastRxAt) / 1000} s (SYS_CTRL 0x%08x) - re-enabling the receiver".format(sys))
-                    st.revivals++
+                    st.revivals++; st.silences++
                     runCatching {
                         if (sys and SYS_CTRL_ENABLE_RX == 0) macStart() else reKickRx()
                         tune(epCmd, HOP[st.hopIdx], scan = false)
@@ -492,37 +478,18 @@ class Mt7612uMonitor {
             if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
                 if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = UsbWifi.hops(capable) // its share, with other adapters running
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
+                val from = System.nanoTime()
                 runCatching { tune(epCmd, HOP[st.hopIdx], scan = true) }
+                st.tuneMs = (System.nanoTime() - from) / 1_000_000
                 drainCmdResp()
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}" +
-                    UNCALIBRATED.takeIf { uncalibrated }.orEmpty())
+                    (UNCALIBRATED.takeIf { uncalibrated } ?: Revival.DEAF_NOTE.takeIf { st.silences > Revival.MAX }).orEmpty())
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
             }
         }
         frames.emit(FRESH_MS, onFrame)
         UsbWifi.log("$tag: RX loop stopped ($total B)")
-    }
-
-    private fun computeRssiCal(ee: ByteArray) {
-        fun signExt(v: Int, bits: Int): Int { val s = 1 shl (bits - 1); return if (v and s != 0) v - (1 shl bits) else v }
-        fun rssiOff(v: Int): Int { val b0 = v and 0xff; return if (b0 == 0 || b0 == 0xff || b0 and 0x80 == 0) 0 else signExt(b0, 7) }
-        fun lnaOf(v: Int): Int { val b0 = v and 0xff; return if (b0 == 0xff) 0 else signExt(b0, 8) }
-        rssiOff2g = rssiOff(le16(ee, EE_RSSI_OFFSET_2G_0))
-        rssiOff5g = rssiOff(le16(ee, EE_RSSI_OFFSET_5G_0))
-        rssiOff2g1 = rssiOff(le16(ee, EE_RSSI_OFFSET_2G_0) ushr 8)
-        rssiOff5g1 = rssiOff(le16(ee, EE_RSSI_OFFSET_5G_0) ushr 8)
-        lna2g = lnaOf(le16(ee, EE_LNA_GAIN))
-        lna5g = lnaOf(le16(ee, EE_LNA_GAIN) ushr 8)
-    }
-
-    private fun computeMcuGain(ee: ByteArray): Int {
-        val v044 = le16(ee, EE_LNA_GAIN)
-        val lna2 = v044 and 0xff
-        val lna5g0 = (v044 ushr 8) and 0xff
-        var lna5g1 = (le16(ee, EE_RSSI_OFFSET_2G_1) ushr 8) and 0xff
-        if (lna5g1 == 0 || lna5g1 == 0xff) lna5g1 = lna5g0
-        return lna2 or (lna5g0 shl 8) or (lna5g1 shl 16) or (lna5g0 shl 24)
     }
 
     private fun readEeprom(): ByteArray {
@@ -650,7 +617,7 @@ class Mt7612uMonitor {
         if (!macReadyX0()) return false
         regWr(MAC_SYS_CTRL, SYS_CTRL_RESET_CSR or SYS_CTRL_RESET_BBP); sleep(200)
         regClear(MAC_SYS_CTRL, SYS_CTRL_RESET_CSR or SYS_CTRL_RESET_BBP)
-        mcuX0(ep, CMD_FUN_SET_OP, leWords(Q_SELECT, 1), false)
+        mcuCmd(ep, CMD_FUN_SET_OP, leWords(Q_SELECT, 1), false)
         writeAll(Mt7610uTables.MAC)
         regClear(MAC_SYS_CTRL, SYS_CTRL_RESET_CSR or SYS_CTRL_RESET_BBP)
         regSet(EXT_CCA_CFG, 0xf000)
@@ -732,7 +699,7 @@ class Mt7612uMonitor {
     private fun tuneX0(ep: UsbEndpoint, ch: Int, scan: Boolean) {
         val f = Mt7610uTables.CHANNELS.firstOrNull { it[0] == ch } ?: return
         val is5 = ch > 14
-        mcuX0(ep, CMD_FUN_SET_OP, leWords(BW_SETTING, 0), true)
+        mcuCmd(ep, CMD_FUN_SET_OP, leWords(BW_SETTING, 0), true)
         regRmw(BBP_CORE1, 0x18, 0)
         regRmw(BBP_AGC0, 0x7000 or 0x300, 1 shl 12)
         regRmw(BBP_TXBE0, 0x3, 0)
@@ -748,6 +715,7 @@ class Mt7612uMonitor {
         if (ch == 14) regSet(BBP_CORE1, 0x20) else regClear(BBP_CORE1, 0x20)
         // mt76x0_read_rx_gain, then mt76x0_phy_set_chan_bbp_params
         if (is5) lna5g = lnaX0[if (ch <= 64) 0 else if (ch <= 128) 1 else 2]
+        gain = if (is5) RxGain(rssiOff5g, 0, lna5g) else RxGain(rssiOff2g, 0, lna2g)
         val tab = if (is5) Mt7610uTables.BBP_5G else Mt7610uTables.BBP_2G
         for (i in tab.indices step 2) regWr(tab[i], if (tab[i] == BBP_AGC8) x0AgcGain(tab[i + 1], if (is5) lna5g else lna2g) else tab[i + 1])
         rfRmw(ep, rf(0, 4), 0, 0x80) // VCO on
@@ -786,7 +754,7 @@ class Mt7612uMonitor {
 
     /** mt76x0_phy_calibrate, without the TSSI step: that one drives the transmit path. */
     private fun calibrateX0(ep: UsbEndpoint, ch: Int, powerOn: Boolean) {
-        fun cal(id: Int, v: Int) { mcuX0(ep, CMD_CALIBRATION_OP, leWords(id, v), true) }
+        fun cal(id: Int, v: Int) { mcuCmd(ep, CMD_CALIBRATION_OP, leWords(id, v), true) }
         if (powerOn) { cal(X0_CAL_R, 0); cal(X0_CAL_VCO, ch) }
         val txAlc = regRd(TX_ALC_CFG_0)
         regWr(TX_ALC_CFG_0, 0); sleep(1)
@@ -816,7 +784,7 @@ class Mt7612uMonitor {
         while (i < pairs.size) {
             val end = minOf(i + RF_PAIRS_PER_CMD * 2, pairs.size)
             val m = IntArray(end - i) { k -> if (k % 2 == 0) RF_MEMMAP + pairs[i + k] else pairs[i + k] }
-            mcuX0(ep, CMD_RANDOM_WRITE, leWords(*m), end == pairs.size)
+            mcuCmd(ep, CMD_RANDOM_WRITE, leWords(*m), end == pairs.size)
             i = end
         }
     }
@@ -824,7 +792,7 @@ class Mt7612uMonitor {
 
     /** The register's value, or -1 when the MCU didn't answer. */
     private fun rfRd(ep: UsbEndpoint, reg: Int): Int {
-        val r = mcuX0(ep, CMD_RANDOM_READ, leWords(RF_MEMMAP + reg, 0), true) ?: return -1
+        val r = mcuCmd(ep, CMD_RANDOM_READ, leWords(RF_MEMMAP + reg, 0), true) ?: return -1
         return le32(r, 8) and 0xff // | FCE info | register | value |
     }
     private fun rfRmw(ep: UsbEndpoint, reg: Int, mask: Int, v: Int) {
@@ -833,7 +801,7 @@ class Mt7612uMonitor {
     }
 
     /** __mt76x02u_mcu_send_msg: sequence 0 asks for no answer. The answer, or null. */
-    private fun mcuX0(ep: UsbEndpoint, cmd: Int, payload: ByteArray, wait: Boolean): ByteArray? {
+    private fun mcuCmd(ep: UsbEndpoint, cmd: Int, payload: ByteArray, wait: Boolean): ByteArray? {
         var s = 0
         if (wait) { seq = (seq + 1) and 0xf; if (seq == 0) seq = 1; s = seq }
         val rounded = (payload.size + 3) and 3.inv()
@@ -846,13 +814,14 @@ class Mt7612uMonitor {
         val rep = epResp ?: run { sleep(10); return null }
         val rb = ByteArray(1024)
         // An MCU that has stopped answering gets one short look: 1.5 s per command adds up to minutes of bring-up.
-        val silent = mcuMissed >= 3
+        val silent = mcuMissed >= MCU_SILENT
         repeat(if (silent) 1 else 5) {
             val n = conn.bulkTransfer(rep, rb, rb.size, if (silent) 20 else 300)
             if (n >= 4 && (le32(rb, 0) ushr 16) and 0xf == s) { mcuAnswered++; mcuMissed = 0; return rb }
+            if (stop) return null
         }
         mcuMissed++
-        if (mcuLogged < 6) { mcuLogged++; UsbWifi.log("MT7610U: MCU cmd $cmd - no answer") }
+        if (mcuLogged < 6) { mcuLogged++; UsbWifi.log("$tag: MCU cmd $cmd - no answer") }
         return null
     }
 
@@ -936,6 +905,8 @@ class Mt7612uMonitor {
         }
         private const val DWELL_MS = 125L
         private const val CAL_TTL_MS = 30_000L
+        /** This many commands in a row without an answer: the firmware has lost track of the endpoints. */
+        private const val MCU_SILENT = 3
 
         private const val OUT_VENDOR = 0x40; private const val IN_VENDOR = 0xC0; private const val OUT_CLASS = 0x20
         private const val DEV_MODE = 0x01; private const val MULTI_WRITE = 0x06; private const val MULTI_READ = 0x07
@@ -1010,16 +981,40 @@ class Mt7612uMonitor {
         private const val EE_NIC_CONF_1 = 0x036; private const val EE_NIC_CONF_2 = 0x042; private const val EE_LNA_GAIN = 0x044
         private const val EE_RSSI_OFFSET_2G_0 = 0x046; private const val EE_RSSI_OFFSET_2G_1 = 0x048; private const val EE_RSSI_OFFSET_5G_0 = 0x04a
         private const val EE_XTAL_TRIM_1 = 0x03a; private const val EE_XTAL_TRIM_2 = 0x09e
+        private const val EE_BT_RCAL_RESULT = 0x138
         private const val EE_ANTENNA = 0x022; private const val EE_CFG1_INIT = 0x024; private const val EE_RSSI_OFFSET_5G_1 = 0x04c; private const val EE_TSSI_BOUND4 = 0x0da
 
         private const val CMD_FUN_SET_OP = 1; private const val CMD_LOAD_CR = 2; private const val CMD_INIT_GAIN_OP = 3
         private const val CMD_POWER_SAVING_OP = 20; private const val CMD_SWITCH_CHANNEL_OP = 30; private const val CMD_CALIBRATION_OP = 31
         private const val Q_SELECT = 1; private const val RADIO_ON = 0x31; private const val MT_RF_BBP_CR = 2
-        private const val MCU_CAL_TEMP = 2; private const val MCU_CAL_RXDCOC = 3; private const val MCU_CAL_RC = 4
+        private const val MCU_CAL_R = 1; private const val MCU_CAL_TEMP = 2; private const val MCU_CAL_RXDCOC = 3; private const val MCU_CAL_RC = 4
         private const val MCU_CAL_LC = 6; private const val MCU_CAL_TX_LOFT = 7; private const val MCU_CAL_TXIQ = 8
         private const val MCU_CAL_RXIQC_FI = 12; private const val MCU_CAL_TX_SHAPING = 15
 
         /** Where the 802.11 frame sits in a transfer and the radio's raw RSSI per chain (0 and 1, before calibration; null when absent). */
+        /** What the raw RSSI of chains 0 and 1 needs to become dBm: raw + offset - [lna]. */
+        internal data class RxGain(val off0: Int, val off1: Int, val lna: Int)
+
+        /** The EEPROM's LNA gain bytes: 2.4 GHz, then 5 GHz up to channel 64, up to 128, above; a blank one is the first 5 GHz one. */
+        private fun lnaBytes(ee: ByteArray): IntArray {
+            fun u8(i: Int) = ee[i].toInt() and 0xff
+            val first = u8(EE_LNA_GAIN + 1)
+            fun orFirst(v: Int) = if (v == 0 || v == 0xff) first else v
+            return intArrayOf(u8(EE_LNA_GAIN), first, orFirst(u8(EE_RSSI_OFFSET_2G_1 + 1)), orFirst(u8(EE_RSSI_OFFSET_5G_1 + 1)))
+        }
+
+        internal fun mcuGain(ee: ByteArray): Int = lnaBytes(ee).foldRight(0) { v, acc -> (acc shl 8) or v }
+
+        /** mt76x2_read_rx_gain. The EEPROM holds sign and size, a set top bit meaning plus; a board with its own LNA has no gain here. */
+        internal fun rxGain(ee: ByteArray, ch: Int): RxGain {
+            fun signed(v: Int, bits: Int) = (v and ((1 shl (bits - 1)) - 1)).let { if (v shr (bits - 1) and 1 != 0) it else -it }
+            fun offset(at: Int) = (ee[at].toInt() and 0xff).let { if (it == 0xff || it and 0x80 == 0) 0 else signed(it, 7) }
+            val at = if (ch <= 14) EE_RSSI_OFFSET_2G_0 else EE_RSSI_OFFSET_5G_0
+            val ownLna = ee[EE_NIC_CONF_1].toInt() and (if (ch <= 14) 1 shl 2 else 1 shl 3) != 0
+            val lna = lnaBytes(ee)[if (ch <= 14) 0 else if (ch <= 64) 1 else if (ch <= 128) 2 else 3]
+            return RxGain(offset(at), offset(at + 1), if (ownLna || lna == 0xff) 0 else signed(lna, 8))
+        }
+
         internal data class Rx(val start: Int, val end: Int, val rawRssi: Int?, val rawRssi1: Int? = null)
 
         /**

@@ -316,13 +316,14 @@ object Rtl8812auTables {
      * Tunes to [ch] at 20 MHz, receive only: the band switch (PHY_SwitchWirelessBand8812), the sub-band and channel
      * for both radio paths (phy_SwChnl8812) and the 20 MHz bandwidth (phy_PostSetBwMode8812, PHY_RF6052SetBandwidth8812).
      * [cut] is the chip's revision (0 = A, 1 = B, 2 = C...): the C cut has its own spur fix.
+     * [band] false: the radio is already in its band, only the channel and bandwidth part.
      */
-    fun channelTune(ch: Int, rfe: Int, cut: Int): Array<IntArray> {
+    fun channelTune(ch: Int, rfe: Int, cut: Int, band: Boolean = true): Array<IntArray> {
         val g5 = ch > 14
         // Receive stops while the band changes (0x808 OFDM / CCK off) and comes back at the end: both in 2.4 GHz, OFDM only
         // in 5 GHz, where there is no CCK and the CCK detector would only pick up false alarms.
         val stopRx = intArrayOf(BB, 0x808, 0x30000000, 0x0)
-        val band: Array<IntArray> = if (!g5) arrayOf(
+        val bandOps: Array<IntArray> = if (!band) emptyArray() else if (!g5) arrayOf(
             stopRx,
             intArrayOf(BB, 0x834, 0x3, 0x1),
             intArrayOf(BB, 0x830, 0x3E000, 0x17),
@@ -357,7 +358,7 @@ object Rtl8812auTables {
             intArrayOf(BB, 0x8C4, 0x40000000, 0x0),
             intArrayOf(BB, 0x848, 0x3C00000, 0x7)
         ) + fixSpur(ch, cut) + arrayOf(intArrayOf(RF, 0x18, 0xC00, 0x3), intArrayOf(RFB, 0x18, 0xC00, 0x3))
-        return band + chan + bw20
+        return bandOps + chan + bw20
     }
 
     /** phy_FixSpur_8812A at 20 MHz: the ADC clock for the 2.4 GHz spurs (the C cut and later also set the FIFO clock). */

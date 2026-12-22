@@ -93,7 +93,7 @@ class Rt3070Monitor {
                 bbpRd(0), bbpRd(3), bbpRd(4), bbpRd(62), bbpRd(66), bbpRd(75), bbpRd(82),
                 rfRd(1), rfRd(2), rfRd(3), rfRd(6), rfRd(17), rfRd(23), rfRd(24), rfRd(27), rfRd(31), ctlErrors, HOP[0]))
             onStatus("$chipName · live · 2.4 GHz monitor")
-            rxLoop(chipName, rx, onFrame, onStatus)
+            rxLoop(ctx, chipName, rx, onFrame, onStatus)
         } catch (e: Exception) {
             UsbWifi.log("RT3070: bring-up error - ${UsbWifi.describe(e)}")
             onStatus("$chipName: error · ${e.message}")
@@ -466,13 +466,14 @@ class Rt3070Monitor {
 
     private class RxState { var hopAt = 0L; var lastEmit = 0L; var hopIdx = 0 }
 
-    private fun rxLoop(chipName: String, ep: android.hardware.usb.UsbEndpoint,
+    private fun rxLoop(ctx: Context, chipName: String, ep: android.hardware.usb.UsbEndpoint,
                        onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
         val st = RxState()
         val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0
         val stats = BulkRx.Stats("RT3070")
+        val revival = Revival("RT3070")
         val total = BulkRx.run("RT3070", conn, ep, 24, RX_SIZE, { stop || UsbCtl.gone }, { b, n ->
-            stats.transfer(n)
+            stats.transfer(n); revival.data()
             // RXINFO + RXWI, and the RXD that follows the frame
             val rxd = if (n >= 4) 4 + (le32(b, 0) and 0xffff) else -1
             stats.sample("$n bytes, RXD %s, RXINFO+RXWI".format(
@@ -481,6 +482,12 @@ class Rt3070Monitor {
                 stats.frame(rssi)
                 frames.frame(b, s, e, HOP[st.hopIdx], rssi)
             }
+        }, onDeaf = { ms ->
+            revival.deaf(ms, { "SYS_CTRL 0x%08x WPDMA 0x%08x USB_DMA 0x%08x RX_FILTR 0x%08x MAC_STATUS 0x%08x".format(
+                regRd(MAC_SYS_CTRL), regRd(WPDMA_GLO_CFG), regRd(USB_DMA_CFG), regRd(RX_FILTR_CFG), regRd(MAC_STATUS_CFG)) }) {
+                (loadFirmware(ctx) && enableRadio()).also { regWr(RX_FILTR_CFG, RX_FILTER_MONITOR); tune(HOP[st.hopIdx]) }
+            }
+            st.hopAt = System.currentTimeMillis()
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
@@ -494,7 +501,7 @@ class Rt3070Monitor {
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
                 runCatching { tune(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
-                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}")
+                onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}${revival.note}")
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
             }
         }

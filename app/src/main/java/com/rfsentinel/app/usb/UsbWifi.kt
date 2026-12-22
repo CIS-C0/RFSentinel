@@ -205,7 +205,7 @@ object UsbWifi {
     /** Each device's last thread, so a quick stop and start waits for the old session to let go of the adapter. */
     private val lastThread = HashMap<String, Thread>()
     /** How long a new session waits for the last one on the same adapter to end. */
-    private const val PREVIOUS_WAIT_S = 20
+    internal const val PREVIOUS_WAIT_S = 20
     /** What to show while no adapter runs: waiting for access, firmware, an unsupported chip, the last error. */
     @Volatile private var idle = ""
 
@@ -450,6 +450,7 @@ object UsbWifi {
         val app = context.applicationContext
         onSightings = sightings
         probed = WifiProbe.remembered(app)
+        UsbDenied.paths.clear(); failures.clear()
         if (receiver == null) {
             val r = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
@@ -459,10 +460,10 @@ object UsbWifi {
                             connect(app, ask = false)
                             main.postDelayed({ if (receiver != null) connect(app) }, UsbAttachActivity.ATTACH_GRACE_MS)
                         }
-                        ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> connect(app)
+                        ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> { UsbDenied.answered(intent, deviceOf(intent)); connect(app) }
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             val d = deviceOf(intent)
-                            d?.deviceName?.let { probedPaths -= it; askedPaths -= it; probedUnsupported -= it }
+                            d?.deviceName?.let { probedPaths -= it; askedPaths -= it; probedUnsupported -= it; UsbDenied.paths -= it; failures -= it }
                             if (d != null && sessions.any { it.device == d.deviceName }) {
                                 log("%04x:%04x (%s): Android reports the adapter unplugged (off the USB bus)".format(d.vendorId, d.productId, chipOf(d)?.name))
                                 stopAdapter(d.deviceName, "USB WiFi adapter unplugged")
@@ -470,6 +471,8 @@ object UsbWifi {
                             else if (firmwareNeeded != null && d != null && chipOf(d) == firmwareNeeded) {
                                 firmwareNeeded = null; idle = ""; FirmwarePrompt.cancel(app)
                             }
+                            // It had already stopped by itself: "stopped answering - unplug it" is out of date now.
+                            else if (d != null && chipOf(d) != null && sessions.isEmpty()) { idle = ""; connect(app, ask = false); if (status.isEmpty()) idle = "USB WiFi adapter unplugged" }
                         }
                     }
                 }
@@ -535,13 +538,19 @@ object UsbWifi {
             idle = newStatus
             return
         }
+        // Back on the bus before Android said it was gone (or it never says): the old session would keep its share of the channels.
+        for (s in sessions.filter { s -> all.none { it.deviceName == s.device } }) {
+            log("${s.chip.name}: that adapter is off the USB bus - ending its session")
+            s.stop(); sessions -= s
+        }
         var asked = askedUnlisted
         for (d in wanted) {
             if (sessions.any { it.device == d.deviceName }) continue
             if (!mgr.hasPermission(d)) {
-                idle = "USB WiFi adapter found - allow USB access on the prompt"
+                idle = if (d.deviceName in UsbDenied.paths) "USB WiFi adapter found - USB access was refused; plug it in again to be asked again"
+                    else "USB WiFi adapter found - allow USB access on the prompt"
                 // One prompt at a time: Android shows the next adapter's after this one is answered.
-                if (ask && !asked) {
+                if (ask && !asked && d.deviceName !in UsbDenied.paths) {
                     asked = true
                     log("%04x:%04x (%s) plugged in - asking for USB access".format(d.vendorId, d.productId, chipOf(d)?.name))
                     val pi = PendingIntent.getBroadcast(context, 1, Intent(ACTION_PERMISSION).setPackage(context.packageName),
@@ -577,6 +586,7 @@ object UsbWifi {
         lastThread[d.deviceName] = Thread({
             current.set(s)
             var last = ""
+            val began = System.currentTimeMillis()
             runCatching {
                 // A quick stop and start: the last session switches the adapter off as it ends; let it finish first.
                 // An adapter that just dropped off USB (the car's power going) ends slowly: its transfers time out one by one
@@ -627,6 +637,11 @@ object UsbWifi {
                     log("${chip.name}: the adapter stopped answering (${UsbCtl.run} register accesses failed in a row)")
                     last = "USB WiFi (${chip.name}): the adapter stopped answering - unplug it and plug it back in"
                 }
+                if (!s.stopped) retryWait(context, d, System.currentTimeMillis() - began)?.let { wait ->
+                    log("${chip.name}: stopped by itself and still plugged in - starting it again in ${wait / 1000} s")
+                    last = "USB WiFi (${chip.name}): stopped, starting it again…"
+                    main.postDelayed({ if (receiver != null) connect(context, ask = false) }, wait)
+                }
                 sessions -= s
                 // It ended on its own (an error, a failed start): its last word stays up while nothing else runs.
                 if (!s.stopped && sessions.isEmpty()) idle = last
@@ -634,6 +649,21 @@ object UsbWifi {
             }
         }, "usb-wifi-${sessions.size}").also { it.start() }
     }
+
+    /** How often each device (by path) stopped by itself in a row. */
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** [d]'s session ended by itself after [ranMs]: how long to wait before the next try; null: unplugged, or tried enough. */
+    private fun retryWait(context: Context, d: UsbDevice, ranMs: Long): Long? {
+        val there = runCatching { context.getSystemService(UsbManager::class.java).deviceList.containsKey(d.deviceName) }.getOrDefault(false)
+        if (!there) return null
+        val n = failuresNow(failures[d.deviceName] ?: 0, ranMs)
+        failures[d.deviceName] = n
+        return RETRY_WAITS_MS.getOrNull(n - 1)
+    }
+    /** A session that held for a minute starts the count over. */
+    internal fun failuresNow(before: Int, ranMs: Long) = if (ranMs > 60_000) 1 else before + 1
+    internal val RETRY_WAITS_MS = longArrayOf(3_000, 10_000, 30_000)
 
     /** Stops the adapter [device], or all of them (null); [newStatus] shows once none is left. */
     @Synchronized

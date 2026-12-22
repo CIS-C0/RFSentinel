@@ -87,7 +87,11 @@ class MonitorFrames {
         fun touch(at: Int, ap: Boolean, ch: Int = channel, sent: Boolean = true): Sighting? {
             if (!isReal(b, at)) return null
             val m = mac(b, at)
-            val s = sightings.getOrPut(m) { Sighting(m, ap).also { it.id = ++nextId; it.firstSeen = now; c.newDevices++ } }
+            val s = sightings.getOrPut(m) {
+                // A flood of made-up addresses must not fill the memory: the ones known longest go first.
+                if (sightings.size >= MAX_TRACKED) sightings.remove(sightings.keys.first())
+                Sighting(m, ap).also { it.id = ++nextId; it.firstSeen = now; c.newDevices++ }
+            }
             val rssi = rssi.takeIf { sent }
             if (sent) s.heard = true
             // Strongest reading of the last couple of seconds, so a device that drove off fades.
@@ -166,7 +170,7 @@ class MonitorFrames {
                     // also reveals a hidden network's name.
                     if (sub == 0 || sub == 2) revealFromAssociation(b, d + 24 + (if (sub == 0) 4 else 10), end, mac(b, a3))
                     // Sender and network the same: the access point itself (deauth, auth reply), not a client.
-                    if (captureClients && mac(b, a2) != mac(b, a3)) touch(a2, ap = false)?.let { it.bssid = mac(b, a3) }
+                    if (captureClients && !sameMac(b, a2, a3)) touch(a2, ap = false)?.let { it.bssid = mac(b, a3) }
                 }
             }
             2 -> {
@@ -378,6 +382,8 @@ class MonitorFrames {
         val frameCount = java.util.concurrent.atomic.AtomicLong()
 
         const val PRUNE_MS = 60_000L
+        /** Devices kept at once (a crowded place has some hundreds in [PRUNE_MS]). */
+        private const val MAX_TRACKED = 5_000
         /** Reported for a device whose frames never carried a signal reading. */
         const val NOMINAL_RSSI = -60
         private const val RSSI_WINDOW_MS = 2_000L
@@ -458,7 +464,21 @@ class MonitorFrames {
             else -> 0
         }
 
-        private fun mac(b: ByteArray, at: Int) = (at until at + 6).joinToString(":") { "%02x".format(b[it].toInt() and 0xff) }
+        /** "aa:bb:cc:dd:ee:ff". Runs several times for every frame, so no String.format (it was most of a frame's cost). */
+        internal fun mac(b: ByteArray, at: Int): String {
+            val c = CharArray(17) { ':' }
+            for (k in 0 until 6) {
+                val v = b[at + k].toInt()
+                c[3 * k] = HEX[(v shr 4) and 0xf]; c[3 * k + 1] = HEX[v and 0xf]
+            }
+            return String(c)
+        }
+        internal const val HEX = "0123456789abcdef"
+
+        private fun sameMac(b: ByteArray, x: Int, y: Int): Boolean {
+            for (k in 0 until 6) if (b[x + k] != b[y + k]) return false
+            return true
+        }
 
         /** Not broadcast, empty or a multicast group address. */
         private fun isReal(b: ByteArray, at: Int): Boolean {

@@ -69,3 +69,14 @@ object UsbPick {
         main.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
     }
 }
+
+/** Devices (by path) whose USB access was refused: asked again only after a new plug-in or scan, or Android's prompt comes straight back on every Cancel. */
+internal object UsbDenied {
+    val paths: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The prompt's answer. */
+    fun answered(intent: android.content.Intent, d: UsbDevice?) {
+        if (d == null || !intent.hasExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED)) return
+        if (intent.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false)) paths -= d.deviceName else paths += d.deviceName
+    }
+}
