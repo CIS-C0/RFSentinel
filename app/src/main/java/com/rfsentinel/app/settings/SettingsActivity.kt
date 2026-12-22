@@ -2293,7 +2293,8 @@ class SettingsActivity : AppCompatActivity() {
             "a few minutes a day.\n\nWhose talkgroup it is comes from the system heard and your region: RadioReference's list, asked " +
             "about once a month per system when Name hits from RadioReference is on, a list you import in P25 talkgroups › Talkgroup names, or " +
             "the names you gave watched talkgroups. Fire, medical, transit and other services, and those nobody knows, show in " +
-            "the list and the history without any sound or banner.") { Prefs.setP25Unusual(this, it) }
+            "the list and the history without any sound or banner. One no list has, between two police numbers, shows as probably law " +
+            "enforcement: a guess, so it never alerts. P25 talkgroups says when the system heard has no list.") { Prefs.setP25Unusual(this, it) }
         scan("Listen for radios keying up nearby", Prefs.p25Inputs(this),
             "When a call starts, the SDR leaves the control channel for a fraction of a second and listens where that call's radio " +
             "transmits. A strong signal there means the radio talking is close to you, not just somewhere the site covers. At most " +

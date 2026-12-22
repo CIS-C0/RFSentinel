@@ -2,7 +2,9 @@ package com.rfsentinel.app.sdr
 
 import com.rfsentinel.app.sdr.P25Services.Service
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class P25ServicesTest {
@@ -35,6 +37,21 @@ class P25ServicesTest {
         assertEquals(Service.LAW, P25Services.of(100, P25Log.watched("100"), list)) // watched without a name
         assertEquals(Service.LAW, P25Services.of(900, none, list, members = listOf(200, 100)))
         assertEquals(Service.UNKNOWN, P25Services.of(900, none, list, members = listOf(900, 200)))
+    }
+
+    @Test
+    fun anUnlistedNumberBetweenTwoPoliceOnesIsProbablyPolice() {
+        val list = listOf(P25Services.Entry(100, "North", Service.LAW), P25Services.Entry(105, "South", Service.LAW),
+            P25Services.Entry(107, "Channel 3", Service.UNKNOWN), P25Services.Entry(110, "Buses", Service.OTHER)).associateBy { it.tg }
+        val none = P25Log.Watched()
+        assertTrue(P25Services.likelyLaw(103, none, list))
+        assertFalse(P25Services.likelyLaw(106, none, list)) // next to one nobody could tell
+        assertFalse(P25Services.likelyLaw(99, none, list)) // police on one side only
+        assertFalse(P25Services.likelyLaw(107, none, list)) // listed: not guessed
+        assertFalse(P25Services.likelyLaw(103, P25Log.watched("102 Fire east"), list))
+        assertTrue(P25Services.likelyLaw(114, P25Log.watched("112 Police a\n116 Police b"), emptyMap()))
+        assertFalse(P25Services.likelyLaw(103, none, emptyMap()))
+        assertEquals(Service.UNKNOWN, P25Services.of(103, none, list)) // a guess never counts as known
     }
 
     @Test
