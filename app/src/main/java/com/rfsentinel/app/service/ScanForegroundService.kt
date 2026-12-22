@@ -275,7 +275,9 @@ class ScanForegroundService : Service() {
     }
 
     private class Classified(val time: Long, val hits: List<Hit>, val identity: DeviceIntel.Identity, val vendor: String?,
-                             val contents: com.rfsentinel.app.detect.AdvertContents)
+                             val contents: com.rfsentinel.app.detect.AdvertContents,
+                             /** The last packet that matched something: the newest one may be a kind that says nothing. */
+                             val matched: Advert?)
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var wakeLock: PowerManager.WakeLock? = null
@@ -997,7 +999,7 @@ class ScanForegroundService : Service() {
         // in 2 s, which a passing car may not leave, and when another kind of packet may be the one looked at.
         val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && a.isBle && prev.contents.isNew(a)
         val c = if (prev == null || news || now - prev.time >= CLASSIFY_INTERVAL_MS) {
-            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev?.contents)
+            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev)
                 .also { it.contents.isNew(a); classified[mac] = it }
         } else {
             prev
@@ -1511,15 +1513,16 @@ class ScanForegroundService : Service() {
      */
     private fun recheckWatchlist(now: Long) {
         watchlistVersion = OuiWatchlist.version
+        val before = HashMap(classified)
         classified.clear()
         for (a in DeviceRegistry.lastAdverts()) {
-            val c = classify(a, now)
-            DeviceRegistry.replaceHits(a.mac, c.hits)
-            if (c.hits.isEmpty()) lastAlerted.remove(a.mac)
+            val hits = classify(a, now).hits.ifEmpty { before[a.mac]?.matched?.let { classify(it, now).hits }.orEmpty() }
+            DeviceRegistry.replaceHits(a.mac, hits)
+            if (hits.isEmpty()) lastAlerted.remove(a.mac)
         }
     }
 
-    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList(), contents: com.rfsentinel.app.detect.AdvertContents? = null): Classified {
+    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList(), prev: Classified? = null): Classified {
         val macVendor = if (a.randomBle) null else VendorDb.macVendor(a.mac)
         val identity = DeviceIntel.identify(a, macVendor)
         val companyVendors = a.manufacturerData.keys.mapNotNull { VendorDb.company(it) }
@@ -1553,7 +1556,8 @@ class ScanForegroundService : Service() {
         // cameras off): listed like any other device, no colour, no alert, not logged.
         val quiet = if (hits.isEmpty()) EvidenceFusion.fuse(off).firstOrNull()?.takeIf { !it.listOnly } else null
         val named = quiet?.let { DeviceIntel.quietlyIdentified(identity, it) } ?: identity
-        return Classified(now, hits, named, vendor, contents ?: com.rfsentinel.app.detect.AdvertContents())
+        return Classified(now, hits, named, vendor, prev?.contents ?: com.rfsentinel.app.detect.AdvertContents(),
+            if (hits.isNotEmpty()) a else prev?.matched)
     }
 
     private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null) {
