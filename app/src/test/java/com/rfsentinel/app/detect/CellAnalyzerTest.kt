@@ -193,6 +193,10 @@ class CellAnalyzerTest {
         online.setForTest(setOf(com.rfsentinel.app.util.Online.Service.TOWERS))
         try {
             assertEquals(60, run(1).of("far-tower").single().confidence)
+            assertTrue(run(1).of("far-tower").single().toString().let { " km from you" in it })
+            com.rfsentinel.app.util.Units.imperial = true
+            try { assertTrue(run(1).of("far-tower").single().toString().let { " mi from you" in it }) }
+            finally { com.rfsentinel.app.util.Units.imperial = false }
             assertTrue(run(5).of("far-tower").isEmpty())
             assertTrue(run(7).of("far-tower").isEmpty())
         } finally { online.setForTest(emptySet()) }

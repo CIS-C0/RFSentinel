@@ -136,7 +136,7 @@ class CellAnalyzer(private val knownAreas: MutableMap<String, Int> = LinkedHashM
         val km = distKm(lat, lon, look.lat, look.lon)
         if (km < maxOf(FAR_TOWER_KM, 3.0 * look.accuracyM / 1000)) return null
         return Anomaly("far-tower:${serving.key}", "Your cell's tower is somewhere else",
-            "The tower database (beaconDB) puts ${serving.key} about ${kotlin.math.round(km).toInt()} km from you. A fake " +
+            "The tower database (beaconDB) puts ${serving.key} about ${com.rfsentinel.app.util.Units.km(kotlin.math.round(km).toInt())} from you. A fake " +
                 "station often copies a real cell's identity from elsewhere. A wrongly mapped tower looks the same.", 60)
     }
 
