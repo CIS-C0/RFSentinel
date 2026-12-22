@@ -323,6 +323,8 @@ class ScanForegroundService : Service() {
     /** When each was last logged, and how sure that match was. */
     private val lastLogged = ConcurrentHashMap<String, Pair<Long, com.rfsentinel.app.detect.Tier>>()
     private val lastDroneOverhead = ConcurrentHashMap<String, Long>()
+    /** Devices found following you while muted: said when the mute ends, if they still are (pipeline thread). */
+    private val followMuted = HashSet<String>()
     private var wifiPollJob: Job? = null
     private var bleRestartJob: Job? = null
     private var housekeepingJob: Job? = null
@@ -1079,11 +1081,14 @@ class ScanForegroundService : Service() {
         // side is that phone owner's, like an AirTag near its iPhone: no follow alert while that holds.
         val withOwner = loc != null && best.category == Category.TRACKER && !SignatureEngine.reportsOwnerState(best) &&
             ownerPhone(mac, now) != null
-        if (loc != null && Prefs.followerAlerts(this) && !trackerPaused && !best.listOnly && !withOwner &&
+        val may = Prefs.followerAlerts(this) && !trackerPaused && !best.listOnly && !withOwner
+        val found = may && loc != null &&
             (DeviceRegistry.checkFollowing(mac, followMs, followM).also { if (it) placeFollow.alertedNow(mac, now) } ||
-                placeFollow.follower(mac, now, followMs, followM).also { if (it) DeviceRegistry.markFollowing(mac) }) &&
-            !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now)
-        ) {
+                placeFollow.follower(mac, now, followMs, followM).also { if (it) DeviceRegistry.markFollowing(mac) })
+        if (found) followMuted += mac
+        if (may && mac in followMuted && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now)) {
+            followMuted -= mac
+            if (!found && DeviceRegistry.get(mac)?.following != true) return // left and came back since
             val off = alertsOff(best.category, mac, c.hits)
             NotificationHelper.sendAlert(this, mac, best, a.rssi, following = true, banner = AlertKind.BANNER !in off)
             AlertPlayer.play(this, best.tier, com.rfsentinel.app.util.Spoken.device(this, best, following = true), following = true, off = off)
@@ -1632,6 +1637,7 @@ class ScanForegroundService : Service() {
         val before = DeviceRegistry.linkedFrom(mac) ?: return
         lastAlerted[before]?.let { lastAlerted.putIfAbsent(mac, it) }
         alertedTier[before]?.let { alertedTier.putIfAbsent(mac, it) }
+        if (followMuted.remove(before)) followMuted += mac
         // A mute only looks one address back: handed on at each change. The first address and the latest keep it, not every one between.
         com.rfsentinel.app.data.AlertMutes.mutedUntil(this, before, now)?.let { until ->
             com.rfsentinel.app.data.AlertMutes.mute(this, mac, until)
@@ -2076,8 +2082,9 @@ class ScanForegroundService : Service() {
         alertedTier.keys.retainAll(lastAlerted.keys)
         lastLogged.entries.removeAll { now - it.value.first >= LOG_THROTTLE_MS }
         lastDroneOverhead.entries.removeAll { now - it.value >= DRONE_OVERHEAD_REPEAT_MS }
-        // These two belong to the pipeline thread.
+        // These belong to the pipeline thread.
         pipeline.post {
+            followMuted.removeAll { DeviceRegistry.get(it) == null }
             espHits.entries.removeAll { now - it.value.first >= ESP_HIT_TTL_MS }
             probeHits.entries.removeAll { now - it.value.first >= ESP_HIT_TTL_MS }
         }
