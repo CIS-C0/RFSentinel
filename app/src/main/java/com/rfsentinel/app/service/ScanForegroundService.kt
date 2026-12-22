@@ -2512,7 +2512,7 @@ class ScanForegroundService : Service() {
         val mhz = "%.1f MHz".format(java.util.Locale.US, f.centerHz / 1e6)
         val hit = Hit(Category.RADIO, f.kind.label, f.kind.confidence, com.rfsentinel.app.sdr.RawSignatures.detail(f),
             "Raw radio spectrum" + (f.source.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""))
-        val alert = f.kind.confidence >= Prefs.alertThreshold(this, Category.RADIO)
+        val alert = f.kind.alerts && f.kind.confidence >= Prefs.alertThreshold(this, Category.RADIO)
         radioDetection(hit, "${f.kind.label} $mhz", 0, now, key, f.kind.label, alert)
     }
 
@@ -2610,13 +2610,14 @@ class ScanForegroundService : Service() {
         }
     }
 
-    /** Only law enforcement alerts. Another [service], or one nobody knows, is listed and kept in the history: no sound, no banner. */
+    /** Only law enforcement alerts, for sure or probably ([likelyLaw]). Another [service], or one nobody knows, is listed and kept in the history: no sound, no banner. */
     private fun onP25Unusual(u: com.rfsentinel.app.sdr.P25History.Unusual, name: String?, service: com.rfsentinel.app.sdr.P25Services.Service,
                              likelyLaw: Boolean, now: Long) {
         val law = service == com.rfsentinel.app.sdr.P25Services.Service.LAW
         val known = service != com.rfsentinel.app.sdr.P25Services.Service.UNKNOWN
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
-        val key = "${u.system}:${u.tg}" + if (law) "" else "?"
+        val alerts = law || likelyLaw
+        val key = "${u.system}:${u.tg}" + if (alerts) "" else "?"
         val told = Prefs.p25UnusualAt(this).filterValues { now - it in 0 until P25_UNUSUAL_AGAIN_MS }
         if (key in told) return
         Prefs.setP25UnusualAt(this, told + (key to now))
@@ -2627,14 +2628,14 @@ class ScanForegroundService : Service() {
             else String.format(java.util.Locale.US, ", against %.1f expected from %d days of listening here. ", u.usual, u.days)) +
             (if (law) "Busier than usual can mean an incident, an event or a planned operation. "
             else if (known) "Not law enforcement, so no alert. "
-            else if (likelyLaw) "Probably law enforcement: no list has it, but the numbers on both sides are. A guess, so no alert. "
+            else if (likelyLaw) "Probably law enforcement: no list has it, but the numbers on both sides are. A guess: it can be another service. "
             else "Whose talkgroup it is isn't known, so no alert: add the system's list in P25 talkgroups › Talkgroup names. ") +
             "Heard on the site's control channel: the radios may be anywhere the site covers."
         val hit = Hit(Category.RADIO, "Unusual activity: $called" + if (known) "" else if (likelyLaw) ", probably law enforcement" else ", service unknown", P25_UNUSUAL_CONFIDENCE, detail,
             "P25 call log (signalling only, no voice)")
-        radioDetection(hit, "P25 TG ${u.tg}", 0, now, "p25u:${u.tg}", "Unusual activity on $called",
-            law && P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
-        if (!law) NotificationHelper.sendMapAlert(this, com.rfsentinel.app.data.AlertLog.QUIET + u.tg, hit, banner = false)
+        radioDetection(hit, "P25 TG ${u.tg}", 0, now, "p25u:${u.tg}", "Unusual activity on $called" + if (law) "" else ", probably law enforcement",
+            alerts && P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+        if (!alerts) NotificationHelper.sendMapAlert(this, com.rfsentinel.app.data.AlertLog.QUIET + u.tg, hit, banner = false)
     }
 
     /** "154.43" for 154.430 MHz: three decimals, trailing zeros dropped, read well by the voice. */

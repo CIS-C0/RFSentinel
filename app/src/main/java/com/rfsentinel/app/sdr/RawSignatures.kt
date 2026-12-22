@@ -15,12 +15,14 @@ package com.rfsentinel.app.sdr
  * spurs (or something that was there before the scan started) and are left out.
  */
 object RawSignatures {
-    enum class Kind(val label: String, val confidence: Int) {
+    /** [alerts]: false for what is only listed, whatever the alert level. */
+    enum class Kind(val label: String, val confidence: Int, val alerts: Boolean = true) {
         PS49("4.9 GHz public-safety transmitter", 80),
         COFDM("Video transmitter (COFDM)", 70),
         MESH("Tactical mesh radio", 60),
         CARRIER("Continuous narrow transmitter", 55),
-        HOPPER("Slow-hopping 2.4 GHz link", 50)
+        /** Mostly buses where they carry the same radio as fire trucks: listed, never alerted (user, 2026-12-21). */
+        HOPPER("Possible bus or fire truck priority radio", 50, alerts = false)
     }
 
     /** [source]: what heard it, for the list and the alert ("HackRF", "ESP32 raw radio", "USB WiFi adapter (MT7921AU)"). */
@@ -160,8 +162,9 @@ object RawSignatures {
             Kind.CARRIER -> "A narrow signal that never stops, at one frequency: the shape of a body-worn audio transmitter, a wireless " +
                 "microphone or an analog audio/video sender. Baby monitors and some toys look alike."
             Kind.HOPPER -> "A narrow signal that stays on each channel for a while then moves (6+ channels within 30 s): the shape of a " +
-                "traffic-light preemption radio on an emergency vehicle or an in-car wireless microphone. Bluetooth hops too fast to " +
-                "look like this. Experimental: not yet checked against recordings."
+                "radio that asks traffic lights for a green. Fire trucks carry it, and so do whole bus fleets in some cities; the traffic " +
+                "lights answer on the same radio. An in-car wireless microphone looks alike. Listed only, it never alerts. Bluetooth " +
+                "hops too fast to look like this. Experimental: not yet checked against recordings."
         } + " Energy shape only, nothing decoded; not proof of who it is."
     }
 }

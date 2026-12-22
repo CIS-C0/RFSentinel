@@ -65,7 +65,7 @@ object P25Services {
 
     /**
      * A talkgroup nobody lists, between two listed ones that are both law enforcement: agencies get their numbers in blocks.
-     * A guess (right 96% of the time over the lists of seven systems, half of their police found), so it is only shown.
+     * A guess (right 96% of the time over the lists of seven systems, half of their police found): it alerts, and says it is a guess.
      */
     fun likelyLaw(tg: Int, watched: P25Log.Watched, list: Map<Int, Entry>): Boolean {
         fun listed(n: Int) = n in list || !watched[n].isNullOrEmpty()

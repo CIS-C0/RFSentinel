@@ -2,6 +2,7 @@ package com.rfsentinel.app.sdr
 
 import com.rfsentinel.app.sdr.RawSignatures.Kind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -84,6 +85,7 @@ class RawSignaturesTest {
             RawSignatures.feed(row, row, 1000L * k)
         }
         assertEquals(Kind.HOPPER, found.single().kind)
+        assertFalse(Kind.HOPPER.alerts) // buses carry it too: listed only
     }
 
     @Test fun shortHopsInPeakOnlyAreIgnored() {

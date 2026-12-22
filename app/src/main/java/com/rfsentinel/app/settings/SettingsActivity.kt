@@ -1535,7 +1535,7 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
         info(binding.hideTrustedSwitch, "Devices on your whitelist are left off the list and radar.")
         info(binding.wifiBandLabel, "The channels a USB WiFi adapter hops. Mostly 2.4 GHz spends about three quarters of the time on 2.4 GHz and still visits every 5 and 6 GHz channel once a round. 5 and 6 GHz only gives those channels more listening time (police in-car networks are usually on 5 GHz). Adapters that only do 2.4 GHz keep scanning 2.4 GHz.\n\nThe phone's own WiFi always shows every band. An adapter picks up a change when it next starts.")
-        info(binding.wifiRawLabel, "MT7921AU adapters (ALFA AWUS036AXML, EDUP AX1672 and others) can also capture raw radio signals across 2.4 GHz, like an SDR: traffic-light priority emitters, wireless mics, video links and other gear that sends no WiFi or Bluetooth.\n\nAuto: with a second USB WiFi adapter plugged in, one MT7921AU does only raw signals and the other scans WiFi. Alone, it mixes a raw sweep in every few seconds, between WiFi channels.\nMix: always share the adapter between WiFi and raw signals.\nRaw signals only: no WiFi channel hopping on that adapter.\nOff: WiFi only, with MediaTek's unmodified firmware.\n\nExperimental, based on Mtk79ICAP (MIT). Levels are not calibrated. An adapter picks up a change when it next starts.")
+        info(binding.wifiRawLabel, "MT7921AU adapters (ALFA AWUS036AXML, EDUP AX1672 and others) can also capture raw radio signals across 2.4 GHz, like an SDR: traffic-light priority emitters, wireless mics, video links and other gear that sends no WiFi or Bluetooth. Traffic-light priority radios are listed without an alert: buses use them as well as fire trucks.\n\nAuto: with a second USB WiFi adapter plugged in, one MT7921AU does only raw signals and the other scans WiFi. Alone, it mixes a raw sweep in every few seconds, between WiFi channels.\nMix: always share the adapter between WiFi and raw signals.\nRaw signals only: no WiFi channel hopping on that adapter.\nOff: WiFi only, with MediaTek's unmodified firmware.\n\nExperimental, based on Mtk79ICAP (MIT). Levels are not calibrated. An adapter picks up a change when it next starts.")
         info(binding.scanModeLabel, "Maximum finds devices fastest and uses the most battery. Battery saver notices them later.")
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
         withUnit(binding.intervalInput, "s")
@@ -2286,15 +2286,15 @@ class SettingsActivity : AppCompatActivity() {
             "phone this long, for P25 talkgroups › History and Export: no internet or talkgroup list needed. About 1 MB per busy day. " +
             "0 keeps nothing and deletes the log.", "Keep the P25 call log")
         scan("Alert on unusual talkgroup activity", Prefs.p25Unusual(this),
-            "Law enforcement talkgroups only. Compares each one's calls in the last hour with what the days before gave for as long a " +
+            "Law enforcement talkgroups only, known or probable. Compares each one's calls in the last hour with what the days before gave for as long a " +
             "listen on the same sites, from the call log. Alerts when one is at least three times busier than usual, or busy for the " +
             "first time. Starts on a site once it was heard on ${com.rfsentinel.app.sdr.P25History.BASELINE_DAYS} days, for " +
             "${com.rfsentinel.app.sdr.P25History.BASELINE_MINUTES} minutes in all, and needs the call log kept: more days help if you listen " +
             "a few minutes a day.\n\nWhose talkgroup it is comes from the system heard and your region: RadioReference's list, asked " +
             "about once a month per system when Name hits from RadioReference is on, a list you import in P25 talkgroups › Talkgroup names, or " +
             "the names you gave watched talkgroups. Fire, medical, transit and other services, and those nobody knows, show in " +
-            "the list and the history without any sound or banner. One no list has, between two police numbers, shows as probably law " +
-            "enforcement: a guess, so it never alerts. P25 talkgroups says when the system heard has no list.") { Prefs.setP25Unusual(this, it) }
+            "the list and the history without any sound or banner. One no list has, between two police numbers, alerts too, as probably " +
+            "law enforcement: a guess, right about 96% of the time when tested. P25 talkgroups says when the system heard has no list.") { Prefs.setP25Unusual(this, it) }
         scan("Listen for radios keying up nearby", Prefs.p25Inputs(this),
             "When a call starts, the SDR leaves the control channel for a fraction of a second and listens where that call's radio " +
             "transmits. A strong signal there means the radio talking is close to you, not just somewhere the site covers. At most " +
