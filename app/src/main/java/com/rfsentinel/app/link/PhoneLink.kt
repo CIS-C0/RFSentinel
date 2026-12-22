@@ -1,6 +1,7 @@
 package com.rfsentinel.app.link
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -75,6 +76,12 @@ object PhoneLink {
     /** A Sentinel with a lower id connects to us; after this long without a link we connect ourselves. */
     private const val WAIT_FOR_LOWER_MS = 45_000L
     private const val MAX_LINKS = 6
+    /** Phones connected to this one that haven't proved the group key yet. */
+    private const val MAX_STRANGERS = 4
+    private const val ADVERT_RETRY_MS = 30_000L
+    /** Android has this long to say the Bluetooth service is up. */
+    private const val SERVER_UP_MS = 15_000L
+    private const val SERVER_FAILED = "Bluetooth link failed to start, trying again. If it stays, turn Bluetooth off and on"
     /** More waiting than this and the link is too slow: new batches skip it rather than pile up. */
     private const val MAX_QUEUED_BYTES = 256 * 1024
     private const val PAIR_TIMEOUT_MS = 3 * 60_000L
@@ -94,7 +101,13 @@ object PhoneLink {
     private var myId = 0L
     private var names: Map<Long, String> = emptyMap()
 
-    private var server: BluetoothGattServer? = null
+    @Volatile private var server: BluetoothGattServer? = null
+    private var serverCallback: ServerCallback? = null
+    private var serverSince = 0L
+    private var serverRetryAt = 0L
+    private var serverRetryMs = TICK_MS
+    private var advertRetryAt = 0L
+    private var watchingBluetooth = false
     private var txChar: BluetoothGattCharacteristic? = null
     private var serverReady = false
     private val serverMtu = HashMap<String, Int>()
@@ -105,6 +118,9 @@ object PhoneLink {
 
     private val links = ArrayList<Link>()
     private val seen = SeenBatches()
+    /** Mesh packets (negative numbers) can be played back for [MESH_MAX_SKEW_MS] either way: Bluetooth batches don't push them out. */
+    private val seenMesh = SeenBatches(12_000)
+    private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
     private val lastTry = HashMap<String, Long>()
@@ -194,8 +210,9 @@ object PhoneLink {
     /** The group was joined, left or replaced: links of the old group end. */
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it) }
-        seen.clear(); waitingSince.clear(); lastTry.clear(); liveRefs.clear()
+        seen.clear(); seenMesh.clear(); waitingSince.clear(); lastTry.clear(); liveRefs.clear()
         loadGroup()
+        stopAdvert() // the slot is the same, the tag isn't: without this the old group's stays on air up to 15 minutes
         refreshAdvert()
         if (sharing && groupKey == null) { sharing = false; maybeStopServer() }
         updateStatus()
@@ -207,9 +224,10 @@ object PhoneLink {
     /** What this phone heard in the last second, to every linked Sentinel. */
     fun send(b: LinkCodec.Batch) = h.post {
         if (!sharing) return@post
-        seen.first(b.origin, b.seq)
+        val to = links.filter { it.ready && it.queuedBytes < MAX_QUEUED_BYTES }
+        if (to.isEmpty()) return@post // nobody linked: nothing to pack
         val bytes = LinkCodec.batch(b)
-        links.filter { it.ready }.forEach { if (it.queuedBytes < MAX_QUEUED_BYTES) sendSealed(it, bytes) }
+        to.forEach { sendSealed(it, bytes) }
     }
 
     /**
@@ -255,6 +273,7 @@ object PhoneLink {
     private fun startTicking() {
         if (ticking) return
         ticking = true
+        watchBluetooth()
         h.postDelayed(::tick, TICK_MS)
     }
 
@@ -268,8 +287,11 @@ object PhoneLink {
                 l.ready && now - l.lastTx > KEEPALIVE_MS -> sendInfo(l)
             }
         }
+        if (server != null && (ctx?.let { canUse(it) } != true || adapter()?.isEnabled != true)) bluetoothGone()
+        // Android never said the service is up: open the server again.
+        if (server != null && !serverReady && now - serverSince > SERVER_UP_MS) { log("the Bluetooth service didn't start, trying again"); serverFailed(); updateStatus() }
         // Bluetooth turned on or "Nearby devices" allowed since: start now.
-        if (sharing && server == null) { ensureServer(); updateStatus() }
+        if (sharing && server == null && now >= serverRetryAt) { ensureServer(); updateStatus() }
         refreshAdvert()
         if (sharing || pairing != null || links.isNotEmpty()) h.postDelayed(::tick, TICK_MS) else ticking = false
     }
@@ -281,7 +303,7 @@ object PhoneLink {
         val n = peers.size
         status = when {
             !sharing -> ""
-            problem != null -> "Sentinel Link: $problem"
+            problem != null && (n == 0 || server == null) -> "Sentinel Link: $problem"
             n == 0 -> "Sentinel Link · waiting for Sentinels"
             else -> "Sentinel Link · $n Sentinel${if (n == 1) "" else "s"} linked"
         }
@@ -299,51 +321,102 @@ object PhoneLink {
         if (server != null) return
         if (!canUse(c)) { problem = "allow \"Nearby devices\" to link Sentinels"; return }
         val adapter = adapter()
-        if (adapter == null || !adapter.isEnabled) { problem = "Bluetooth is off"; return }
-        problem = null
-        val s = runCatching { c.getSystemService(BluetoothManager::class.java)?.openGattServer(c, serverCallback) }.getOrNull()
-        if (s == null) { problem = "Bluetooth link failed to start"; return }
+        if (adapter == null || !adapter.isEnabled) { problem = "Bluetooth is off, turn it on to link"; return }
+        if (problem != SERVER_FAILED) problem = null // that one stays until Android says the service is up
+        val cb = ServerCallback()
+        val s = runCatching { c.getSystemService(BluetoothManager::class.java)?.openGattServer(c, cb) }.getOrNull()
+        if (s == null) { serverFailed(); return }
         val svc = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val rx = BluetoothGattCharacteristic(RX, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE)
         val tx = BluetoothGattCharacteristic(TX, BluetoothGattCharacteristic.PROPERTY_NOTIFY, BluetoothGattCharacteristic.PERMISSION_READ)
         tx.addDescriptor(BluetoothGattDescriptor(CCCD, BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE))
         svc.addCharacteristic(rx); svc.addCharacteristic(tx)
         server = s
+        serverCallback = cb
+        serverSince = SystemClock.elapsedRealtime()
         txChar = tx
         serverReady = false
-        if (!s.addService(svc)) { problem = "Bluetooth link failed to start"; s.close(); server = null }
+        if (runCatching { s.addService(svc) }.getOrDefault(false).not()) serverFailed()
     }
+
+    /** Tried again later and later, up to every minute. */
+    private fun serverFailed() {
+        problem = SERVER_FAILED
+        serverRetryAt = SystemClock.elapsedRealtime() + serverRetryMs
+        serverRetryMs = (serverRetryMs * 2).coerceAtMost(60_000L)
+        stopServer()
+    }
+
+    /**
+     * Bluetooth went off (or its permission did): Android drops the server, the adverts and every connection without
+     * always saying so. All of it goes, so the next tick starts over once Bluetooth is back.
+     */
+    private fun bluetoothGone() {
+        log("Bluetooth went off, links closed")
+        pairing?.let { endPairing(it, "Bluetooth went off: turn it on and try again") }
+        links.toList().forEach { close(it) }
+        stopServer()
+        waitingSince.clear(); lastTry.clear()
+        serverRetryAt = 0L; serverRetryMs = TICK_MS; advertRetryAt = 0L
+        updateStatus()
+    }
+
+    /** Off and straight back on between two ticks looks like nothing happened, but the server is gone. */
+    private fun watchBluetooth() {
+        val c = ctx ?: return
+        if (watchingBluetooth) return
+        watchingBluetooth = true
+        val off = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, i: android.content.Intent) {
+                if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF && server != null) bluetoothGone()
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(c, off, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), null, h,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun stopServer() {
+        stopAdvert()
+        runCatching { server?.close() }
+        server = null; serverCallback = null; txChar = null; serverReady = false
+        serverMtu.clear()
+    }
+
+    private fun log(s: String) = com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: $s")
 
     private fun maybeStopServer() {
         if (sharing || pairing != null) return
         links.toList().forEach { close(it) }
-        stopAdvert()
-        runCatching { server?.close() }
-        server = null; txChar = null; serverReady = false
-        serverMtu.clear()
+        stopServer()
     }
 
     private fun serverLink(device: BluetoothDevice, create: Boolean): ServerLink? {
         links.firstOrNull { it is ServerLink && it.address == device.address }?.let { return it as ServerLink }
         if (!create || server == null) return null
-        if (links.size >= MAX_LINKS + 2) return null
+        // Phones that proved nothing yet can't take the places of the group's.
+        if (links.count { it.ready } >= MAX_LINKS + 2 || links.count { !it.isClient && !it.ready } >= MAX_STRANGERS) return null
         return ServerLink(device).also { l ->
             serverMtu[device.address]?.let { l.payload = piece(it) }
             links += l
         }
     }
 
-    private val serverCallback = object : BluetoothGattServerCallback() {
+    private class ServerCallback : BluetoothGattServerCallback() {
+        /** False once this server was closed: its late callbacks aren't about the one running now. */
+        private val current get() = serverCallback === this
         override fun onServiceAdded(status: Int, service: BluetoothGattService) {
             h.post {
+                if (!current) return@post
                 serverReady = status == BluetoothGatt.GATT_SUCCESS
-                if (!serverReady) problem = "Bluetooth link failed to start"
+                if (!serverReady) serverFailed()
+                else { serverRetryMs = TICK_MS; if (problem == SERVER_FAILED) problem = null }
                 refreshAdvert(); updateStatus()
             }
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_DISCONNECTED) h.post {
+                if (!current) return@post
                 serverMtu.remove(device.address)
                 serverLink(device, false)?.let { close(it, cancel = false) }
             }
@@ -351,6 +424,7 @@ object PhoneLink {
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
             h.post {
+                if (!current) return@post
                 serverMtu[device.address] = mtu
                 serverLink(device, false)?.payload = piece(mtu)
             }
@@ -360,8 +434,12 @@ object PhoneLink {
                                               preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?) {
             val ok = descriptor.uuid == CCCD && !preparedWrite
             if (ok) h.post {
+                if (!current) return@post
+                val on = value?.firstOrNull()?.toInt() == 1
+                // It subscribes again on the same connection (its app restarted): a new session, not the old one's keys.
+                if (on) serverLink(device, false)?.takeIf { it.open }?.let { close(it, cancel = false) }
                 val l = serverLink(device, true) ?: return@post
-                l.open = value?.firstOrNull()?.toInt() == 1
+                l.open = on
                 pump(l)
             }
             if (responseNeeded) runCatching {
@@ -381,7 +459,7 @@ object PhoneLink {
                                                   preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?) {
             val ok = characteristic.uuid == RX && !preparedWrite && offset == 0 && value != null
             // Queued before answering: the next piece is only written after the answer, so pieces stay in order.
-            if (ok) h.post { serverLink(device, true)?.let { onData(it, value!!) } }
+            if (ok) h.post { if (current) serverLink(device, true)?.let { onData(it, value!!) } }
             if (responseNeeded) runCatching {
                 server?.sendResponse(device, requestId, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
             }
@@ -389,7 +467,7 @@ object PhoneLink {
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             // A piece that didn't go out breaks the message it belongs to: start the link over.
-            h.post { serverLink(device, false)?.let { if (status == BluetoothGatt.GATT_SUCCESS) onSent(it) else close(it) } }
+            h.post { if (current) serverLink(device, false)?.let { if (status == BluetoothGatt.GATT_SUCCESS) onSent(it) else close(it) } }
         }
     }
 
@@ -409,7 +487,7 @@ object PhoneLink {
         }
         if (want?.first == advertised) return
         stopAdvert()
-        if (want == null) return
+        if (want == null || (pairing?.host != true && SystemClock.elapsedRealtime() < advertRetryAt)) return
         val advertiser = runCatching { adapter()?.bluetoothLeAdvertiser }.getOrNull() ?: return
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(if (pairing?.host == true) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
@@ -427,8 +505,9 @@ object PhoneLink {
                     Log.w(TAG, "advertising failed: $errorCode")
                     com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: Bluetooth advertising failed ($errorCode)")
                     advertised = null; advertCallback = null
+                    advertRetryAt = SystemClock.elapsedRealtime() + ADVERT_RETRY_MS
                     pairing?.takeIf { it.host }?.let { endPairing(it, "This phone can't advertise over Bluetooth ($errorCode)"); return@post }
-                    problem = "this phone can't be found by other Sentinels (advertising failed)"
+                    problem = "this phone can't be found by other Sentinels (advertising failed), turn Bluetooth off and on"
                     updateStatus()
                 }
             }
@@ -473,7 +552,7 @@ object PhoneLink {
         val now = SystemClock.elapsedRealtime()
         if (id != null && links.any { it.ready && it.peer?.id == id }) { waitingSince.remove(id); return }
         if (links.any { it.address == device.address }) return
-        if (links.count { !it.pairing } >= MAX_LINKS) return
+        if (links.count { !it.pairing && (it.ready || it.isClient) } >= MAX_LINKS) return
         // The lower id connects; wait for it, unless it never does.
         if (id != null && id < myId) {
             val since = waitingSince.getOrPut(id) { now }
@@ -495,13 +574,14 @@ object PhoneLink {
         var readyAt = 0L
         var closed = false
         var peer: LinkCodec.Member? = null
-        val reasm = LinkFrames.Reassembler()
+        val reasm by lazy { LinkFrames.Reassembler(if (isClient) LinkFrames.MAX_FRAME else LinkFrames.MAX_STRANGER_FRAME) }
         var payload = 20
         val queue = ArrayDeque<ByteArray>()
         var queuedBytes = 0
         var busy = false
         var busySince = 0L
         var refused = 0
+        var retrying = false
         var closeWhenDrained = false
         val createdAt = SystemClock.elapsedRealtime()
         var lastRx = createdAt
@@ -656,7 +736,7 @@ object PhoneLink {
     }
 
     private fun pump(l: Link) {
-        if (l.busy || !l.open || l.closed) return
+        if (l.busy || l.retrying || !l.open || l.closed) return
         val next = l.queue.firstOrNull()
         if (next == null) {
             if (l.closeWhenDrained) h.postDelayed({ close(l) }, 1_500L)
@@ -671,7 +751,9 @@ object PhoneLink {
         } else if (++l.refused >= WRITE_RETRIES) {
             close(l) // the stack refuses every write: without this the link retries for ever
         } else {
-            h.postDelayed({ pump(l) }, 100L)
+            // One retry waiting at a time: each new batch would start another chain and use up the tries.
+            l.retrying = true
+            h.postDelayed({ l.retrying = false; pump(l) }, 100L)
         }
     }
 
@@ -720,6 +802,7 @@ object PhoneLink {
         send(l, LinkCodec.hello(LinkCodec.HELLO_REPLY, l.nonce, LinkCrypto.proof(gk, "s", nc, l.nonce)))
         l.txKey = LinkCrypto.sessionKey(gk, nc, l.nonce, toServer = false)
         l.rxKey = LinkCrypto.sessionKey(gk, nc, l.nonce, toServer = true)
+        l.reasm.maxFrame = LinkFrames.MAX_FRAME
         sendInfo(l)
     }
 
@@ -757,7 +840,7 @@ object PhoneLink {
             LinkCodec.HARDWARE -> {
                 val m = meshKey?.let { MeshCodec.open(it, plain.copyOfRange(1, plain.size)) }
                 if (m?.hardware != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); hardwareIn(m) }
-                if (m?.place != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); onPlace?.invoke(m, nameOf(m.origin), Path.BLUETOOTH) }
+                if (m?.place != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); placeIn(m, Path.BLUETOOTH) }
             }
         }
     }
@@ -800,7 +883,7 @@ object PhoneLink {
 
     private fun onBatchIn(l: Link, plain: ByteArray) {
         val b = LinkCodec.readBatch(plain) ?: return
-        if (b.origin == myId || !seen.first(b.origin, b.seq)) return
+        if (b.origin == myId || !isNew(b)) return
         lastHeard[b.origin] = System.currentTimeMillis()
         l.peer?.id?.let { lastHeard[it] = System.currentTimeMillis() }
         onBatch?.invoke(b, nameOf(b.origin), Path.BLUETOOTH)
@@ -820,28 +903,45 @@ object PhoneLink {
      * A packet from the Meshtastic node: what a Sentinel far away heard. Shown like a Bluetooth one and passed on
      * to the Sentinels linked here over Bluetooth (each one shows it once, whichever way it arrives first).
      */
-    fun meshIn(payload: ByteArray, viaNet: Boolean = false) = h.post {
-        if (onBatch == null) return@post
-        val key = meshKey ?: return@post
-        val got = MeshCodec.open(key, payload) ?: run { meshForeign++; changed(); return@post }
-        if (got.origin == myId) return@post
+    fun meshIn(payload: ByteArray, viaNet: Boolean = false) {
+        // Anyone can publish on a broker: no Sentinel packet is longer, and a flood isn't piled up in memory.
+        if (payload.size > MeshProto.MAX_PAYLOAD || meshWaiting.get() >= MAX_MESH_WAITING) return
+        meshWaiting.incrementAndGet()
+        h.post { meshWaiting.decrementAndGet(); meshTake(payload, viaNet) }
+    }
+    private const val MAX_MESH_WAITING = 500
+    private val meshWaiting = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun meshTake(payload: ByteArray, viaNet: Boolean) {
+        if (onBatch == null) return
+        val key = meshKey ?: return
+        val got = MeshCodec.open(key, payload) ?: run { meshForeign++; changed(); return }
+        if (got.origin == myId) return
         val now = System.currentTimeMillis()
         // Kept from being replayed much later (phones' clocks are close enough; a board without one is held to its counter).
-        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) { meshStale++; changed(); return@post }
-        if (!counters.ok(got.origin, got.counter, timed = got.time != 0L)) return@post
+        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) { meshStale++; changed(); return }
+        if (!counters.ok(got.origin, got.counter, timed = got.time != 0L)) return
         val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
-        val c = ctx ?: return@post
+        val c = ctx ?: return
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
         lastHeard[m.origin] = now
         (if (viaNet) lastHeardNet else lastHeardMesh)[m.origin] = now
-        if (m.hardware != null) { hardwareIn(m); return@post }
-        if (m.place != null) { onPlace?.invoke(m, nameOf(m.origin), if (viaNet) Path.NET else Path.MESH); changed(); return@post }
+        if (m.hardware != null) { hardwareIn(m); return }
+        if (m.place != null) { placeIn(m, if (viaNet) Path.NET else Path.MESH); changed(); return }
         val b = MeshCodec.toBatch(m)
-        if (seen.first(b.origin, b.seq)) {
+        if (isNew(b)) {
             onBatch?.invoke(b, nameOf(b.origin), if (viaNet) Path.NET else Path.MESH)
             relay(b, null)
         }
         changed()
+    }
+
+    private val placeOnce = PlaceOnce()
+
+    /** Each report counts once, though it comes in another packet on every way of linking. */
+    private fun placeIn(m: MeshCodec.Message, path: Path) {
+        val fresh = m.place.orEmpty().filter { placeOnce.first(m.origin, it, path, System.currentTimeMillis()) }
+        if (fresh.isNotEmpty()) onPlace?.invoke(MeshCodec.Message(m.origin, m.counter, m.time, m.lat, m.lon, m.name, emptyList(), place = fresh), nameOf(m.origin), path)
     }
 
     /** Another Sentinel's hardware summary: kept for the Sentinel Link screen; a running adapter that stopped may notify. */
@@ -993,11 +1093,12 @@ object PhoneLink {
         if (l.isClient || p == null || !p.host || p.link != null) {
             send(l, byteArrayOf(LinkCodec.PAIR_CANCEL.toByte())); l.closeWhenDrained = true; pump(l); return
         }
-        l.pairing = true
-        p.link = l
+        // Read first: a stranger's broken request closes its own link, not the linking.
         val (theirPub, theirNonce) = LinkCodec.readPairHello(m)
         val myPub = LinkCrypto.publicBytes(p.kp)
         val secret = LinkCrypto.ecdh(p.kp, LinkCrypto.publicFrom(theirPub))
+        l.pairing = true
+        p.link = l
         p.toPeer = LinkCrypto.pairKey(secret, theirNonce, p.nonce, toHost = false)
         p.fromPeer = LinkCrypto.pairKey(secret, theirNonce, p.nonce, toHost = true)
         send(l, LinkCodec.pairHello(LinkCodec.PAIR_REPLY, myPub, p.nonce))

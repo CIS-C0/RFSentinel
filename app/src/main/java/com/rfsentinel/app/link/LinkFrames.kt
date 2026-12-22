@@ -19,26 +19,38 @@ object LinkFrames {
         return (frame.indices step n).map { frame.copyOfRange(it, minOf(it + n, frame.size)) }
     }
 
-    /** Puts pieces back into whole messages. */
-    class Reassembler {
-        private val buf = ByteArrayOutputStream()
+    /** Longest first message of a phone that proved nothing yet (its hello or linking request: under 300 bytes). */
+    const val MAX_STRANGER_FRAME = 1024
+
+    /** Puts pieces back into whole messages of up to [maxFrame] bytes. */
+    class Reassembler(var maxFrame: Int = MAX_FRAME) {
+        private val head = ByteArray(4)
+        private var headLen = 0
+        private var left = 0
+        private var body = ByteArrayOutputStream()
 
         /** The messages completed by [chunk]; throws on a stream that can't be valid (the link is then closed). */
         fun feed(chunk: ByteArray): List<ByteArray> {
-            buf.write(chunk)
             val out = mutableListOf<ByteArray>()
-            var data = buf.toByteArray()
-            var pos = 0
-            while (data.size - pos >= 4) {
-                val len = ByteBuffer.wrap(data, pos, 4).int
-                require(len in 1..MAX_FRAME) { "bad frame length $len" }
-                if (data.size - pos - 4 < len) break
-                out += data.copyOfRange(pos + 4, pos + 4 + len)
-                pos += 4 + len
-            }
-            if (pos > 0) {
-                data = data.copyOfRange(pos, data.size)
-                buf.reset(); buf.write(data)
+            var at = 0
+            while (at < chunk.size) {
+                if (headLen < 4) {
+                    head[headLen++] = chunk[at++]
+                    if (headLen == 4) {
+                        left = ByteBuffer.wrap(head).int
+                        require(left in 1..maxFrame) { "bad frame length $left" }
+                    }
+                    continue
+                }
+                val n = minOf(left, chunk.size - at)
+                body.write(chunk, at, n)
+                at += n
+                left -= n
+                if (left == 0) {
+                    out += body.toByteArray()
+                    body = ByteArrayOutputStream()
+                    headLen = 0
+                }
             }
             return out
         }

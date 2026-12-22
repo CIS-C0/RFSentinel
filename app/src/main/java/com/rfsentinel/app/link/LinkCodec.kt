@@ -9,6 +9,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.zip.Deflater
@@ -153,7 +156,7 @@ object LinkCodec {
 
     /** Null for a batch that doesn't parse (a newer version, or damaged). */
     fun readBatch(bytes: ByteArray): Batch? = runCatching {
-        DataInputStream(InflaterInputStream(ByteArrayInputStream(bytes, 1, bytes.size - 1))).use { i ->
+        DataInputStream(Capped(InflaterInputStream(ByteArrayInputStream(bytes, 1, bytes.size - 1)), MAX_BATCH_BYTES)).use { i ->
             val origin = i.readLong(); val seq = i.readInt(); val hops = i.readUnsignedByte(); val time = i.readLong()
             val lat = i.readDouble(); val lon = i.readDouble()
             val sightings = List(i.readUnsignedShort()) { i.sighting(time) }
@@ -172,6 +175,15 @@ object LinkCodec {
             Batch(origin, seq, hops, time, lat, lon, sightings, radios, planes)
         }
     }.getOrNull()
+
+    /** A batch unpacked: a real one (400 devices) is under 300 KB; a few KB could unpack to hundreds of MB. */
+    private const val MAX_BATCH_BYTES = 4 * 1024 * 1024
+
+    private class Capped(input: InputStream, private var left: Int) : FilterInputStream(input) {
+        private fun count(n: Int): Int { left -= n; if (left < 0) throw IOException("batch too big"); return n }
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }
+    }
 
     private fun DataOutputStream.sighting(s: Sighting, time: Long) {
         val a = s.advert
@@ -238,7 +250,7 @@ object LinkCodec {
     // ---- Helpers ----
 
     private fun macBytes(mac: String): ByteArray {
-        val hex = mac.filter { it.isLetterOrDigit() }.padEnd(12, '0').take(12)
+        val hex = mac.filter { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }.padEnd(12, '0').take(12)
         return ByteArray(6) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
 

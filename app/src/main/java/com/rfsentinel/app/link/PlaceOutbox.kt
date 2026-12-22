@@ -54,3 +54,23 @@ class PlaceOutbox {
         const val MAX = 64
     }
 }
+
+/**
+ * Watch this place reports already taken from another Sentinel: the same one comes again in another packet on every
+ * other way of linking, and must not be logged and alerted twice.
+ */
+class PlaceOnce {
+    private data class Key(val origin: Long, val kind: Int, val mac: String?, val value: Int, val text: String?)
+    private val taken = LinkedHashMap<Key, Pair<PhoneLink.Path, Long>>()
+
+    /** False when this report came by another way in the last [PlaceOutbox.KEEP_MS]; again by the same way, it's a new one. */
+    fun first(origin: Long, n: MeshCodec.PlaceNote, path: PhoneLink.Path, now: Long): Boolean {
+        val key = Key(origin, n.kind, n.mac, n.value, n.text)
+        val before = taken[key]
+        if (before != null && before.first != path && now - before.second <= PlaceOutbox.KEEP_MS) return false
+        taken.remove(key)
+        taken[key] = path to now
+        if (taken.size > 256) taken.remove(taken.keys.first())
+        return true
+    }
+}
