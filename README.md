@@ -439,8 +439,8 @@ Your position, recorded traces, the devices heard around you and the known camer
 - **North up / heading up / 3D:** the compass button steps through north up,
   heading up (turns with your direction of travel while moving), and a **3D driving
   view** - tilted in perspective with your position low on the screen, like a car
-  navigation app. The sun / moon button switches the map between light and dark, the gear
-  opens the map settings. **Settings → Map** sets the **default zoom** (17 is close to Waze;
+  navigation app. The **•••** button on the map switches between the light and dark map,
+  opens the map settings and, on the main screen, starts a trace. **Settings → Map** sets the **default zoom** (17 is close to Waze;
   the 3D view pulls back from it as you speed up), the **3D view angle** (0° to 60°, or 85° on Mapbox) and the
   **map provider**: OpenFreeMap (free, no account) or Mapbox, with your own free Mapbox token
   if you like (*Your Mapbox token*; if Mapbox refuses the map, it switches to OpenFreeMap and
@@ -512,7 +512,7 @@ Turn-by-turn directions on the map, with your scanner running alongside.
 - **Arrival time** starts from the route's usual driving time and then follows how you really drive
   (stops at lights, a slow road), so it is closer than a fixed figure without any traffic service.
 - **Night map:** after sunset, worked out on the phone from your position and the time, the map turns to its
-  night look while you are guided (Settings → *Navigation*; the sun / moon button keeps the look you choose).
+  night look while you are guided (Settings → *Navigation*; Light map / Dark map in the map's ••• menu keeps the look you choose).
 - **Spoken directions** ("In 500 meters, keep right", then "Keep right") come as navigation audio, so music
   dips under them as in Maps, in the voice, speed and loudness chosen under Alerts. A "something is following you"
   alert cuts in on a direction; the last prompt before a turn cuts in on other alerts; otherwise they take turns.

@@ -35,7 +35,7 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
     private companion object {
         const val MAP_TAG = "main_map"
         const val MAP_FLOOR_DP = 140
-        /** Six round map buttons at their smallest (32 dp, MapFragment.fitCompactRow) plus the pane's edges. */
+        /** The round map buttons at their smallest (32 dp, MapFragment.fitCompactRow) plus the pane's edges. */
         const val MAP_WIDTH_FLOOR_DP = 216
     }
 
@@ -76,10 +76,7 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
         b.listFrame.visibility = if (listShown) View.VISIBLE else View.GONE
         b.handleA.visibility = if (mapShown && (radarShown || listShown)) View.VISIBLE else View.GONE
         b.handleB.visibility = if (radarShown && listShown) View.VISIBLE else View.GONE
-        // Framed when they share the screen; the radar alone fills it as before.
-        val (accent, _) = ChipStyle.accent(activity)
-        mapBorder.setStroke((2 * density).toInt(), accent)
-        radarBorder.setStroke(if (several) (2 * density).toInt() else 0, accent)
+        frame(null)
         b.radarPane.clipToOutline = several
         // Thin in the layout to leave room for the panes; the touch area reaches over their edges, above them.
         val handle = (24 * density).toInt()
@@ -100,7 +97,7 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
         for (p in Prefs.PANES) {
             viewOf(p).layoutParams = (viewOf(p).layoutParams as LinearLayout.LayoutParams).apply {
                 weight = Prefs.paneWeight(activity, p)
-                // Side by side the map keeps a least width instead: its row of six round buttons must fit.
+                // Side by side the map keeps a least width instead: its row of buttons must fit.
                 if (landscape) { width = if (p == "map") mapWidthFloor else 0; height = LinearLayout.LayoutParams.MATCH_PARENT }
                 // The map keeps a floor (its buttons, status line and credit need it); the weights share the rest.
                 else { width = LinearLayout.LayoutParams.MATCH_PARENT; height = if (p == "map") mapFloor else 0 }
@@ -190,10 +187,13 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
     }
 
     /** Once a second from the main screen: the frames take the colour of the strongest alert in range. */
-    fun update(alertColor: Int?) {
-        val accent = ChipStyle.accent(activity).first
-        val width = ((if (alertColor != null) 3 else 2) * density).toInt()
-        mapBorder.setStroke(width, alertColor ?: accent)
-        if (panes.size > 1) radarBorder.setStroke(width, alertColor ?: accent)
+    fun update(alertColor: Int?) = frame(alertColor)
+
+    /** A hairline around the panes, so that colour there only ever means an alert. The radar alone fills the screen, unframed. */
+    private fun frame(alertColor: Int?) {
+        val width = if (alertColor != null) (3 * density).toInt() else density.toInt().coerceAtLeast(1)
+        val color = alertColor ?: ((ChipStyle.onSurface(activity) and 0x00FFFFFF) or 0x2E000000)
+        mapBorder.setStroke(width, color)
+        radarBorder.setStroke(if (panes.size > 1) width else 0, color)
     }
 }

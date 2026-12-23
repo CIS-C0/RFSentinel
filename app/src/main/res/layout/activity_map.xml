@@ -26,12 +26,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_marginStart="10dp"
-        android:background="#99FFFFFF"
-        android:paddingStart="3dp"
-        android:paddingEnd="3dp"
-        android:text="© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
+        android:text="© OpenMapTiles © OpenStreetMap"
         android:textColor="#333333"
-        android:textSize="10sp" />
+        android:textSize="9sp" />
 
     <!-- Status card, with the camera-download progress bar under it -->
     <LinearLayout
@@ -301,12 +298,14 @@
         android:layout_gravity="bottom"
         android:orientation="vertical">
 
-    <!-- The round buttons: a column at the right, a row when the screen is wider than tall (code, arrangeForShape). -->
+    <!-- The map's buttons in one capsule: a column at the right, a row when the screen is wider than tall (code, arrangeForShape). -->
     <LinearLayout
         android:id="@+id/sideButtons"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="8dp"
         android:orientation="vertical">
 
     <!-- Where to? Search a destination (Home, Work, starred, recent). -->
@@ -316,7 +315,7 @@
         android:contentDescription="Search a destination"
         android:src="@drawable/ic_search" />
 
-    <!-- On the main screen: open the map full screen. -->
+    <!-- On the main screen: open the map full screen. On the full screen map: bring hidden bars back. -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fullscreenButton"
         style="@style/MapActionButton"
@@ -324,19 +323,12 @@
         android:src="@drawable/ic_fullscreen"
         android:visibility="gone" />
 
-    <!-- Map settings (provider, layers...): Settings > Map. -->
+    <!-- Everything used now and then: light / dark, map settings, traces, hiding the bars. -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/mapSettingsButton"
+        android:id="@+id/moreButton"
         style="@style/MapActionButton"
-        android:contentDescription="Map settings"
-        android:src="@drawable/ic_settings" />
-
-    <!-- Light / dark map. -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/themeButton"
-        style="@style/MapActionButton"
-        android:contentDescription="Light / dark map"
-        android:src="@drawable/ic_dark_mode" />
+        android:contentDescription="More map options"
+        android:src="@drawable/ic_car_more" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/orientationButton"
@@ -598,32 +590,44 @@
         android:layout_marginStart="10dp"
         android:visibility="gone" />
 
-    <!-- On the main screen: Record / Traces as round buttons on the map (the bar above is hidden). -->
+    <!-- On the main screen: search first, then stop recording (while it does), more and full screen (moved here in code). -->
     <LinearLayout
         android:id="@+id/compactControls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="10dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="4dp"
+        android:clipChildren="false"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/searchPill"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:contentDescription="Search a destination"
+            android:insetTop="4dp"
+            android:insetBottom="4dp"
+            android:minWidth="48dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="14dp"
+            android:text="Where to?"
+            android:textAllCaps="false"
+            android:textSize="15sp"
+            app:cornerRadius="24dp"
+            app:icon="@drawable/ic_search"
+            app:iconPadding="6dp"
+            app:iconSize="20dp" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/recordFab"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:contentDescription="Record trace"
-            android:src="@drawable/ic_record"
-            app:fabSize="mini" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/tracesFab"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Traces"
-            android:src="@drawable/ic_car_history"
+            android:contentDescription="Stop recording"
+            android:src="@drawable/ic_car_stop"
+            android:visibility="gone"
             app:fabSize="mini" />
 
     </LinearLayout>

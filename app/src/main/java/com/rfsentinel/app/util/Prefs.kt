@@ -1114,7 +1114,7 @@ object Prefs {
     fun map3d(context: Context): Boolean = bool(context, "map_3d", false)
     fun setMap3d(context: Context, value: Boolean) = setBool(context, "map_3d", value)
 
-    /** Light or dark map tiles (the map's sun / moon button); null = follow the phone's dark mode. */
+    /** Light or dark map tiles (Light / Dark map in the map's more menu); null = follow the phone's dark mode. */
     fun mapDark(context: Context): Boolean? =
         if (sp(context).contains("map_dark")) sp(context).getBoolean("map_dark", false) else null
     fun setMapDark(context: Context, value: Boolean) = setBool(context, "map_dark", value)

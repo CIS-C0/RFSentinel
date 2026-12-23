@@ -381,9 +381,6 @@
     <style name="MapActionButton">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_gravity">end</item>
-        <item name="android:layout_marginEnd">14dp</item>
-        <item name="android:layout_marginBottom">8dp</item>
         <item name="fabSize">mini</item>
         <item name="tint">#FFFFFF</item>
     </style>

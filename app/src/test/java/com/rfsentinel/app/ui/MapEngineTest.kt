@@ -70,6 +70,13 @@ class MapEngineTest {
     }
 
     @Test
+    fun anAccentStaysReadableOnTheMapsButtons() {
+        for (back in listOf(MapFragment.GLASS_DARK, MapFragment.GLASS_LIGHT)) for (accent in listOf(0xFF4DD0C8, 0xFFFFFFFF, 0xFF000000, 0xFFFFEB3B, 0xFF2B3749, 0xFF808080))
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(MapFragment.readableOn(accent.toInt(), back), back) >= 3.0)
+        assertEquals("a readable one is kept", 0xFF4DD0C8.toInt(), MapFragment.readableOn(0xFF4DD0C8.toInt(), MapFragment.GLASS_DARK))
+    }
+
+    @Test
     fun mapboxIsRefusedOnlyOnAuthErrors() {
         assertTrue(MapEngine.refusedBy("HTTP status code 401"))
         assertTrue(MapEngine.refusedBy("Not Authorized - Invalid Token"))

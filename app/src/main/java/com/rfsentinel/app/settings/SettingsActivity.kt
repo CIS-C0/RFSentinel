@@ -2880,7 +2880,7 @@ class SettingsActivity : AppCompatActivity() {
         box.toggle("Keep the screen on while guiding", Prefs.navKeepScreenOn(this)) { Prefs.setNavKeepScreenOn(this, it) }
         box.toggle("Night map after sunset", Prefs.navAutoNight(this),
             "While guiding, the map turns dark after sunset, worked out on the phone from your position and the time. " +
-            "Pressing the sun / moon button on the map keeps the look you chose instead.") { Prefs.setNavAutoNight(this, it) }
+            "Picking Light map or Dark map in the map's ••• menu keeps that look instead.") { Prefs.setNavAutoNight(this, it) }
         box.addView(infoRow(box.label("Routes avoid").also { box.removeView(it) },
             "Ticking one while you plan a route is remembered here for the next one.\n\n" +
             "Speed cameras and plate readers: routes go round the cameras of the camera map (Known cameras) where there is a way round, " +

@@ -70,7 +70,7 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
             }
         }
 
-        const val CREDIT = "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
+        const val CREDIT = "© OpenMapTiles © OpenStreetMap"
         /** A clear picture, for the puck layers that must show nothing. */
         private const val BLANK = "rf-puck-blank"
         /** Style properties whose value is a plain array, not an expression. */

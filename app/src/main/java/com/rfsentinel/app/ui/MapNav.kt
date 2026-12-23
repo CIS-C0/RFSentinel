@@ -118,9 +118,7 @@ internal class MapNav(
         val ink = ColorStateList.valueOf(ChipStyle.onSurface(act))
         for (v in listOf(b.navCardStar, b.navCardRename, b.navCardClose, b.navEnd, b.navOverview, b.navMenu)) v.imageTintList = ink
         b.navMute.imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        b.searchButton.backgroundTintList = ColorStateList.valueOf(ChipStyle.accent(act).first)
-        b.searchButton.imageTintList = ColorStateList.valueOf(ChipStyle.accent(act).second)
-        b.searchButton.setOnClickListener { host.navSearch(com.rfsentinel.app.nav.NavSearchActivity.MODE_GO) }
+        for (v in listOf(b.searchButton, b.searchPill)) v.setOnClickListener { host.navSearch(com.rfsentinel.app.nav.NavSearchActivity.MODE_GO) }
 
         b.navCardClose.setOnClickListener { closeCard() }
         b.navCardStar.setOnClickListener { place?.let { Prefs.toggleNavFavorite(act, it); styleStar() } }

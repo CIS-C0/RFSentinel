@@ -92,6 +92,16 @@ class MapFragment : Fragment() {
         const val EXTRA_NAV_PLAN = "nav_plan"
         /** Inside the main screen (its chips drive the filter; the menu is a button on the map). */
         const val ARG_EMBEDDED = "embedded"
+        private const val SEARCH_WORDS = "Where to?"
+        internal const val GLASS_DARK = 0xFF2B3749.toInt()
+        internal const val GLASS_LIGHT = 0xFFFFFFFF.toInt()
+
+        /** [color] moved towards white or black until it stands out on [back] (3:1, the least for icons). */
+        internal fun readableOn(color: Int, back: Int): Int {
+            val to = if (androidx.core.graphics.ColorUtils.calculateLuminance(back) > 0.5) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+            return (0..10).map { androidx.core.graphics.ColorUtils.blendARGB(color or 0xFF000000.toInt(), to, it / 10f) }
+                .first { androidx.core.graphics.ColorUtils.calculateContrast(it, back) >= 3.0 }
+        }
         /**
          * The last real heading, shared by every map (like [MapGps]): a map opened while stopped or crawling
          * turns the same way as the one before it, not north until you drive off.
@@ -274,12 +284,11 @@ class MapFragment : Fragment() {
             binding.tracesButton.strokeColor = android.content.res.ColorStateList.valueOf(accent)
         }
         // Long-press names an icon-only button; the ones whose meaning changes update it with their description.
-        for (v in listOf(binding.searchButton, binding.fullscreenButton, binding.mapSettingsButton,
-            binding.themeButton, binding.orientationButton, binding.centerButton)) androidx.appcompat.widget.TooltipCompat.setTooltipText(v, v.contentDescription)
+        for (v in listOf(binding.searchButton, binding.searchPill, binding.fullscreenButton, binding.moreButton,
+            binding.orientationButton, binding.centerButton)) androidx.appcompat.widget.TooltipCompat.setTooltipText(v, v.contentDescription)
         binding.centerButton.setOnClickListener { if (tripId == null) setFollow(true) else centerOnMe() }
         binding.tracesButton.setOnClickListener { startActivity(Intent(act, TripsActivity::class.java)) }
-        setupThemeButton()
-        setupSettingsButton()
+        binding.moreButton.setOnClickListener { showMore() }
         setupOrientationButton()
         setupMenu()
         if (!embedded) setupImmersiveButton()
@@ -443,7 +452,7 @@ class MapFragment : Fragment() {
     private fun systemDark() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
 
-    /** The map's look: your choice (the sun / moon button), else - while guided - day or night where you are, else the phone's. */
+    /** The map's look: your choice (in the more menu), else - while guided - day or night where you are, else the phone's. */
     private fun darkTiles(): Boolean = Prefs.mapDark(act) ?: run {
         val here = if (Navigator.active && Prefs.navAutoNight(act)) lastFix ?: knownFix() else null
         if (here != null) com.rfsentinel.app.nav.Sun.isNight(here.latitude, here.longitude, System.currentTimeMillis()) else systemDark()
@@ -452,9 +461,10 @@ class MapFragment : Fragment() {
     private fun loadStyle() {
         val r = rf ?: return
         val dark = darkTiles()
-        styleThemeButton()
-        binding.osmCredit.setBackgroundColor(if (dark) 0x40000000 else 0x99FFFFFF.toInt()) // the night one is barely there: the map shows through
-        binding.osmCredit.setTextColor(if (dark) 0xFFDDDDDD.toInt() else 0xFF333333.toInt())
+        styleButtons()
+        // Small and without a box, on a soft halo so it reads on any part of the map.
+        binding.osmCredit.setTextColor(if (dark) 0xFFD5DCE6.toInt() else 0xFF3C4654.toInt())
+        binding.osmCredit.setShadowLayer(3f * resources.displayMetrics.density, 0f, 0f, if (dark) 0xFF17202B.toInt() else 0xFFFFFFFF.toInt())
         r.loadStyle(dark) {
             if (!alive) return@loadStyle
             r.safe("location") { startLocation() }
@@ -555,38 +565,65 @@ class MapFragment : Fragment() {
     private fun myPosition(): Pair<Double, Double>? =
         (lastFix ?: ScanForegroundService.lastFix)?.let { it.latitude to it.longitude }
 
-    // ---- Light / dark map -----------------------------------------------------------------------------
+    // ---- The map's buttons ----------------------------------------------------------------------------
 
-    private fun setupThemeButton() {
-        binding.themeButton.setOnClickListener {
-            val dark = !darkTiles()
-            Prefs.setMapDark(act, dark)
-            loadStyle()
-            Toast.makeText(act, if (dark) "Dark map" else "Light map", Toast.LENGTH_SHORT).show()
+    private val glass get() = if (darkTiles()) GLASS_DARK else GLASS_LIGHT
+    private val glassInk get() = if (darkTiles()) 0xFFF2F5FA.toInt() else 0xFF3C4654.toInt()
+
+    /** One quiet material for every button, dark on the night map and white on the day map; only what is on takes the accent. */
+    private fun styleButtons() {
+        val b = _binding ?: return
+        val d = resources.displayMetrics.density
+        fun tint(c: Int) = android.content.res.ColorStateList.valueOf(c)
+        val back = glass; val ink = glassInk
+        b.sideButtons.background = android.graphics.drawable.GradientDrawable().apply { setColor(back); cornerRadius = 24 * d }
+        b.sideButtons.elevation = 3 * d
+        for (v in listOf(b.searchButton, b.fullscreenButton, b.moreButton, b.orientationButton, b.centerButton)) {
+            // In the capsule a button has no disc of its own.
+            val inside = v.parent === b.sideButtons
+            v.backgroundTintList = tint(if (inside) 0 else back)
+            v.stateListAnimator = null
+            v.compatElevation = if (inside) 0f else 3 * d
+            v.imageTintList = tint(ink)
         }
-        styleThemeButton()
+        b.searchPill.backgroundTintList = tint(back)
+        b.searchPill.setTextColor(ink)
+        b.searchPill.iconTint = tint(ink)
+        styleOrientationButton()
+        styleFollowButton()
     }
 
-    /** The gear on the map: Settings > Map (the map provider, what the map shows). */
-    private fun setupSettingsButton() {
-        binding.mapSettingsButton.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        binding.mapSettingsButton.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
-        binding.mapSettingsButton.setOnClickListener { openMapSettings() }
+    private fun buttonInk(on: Boolean) = android.content.res.ColorStateList.valueOf(
+        if (on) readableOn(ChipStyle.accent(act).first, glass) else glassInk)
+
+    /** What is used now and then, one tap away instead of on top of the map. */
+    private fun showMore() {
+        val dark = darkTiles()
+        val items = ArrayList<Triple<String, Int, () -> Unit>>()
+        if (embedded) {
+            if (!TripRecorder.isRecording) items += Triple("Record trace", com.rfsentinel.app.R.drawable.ic_record) { toggleRecording() }
+            items += Triple("Traces", com.rfsentinel.app.R.drawable.ic_car_history) { startActivity(Intent(act, TripsActivity::class.java)) }
+        }
+        items += Triple(if (dark) "Light map" else "Dark map", if (dark) com.rfsentinel.app.R.drawable.ic_light_mode else com.rfsentinel.app.R.drawable.ic_dark_mode) {
+            Prefs.setMapDark(act, !dark); loadStyle()
+        }
+        if (!embedded && !immersive) items += Triple("Hide the toolbars", com.rfsentinel.app.R.drawable.ic_fullscreen) { setImmersive(true) }
+        items += Triple("Map settings", com.rfsentinel.app.R.drawable.ic_settings) { openMapSettings() }
+        val ink = ChipStyle.onSurface(act)
+        android.widget.PopupMenu(act, binding.moreButton).apply {
+            items.forEachIndexed { i, (title, icon, _) ->
+                menu.add(0, i, i, title).icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(act, icon)?.mutate()?.apply { setTint(ink) }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) setForceShowIcon(true)
+            setOnMenuItemClickListener { if (alive) items[it.itemId].third(); true }
+            show()
+        }
     }
 
     private fun openMapSettings() {
         startActivity(Intent(act, com.rfsentinel.app.settings.SettingsActivity::class.java)
             .putExtra(com.rfsentinel.app.settings.SettingsActivity.EXTRA_SECTION,
                 com.rfsentinel.app.settings.SettingsActivity.SECTION_MAP))
-    }
-
-    private fun styleThemeButton() {
-        val dark = darkTiles()
-        binding.themeButton.setImageResource(if (dark) com.rfsentinel.app.R.drawable.ic_light_mode else com.rfsentinel.app.R.drawable.ic_dark_mode)
-        binding.themeButton.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        binding.themeButton.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
-        binding.themeButton.contentDescription = if (dark) "Dark map (tap for light)" else "Light map (tap for dark)"
-        androidx.appcompat.widget.TooltipCompat.setTooltipText(binding.themeButton, binding.themeButton.contentDescription)
     }
 
     // ---- Scale and credit ----------------------------------------------------------------------------
@@ -615,7 +652,7 @@ class MapFragment : Fragment() {
         }
         b.scaleBar.translationY = y.toFloat()
         if (b.root.width > 0) setCreditWidth(b, (b.root.width - 84 * d).toInt().coerceAtLeast((140 * d).toInt()))
-        val scaleH = if (b.scaleBar.visibility == View.GONE) 0 else b.scaleBar.height
+        val scaleH = if (b.scaleBar.visibility == View.VISIBLE) b.scaleBar.height else 0
         b.osmCredit.translationY = (y + scaleH).toFloat()
         b.osmCredit.translationX = if (atEnd && b.osmCredit.width > 0) (b.root.width - b.osmCredit.width - b.osmCredit.left - gap).toFloat() else 0f
         // Mapbox's logo and info button just under the credit line.
@@ -641,11 +678,11 @@ class MapFragment : Fragment() {
             if (b.scaleBar.visibility != View.GONE) { b.scaleBar.visibility = View.GONE; placeScaleBar() }
             return
         }
-        val wasGone = b.scaleBar.visibility == View.GONE
+        val was = b.scaleBar.visibility
         // Tilted, the scale differs across the screen: no single scale to show.
-        if (m.camera.tilt > 5) { b.scaleBar.visibility = View.INVISIBLE; if (wasGone) placeScaleBar(); return }
+        if (m.camera.tilt > 5) { b.scaleBar.visibility = View.INVISIBLE; if (was != View.INVISIBLE) placeScaleBar(); return }
         b.scaleBar.visibility = View.VISIBLE
-        if (wasGone) placeScaleBar()
+        if (was != View.VISIBLE) placeScaleBar()
         // Measured on the ground between two points 100 px apart across the middle of the map.
         val w = b.map.width; val h = b.map.height
         if (w < 200 || h == 0) return
@@ -657,32 +694,26 @@ class MapFragment : Fragment() {
     // ---- Embedded in the main screen ------------------------------------------------------------------
 
     /**
-     * Inside the main screen the map shares the space, so Record / Traces become small
-     * round buttons on the map instead of a bar under it; everything else is the same.
+     * Inside the main screen the map shares the space: search, more and full screen in one row along the bottom (and a
+     * red stop button while a trace records) instead of the bar under it; the compass and follow stay on the right.
      */
     private fun compactControls() {
         binding.controls.visibility = View.GONE
+        binding.searchButton.visibility = View.GONE // the pill instead
         binding.compactControls.visibility = View.VISIBLE
-        val (accent, onAccent) = ChipStyle.accent(act)
-        binding.tracesFab.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        binding.tracesFab.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
-        binding.tracesFab.setOnClickListener { startActivity(Intent(act, TripsActivity::class.java)) }
         binding.recordFab.setOnClickListener { toggleRecording() }
-        // The map on its own screen, as before (Record trace / Traces bar, its own filter chips).
+        binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFB3261E.toInt())
+        binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        // The map on its own screen, with its Record trace / Traces bar and its own filter chips.
         binding.fullscreenButton.visibility = View.VISIBLE
-        binding.fullscreenButton.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        binding.fullscreenButton.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
         binding.fullscreenButton.setOnClickListener { startActivity(fullMapIntent()) }
-        // A short pane has no room for five buttons stacked on the right: map settings, light / dark and
-        // full screen join Record and Traces along the bottom; the compass and follow stay on the right.
         val gap = (8 * resources.displayMetrics.density).toInt()
-        for (v in listOf(binding.searchButton, binding.mapSettingsButton, binding.themeButton, binding.fullscreenButton)) {
+        for (v in listOf(binding.moreButton, binding.fullscreenButton)) {
             (v.parent as? ViewGroup)?.removeView(v)
             binding.compactControls.addView(v, android.widget.LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
         }
-        binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-        binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
+        styleButtons()
         binding.statusText.textSize = 12f
         // On a narrower screen the row of round buttons would run into the compass and follow buttons at the right.
         val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSideButtonsSoon() }
@@ -734,6 +765,9 @@ class MapFragment : Fragment() {
             val want = if (v in hide) View.GONE else View.VISIBLE
             if (v.visibility != want) v.visibility = want
         }
+        // No empty capsule.
+        val capsule = if (hide.size == 2) View.GONE else View.VISIBLE
+        if (b.sideButtons.visibility != capsule) b.sideButtons.visibility = capsule
     }
 
     private var bottomInset = 0
@@ -767,7 +801,7 @@ class MapFragment : Fragment() {
     }
 
     /**
-     * The small pane's row of round buttons (Record, History, Search, Settings, light / dark, full screen) must fit the
+     * The small pane's row (search, stop recording, more, full screen) must fit the
      * pane's width whatever it is: the space between them shrinks first (down to none), then the buttons themselves
      * (down to 32 dp), so the last one is never cut off at the edge.
      */
@@ -778,6 +812,17 @@ class MapFragment : Fragment() {
         val d = resources.displayMetrics.density
         val kids = row.children.filter { it.visibility != View.GONE }.toList()
         if (kids.size < 2) return
+        // The search pill keeps its words only where they fit beside the other buttons and the capsule at the right.
+        val pill = b.searchPill
+        val words = pill.paint.measureText(SEARCH_WORDS) + (12 + 20 + 6 + 14) * d
+        val label = if (words + (kids.size - 1) * 56 * d + 78 * d <= b.root.width) SEARCH_WORDS else ""
+        if (pill.text.toString() != label) {
+            pill.text = label
+            pill.iconPadding = if (label.isEmpty()) 0 else (6 * d).toInt()
+            val side = ((if (label.isEmpty()) 14 else 12) * d).toInt()
+            pill.setPaddingRelative(side, pill.paddingTop, (14 * d).toInt(), pill.paddingBottom)
+            return // laid out again, and this runs again after
+        }
         val fabs = kids.filterIsInstance<com.google.android.material.floatingactionbutton.FloatingActionButton>()
         val natural = roundButtonSize()
         // A pane that got shorter: no button over its size (the row is laid out again, and this runs again after).
@@ -827,6 +872,9 @@ class MapFragment : Fragment() {
         if (!embedded) return
         val size = roundButtonSize()
         for (f in listOf(b.orientationButton, b.centerButton)) if (f.customSize != size) f.customSize = size
+        // The pill's touch area reaches 4 dp over and under what is drawn.
+        val high = size + (8 * resources.displayMetrics.density).toInt()
+        b.searchPill.layoutParams.let { if (it.height != high) { it.height = high; b.searchPill.layoutParams = it } }
     }
 
     private var origBasePad: List<Int>? = null
@@ -863,7 +911,7 @@ class MapFragment : Fragment() {
     private fun wideScreen(): Boolean { val b = _binding ?: return false; return !embedded && b.root.width > b.root.height && b.root.height > 0 }
 
     /**
-     * On its side the screen has no height for a column of five round buttons under the turn banner (they climbed
+     * On its side the screen has no height for a column of round buttons under the turn banner (they climbed
      * under the toolbar and the banner's mute button): they become a row above the bottom panels, at the right, and
      * the banner and the alert card stop at about half the width so the two never meet. Upright: the column as before.
      */
@@ -897,12 +945,12 @@ class MapFragment : Fragment() {
         val d = resources.displayMetrics.density
         // While guiding, the row rides just above the arrival bar instead of under it.
         row.translationY = if (row.visibility == View.VISIBLE && b.navBar.visibility == View.VISIBLE) -b.navBar.height.toFloat() else 0f
-        // Crowded: the compass and follow buttons rise by the row's height (their own bottom margin, so the panel's
+        // Crowded: the compass and follow buttons rise by the row's height (the capsule's bottom margin, so the panel's
         // card or bar below them stays where it is).
         val lift = if (rowCrowdsSideButtons()) (row.height + 8 * d).toInt() else 0
-        val lp = b.centerButton.layoutParams as? android.widget.LinearLayout.LayoutParams ?: return
+        val lp = b.sideButtons.layoutParams as? android.widget.LinearLayout.LayoutParams ?: return
         val want = (8 * d).toInt() + lift
-        if (lp.bottomMargin != want) { lp.bottomMargin = want; b.centerButton.layoutParams = lp }
+        if (lp.bottomMargin != want) { lp.bottomMargin = want; b.sideButtons.layoutParams = lp }
     }
 
     /** The status line of [lines] lines would reach down to the small pane's row of round buttons. */
@@ -979,19 +1027,16 @@ class MapFragment : Fragment() {
 
     private val immersive get() = !embedded && Prefs.mapImmersive(act)
 
-    /** The map's own button (full screen map only): hide the toolbar, the system bars and the bottom bar, or bring them back. */
+    /** Full screen map only: the button that brings hidden bars back (hiding them is in the more menu). */
     private fun setupImmersiveButton() {
-        val btn = binding.fullscreenButton
-        btn.visibility = View.VISIBLE
-        btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        btn.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
-        btn.setOnClickListener {
-            val on = !Prefs.mapImmersive(act)
-            Prefs.setMapImmersive(act, on)
-            applyImmersive()
-            if (on) Toast.makeText(act, "Bars hidden: swipe from the screen's edge for the system bars, tap again to bring the rest back", Toast.LENGTH_LONG).show()
-        }
+        binding.fullscreenButton.setOnClickListener { setImmersive(false) }
         applyImmersive()
+    }
+
+    private fun setImmersive(on: Boolean) {
+        Prefs.setMapImmersive(act, on)
+        applyImmersive()
+        if (on) Toast.makeText(act, "Swipe from the screen's edge for the system bars", Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -1003,8 +1048,9 @@ class MapFragment : Fragment() {
         val b = _binding ?: return
         if (embedded) return
         val on = Prefs.mapImmersive(act)
-        b.fullscreenButton.setImageResource(if (on) com.rfsentinel.app.R.drawable.ic_fullscreen_exit else com.rfsentinel.app.R.drawable.ic_fullscreen)
-        b.fullscreenButton.contentDescription = if (on) "Show the toolbars again" else "Hide the toolbars (full screen)"
+        b.fullscreenButton.visibility = if (on) View.VISIBLE else View.GONE
+        b.fullscreenButton.setImageResource(com.rfsentinel.app.R.drawable.ic_fullscreen_exit)
+        b.fullscreenButton.contentDescription = "Show the toolbars again"
         androidx.appcompat.widget.TooltipCompat.setTooltipText(b.fullscreenButton, b.fullscreenButton.contentDescription)
         act.supportActionBar?.let { if (on) it.hide() else it.show() }
         val bars = androidx.core.view.WindowCompat.getInsetsController(act.window, b.root)
@@ -1228,14 +1274,12 @@ class MapFragment : Fragment() {
     private fun styleOrientationButton() {
         val heading = Prefs.mapHeadingUp(act)
         val tilt = is3d()
-        val (accent, onAccent) = ChipStyle.accent(act)
         binding.orientationButton.setImageResource(when {
             tilt -> com.rfsentinel.app.R.drawable.ic_view_3d
             heading -> com.rfsentinel.app.R.drawable.ic_heading_up
             else -> com.rfsentinel.app.R.drawable.ic_north_up
         })
-        binding.orientationButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (heading) accent else 0xFFFFFFFF.toInt())
-        binding.orientationButton.imageTintList = android.content.res.ColorStateList.valueOf(if (heading) onAccent else 0xFF0B5C63.toInt())
+        binding.orientationButton.imageTintList = buttonInk(heading)
         binding.orientationButton.contentDescription = when {
             tilt -> "Map: 3D driving view (tap for north up)"
             heading -> "Map: heading up (tap for the 3D driving view)"
@@ -1256,13 +1300,10 @@ class MapFragment : Fragment() {
         styleFollowButton()
     }
 
-    /** Filled with the theme highlight while following, plain otherwise. */
+    /** In the theme highlight while following, plain otherwise. */
     private fun styleFollowButton() {
         val on = following
-        val (accent, onAccent) = ChipStyle.accent(act)
-        val plain = 0xFFFFFFFF.toInt()
-        binding.centerButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (on) accent else plain)
-        binding.centerButton.imageTintList = android.content.res.ColorStateList.valueOf(if (on) onAccent else 0xFF0B5C63.toInt())
+        binding.centerButton.imageTintList = buttonInk(on)
         binding.centerButton.contentDescription = if (on) "Following your position" else "Follow my position"
         androidx.appcompat.widget.TooltipCompat.setTooltipText(binding.centerButton, binding.centerButton.contentDescription)
     }
@@ -1450,11 +1491,9 @@ class MapFragment : Fragment() {
         val recordFg = if (recording) 0xFFFFFFFF.toInt() else onAccent
         binding.recordButton.setTextColor(recordFg)
         binding.recordButton.iconTint = android.content.res.ColorStateList.valueOf(recordFg)
-        // Embedded: the round record button, red with a stop square while recording.
-        binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
-        binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(recordFg)
-        binding.recordFab.setImageResource(if (recording) com.rfsentinel.app.R.drawable.ic_car_stop else com.rfsentinel.app.R.drawable.ic_record)
-        binding.recordFab.contentDescription = if (recording) "Stop recording" else "Record trace"
+        // Embedded: a red stop button, only while recording (starting one is in the more menu).
+        val stop = if (embedded && recording) View.VISIBLE else View.GONE
+        if (binding.recordFab.visibility != stop) { binding.recordFab.visibility = stop; fitSideButtonsSoon() }
 
         // Includes devices from a scan that just stopped: the registry drops them after 3 minutes.
         val devices = DeviceRegistry.snapshot()
@@ -1509,7 +1548,7 @@ class MapFragment : Fragment() {
         binding.statusText.setPaddingRelative(binding.statusText.paddingStart, binding.statusText.paddingTop,
             ((if (dismissable) 48 else 12) * resources.displayMetrics.density).toInt(), binding.statusText.paddingBottom)
         updateGauge()
-        binding.statusText.background.mutate().setTint(if (showRec) 0xFFB3261E.toInt() else 0xCC0B5C63.toInt())
+        binding.statusText.background.mutate().setTint(if (showRec) 0xFFB3261E.toInt() else 0xE62B3749.toInt())
     }
 
     private fun toggleRecording() {
