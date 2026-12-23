@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -328,18 +329,18 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         const val FRAME = 288
         private const val SLOT = 144
         /** The receiver's audio low-pass ([AudioDemod]'s one pole at 3 kHz), undone before the matched filter. */
-        private const val AUDIO_CUT_HZ = 3_000.0
+        internal const val AUDIO_CUT_HZ = 3_000.0
         /** Well past full deviation (±0.4), a radio off tune (0.3) and the steps between symbols. */
-        private const val LOUDEST = 2.2
+        internal const val LOUDEST = 2.2
 
-        /** Receive filter at [rate]: the root raised cosine (0.2) DMR sends with. Only 2 symbols each side: a handset's bursts have noise on both sides, longer spoils their ends. */
-        internal fun matched(rate: Int): DoubleArray {
-            val sps = rate.toDouble() / BAUD; val half = (2 * sps).toInt()
+        /** Receive filter at [rate]: the root raised cosine (0.2) DMR sends with. Only 2 symbols each side: a handset's bursts have noise on both sides, longer spoils their ends. NXDN ([unshape]) sends the same narrowed by a one-symbol average: undone here. */
+        internal fun matched(rate: Int, baud: Int = BAUD, symbols: Int = 2, unshape: Boolean = false): DoubleArray {
+            val sps = rate.toDouble() / baud; val half = (symbols * sps).toInt()
             val h = DoubleArray(2 * half + 1) { i ->
                 val t = (i - half) / sps; var sum = 0.0
                 for (k in 0 until 60) { // its spectrum, summed up
                     val f = (k + 0.5) * 0.01
-                    sum += (if (f <= 0.4) 1.0 else cos(PI / 0.4 * (f - 0.4))) * cos(2 * PI * f * t)
+                    sum += (if (f <= 0.4) 1.0 else cos(PI / 0.4 * (f - 0.4))) * (if (unshape) PI * f / sin(PI * f) else 1.0) * cos(2 * PI * f * t)
                 }
                 sum * (0.54 + 0.46 * cos(PI * t * sps / (half + 1)))
             }

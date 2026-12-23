@@ -101,6 +101,18 @@ class NxdnTest {
     }
 
     @Test
+    fun aWeakCallOffTuneIsRead() {
+        // 9 dB in 12.5 kHz, 500 Hz off, clock 20 ppm fast. With a plain moving average: 1 voice frame in 10 right.
+        val speech = IntArray(49) { it * 7 % 3 % 2 }
+        var right = 0
+        lateinit var nx: Nxdn
+        nx = Nxdn(32_000) { if (nx.ambe.bits.contentEquals(speech)) right++ }
+        DigitalAir.hear(symbols(List(12) { voiceFrame(it % 4, vcall(0), speech) }).toIntArray(), Nxdn.BAUD, 350.0, 9.0, 500.0, 20.0) { nx.sample(it) }
+        assertEquals(1, nx.source)
+        assertTrue("$right of 48", right >= 34)
+    }
+
+    @Test
     fun noiseIsNotNxdn() {
         val r = java.util.Random(11)
         val nx = Nxdn(32_000) { }
