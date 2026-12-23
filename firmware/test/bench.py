@@ -19,7 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
 STUBS = """configuration.h NodeDB.h gps/RTC.h concurrency/LockGuard.h concurrency/Lock.h concurrency/OSThread.h detect/LoRaRadioType.h
 nimble/porting/nimble/include/os/os_mbuf.h NimBLEDevice.h esp_system.h esp_wifi.h freertos/ringbuf.h freertos/timers.h Channels.h FSCommon.h
-MeshService.h RadioLibInterface.h Router.h SPILock.h airtime.h esp_heap_caps.h esp_random.h""".split()
+MeshService.h RadioLibInterface.h Router.h SPILock.h airtime.h esp_heap_caps.h esp_random.h esp_timer.h
+PowerStatus.h SinglePortModule.h WiFiClient.h WiFiClientSecure.h esp_event.h esp_netif.h lwip/netdb.h""".split()
 
 
 def stubs(out, header, names=STUBS, folder="stubs"):
@@ -68,7 +69,8 @@ def native(a):
     for name in os.listdir(a.src):
         with open(os.path.join(a.src, name), encoding="utf-8") as f:
             text = f.read()
-        text = text.replace("#if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_BLUETOOTH", "#if 1")
+        if name != "RfsNet.cpp":  # ESP-IDF networking: tested by host, native_glue.cpp stands in here
+            text = text.replace("#if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_BLUETOOTH", "#if 1")
         text = text.replace("class Stream;", "#include <Arduino.h>")  # in a namespace there
         if name == "RfsAlone.cpp":  # the simulated radio is another class, and its envelope takes 6 bytes of the packet
             text = text.replace("RadioLibInterface::instance->getPacketTime", "((RadioInterface *)SimRadio::instance)->getPacketTime").replace("RadioLibInterface", "SimRadio").replace('"SimRadio.h"', '"platform/portduino/SimRadio.h"')

@@ -147,11 +147,11 @@ class Air:
             except Exception:
                 pass
 
-    def ours(self, interface=None):
+    def ours(self, interface=None, versions=(1, 5)):
         """Our packets as the app opens them: (time, origin, number, version, body)."""
         out = []
         for t, i, who, port, b in list(self.sent):
-            if port == portnums_pb2.PRIVATE_APP and b[:1] == b"R" and (interface is None or i is interface):
+            if port == portnums_pb2.PRIVATE_APP and b[:1] == b"R" and b[1] in versions and (interface is None or i is interface):
                 out.append((t, b[6:14], struct.unpack(">I", b[14:18])[0], b[1], AESGCM(b"k" * 32).decrypt(b[6:18], b[18:], b[:18])))
         return out
 
@@ -215,6 +215,31 @@ def main(ours, stock, work):
         check("power cut and cold start, no phone command: sends by itself with a new number", new and min(x[2] for x in new) > last, f"after {time.time() - t0:.0f} s")
         t = a.phone.info()
         check("starts counted, region kept", "boots=2;" in t and "noregion" not in t, t)
+
+        board, now, number = bytes.fromhex(re.search("id=([0-9a-f]{16});", t).group(1)), int(time.time()), [0]
+
+        def order(command, seq, target=board):  # as the app: from the other node, on the group's channel
+            number[0] += 1
+            head = b"R\x06GRP1PHONE001" + struct.pack(">I", number[0])
+            body = b"\0" + struct.pack(">II", int(time.time()), seq) + target + bytes([command])
+            b.phone.sendData(head + AESGCM(b"k" * 32).encrypt(head[6:18], body, head), portNum=portnums_pb2.PRIVATE_APP, channelIndex=1)
+
+        def answer(seq):
+            for _ in range(60):
+                for x in air.ours(a.phone, (7,)):
+                    if x[1] == board and x[4][9] & 4 and x[4][5:9] == struct.pack(">I", seq):
+                        return x[4]
+                time.sleep(0.5)
+        order(2, now)
+        r = answer(now)
+        check("stop command over LoRa from another node: answered, the watch stops", r and b"stopped" in r and "state=stopped;" in a.phone.info(), r)
+        order(1, now - 5)
+        order(1, now + 1, b"NOTTHIS1")
+        time.sleep(8)
+        check("old and wrongly addressed commands change nothing", "state=stopped;" in a.phone.info())
+        order(1, now + 2)
+        r = answer(now + 2)
+        check("watch command: answered, the board watches again", r and r[9] & 1 and "state=stopped;" not in a.phone.info(), r)
 
         for i in range(300):  # hostile frames on the serial link, whole and broken
             n = os.urandom(1)[0] % 64

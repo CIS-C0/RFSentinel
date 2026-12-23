@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -108,6 +110,12 @@ inline void *heap_caps_calloc_prefer(size_t n, size_t s, size_t, ...) { return e
 inline void esp_fill_random(void *p, size_t n) { for (size_t i = 0; i < n; i++) ((uint8_t *)p)[i] = rand(); }
 inline size_t heap_caps_get_minimum_free_size(uint32_t) { return 60 * 1024; }
 inline uint32_t esp_get_free_heap_size() { return 150 * 1024; }
+inline size_t emuFreeHeap = 150000;
+inline size_t heap_caps_get_free_size(uint32_t) { return emuFreeHeap; }
+inline size_t heap_caps_get_largest_free_block(uint32_t) { return emuFreeHeap / 2; }
+inline int64_t emuSteady() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline int64_t (*emuMicros)() = emuSteady;
+inline int64_t esp_timer_get_time() { return emuMicros(); }
 typedef enum { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT,
                ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO } esp_reset_reason_t;
 inline esp_reset_reason_t emuReset = ESP_RST_POWERON;
@@ -125,19 +133,23 @@ typedef struct { uint32_t filter_mask; } wifi_promiscuous_filter_t;
 typedef struct { struct { int rssi; unsigned channel, sig_len; } rx_ctrl; uint8_t payload[]; } wifi_promiscuous_pkt_t;
 typedef enum { WIFI_PKT_MGMT, WIFI_PKT_DATA } wifi_promiscuous_pkt_type_t;
 typedef void (*wifi_promiscuous_cb_t)(void *, wifi_promiscuous_pkt_type_t);
-enum { WIFI_STORAGE_RAM, WIFI_MODE_NULL, WIFI_SECOND_CHAN_NONE };
+enum { WIFI_STORAGE_RAM, WIFI_MODE_NULL, WIFI_MODE_STA, WIFI_SECOND_CHAN_NONE };
 struct EmuWifi {
     std::recursive_mutex m;
-    bool init = false, started = false, promiscuous = false;
+    bool init = false, started = false, promiscuous = false, joined = false;
+    std::thread::id owner; // the task that started it: no other may touch it before it is stopped
     int channel = 0, inits = 0, failInits = 0, setChannelAfterStop = 0;
     wifi_promiscuous_cb_t cb = nullptr;
 };
 inline EmuWifi emuWifi;
-#define EMU_WIFI_NEEDS(x) std::lock_guard<std::recursive_mutex> g(emuWifi.m); if (!emuWifi.x) return 1
+#define EMU_WIFI_NEEDS(x) std::lock_guard<std::recursive_mutex> g(emuWifi.m); if (!emuWifi.x) return 1; \
+    if (emuWifi.owner != std::this_thread::get_id()) EMU_DIE("two tasks on the WiFi driver")
 inline int esp_wifi_init(const wifi_init_config_t *)
 {
     std::lock_guard<std::recursive_mutex> g(emuWifi.m);
     if (emuWifi.failInits) { emuWifi.failInits--; return 0x101; }
+    if (emuWifi.init) EMU_DIE("WiFi started twice");
+    emuWifi.owner = std::this_thread::get_id();
     emuWifi.inits++;
     emuWifi.init = true;
     return 0;
@@ -145,7 +157,7 @@ inline int esp_wifi_init(const wifi_init_config_t *)
 inline int esp_wifi_set_storage(int) { EMU_WIFI_NEEDS(init); return 0; }
 inline int esp_wifi_set_mode(int) { EMU_WIFI_NEEDS(init); return 0; }
 inline int esp_wifi_start() { EMU_WIFI_NEEDS(init); emuWifi.started = true; return 0; }
-inline int esp_wifi_stop() { EMU_WIFI_NEEDS(init); emuWifi.started = false; return 0; }
+inline int esp_wifi_stop() { EMU_WIFI_NEEDS(init); emuWifi.started = emuWifi.joined = false; return 0; }
 inline int esp_wifi_deinit() { EMU_WIFI_NEEDS(init); emuWifi.init = emuWifi.promiscuous = false; return 0; }
 inline int esp_wifi_set_promiscuous(bool on) { EMU_WIFI_NEEDS(init); emuWifi.promiscuous = on; return 0; }
 inline int esp_wifi_set_promiscuous_filter(const wifi_promiscuous_filter_t *) { EMU_WIFI_NEEDS(init); return 0; }

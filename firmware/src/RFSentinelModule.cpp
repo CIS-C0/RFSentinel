@@ -7,6 +7,7 @@
 #include "NodeDB.h"
 #include "RfsAlone.h"
 #include "RfsLed.h"
+#include "RfsNet.h"
 #include "RfsWire.h"
 #include "gps/RTC.h"
 #include "concurrency/LockGuard.h"
@@ -58,6 +59,7 @@ std::atomic<uint32_t> phoneTime;           // its clock, when the board has none
 
 // What runs now (main loop only).
 bool wifiOn, bleOn, wifiBlocked, linkedBefore, begun;
+bool restingNow; // power saving: listening is off for the rest of this minute
 bool shut; // Meshtastic switched Bluetooth off, it restarts in seconds: start no radio again
 uint8_t *held; // a record taken from the ring that did not fit the last notification
 size_t heldLen;
@@ -274,14 +276,20 @@ void stopBle()
     bleOn = false;
 }
 
-size_t infoText(char *text, size_t cap)
+bool noPin() { return config.bluetooth.mode == meshtastic_Config_BluetoothConfig_PairingMode_NO_PIN; }
+
+// [open]: it goes over a Bluetooth link without a PIN, where the app must not send the WiFi password.
+size_t infoText(char *text, size_t cap, bool open)
 {
     snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;reset=%d;alone=%x;", (unsigned)PROTOCOL, FW_VERSION,
              optstr(APP_VERSION_SHORT), optstr(APP_ENV), radioType != NO_RADIO,
              !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled), (int)esp_reset_reason(),
              (unsigned)rfsalone::setupHash());
     size_t n = strlen(text);
-    return n + rfsalone::state(text + n, cap - n);
+    n += rfsalone::state(text + n, cap - n);
+    if (!open && n < cap)
+        n += rfsnet::info(text + n, cap - n, config.network.wifi_enabled || moduleConfig.paxcounter.enabled);
+    return n < cap ? n : cap - 1;
 }
 
 void sendStatus()
@@ -321,11 +329,11 @@ bool alone(bool linked) { return !linked && !shut && rfsalone::on(); }
 
 void apply(bool linked)
 {
-    bool active = (linked && wantActive) || alone(linked);
+    bool active = (linked && wantActive) || (alone(linked) && !restingNow);
     uint8_t flags = alone(linked) ? CFG_WIFI | CFG_BLE | CFG_DATA : (uint8_t)wantFlags;
     // The WiFi radio cannot listen while Meshtastic uses it (network or Paxcounter).
     wifiBlocked = config.network.wifi_enabled || moduleConfig.paxcounter.enabled;
-    bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked;
+    bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked && !rfsnet::busy();
     bool wantBle = active && (flags & CFG_BLE);
     if (wantWifi && !wifiOn)
         startWifi();
@@ -425,7 +433,7 @@ void drain(bool ble, bool usb)
 }
 
 // A command from the app, over Bluetooth (NimBLE host task) or USB (main loop): record the wish, the main loop acts on it.
-void command(const uint8_t *b, size_t n)
+void command(const uint8_t *b, size_t n, bool usb)
 {
     if (n < 1)
         return;
@@ -458,6 +466,14 @@ void command(const uint8_t *b, size_t n)
     case CMD_FLASH:
         rfsled::flash();
         break;
+    case CMD_CONTROL:
+        if (n >= 2 && rfsalone::wish(b[1]))
+            infoNow = true;
+        break;
+    case CMD_NET:
+        if (usb || !noPin())
+            rfsnet::setup(b + 1, n - 1);
+        break;
     }
 }
 
@@ -467,7 +483,7 @@ class InfoCallbacks : public NimBLECharacteristicCallbacks
     void onRead(NimBLECharacteristic *c) override
     {
         char text[INFO_MAX];
-        c->setValue((const uint8_t *)text, infoText(text, sizeof text));
+        c->setValue((const uint8_t *)text, infoText(text, sizeof text, noPin()));
     }
 } infoCallbacks;
 
@@ -480,7 +496,7 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks
             return;
         connHandle = desc->conn_handle;
         asked = true;
-        command(v.data(), v.length());
+        command(v.data(), v.length(), false);
     }
 } controlCallbacks;
 
@@ -514,6 +530,7 @@ int32_t RFSentinelModule::runOnce()
     if (!begun) {
         begun = true;
         rfsalone::begin();
+        rfsnet::begin();
         configDirty = true; // starts listening on its own when the setup says so
     }
     uint32_t unix = phoneTime.exchange(0);
@@ -521,17 +538,28 @@ int32_t RFSentinelModule::runOnce()
         struct timeval tv = {(time_t)unix, 0};
         perhapsSetRTC(RTCQualityFromNet, &tv);
     }
+    bool answerInfo = infoNow.exchange(false); // before the loop below, so the answer shows what the command changed
     if (rfsalone::loop(linked))
         configDirty = true;
+    if (rfsnet::loop(alone(linked), !config.network.wifi_enabled && !moduleConfig.paxcounter.enabled, [] {
+            if (wifiOn)
+                stopWifi();
+        }))
+        configDirty = true; // the radio is back: listen again
+    bool rest = alone(linked) && rfsalone::resting();
+    if (rest != restingNow) {
+        restingNow = rest;
+        configDirty = true;
+    }
     if (ble) {
         uint16_t c = connHandle, mtu = c == NO_CONN ? 0 : server->getPeerMTU(c);
         maxRecord = mtu > 23 ? (mtu - 3 > MAX_FRAME ? MAX_FRAME : mtu - 3) : 20;
     } else {
         maxRecord = MAX_FRAME; // USB, or the board's own matching
     }
-    if (infoNow.exchange(false) && linked) {
+    if (answerInfo && linked) {
         char text[INFO_MAX];
-        push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text), nullptr, 0);
+        push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text, ble && noPin()), nullptr, 0);
     }
     if (!linked && linkedBefore) {
         stopAll(); // the phone left: stop listening, keep nothing
@@ -550,11 +578,11 @@ int32_t RFSentinelModule::runOnce()
     if (configDirty.exchange(false))
         apply(linked);
     hop();
-    bool listen = alone(linked) || (linked && wantActive);
-    if (listen && !wifiOn && !wifiBlocked && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > 15000)
+    bool listen = (alone(linked) && !restingNow) || (linked && wantActive);
+    if (listen && !wifiOn && !wifiBlocked && !rfsnet::busy() && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > 15000)
         startWifi();
     if (alone(linked)) {
-        if (!bleOn && millis() - lastBleTryMs > 5000)
+        if (!restingNow && !bleOn && millis() - lastBleTryMs > 5000)
             bleOn = startBle();
         size_t n;
         while (void *p = xRingbufferReceive(ring, &n, 0)) {
@@ -608,7 +636,7 @@ void rfsentinelSerialIn(Stream *s, concurrency::Lock *lock, const uint8_t *b, si
     }
     serialLock = lock;
     serialUntil = millis() + SERIAL_KEEP_MS;
-    command(b, n);
+    command(b, n, true);
 }
 
 void rfsentinelBleTeardown()

@@ -1,10 +1,21 @@
 // Test bench only: starts the board module inside Meshtastic's own Linux build (simulated LoRa) and makes up the street it
 // hears. RFS_AIR: number of devices, 0: the module stays off (stock Meshtastic). SPDX-License-Identifier: GPL-3.0-only
 #include "RFSentinelModule.h"
+#include "RfsNet.h"
 #include "esp_fakes.h"
 #include <stdlib.h>
 #include <thread>
 #include <unistd.h>
+
+namespace rfsnet // no home WiFi here
+{
+void begin() {}
+void setup(const uint8_t *, size_t) {}
+bool on() { return false; }
+size_t info(char *text, size_t cap, bool) { return snprintf(text, cap, "net=0;netst=off;"); }
+bool busy() { return false; }
+bool loop(bool, bool, void (*)()) { return false; }
+} // namespace rfsnet
 
 static void air(int devices, int first)
 {

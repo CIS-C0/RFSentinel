@@ -6,6 +6,7 @@
 #include <fstream>
 #include <mbedtls/gcm.h>
 #include <set>
+#include <sstream>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -19,6 +20,7 @@ static std::atomic<int> ledFlashes;
 namespace rfsled { void flash() { ledFlashes++; } }
 #include "RFSentinelModule.cpp"
 #include "RfsAlone.cpp"
+#include "RfsNet.cpp"
 
 typedef std::string Bytes;
 static Bytes flashFile;
@@ -87,6 +89,7 @@ static void take(const uint8_t *p, size_t n)
 }
 static void boot()
 {
+    emuMicros = [] { return (int64_t)millis() * 1000; };
     board = new RFSentinelModule();
     rfsentinelBleSetup(&bleServer);
     control = bleServer.svc.chr[RFS_CONTROL_UUID];
@@ -98,6 +101,7 @@ static void turn()
     int32_t wait = board->runOnce();
     CHECK(wait >= 0);
     emuNow += wait > 0 ? wait : 1;
+    emuTasks();
     EmuTimer *t = emuTimer;
     if (t && t->on && emuNow - timerAt >= t->period) {
         timerAt = emuNow;
@@ -178,6 +182,12 @@ static Bytes unseal(const Bytes &p)
     return rc ? "" : out;
 }
 static uint32_t counterOf(const Bytes &p) { const uint8_t *b = (const uint8_t *)p.data() + 14; return (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]; }
+
+static Bytes goldenDir;
+static bool goldenWrite;
+static Bytes hexOf(const Bytes &b) { Bytes s; char c[3]; for (uint8_t x : b) { snprintf(c, 3, "%02x", x); s += c; } return s; }
+static Bytes unhex(const Bytes &s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b += (char)std::stoi(s.substr(i, 2), nullptr, 16); return b; }
+#include "control_test.h"
 
 // ---- Tests.
 static bool probeNames()
@@ -360,6 +370,7 @@ static bool nonces()
     bool ok = power([] { boot(); connect(); giveSetup(setup(RULES)); run(500); });
     Bytes log = flashFile + ".ctr";
     unlink(log.c_str());
+    ok &= power([] { boot(); connect(); giveNet(netSetup()); run(300); }); // both ways out share the numbers
     for (int k = 0; k < 12; k++)
         ok &= power([&] {
             boot();
@@ -372,6 +383,8 @@ static bool nonces()
             } catch (PowerCut &) {}
             std::ofstream f(log, std::ios::app);
             for (auto &s : emuSent) f << counterOf(s.payload) << "\n";
+            for (auto &s : emuNet.published) f << counterOf(s) << "\n";
+            CHECK(k < 5 || !emuNet.published.empty() || k % 3);
         });
     std::ifstream f(log);
     std::set<uint32_t> all;
@@ -420,8 +433,8 @@ static bool hostile()
         for (int i = 0; i < 60000; i++) {
             Bytes b(rnd() % 80, 0);
             for (auto &c : b) c = (char)rnd();
-            switch (rnd() % 7) {
-            case 0: if (!b.empty()) b[0] = rnd() % 8; write(b); break;
+            switch (rnd() % 8) {
+            case 0: if (!b.empty()) b[0] = rnd() % 10; write(b); break;
             case 1: {
                 Bytes s = good;
                 for (int k = rnd() % 6; k >= 0; k--) s[rnd() % s.size()] = (char)rnd();
@@ -439,12 +452,19 @@ static bool hostile()
             }
             case 4: advert(rnd() % 300, b); break;
             case 5: { std::vector<uint8_t> r(b.begin(), b.end()); if (r.size() > 2) { r[0] = 1 + rnd() % 2; r[1] = rnd() % 90; r[2] = 0; } rfsalone::record(r.data(), r.size()); break; }
+            case 7: {
+                Bytes s = sealed({(uint8_t)(rnd() % 6), rnd()});
+                if (rnd() % 2) s[rnd() % s.size()] ^= 1 + rnd() % 255;
+                if (rnd() % 3 == 0) s.resize(rnd() % s.size());
+                mesh(rnd() % 4 ? s : b);
+                break;
+            }
             case 6: if (emuLink.up) leave(); else connect(); break;
             }
             if (i % 4 == 0) turn();
         }
         if (!emuLink.up) connect();
-        write(CONFIG); giveSetup(good); run(500);
+        write(CONFIG); giveSetup(good); order(1); run(500);
         CHECK(rfsalone::on());
         leave(); run(1000); got.clear(); connect(); run(1500);
         CHECK(count(REC_STATUS) > 0);
@@ -462,23 +482,20 @@ static bool threeTasks()
                 if (i % 9 == 0) giveSetup(setup(RULES, true, 50 + i % 40));
                 if (i % 5 == 0) write("\x04");
                 if (i % 11 == 0) info();
+                if (i % 13 == 0) { order(1 + i % 4); giveNet(netSetup(i % 2)); }
                 if (i % 30 == 29) { leave(); usleep(500); connect(); }
             }
             stop = true;
         });
-        while (!stop) { board->runOnce(); emuNow += 20; usleep(20); }
+        while (!stop) { board->runOnce(); emuNow += 20; emuTasks(); usleep(20); }
         wifi.join();
         ble.join();
-        connect(); giveSetup(setup(RULES)); run(1000);
+        connect(); giveSetup(setup(RULES)); order(1); run(1000);
         CHECK(rfsalone::on());
     });
 }
 
 // The app's own bytes in, the board's answers out: test/golden, read and written by the app's FirmwareGoldenTest as well.
-static Bytes goldenDir;
-static bool goldenWrite;
-static Bytes hexOf(const Bytes &b) { Bytes s; char c[3]; for (uint8_t x : b) { snprintf(c, 3, "%02x", x); s += c; } return s; }
-static Bytes unhex(const Bytes &s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b += (char)std::stoi(s.substr(i, 2), nullptr, 16); return b; }
 static bool golden()
 {
     return power([] {
@@ -516,7 +533,7 @@ static bool golden()
         const uint8_t other[6] = {2, 0x77, 0, 0, 0, 1};
         memcpy(&a[10], other, 6);
         for (int i = 0; i < 120; i++) { air(a, -40 - i % 3); air(mgmt(0x80, 5, "Home WiFi")); air(mgmt(0x80, 6, "plain")); run(2500); }
-        for (size_t i = 0; i < emuSent.size() && i < 8; i++) out += "packet " + hexOf(emuSent[i].payload) + "\n";
+        for (size_t i = 0; i < emuSent.size() && i < 8; i++) if (emuSent[i].payload[1] != 7) out += "packet " + hexOf(emuSent[i].payload) + "\n";
         CHECK(emuSent.size() > 3);
         Bytes serial = unhex(one("serial"));
         CHECK(serial == Bytes("\x94\xc5\x00\x01\x04", 5));
@@ -525,7 +542,10 @@ static bool golden()
         Bytes path = goldenDir + "/board_to_app.txt";
         if (goldenWrite) std::ofstream(path, std::ios::binary) << out;
         std::ifstream was(path, std::ios::binary);
-        CHECK(Bytes(std::istreambuf_iterator<char>(was), {}) == out);
+        bool same = Bytes(std::istreambuf_iterator<char>(was), {}) == out;
+        CHECK(same);
+        std::istringstream lines(same ? "" : out); // the new file, for a run whose disk is gone afterwards
+        for (Bytes l; std::getline(lines, l);) printf("GOLDEN %s\n", l.c_str());
     });
 }
 
@@ -548,6 +568,12 @@ static const Test TESTS[] = {
     {"alone: no packet number used twice over 12 power cuts", nonces},
     {"alone: 60 days, clock wrap included", sixtyDays},
     {"alone: busy channel, duty cycle, switched off, out of memory", limits},
+    {"control: only new commands of the group to this board count, kept over restarts and power cuts", commands},
+    {"control: the answer is the spec's, byte for byte", goldenControl},
+    {"power saving: a quarter of the time alone, all of it with a phone", powerSaving},
+    {"home WiFi: joins, sends without LoRa, listens again", homeWifi},
+    {"home WiFi: every failure and every interruption gives the radio back", wifiTrouble},
+    {"home WiFi: 100 visits take no memory", hundredVisits},
     {"hostile input on every interface (60000 rounds)", hostile},
     {"three tasks at once", threeTasks},
     {"golden: the app's bytes accepted, the board's bytes as the app's test reads them", golden},

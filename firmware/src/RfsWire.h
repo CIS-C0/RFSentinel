@@ -13,11 +13,11 @@ namespace rfs
 
 // GATT service and characteristics (random base, fixed forever).
 #define RFS_SERVICE_UUID "e5f0b000-5246-5345-4e54-494e454c0000"
-#define RFS_INFO_UUID "e5f0b001-5246-5345-4e54-494e454c0000"    // read: "rfs=1;fw=..;mesh=..;hw=..;lora=0|1;wifi=0|1;reset=<esp_reset_reason>;alone=<hash hex>|0;state=..;sent=..;boots=.."
+#define RFS_INFO_UUID "e5f0b001-5246-5345-4e54-494e454c0000"    // read: "rfs=1;fw=..;mesh=..;hw=..;lora=0|1;wifi=0|1;reset=<esp_reset_reason>;alone=<hash hex>|0;state=..;sent=..;boots=..;id=..;ctl=<bits hex>;net=<hash hex>|0;netst=.."
 #define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below, up to 512 bytes
 #define RFS_FRAMES_UUID "e5f0b003-5246-5345-4e54-494e454c0000"  // notify: records below
 
-static const char *const FW_VERSION = "0.4.1";
+static const char *const FW_VERSION = "0.5.0";
 static const uint8_t PROTOCOL = 1;
 
 // Each notification holds whole records: [type u8][length u16 LE][payload].
@@ -59,6 +59,8 @@ enum Command {
     CMD_INFO = 0x04,   // send an info record now
     CMD_ALONE = 0x05,  // Meshtastic boards: one chunk of the "works without the phone" setup (RfsAlone.h)
     CMD_FLASH = 0x06,  // the app raised an alert on something the board heard: flash the board's LEDs
+    CMD_CONTROL = 0x07, // Meshtastic boards: [command u8] (RfsAlone.h); answered with an info record
+    CMD_NET = 0x08,    // Meshtastic boards: the "send over the home WiFi" setup (RfsNet.h); not over Bluetooth without a PIN
 };
 
 // USB serial: each command and each batch of records is framed [0x94][0xc5][length u16 BE][...], Meshtastic's own

@@ -1,6 +1,6 @@
 // The parts of Meshtastic that firmware/src uses, for module_test.cpp. SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "esp_fakes.h"
+#include "net_fakes.h"
 #include <strings.h>
 #include <sys/time.h>
 #define ARCH_ESP32 1
@@ -34,6 +34,7 @@ struct Stream {
 // Flash as LittleFS behaves: new content counts only once the file is closed. [emuFlashCut]: the power goes after so many bytes.
 inline std::map<std::string, std::string> emuFlash;
 inline int emuFlashCut = -1;
+inline bool emuFlashFull;
 struct PowerCut {};
 struct EmuFile {
     std::string path, b;
@@ -43,6 +44,7 @@ struct EmuFile {
     size_t read(uint8_t *p, size_t n) { memcpy(p, b.data(), n); return n; }
     size_t write(const uint8_t *p, size_t n)
     {
+        if (emuFlashFull) return 0;
         if (emuFlashCut >= 0 && (emuFlashCut -= (int)n) < 0) { emuFlashCut = -1; throw PowerCut(); }
         b.append((const char *)p, n);
         return n;
@@ -128,3 +130,20 @@ struct EmuService {
     }
 };
 inline EmuService emuService, *service = &emuService;
+
+namespace meshtastic
+{
+struct PowerStatus {
+    bool getHasBattery() { return true; }
+    uint8_t getBatteryChargePercent() { return 87; }
+};
+} // namespace meshtastic
+inline meshtastic::PowerStatus emuPower, *powerStatus = &emuPower;
+enum class ProcessMessage { CONTINUE, STOP };
+struct SinglePortModule;
+inline SinglePortModule *emuModule;
+struct SinglePortModule {
+    SinglePortModule(const char *, int) { emuModule = this; }
+    virtual ~SinglePortModule() {}
+    virtual ProcessMessage handleReceived(const meshtastic_MeshPacket &) = 0;
+};
