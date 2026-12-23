@@ -315,14 +315,14 @@ class LinkSimulationTest {
             p.address += "+"
         }
 
-        /** Milliseconds until both are linked again, then how many batches the other phone never got. */
-        fun measure(): Pair<Long, Int> {
+        /** Milliseconds until both are linked again, then how many batches after [sent] the other phone never got. */
+        fun measure(sent: Pair<Int, Int>): Pair<Long, Int> {
             val from = now
             while (!linked() && now - from < 300_000) step()
             val took = now - from
             run(30_000)
             a.on = true; b.on = true
-            return took to (a.seq - b.got.size) + (b.seq - a.got.size)
+            return took to (sent.first + 1..a.seq).count { it !in b.got } + (sent.second + 1..b.seq).count { it !in a.got }
         }
     }
 
@@ -335,9 +335,9 @@ class LinkSimulationTest {
                 setUp()
                 while (!linked() && now < 300_000) step()
                 run(40_000L + rnd.nextInt(20_000))
-                a.seq = 0; b.seq = 0; a.got.clear(); b.got.clear(); a.seen.clear(); b.seen.clear(); a.repeated = 0; b.repeated = 0
+                val from = a.seq to b.seq; a.repeated = 0; b.repeated = 0
                 event()
-                measure().also { repeated += a.repeated + b.repeated }
+                measure(from).also { repeated += a.repeated + b.repeated }
             }
         }
         val t = runs.map { it.first }.sorted()
