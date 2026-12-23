@@ -326,6 +326,13 @@ static bool region()
         CHECK(channels.c[1].role == meshtastic_Channel_Role_SECONDARY && !strcmp(channels.c[1].settings.name, "RFSentinel"));
         Bytes b = emuSent.empty() ? "" : unseal(emuSent[0].payload);
         CHECK(has(b, "my camera") && has(b, "CAMERA") && emuSent[0].hops == 2);
+    }) & power([] { // more than one packet of strong ordinary devices, then one weak match: the match is in the first packet
+        boot(); run(100);
+        for (int i = 1; i <= 30; i++) air(mgmt(0x80, i, "net"), -35);
+        air(mgmt(0x80, 99, "my camera"), -90);
+        run(10000);
+        Bytes b = emuSent.empty() ? "" : unseal(emuSent[0].payload);
+        CHECK(has(b, "my camera") && has(b, "CAMERA") && has(b, "net"));
     });
 }
 static bool phoneStorm()
