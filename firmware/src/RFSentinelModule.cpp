@@ -7,18 +7,20 @@
 #include "NodeDB.h"
 #include "RfsAlone.h"
 #include "RfsLed.h"
+#include "RfsNet.h"
 #include "RfsWire.h"
 #include "gps/RTC.h"
 #include "concurrency/LockGuard.h"
 #include "detect/LoRaRadioType.h"
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
+#include "relay.h"
 #include <NimBLEDevice.h>
 #include <atomic>
+#include <esp_heap_caps.h>
 #include <stdarg.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <freertos/ringbuf.h>
-#include <freertos/timers.h>
 #include <string.h>
 
 using namespace rfs;
@@ -53,15 +55,17 @@ std::atomic<bool> asked;
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
 std::atomic<uint8_t> dwell10ms{15};         // 150 ms per channel: one and a half beacon intervals
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
+std::atomic<uint32_t> phoneTime;           // its clock, when the board has none
 
 // What runs now (main loop only).
 bool wifiOn, bleOn, wifiBlocked, linkedBefore, begun;
+bool restingNow; // power saving: listening is off for the rest of this minute
+bool shut; // Meshtastic switched Bluetooth off, it restarts in seconds: start no radio again
 uint8_t *held; // a record taken from the ring that did not fit the last notification
 size_t heldLen;
 NimBLEServer *server;
 NimBLECharacteristic *framesChr;
-TimerHandle_t hopTimer;
-uint32_t lastStatusMs, lastBleTryMs, lastPaceMs;
+uint32_t lastStatusMs, lastBleTryMs, lastWifiTryMs, lastPaceMs, hopMs;
 bool paceRaised; // the relay asked for a fast link
 // USB: the app sends [0x94 0xc5 length u16 BE][command] on Meshtastic's serial console (StreamAPI hook);
 // records go back framed the same way, between Meshtastic's own frames. Main loop only.
@@ -69,29 +73,7 @@ Stream *serialOut;
 concurrency::Lock *serialLock;
 uint32_t serialUntil, serialBudgetAt, serialBudget;
 
-// ---- Duplicate filter: the air repeats itself (beacons ten times a second), the link is narrow.
-struct Seen {
-    uint32_t key, at;
-};
-Seen seenWifi[512], seenBle[512]; // one table per writer task, so no lock
-
-uint32_t mix(const uint8_t *p, size_t n, uint32_t h = 2166136261u)
-{
-    for (size_t i = 0; i < n; i++)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
-}
-
-// True when [key] went through less than [windowMs] ago; otherwise remembers it and lets it through.
-bool repeat(Seen *table, uint32_t key, uint32_t now, uint32_t windowMs)
-{
-    Seen &s = table[(key ^ (key >> 9)) & 511];
-    if (s.key == key && now - s.at < windowMs)
-        return true;
-    s.key = key;
-    s.at = now;
-    return false;
-}
+Seen seenWifi[512], seenBle[512]; // relay.h: one table per writer task, so no lock
 
 bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body, size_t bodyLen)
 {
@@ -124,23 +106,13 @@ void note(const char *fmt, ...)
 }
 
 // ---- WiFi. The callback runs in the WiFi driver task: filter, copy, return.
-bool hasRemoteIdIe(const uint8_t *f, size_t n)
-{
-    static const uint8_t astm[] = {0xfa, 0x0b, 0xbc, 0x0d}; // ASTM F3411 vendor element
-    for (size_t i = 36; i + 2 <= n;) {
-        uint8_t id = f[i], len = f[i + 1];
-        if (id == 221 && len >= 4 && i + 6 <= n && !memcmp(f + i + 2, astm, 4))
-            return true;
-        i += 2 + len;
-    }
-    return false;
-}
-
 void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t)
 {
     const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
     size_t n = pkt->rx_ctrl.sig_len;
     n = n > 4 ? n - 4 : 0; // sig_len counts the 4-byte checksum
+    if (n > 1500)
+        n = 1500; // the driver's buffers are 1600 bytes
     const uint8_t *f = pkt->payload;
     if (n < 24)
         return;
@@ -159,8 +131,10 @@ void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t)
         key = mix(f + 4, 6, key); // a client talking to its router
     } else if (ftype != 0) {
         return;
+    } else {
+        key = withName(key, f, n);
     }
-    if (repeat(seenWifi, key, now, window))
+    if (seen(seenWifi, key, now, window))
         return;
     uint8_t head[3] = {(uint8_t)pkt->rx_ctrl.channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
     size_t cap = ftype == 2 ? DATA_CAP : WIFI_CAP;
@@ -170,14 +144,10 @@ void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t)
         n = cap;
         head[2] = 1;
     }
-    if (push(REC_WIFI, head, 3, f, n))
+    bool sent = push(REC_WIFI, head, 3, f, n);
+    remember(seenWifi, key, now, window, sent);
+    if (sent)
         wifiSent++;
-}
-
-TickType_t dwellTicks()
-{
-    TickType_t t = pdMS_TO_TICKS(dwell10ms * 10u);
-    return t ? t : 1;
 }
 
 uint16_t mask()
@@ -186,8 +156,12 @@ uint16_t mask()
     return m ? m : 0x1fff;
 }
 
-void hop(TimerHandle_t)
+// On the main loop, like every other WiFi call: a timer could change channel while the driver is being stopped.
+void hop()
 {
+    if (!wifiOn || millis() - hopMs < dwell10ms * 10u)
+        return;
+    hopMs = millis();
     uint16_t m = mask();
     uint8_t ch = channel;
     for (int i = 0; i < 13; i++) {
@@ -203,8 +177,6 @@ void hop(TimerHandle_t)
 
 void stopWifi()
 {
-    if (hopTimer)
-        xTimerStop(hopTimer, 0);
     esp_wifi_set_promiscuous(false);
     esp_wifi_stop();
     esp_wifi_deinit();
@@ -213,6 +185,7 @@ void stopWifi()
 
 bool startWifi()
 {
+    lastWifiTryMs = millis();
     auto fail = [](const char *step, esp_err_t e) {
         note("WiFi could not start at step %s: %s", step, esp_err_to_name(e));
         stopWifi();
@@ -242,12 +215,7 @@ bool startWifi()
         return fail("listen", e);
     if ((e = esp_wifi_set_channel(first, WIFI_SECOND_CHAN_NONE)) != ESP_OK)
         return fail("channel", e);
-    if (!hopTimer)
-        hopTimer = xTimerCreate("rfsHop", dwellTicks(), pdTRUE, nullptr, hop);
-    else
-        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
-    if (!hopTimer || xTimerStart(hopTimer, 0) != pdPASS)
-        note("WiFi channel hopping unavailable, staying on channel %d", first);
+    hopMs = millis();
     note("WiFi listening: %d channels, %d ms each", __builtin_popcount(mask()), dwell10ms * 10);
     wifiOn = true;
     return true;
@@ -263,22 +231,27 @@ class ScanCallbacks : public NimBLEAdvertisedDeviceCallbacks
         const uint8_t *addr = address.getNative(); // least significant byte first, as HCI sends it
         const uint8_t *p = d->getPayload();
         size_t n = d->getPayloadLength();
-        uint32_t now = millis(), byAddr = mix(addr, 6);
+        uint32_t now = millis(), byAddr = mix(addr, 6, FNV), advert = mix(p, n, byAddr);
         // At most four a second per device, and the same advert once every two seconds.
-        if (repeat(seenBle, byAddr, now, 250) || repeat(seenBle, mix(p, n, byAddr), now, 2000))
+        if (seen(seenBle, byAddr, now, 250) || seen(seenBle, advert, now, 2000))
             return;
         uint8_t head[9];
         head[0] = address.getType();
         memcpy(head + 1, addr, 6);
         head[7] = (uint8_t)(int8_t)d->getRSSI();
         head[8] = d->getAdvType();
-        if (push(REC_BLE, head, sizeof head, p, n))
+        bool sent = push(REC_BLE, head, sizeof head, p, n);
+        remember(seenBle, byAddr, now, 250, sent);
+        remember(seenBle, advert, now, 2000, sent);
+        if (sent)
             bleSent++;
     }
 } scanCallbacks;
 
 bool startBle()
 {
+    if (shut)
+        return false;
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setAdvertisedDeviceCallbacks(&scanCallbacks, true);
     scan->setActiveScan(false);
@@ -287,7 +260,7 @@ bool startBle()
     scan->setMaxResults(0); // keep nothing
     scan->setDuplicateFilter(false);
     lastBleTryMs = millis();
-    if (scan->isScanning() || scan->start(0, nullptr, false)) {
+    if (scan->isScanning() || scan->start(0, nullptr, true)) {
         note("Bluetooth listening");
         return true;
     }
@@ -297,19 +270,26 @@ bool startBle()
 
 void stopBle()
 {
-    NimBLEScan *scan = NimBLEDevice::getScan();
-    scan->stop();
-    scan->clearResults();
+    // Not NimBLEScan::stop() or clearResults(): they free the advert the Bluetooth task may be handing to onResult.
+    // Nothing piles up without them: with setMaxResults(0) each advert is freed after its callback.
+    ble_gap_disc_cancel();
     bleOn = false;
 }
 
-size_t infoText(char *text, size_t cap)
+bool noPin() { return config.bluetooth.mode == meshtastic_Config_BluetoothConfig_PairingMode_NO_PIN; }
+
+// [open]: it goes over a Bluetooth link without a PIN, where the app must not send the WiFi password.
+size_t infoText(char *text, size_t cap, bool open)
 {
-    snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;alone=%x;", (unsigned)PROTOCOL, FW_VERSION,
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=%s;env=%s;lora=%d;wifi=%d;reset=%d;alone=%x;", (unsigned)PROTOCOL, FW_VERSION,
              optstr(APP_VERSION_SHORT), optstr(APP_ENV), radioType != NO_RADIO,
-             !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled), (unsigned)rfsalone::setupHash());
+             !(config.network.wifi_enabled || moduleConfig.paxcounter.enabled), (int)esp_reset_reason(),
+             (unsigned)rfsalone::setupHash());
     size_t n = strlen(text);
-    return n + rfsalone::state(text + n, cap - n);
+    n += rfsalone::state(text + n, cap - n);
+    if (!open && n < cap)
+        n += rfsnet::info(text + n, cap - n, config.network.wifi_enabled || moduleConfig.paxcounter.enabled);
+    return n < cap ? n : cap - 1;
 }
 
 void sendStatus()
@@ -345,22 +325,20 @@ void stopAll()
 }
 
 // With no phone linked and "works without the phone" on, the board listens for itself (RfsAlone).
-bool alone(bool linked) { return !linked && rfsalone::on(); }
+bool alone(bool linked) { return !linked && !shut && rfsalone::on(); }
 
 void apply(bool linked)
 {
-    bool active = (linked && wantActive) || alone(linked);
+    bool active = (linked && wantActive) || (alone(linked) && !restingNow);
     uint8_t flags = alone(linked) ? CFG_WIFI | CFG_BLE | CFG_DATA : (uint8_t)wantFlags;
     // The WiFi radio cannot listen while Meshtastic uses it (network or Paxcounter).
     wifiBlocked = config.network.wifi_enabled || moduleConfig.paxcounter.enabled;
-    bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked;
+    bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked && !rfsnet::busy();
     bool wantBle = active && (flags & CFG_BLE);
     if (wantWifi && !wifiOn)
         startWifi();
     else if (!wantWifi && wifiOn)
         stopWifi();
-    else if (wifiOn && hopTimer)
-        xTimerChangePeriod(hopTimer, dwellTicks(), 0);
     if (wantBle && !bleOn)
         bleOn = startBle();
     else if (!wantBle && bleOn)
@@ -455,7 +433,7 @@ void drain(bool ble, bool usb)
 }
 
 // A command from the app, over Bluetooth (NimBLE host task) or USB (main loop): record the wish, the main loop acts on it.
-void command(const uint8_t *b, size_t n)
+void command(const uint8_t *b, size_t n, bool usb)
 {
     if (n < 1)
         return;
@@ -467,10 +445,8 @@ void command(const uint8_t *b, size_t n)
             dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
         if (n >= 5)
             channelMask = (b[3] | (b[4] << 8)) & 0x1fff;
-        if (n >= 9 && !getValidTime(RTCQualityFromNet)) { // the phone's clock, for the times in what goes over LoRa
-            struct timeval tv = {(time_t)(b[5] | (b[6] << 8) | (b[7] << 16) | ((uint32_t)b[8] << 24)), 0};
-            perhapsSetRTC(RTCQualityFromNet, &tv);
-        }
+        if (n >= 9) // the phone's clock, for the times in what goes over LoRa
+            phoneTime = b[5] | (b[6] << 8) | (b[7] << 16) | ((uint32_t)b[8] << 24);
         wantActive = (wantFlags & (CFG_WIFI | CFG_BLE)) != 0;
         configDirty = true;
         break;
@@ -490,6 +466,14 @@ void command(const uint8_t *b, size_t n)
     case CMD_FLASH:
         rfsled::flash();
         break;
+    case CMD_CONTROL:
+        if (n >= 2 && rfsalone::wish(b[1]))
+            infoNow = true;
+        break;
+    case CMD_NET:
+        if (usb || !noPin())
+            rfsnet::setup(b + 1, n - 1);
+        break;
     }
 }
 
@@ -499,7 +483,7 @@ class InfoCallbacks : public NimBLECharacteristicCallbacks
     void onRead(NimBLECharacteristic *c) override
     {
         char text[INFO_MAX];
-        c->setValue((const uint8_t *)text, infoText(text, sizeof text));
+        c->setValue((const uint8_t *)text, infoText(text, sizeof text, noPin()));
     }
 } infoCallbacks;
 
@@ -512,7 +496,7 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks
             return;
         connHandle = desc->conn_handle;
         asked = true;
-        command(v.data(), v.length());
+        command(v.data(), v.length(), false);
     }
 } controlCallbacks;
 
@@ -546,19 +530,36 @@ int32_t RFSentinelModule::runOnce()
     if (!begun) {
         begun = true;
         rfsalone::begin();
+        rfsnet::begin();
         configDirty = true; // starts listening on its own when the setup says so
     }
+    uint32_t unix = phoneTime.exchange(0);
+    if (unix && !getValidTime(RTCQualityFromNet)) {
+        struct timeval tv = {(time_t)unix, 0};
+        perhapsSetRTC(RTCQualityFromNet, &tv);
+    }
+    bool answerInfo = infoNow.exchange(false); // before the loop below, so the answer shows what the command changed
     if (rfsalone::loop(linked))
         configDirty = true;
+    if (rfsnet::loop(alone(linked), !config.network.wifi_enabled && !moduleConfig.paxcounter.enabled, [] {
+            if (wifiOn)
+                stopWifi();
+        }))
+        configDirty = true; // the radio is back: listen again
+    bool rest = alone(linked) && rfsalone::resting();
+    if (rest != restingNow) {
+        restingNow = rest;
+        configDirty = true;
+    }
     if (ble) {
         uint16_t c = connHandle, mtu = c == NO_CONN ? 0 : server->getPeerMTU(c);
         maxRecord = mtu > 23 ? (mtu - 3 > MAX_FRAME ? MAX_FRAME : mtu - 3) : 20;
     } else {
         maxRecord = MAX_FRAME; // USB, or the board's own matching
     }
-    if (infoNow.exchange(false) && linked) {
+    if (answerInfo && linked) {
         char text[INFO_MAX];
-        push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text), nullptr, 0);
+        push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text, ble && noPin()), nullptr, 0);
     }
     if (!linked && linkedBefore) {
         stopAll(); // the phone left: stop listening, keep nothing
@@ -568,13 +569,20 @@ int32_t RFSentinelModule::runOnce()
         configDirty = true; // works without the phone: listens again for itself
         LOG_INFO("RFSentinel: phone left, relay paused");
     }
-    if (linked && !linkedBefore)
+    if (linked && !linkedBefore) {
         configDirty = true; // the phone asked before it subscribed, or the board was listening for itself
+        note("last start: %s, %u s ago, lowest free memory %u KB", resetText(esp_reset_reason()), (unsigned)(millis() / 1000),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    }
     linkedBefore = linked;
     if (configDirty.exchange(false))
         apply(linked);
+    hop();
+    bool listen = (alone(linked) && !restingNow) || (linked && wantActive);
+    if (listen && !wifiOn && !wifiBlocked && !rfsnet::busy() && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > 15000)
+        startWifi();
     if (alone(linked)) {
-        if (!bleOn && millis() - lastBleTryMs > 5000)
+        if (!restingNow && !bleOn && millis() - lastBleTryMs > 5000)
             bleOn = startBle();
         size_t n;
         while (void *p = xRingbufferReceive(ring, &n, 0)) {
@@ -628,12 +636,13 @@ void rfsentinelSerialIn(Stream *s, concurrency::Lock *lock, const uint8_t *b, si
     }
     serialLock = lock;
     serialUntil = millis() + SERIAL_KEEP_MS;
-    command(b, n);
+    command(b, n, true);
 }
 
 void rfsentinelBleTeardown()
 {
     stopAll();
+    shut = true;
     wantActive = false;
     framesChr = nullptr;
     server = nullptr;

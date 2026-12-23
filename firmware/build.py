@@ -24,6 +24,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PATCHED = ["src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
 # More Bluetooth buffers so the relay and Meshtastic's own link do not starve each other (about 3 KB RAM).
 EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24"
+JOBS = []
+# --emu: a test image for QEMU (test/bench.py). Its Bluetooth controller and WiFi driver are test/bench/EmuRadio.cpp.
+EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_controller_init esp_bt_controller_enable esp_bt_controller_disable
+esp_bt_controller_deinit esp_bt_controller_get_status esp_vhci_host_register_callback esp_vhci_host_check_send_available
+esp_vhci_host_send_packet esp_ble_tx_power_set esp_ble_tx_power_get esp_wifi_init esp_wifi_set_storage esp_wifi_set_mode esp_wifi_start
+esp_wifi_stop esp_wifi_deinit esp_wifi_set_promiscuous esp_wifi_set_promiscuous_filter esp_wifi_set_promiscuous_rx_cb
+esp_wifi_set_channel""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
 PATCHES = [
@@ -67,10 +74,19 @@ def fetch(work):
     run(["git", "checkout", "--"] + PATCHED, cwd=work)  # undo the previous build's patches
 
 
-def patch(work):
+def patch(work, emu):
+    modules = os.path.join(work, "src", "modules", "esp32")
     for name in glob.glob(os.path.join(HERE, "src", "*")):
-        shutil.copy(name, os.path.join(work, "src", "modules", "esp32"))
-    for rel, anchor, text in PATCHES:
+        shutil.copy(name, modules)
+    if emu:
+        shutil.copy(os.path.join(HERE, "test", "bench", "EmuRadio.cpp"), modules)
+    elif os.path.exists(os.path.join(modules, "EmuRadio.cpp")):
+        os.remove(os.path.join(modules, "EmuRadio.cpp"))
+    apply(PATCHES, REPLACES, work)
+
+
+def apply(patches, replaces, work):
+    for rel, anchor, text in patches:
         path = os.path.join(work, rel)
         with open(path, encoding="utf-8", newline="") as f:
             body = f.read()
@@ -81,7 +97,7 @@ def patch(work):
                      f"Meshtastic changed; update PATCHES in build.py.")
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(body.replace(a, a + t))
-    for rel, old, new, times in REPLACES:
+    for rel, old, new, times in replaces:
         path = os.path.join(work, rel)
         with open(path, encoding="utf-8", newline="") as f:
             body = f.read()
@@ -107,7 +123,7 @@ def build_relay(work, out, target):
     env = dict(os.environ)
     env["PLATFORMIO_WORKSPACE_DIR"] = os.path.join(os.path.dirname(work), "c5-build")  # outside the repository
     pio = [sys.executable, "-m", "platformio"]
-    run(pio + ["run", "-d", project, "-e", target], env=env)
+    run(pio + ["run", "-d", project, "-e", target] + JOBS, env=env)
     meta = json.loads(subprocess.run(pio + ["project", "metadata", "-d", project, "-e", target, "--json-output"],
                                      env=env, check=True, capture_output=True, text=True).stdout)[target]
     extra = meta["extra"]
@@ -120,14 +136,20 @@ def build_relay(work, out, target):
     print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
 
-def build(work, env_name, out):
+def build(work, env_name, out, emu):
     env = dict(os.environ)
-    env["PLATFORMIO_BUILD_FLAGS"] = (env.get("PLATFORMIO_BUILD_FLAGS", "") + " " + EXTRA_FLAGS).strip()
-    run([sys.executable, "-m", "platformio", "run", "-e", env_name], cwd=work, env=env)
+    if emu:
+        env["PLATFORMIO_EXTRA_SCRIPTS"] = "pre:" + os.path.join(HERE, "test", "bench", "no_lto.py")
+    env["PLATFORMIO_BUILD_FLAGS"] = (env.get("PLATFORMIO_BUILD_FLAGS", "") + " " + " ".join([EXTRA_FLAGS] + (EMU if emu else []))).strip()
+    run([sys.executable, "-m", "platformio", "run", "-e", env_name] + JOBS, cwd=work, env=env)
     built = os.path.join(work, ".pio", "build", env_name)
     factory = glob.glob(os.path.join(built, "firmware-*.factory.bin"))
     if len(factory) != 1:
         sys.exit(f"Expected one factory image in {built}, found {len(factory)}")
+    if emu:
+        os.makedirs(out, exist_ok=True)
+        shutil.copy(factory[0], os.path.join(out, f"emu-{env_name}.bin"))  # never named like a release image
+        return
     update = factory[0].replace(".factory.bin", ".bin")
     os.makedirs(out, exist_ok=True)
     for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin")):
@@ -141,7 +163,11 @@ def main():
     p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or the relay-only esp32c5 / esp32s3")
     p.add_argument("--work", default=os.path.join(HERE, "..", "build", "meshtastic"), help="Meshtastic checkout")
     p.add_argument("--out", default=os.path.join(HERE, "..", "build", "firmware"), help="where the images go")
+    p.add_argument("--emu", action="store_true", help="test image for QEMU, Meshtastic boards only")
+    p.add_argument("--jobs", help="parallel compile jobs (all cores)")
     a = p.parse_args()
+    if a.jobs:
+        JOBS.extend(["-j", a.jobs])
     work = os.path.abspath(a.work)
     out = os.path.abspath(a.out)
     mesh = [e for e in a.envs if e not in RELAYS]
@@ -149,9 +175,9 @@ def main():
         build_relay(work, out, target)
     if mesh:
         fetch(work)
-        patch(work)
+        patch(work, a.emu)
     for e in mesh:
-        build(work, e, out)
+        build(work, e, out, a.emu)
 
 
 if __name__ == "__main__":

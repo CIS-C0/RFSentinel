@@ -13,6 +13,7 @@
 #include "driver/uart_vfs.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
@@ -539,8 +540,8 @@ static void command(const uint8_t *b, size_t n)
 
 static size_t infoText(char *text, size_t cap)
 {
-    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;", (unsigned)PROTOCOL, FW_VERSION,
-             CONFIG_IDF_TARGET, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4");
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;reset=%d;", (unsigned)PROTOCOL, FW_VERSION,
+             CONFIG_IDF_TARGET, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
     return strlen(text);
 }
 
@@ -848,8 +849,12 @@ void app_main(void)
             wantActive = false;
             ESP_LOGI(TAG, "relay paused");
         }
-        if (linked && !linkedBefore && wantActive)
-            configDirty = true; // the phone asked before it subscribed
+        if (linked && !linkedBefore) {
+            if (wantActive)
+                configDirty = true; // the phone asked before it subscribed
+            note("last start: %s, %u s ago, lowest free memory %u KB", resetText(esp_reset_reason()), (unsigned)(millis() / 1000),
+                 (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+        }
         linkedBefore = linked;
         if (atomic_exchange(&configDirty, false))
             apply(linked);

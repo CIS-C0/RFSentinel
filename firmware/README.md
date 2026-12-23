@@ -68,8 +68,21 @@ python firmware/build.py seeed-xiao-s3 heltec-v3 esp32c5 --work <empty folder> -
 
 `build.py` fetches the pinned Meshtastic release, copies `src/` into it as a module, inserts the two hooks at exact
 anchors (and stops if Meshtastic moved them), and runs PlatformIO. `esp32c5` builds `c5/` instead and merges one image
-for offset 0; `test/relay_test.c` checks its hardware-free parts (`c5/src/relay.h`) on a computer. `.github/workflows/firmware.yml` builds every board
+for offset 0; `test/relay_test.c` checks its hardware-free parts (`src/relay.h`) on a computer. `.github/workflows/firmware.yml` builds every board
 on each change and attaches the images to published releases.
+
+## Test without a board
+
+`firmware/test/bench.py`, on Linux or WSL:
+
+- `host`: the module on fake hardware, under the address, undefined behaviour and thread sanitizers: phone storms, power cuts,
+  60 days of uptime, hostile input, and the app's own bytes (`test/golden`, checked by the app's tests as well).
+- `native`: Meshtastic's own Linux build with the module, three nodes on a simulated LoRa channel, Meshtastic's Python client as the phone.
+- `images FOLDER --old FOLDER`: the release images: checksum, chip, update over an older version, boot in QEMU.
+- `qemu IMAGE`: the whole firmware in Espressif's QEMU with an emulated phone (Bumble). The image comes from
+  `build.py heltec-v3 --emu`, which replaces the Bluetooth controller and the WiFi driver; never flash that one.
+
+Not covered: the real radios and their sharing of one antenna, real LoRa, power supply, and the ESP32-C5 (no QEMU for it).
 
 ## Protocol
 

@@ -9,17 +9,22 @@
 #include "FSCommon.h"
 #include "MeshService.h"
 #include "NodeDB.h"
+#include "PowerStatus.h"
 #include "RadioLibInterface.h"
 #include "RfsLed.h"
+#include "RfsNet.h"
 #include "RfsPlan.h"
 #include "RfsWire.h"
 #include "Router.h"
 #include "SPILock.h"
+#include "SinglePortModule.h"
 #include "airtime.h"
 #include "concurrency/LockGuard.h"
 #include "gps/RTC.h"
+#include <atomic>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <mbedtls/gcm.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,67 +32,6 @@
 
 namespace rfsalone
 {
-namespace
-{
-
-constexpr size_t MAX_SETUP = 16 * 1024;
-constexpr uint16_t MAX_RULES = 1024;
-constexpr int MAX_CATS = 32;
-constexpr int MAX_SEEN = 48;
-constexpr int MAX_OTHERS = 160;             // devices no rule matched: a street holds 70 to 100
-constexpr int MIN_OTHERS = 32;              // what a board short of memory keeps
-constexpr uint8_t EXT_LIVE = 0x01;          // the app reads short packets and packets without a time
-constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
-constexpr size_t HEADER = 18, TAG = 16, MAX_BODY = 233 - HEADER - TAG - 3; // as the app's MeshCodec
-constexpr const char *SETUP_FILE = "/prefs/rfsalone.bin";
-constexpr const char *COUNTER_FILE = "/prefs/rfsalone.ctr";
-constexpr const char *BOOTS_FILE = "/prefs/rfsboots.bin";
-constexpr const char *CHANNEL = "RFSentinel";
-
-enum Kind : uint8_t { PREFIX = 1, CONTAINS = 2, STARTS = 3, PROBE = 4, EXACT = 5, IGNORE = 0x80 };
-
-struct Rule {
-    uint8_t kind, conf, cat, patLen, labelLen;
-    const char *pat, *label;
-};
-
-struct Seen {
-    uint8_t mac[6];
-    bool wifi, used, clash; // clash: another device has the same short id, so neither may use it
-    int8_t rssi, sentRssi;
-    uint16_t id;            // [rfsplan::shortId]
-    rfsplan::Times at;
-    uint16_t rule[2];
-    uint8_t rules, nameLen;
-    char name[24];
-};
-
-// Setup (main loop only).
-uint8_t *blob;
-size_t blobLen;
-bool enabled;
-const uint8_t *msgKey, *groupTag, *chanKey;
-const char *name, *cats[MAX_CATS];
-uint8_t nameLen, catLen[MAX_CATS], ncat;
-bool live;    // the app reads short packets ([EXT_LIVE])
-uint8_t hops; // how many times other nodes pass a packet on, 0: the board's own setting
-Rule *rules;
-uint16_t nrules;
-uint32_t hash;
-
-// Chunks being received (any task) and the finished setup waiting for the main loop.
-concurrency::Lock lock;
-uint8_t *incoming, *complete;
-size_t inTotal, inGot, completeLen;
-
-// Sending (main loop only).
-Seen *seen; // MAX_SEEN matches, then nothers other devices; only while the setup is on
-int nothers;
-uint8_t origin[8];
-uint32_t counter, counterEnd, lastSendMs, airMs, lastRefsMs, lastNameMs;
-uint32_t boots, sentPackets;
-const char *why = "off"; // what the board is doing or waiting for, for the app ([state])
-bool warnedChannel;
 
 uint32_t fnv(const uint8_t *p, size_t n)
 {
@@ -125,6 +69,79 @@ size_t readFile(const char *path, uint8_t *b, size_t cap)
     f.close();
     return n;
 }
+
+namespace
+{
+
+constexpr size_t MAX_SETUP = 16 * 1024;
+constexpr uint16_t MAX_RULES = 1024;
+constexpr int MAX_CATS = 32;
+constexpr int MAX_SEEN = 48;
+constexpr int MAX_OTHERS = 160;             // devices no rule matched: a street holds 70 to 100
+constexpr int MIN_OTHERS = 32;              // what a board short of memory keeps
+constexpr uint8_t EXT_LIVE = 0x01;          // the app reads short packets and packets without a time
+constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
+constexpr size_t HEADER = 18, TAG = 16, MAX_BODY = 233 - HEADER - TAG - 3; // as the app's MeshCodec
+constexpr const char *SETUP_FILE = "/prefs/rfsalone.bin";
+constexpr const char *COUNTER_FILE = "/prefs/rfsalone.ctr";
+constexpr const char *CONTROL_FILE = "/prefs/rfsctl.bin"; // [last seq u32 LE][bit0 stopped, bit1 power saving]
+constexpr const char *BOOTS_FILE = "/prefs/rfsboots.bin";
+constexpr const char *CHANNEL = "RFSentinel";
+constexpr uint8_t V_DEVICES = 1, V_LIVE = 5, V_COMMAND = 6, V_STATE = 7; // the app's MeshCodec
+constexpr uint32_t REFUSED_MS = 5 * 60000;  // a refused command is answered this often at most
+
+enum Kind : uint8_t { PREFIX = 1, CONTAINS = 2, STARTS = 3, PROBE = 4, EXACT = 5, IGNORE = 0x80 };
+
+struct Rule {
+    uint8_t kind, conf, cat, patLen, labelLen;
+    const char *pat, *label;
+};
+
+struct Seen {
+    uint8_t mac[6];
+    bool wifi, used, clash; // clash: another device has the same short id, so neither may use it
+    int8_t rssi, sentRssi;
+    uint16_t id;            // [rfsplan::shortId]
+    rfsplan::Times at;
+    uint32_t netMs;         // last sent over WiFi (RfsNet), 0: never
+    uint16_t rule[2];
+    uint8_t rules, nameLen;
+    char name[24];
+};
+
+// Setup (main loop only).
+uint8_t *blob;
+size_t blobLen;
+std::atomic<bool> enabled;
+const uint8_t *msgKey, *groupTag, *chanKey;
+const char *name, *cats[MAX_CATS];
+uint8_t nameLen, catLen[MAX_CATS], ncat;
+bool live;    // the app reads short packets ([EXT_LIVE])
+uint8_t hops; // how many times other nodes pass a packet on, 0: the board's own setting
+Rule *rules;
+uint16_t nrules;
+std::atomic<uint32_t> hash; // atomic, as the counts below: the Bluetooth task reads them for the board's details
+
+// Chunks being received (any task) and the finished setup waiting for the main loop.
+concurrency::Lock lock;
+uint8_t *incoming, *complete;
+size_t inTotal, inGot, completeLen;
+
+// Sending (main loop only).
+Seen *seen; // MAX_SEEN matches, then nothers other devices; only while the setup is on
+int nothers;
+uint8_t origin[8];
+uint32_t counter, counterEnd, lastSendMs, airMs, lastRefsMs, lastNameMs;
+std::atomic<uint32_t> boots, sentPackets;
+std::atomic<const char *> why{"off"}; // what the board is doing or waiting for, for the app ([state])
+bool warnedChannel, channelTried;
+
+// Control: what a phone asked for, over Bluetooth, USB or LoRa. Kept on flash.
+std::atomic<bool> stopped, saving;
+std::atomic<uint32_t> wishes; // commands over the phone's own link, one byte each (command + 1), oldest highest
+uint32_t lastSeq, refusedMs, netJobMs;
+enum Answer : uint8_t { NONE, STATE, ACCEPTED } answer; // a state packet to send
+bool saidHello;
 
 // Reads and checks a setup; on success the globals point into [b], which the caller keeps.
 bool parse(uint8_t *b, size_t n)
@@ -229,6 +246,9 @@ void loadCounter()
     } else {
         esp_fill_random(origin, 8); // this board's Sentinel Link id
         counter = 0;
+        memset(b + 8, 0, 4);
+        memcpy(b, origin, 8);
+        writeFile(COUNTER_FILE, b, sizeof b); // kept from now on: the app addresses its commands to it
     }
     counterEnd = counter; // the first packet reserves a block
 }
@@ -510,8 +530,101 @@ void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
         body[n++] = r.conf > 100 ? 100 : r.conf;
         text(body, n, r.label, r.labelLen, 32);
     }
-    s.at.sentMs = s.at.fullMs = now;
-    s.sentRssi = s.rssi;
+}
+
+// The start of a body: [flags][time][the board's place, when known][name].
+void begin(uint8_t *body, size_t &n, uint32_t unix, bool sayName)
+{
+    bool pos = unix && (localPosition.latitude_i || localPosition.longitude_i) &&
+               (config.position.fixed_position || (localPosition.time && unix - localPosition.time < 900));
+    body[n++] = (pos ? 1 : 0) | (sayName ? 2 : 0);
+    put32be(body + n, unix); // 0: no clock (no phone, GPS or mesh time since it started), the app uses its own
+    n += 4;
+    if (pos) {
+        put32be(body + n, (uint32_t)(int32_t)(localPosition.latitude_i / 100));
+        put32be(body + n + 4, (uint32_t)(int32_t)(localPosition.longitude_i / 100));
+        n += 8;
+    }
+    if (sayName)
+        text(body, n, name, nameLen, 24);
+}
+
+bool netDue(const Seen &s, uint32_t now)
+{
+    return rfsplan::fullDue({s.at.lastMs, s.netMs, s.netMs}, s.rules, false, now);
+}
+
+// Whole records: watchlist matches first, then everything else in the room left. [net]: for WiFi, with its own sent times.
+int pack(uint8_t *body, size_t &n, uint32_t now, bool net, int &matched)
+{
+    Seen *end = seen + MAX_SEEN + nothers;
+    int count = 0;
+    for (int pass = 0; pass < 2; pass++)
+        while (true) {
+            Seen *best = nullptr;
+            auto sent = [&](const Seen &s) { return net ? s.netMs : s.at.fullMs; };
+            for (Seen *s = pass ? seen + MAX_SEEN : seen; s < (pass ? end : seen + MAX_SEEN); s++) {
+                if (!s->used || !(net ? netDue(*s, now) : rfsplan::fullDue(s->at, s->rules, live, now)) ||
+                    n + deviceSize(*s) > MAX_BODY)
+                    continue;
+                // Never sent before the repeats, then the strongest.
+                if (!best || (!sent(*s) && sent(*best)) || (!sent(*s) == !sent(*best) && s->rssi > best->rssi))
+                    best = s;
+            }
+            if (!best)
+                break;
+            put(body, n, *best, now);
+            if (net) {
+                best->netMs = now;
+            } else {
+                best->at.sentMs = best->at.fullMs = now;
+                best->sentRssi = best->rssi;
+            }
+            count++;
+            matched += !pass;
+        }
+    return count;
+}
+
+// Header, body and tag into [out]; the length, or 0 when it can't be sealed. Every packet, LoRa or WiFi, gets its number here.
+size_t seal(uint8_t version, const uint8_t *body, size_t n, uint8_t *out)
+{
+    uint32_t c;
+    if (!nextCounter(c))
+        return 0;
+    out[0] = 0x52; // the app's MeshCodec: magic, version
+    out[1] = version;
+    memcpy(out + 2, groupTag, 4);
+    memcpy(out + 6, origin, 8);
+    put32be(out + 14, c);
+    mbedtls_gcm_context gcm;
+    mbedtls_gcm_init(&gcm);
+    bool ok = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, msgKey, 256) == 0 &&
+              mbedtls_gcm_crypt_and_tag(&gcm, MBEDTLS_GCM_ENCRYPT, n, out + 6, 12, out, HEADER, body, out + HEADER, TAG,
+                                        out + HEADER + n) == 0;
+    mbedtls_gcm_free(&gcm);
+    if (!ok) {
+        LOG_ERROR("RFSentinel: could not seal the Sentinel Link packet");
+        return 0;
+    }
+    return HEADER + n + TAG;
+}
+
+void transmit(const uint8_t *b, size_t n, int ch, bool reliable, uint32_t now)
+{
+    meshtastic_MeshPacket *p = router->allocForSending();
+    memcpy(p->decoded.payload.bytes, b, n);
+    p->decoded.payload.size = n;
+    p->decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+    p->channel = ch;
+    p->to = NODENUM_BROADCAST;
+    if (hops && hops < p->hop_limit) // the app's Hops, at most the board's own
+        p->hop_limit = hops;
+    p->priority = reliable ? meshtastic_MeshPacket_Priority_RELIABLE : meshtastic_MeshPacket_Priority_BACKGROUND;
+    // 16 bytes of LoRa header and about 5 of protobuf around the payload. The gap grows from this at each check.
+    airMs = RadioLibInterface::instance->getPacketTime(n + 21);
+    service->sendToMesh(p, RX_SRC_LOCAL, false);
+    lastSendMs = now;
 }
 
 void send(uint32_t now)
@@ -567,20 +680,9 @@ void send(uint32_t now)
         bool useRefs = live && rfsplan::refsNext(full, refs, now - lastRefsMs) && !match;
         uint8_t body[MAX_BODY];
         size_t n = 0;
-        bool pos = unix && (localPosition.latitude_i || localPosition.longitude_i) &&
-                   (config.position.fixed_position || (localPosition.time && unix - localPosition.time < 900));
         // The name now and then, like the app: the group remembers it, and it takes the room of two devices.
         bool sayName = nameLen && (!live || !lastNameMs || now - lastNameMs >= rfsplan::FULL_AGAIN_LIVE_MS);
-        body[n++] = (pos ? 1 : 0) | (sayName ? 2 : 0);
-        put32be(body + n, unix); // 0: no clock (no phone, GPS or mesh time since it started), the app uses its own
-        n += 4;
-        if (pos) {
-            put32be(body + n, (uint32_t)(int32_t)(localPosition.latitude_i / 100));
-            put32be(body + n + 4, (uint32_t)(int32_t)(localPosition.longitude_i / 100));
-            n += 8;
-        }
-        if (sayName)
-            text(body, n, name, nameLen, 24);
+        begin(body, n, unix, sayName);
         int count = 0, matched = 0;
         if (useRefs) {
             size_t at = n++;
@@ -597,56 +699,13 @@ void send(uint32_t now)
             body[at] = count;
             lastRefsMs = now;
         } else {
-            for (int pass = 0; pass < 2; pass++) // watchlist matches first, then everything else in the room left
-                while (true) {
-                    Seen *best = nullptr;
-                    for (Seen *s = pass ? seen + MAX_SEEN : seen; s < (pass ? end : seen + MAX_SEEN); s++) {
-                        if (!s->used || !rfsplan::fullDue(s->at, s->rules, live, now) || n + deviceSize(*s) > MAX_BODY)
-                            continue;
-                        // Never sent before the repeats, then the strongest.
-                        if (!best || (!s->at.fullMs && best->at.fullMs) ||
-                            (!s->at.fullMs == !best->at.fullMs && s->rssi > best->rssi))
-                            best = s;
-                    }
-                    if (!best)
-                        break;
-                    put(body, n, *best, now);
-                    count++;
-                    matched += !pass;
-                }
+            count = pack(body, n, now, false, matched);
         }
-        uint32_t c;
-        if (!count || !nextCounter(c))
-            return;
         uint8_t out[HEADER + MAX_BODY + TAG];
-        out[0] = 0x52; // the app's MeshCodec: magic, version 1 (devices) or 5 (short ids of devices already sent)
-        out[1] = useRefs ? 5 : 1;
-        memcpy(out + 2, groupTag, 4);
-        memcpy(out + 6, origin, 8);
-        put32be(out + 14, c);
-        mbedtls_gcm_context gcm;
-        mbedtls_gcm_init(&gcm);
-        bool ok = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, msgKey, 256) == 0 &&
-                  mbedtls_gcm_crypt_and_tag(&gcm, MBEDTLS_GCM_ENCRYPT, n, out + 6, 12, out, HEADER, body, out + HEADER, TAG,
-                                            out + HEADER + n) == 0;
-        mbedtls_gcm_free(&gcm);
-        if (!ok) {
-            LOG_ERROR("RFSentinel: could not seal the Sentinel Link packet");
+        size_t len = count ? seal(useRefs ? V_LIVE : V_DEVICES, body, n, out) : 0;
+        if (!len)
             return;
-        }
-        meshtastic_MeshPacket *p = router->allocForSending();
-        memcpy(p->decoded.payload.bytes, out, HEADER + n + TAG);
-        p->decoded.payload.size = HEADER + n + TAG;
-        p->decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
-        p->channel = ch;
-        p->to = NODENUM_BROADCAST;
-        if (hops && hops < p->hop_limit) // the app's Hops, at most the board's own
-            p->hop_limit = hops;
-        p->priority = match ? meshtastic_MeshPacket_Priority_RELIABLE : meshtastic_MeshPacket_Priority_BACKGROUND;
-        // 16 bytes of LoRa header and about 5 of protobuf around the payload. The gap grows from this at each check.
-        airMs = RadioLibInterface::instance->getPacketTime(HEADER + n + TAG + 21);
-        service->sendToMesh(p, RX_SRC_LOCAL, false);
-        lastSendMs = now;
+        transmit(out, len, ch, match, now);
         if (sayName)
             lastNameMs = now;
         sentPackets++;
@@ -655,6 +714,116 @@ void send(uint32_t now)
                  useRefs ? ", short" : ""); // never addresses or names
     }
 }
+
+const char *stateWord()
+{
+    if (enabled && stopped)
+        return "stopped";
+    return enabled && config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET ? "noregion" : why.load();
+}
+
+uint8_t controlBits()
+{
+    return (enabled && !stopped ? 1 : 0) | (saving ? 2 : 0) | (rfsnet::on() ? 8 : 0);
+}
+
+// False: it could not be kept on flash, and then nothing changes. [seq]: over LoRa, used up by this.
+bool act(uint8_t command, const uint32_t *seq)
+{
+    bool stop = command == 1 ? false : command == 2 ? true : stopped.load();
+    bool save = command == 3 ? true : command == 4 ? false : saving.load();
+    uint32_t s = seq ? *seq : lastSeq;
+    if (s != lastSeq || stop != stopped || save != saving) {
+        const uint8_t b[5] = {(uint8_t)s, (uint8_t)(s >> 8), (uint8_t)(s >> 16), (uint8_t)(s >> 24),
+                              (uint8_t)((stop ? 1 : 0) | (save ? 2 : 0))};
+        if (!writeFile(CONTROL_FILE, b, sizeof b))
+            return false;
+    }
+    lastSeq = s;
+    stopped = stop;
+    saving = save;
+    return true;
+}
+
+// A Sentinel Link packet off the mesh (main loop). Only a command of our group to this board does anything.
+void received(const uint8_t *b, size_t n)
+{
+    constexpr size_t BODY = 1 + 4 + 4 + 8 + 1;
+    if (!enabled || n < HEADER + BODY + TAG || n > HEADER + MAX_BODY + TAG || b[0] != 0x52 || b[1] != V_COMMAND ||
+        memcmp(b + 2, groupTag, 4))
+        return;
+    uint8_t body[MAX_BODY];
+    size_t len = n - HEADER - TAG;
+    mbedtls_gcm_context gcm;
+    mbedtls_gcm_init(&gcm);
+    bool ok = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, msgKey, 256) == 0 &&
+              mbedtls_gcm_auth_decrypt(&gcm, len, b + 6, 12, b, HEADER, b + HEADER + len, TAG, b + HEADER, body) == 0;
+    mbedtls_gcm_free(&gcm);
+    if (!ok || memcmp(body + 9, origin, 8) || body[17] > MAX_COMMAND)
+        return;
+    auto get32 = [&](int i) { return (uint32_t)body[i] << 24 | body[i + 1] << 16 | body[i + 2] << 8 | body[i + 3]; };
+    uint32_t unix = getValidTime(RTCQualityFromNet), seq = get32(5), now = millis();
+    int64_t off = (int64_t)get32(1) - unix;
+    if (seq <= lastSeq || (unix && (off > 600 || off < -600))) {
+        if (!answer && (!refusedMs || now - refusedMs >= REFUSED_MS)) { // tells the app the number to go on from
+            answer = STATE;
+            refusedMs = now ? now : 1;
+        }
+        return;
+    }
+    if (act(body[17], &seq)) {
+        answer = ACCEPTED;
+        LOG_INFO("RFSentinel: command %u from the group", (unsigned)body[17]);
+    }
+}
+
+// The state packet that is waiting, as soon as the air time limits let it out.
+void sendState(uint32_t now)
+{
+    if (config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET || !config.lora.tx_enabled ||
+        !RadioLibInterface::instance || (lastSendMs && now - lastSendMs < rfsplan::MIN_GAP_MS) ||
+        !rfsplan::allowed(answer == ACCEPTED, airTime->channelUtilizationPercent(), airTime->utilizationTXPercent(),
+                          config.lora.override_duty_cycle ? 100 : myRegion->dutyCycle))
+        return;
+    int ch = ensureChannel();
+    if (ch < 0)
+        return;
+    uint8_t body[MAX_BODY], out[HEADER + MAX_BODY + TAG];
+    uint64_t minutes = esp_timer_get_time() / 60000000;
+    uint16_t up = minutes > 0xffff ? 0xffff : minutes;
+    int battery = powerStatus && powerStatus->getHasBattery() ? powerStatus->getBatteryChargePercent() : 255;
+    if (battery > 100 && battery != 255)
+        battery = 100; // Meshtastic says 101 on external power
+    body[0] = 0;
+    put32be(body + 1, getValidTime(RTCQualityFromNet));
+    put32be(body + 5, lastSeq);
+    body[9] = controlBits() | (answer == ACCEPTED ? 4 : 0);
+    body[10] = up >> 8;
+    body[11] = up;
+    body[12] = battery;
+    put32be(body + 13, sentPackets);
+    size_t n = 17;
+    const char *w = stateWord();
+    text(body, n, w, strlen(w), 24);
+    size_t len = seal(V_STATE, body, n, out);
+    if (!len)
+        return;
+    transmit(out, len, ch, answer == ACCEPTED, now);
+    answer = NONE;
+}
+
+class CommandModule : public SinglePortModule
+{
+  public:
+    CommandModule() : SinglePortModule("RFSentinelCommands", meshtastic_PortNum_PRIVATE_APP) {}
+
+  protected:
+    ProcessMessage handleReceived(const meshtastic_MeshPacket &p) override
+    {
+        received(p.decoded.payload.bytes, p.decoded.payload.size);
+        return ProcessMessage::CONTINUE;
+    }
+};
 
 void use(uint8_t *b, size_t n)
 {
@@ -680,7 +849,7 @@ void use(uint8_t *b, size_t n)
     }
     why = enabled ? "ready" : "off";
     lastNameMs = 0;
-    warnedChannel = false;
+    warnedChannel = channelTried = false;
     LOG_INFO("RFSentinel: works without the phone: %s, %u rules", enabled ? "on" : "off", (unsigned)nrules);
 }
 
@@ -689,9 +858,17 @@ void use(uint8_t *b, size_t n)
 void begin()
 {
     loadCounter();
-    readFile(BOOTS_FILE, (uint8_t *)&boots, sizeof boots);
-    boots++; // starts since the board was last erased: 1 = factory fresh
-    writeFile(BOOTS_FILE, (const uint8_t *)&boots, sizeof boots);
+    uint32_t n0 = 0;
+    readFile(BOOTS_FILE, (uint8_t *)&n0, sizeof n0);
+    boots = ++n0; // starts since the board was last erased: 1 = factory fresh
+    writeFile(BOOTS_FILE, (const uint8_t *)&n0, sizeof n0);
+    uint8_t c[5];
+    if (readFile(CONTROL_FILE, c, sizeof c) == sizeof c) {
+        lastSeq = c[0] | (c[1] << 8) | (c[2] << 16) | ((uint32_t)c[3] << 24);
+        stopped = c[4] & 1;
+        saving = c[4] & 2;
+    }
+    new CommandModule(); // Meshtastic keeps the list
     uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
     if (!b)
         return;
@@ -743,7 +920,7 @@ void chunk(const uint8_t *b, size_t n)
 
 bool on()
 {
-    return enabled && nrules;
+    return enabled && nrules && !stopped;
 }
 
 uint32_t setupHash()
@@ -753,7 +930,60 @@ uint32_t setupHash()
 
 size_t state(char *text, size_t cap)
 {
-    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", why, (unsigned)sentPackets, (unsigned)boots);
+    char id[17];
+    for (int i = 0; i < 8; i++)
+        snprintf(id + 2 * i, 3, "%02x", origin[i]);
+    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;id=%s;ctl=%x;", stateWord(), (unsigned)sentPackets, (unsigned)boots, id,
+                    controlBits());
+}
+
+bool wish(uint8_t command)
+{
+    if (command > MAX_COMMAND)
+        return false;
+    uint32_t w = wishes;
+    while (!wishes.compare_exchange_weak(w, w << 8 | (command + 1)))
+        ;
+    return true;
+}
+
+bool resting()
+{
+    return saving && millis() % 60000 >= 15000;
+}
+
+bool netDue(bool any)
+{
+    uint32_t now = millis();
+    for (Seen *s = seen; seen && s < seen + MAX_SEEN + nothers; s++)
+        if (s->used && (any ? netDue(*s, now) : s->rules && !s->netMs))
+            return true;
+    return false;
+}
+
+int netPackets(rfsnet::Packet *to, int max)
+{
+    uint32_t now = millis(), unix = getValidTime(RTCQualityFromNet);
+    netJobMs = now = now ? now : 1;
+    if (!on() || (!unix && !live))
+        return 0;
+    int made = 0;
+    for (; made < max; made++) {
+        uint8_t body[MAX_BODY];
+        size_t n = 0;
+        int matched = 0;
+        begin(body, n, unix, nameLen && !made);
+        if (!pack(body, n, now, true, matched) || !(to[made].len = seal(V_DEVICES, body, n, to[made].b)))
+            break;
+    }
+    return made;
+}
+
+void netSent(bool ok)
+{
+    for (Seen *s = seen; !ok && seen && s < seen + MAX_SEEN + nothers; s++)
+        if (s->netMs == netJobMs)
+            s->netMs = 0;
 }
 
 void record(const uint8_t *r, size_t n)
@@ -779,16 +1009,34 @@ bool loop(bool linked)
         n = completeLen;
         complete = nullptr;
     }
-    bool was = on();
+    static bool was; // also changed by a command between two turns
+    uint32_t w = wishes.exchange(0);
+    for (int i = 0; i < 4; i++, w <<= 8)
+        if (w >> 24)
+            act((w >> 24) - 1, nullptr);
     if (b) {
         use(b, n);
         bool saved = enabled ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE);
         if (!saved)
             LOG_WARN("RFSentinel: could not keep the watch setup on flash: it lasts until the board restarts");
     }
+    uint32_t now = millis();
+    if (enabled && !linked && !channelTried) { // commands come in on it, so it can't wait for the first packet
+        channelTried = true;
+        ensureChannel();
+    }
+    if (!saidHello && now >= 60000) {
+        saidHello = true;
+        if (enabled && !answer)
+            answer = STATE;
+    }
+    if (answer && enabled)
+        sendState(now);
     if (!linked && on())
-        send(millis());
-    return on() != was;
+        send(now);
+    bool changed = on() != was;
+    was = on();
+    return changed;
 }
 
 } // namespace rfsalone

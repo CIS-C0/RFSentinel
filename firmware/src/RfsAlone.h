@@ -12,18 +12,34 @@
 // 4 probe request for exactly this network, 5 name is exactly. Names compare without case (ASCII).
 // Kind | 0x80: your whitelist, checked first; a device it matches is never sent (category and label unused).
 // The blob is kept on the board's flash (it holds the group key: the user turns this on knowing that).
+//
+// Commands to the board (over LoRa sealed with the group key, or over the phone's own link): 0 state only, 1 watch,
+// 2 stop watching, 3 power saving on, 4 power saving off. Kept on flash.
 #pragma once
 
+#include "RfsNet.h"
 #include <stddef.h>
 #include <stdint.h>
 
 namespace rfsalone
 {
+constexpr uint8_t MAX_COMMAND = 4;
 void begin();                              // main loop, once: loads the saved setup
 void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the command byte), from any task
-bool on();                                 // a setup is loaded and switched on
-size_t state(char *text, size_t cap);      // "state=..;sent=..;boots=..;": what it does or waits for, packets sent, starts since erased
+bool on();                                 // a setup is loaded and the board may watch
+bool wish(uint8_t command);                // a command over Bluetooth or USB, from any task; false: unknown
+bool resting();                            // power saving: the radios are off for now
+size_t state(char *text, size_t cap);      // "state=..;sent=..;boots=..;id=..;ctl=..;": what it does or waits for, packets sent, starts since erased, its id, control bits
 uint32_t setupHash();                      // FNV-1a of the setup in use, 0 when off: the app sends it again only when it differs
 void record(const uint8_t *r, size_t n);   // one relay record ([type][len u16][payload]) heard with no phone linked
 bool loop(bool linked);                    // main loop: applies a new setup, sends what matched; true when on() changed
+
+// For RfsNet, main loop.
+uint32_t fnv(const uint8_t *p, size_t n);
+bool writeFile(const char *path, const uint8_t *b, size_t n);
+bool removeFile(const char *path);
+size_t readFile(const char *path, uint8_t *b, size_t cap);
+bool netDue(bool any);                          // something to send over WiFi: a new watchlist match, or with [any] anything new
+int netPackets(rfsnet::Packet *to, int max);    // seals up to [max] packets, returns how many
+void netSent(bool ok);                          // what became of the last ones: when not [ok] they are due again
 } // namespace rfsalone

@@ -1,7 +1,7 @@
-// Checks c5/src/relay.h on a computer, random bytes included. Any C11 compiler:
+// Checks src/relay.h on a computer, random bytes included. Any C11 compiler:
 //   gcc -std=c11 -fsanitize=address -Ifirmware/src -o relay_test firmware/test/relay_test.c && ./relay_test
 // SPDX-License-Identifier: GPL-3.0-only
-#include "../c5/src/relay.h"
+#include "../src/relay.h"
 #include <stdio.h>
 #include <stdlib.h>
 
