@@ -991,6 +991,13 @@ every other device. The slider sets how often a packet goes out (15 s to 5 min,
 1 minute by default). Devices you whitelisted are never sent. Radio and drone
 detections, and full device details, stay on Bluetooth links.
 
+**An RFS-32 board in the group** (firmware 0.5.0 or later, not yet tested on a
+real board) can be told to start or stop watching, or to save power, from any
+phone of the group: Sentinel Link → *Control this board*. It can also send what
+it heard to your MQTT broker over your own WiFi. That is off by default; the
+network and the broker then see the board's IP address, the board doesn't check
+the broker's certificate, and it keeps the passwords on its flash.
+
 ## Themes
 
 Pick a theme in the setup wizard or under **Settings → Appearance**.
@@ -1035,7 +1042,7 @@ Your own themes sit under the built-in ones: **Create a custom theme**, long-pre
 
 - **Receive-only.** Nothing is jammed, spoofed or connected to, and no data is sent to any device. The phone's own scans go through Android, which sends the standard scan requests (Bluetooth scan requests, WiFi probe requests) every phone sends when it looks for devices; on Android 16 QPR2 and later the Listen-only Bluetooth scan setting stops the Bluetooth ones.
   The only thing it ever sends is Sentinel Link's encrypted messages to your own
-  linked phones and Meshtastic node, and only when you set it up.
+  linked phones, boards, Meshtastic node and MQTT broker, and only when you set it up.
 - **No accounts, no cloud, no analytics.** Detections live in a local database
   excluded from cloud backup.
 - **Data leaves the phone only when you export or share it.**

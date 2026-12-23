@@ -64,9 +64,11 @@ class SpeedLimitsTest {
     @Test
     fun theLimitAlongARouteArrivesAfterItIsAskedForAndFollowsTheRoad() {
         var asks = 0
-        SpeedLimits.fetcher = { pts -> asks++; IntArray(pts.size) { if (it < 100) 50 else 90 } }
+        val answer = java.util.concurrent.CountDownLatch(1) // the answer can't arrive before "not here yet" is checked
+        SpeedLimits.fetcher = { pts -> asks++; answer.await(); IntArray(pts.size) { if (it < 100) 50 else 90 } }
         val limits = SpeedLimits.RouteLimits(route(300))
         assertNull("not here yet", limits.at(0.0))
+        answer.countDown()
         waitFor("first stretch") { limits.at(0.0) != null }
         assertEquals(50, limits.at(500.0))
         assertEquals("90 after the 100th point (1 km)", 90, limits.at(1_500.0))
