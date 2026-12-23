@@ -195,6 +195,14 @@ def main(ours, stock, work):
                   all(y[2] > x[2] for x, y in zip(mine, mine[1:])) and any(x[3] == 5 for x in mine) and min(gaps) > 1.8,
                   f"{len(mine)} packets, {len(names)} of {n.air} devices named, shortest gap {min(gaps):.1f} s")
             check(f"board {n.n}: every device sent", len(names) >= n.air, len(names))
+            print(f"board {n.n} sent {[(round(x[0] - t0), x[2], x[3]) for x in mine]}")
+            if len(names) < n.air:  # why did it go quiet? Its own words, asked last: asking counts as a phone
+                lines = [x for x in n.text().splitlines() if re.search(r"RFSentinel|util|TX|tx|queue|Queue|WARN|ERROR|disconnect|client", x)]
+                print("\n".join(lines[-150:]))
+                try:
+                    print("info:", n.phone.info())
+                except Exception as e:
+                    print("info failed:", e)
         # The very first packet may leave before any camera was heard; module_test.cpp has the strict order.
         first = [x[4] for x in air.ours(a.phone) if x[1] == air.ours(a.phone)[0][1]][:2]
         check("watchlist matches go first", any(b"camera" in x and b"CAMERA" in x for x in first),
