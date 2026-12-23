@@ -23,6 +23,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
+import com.rfsentinel.app.link.BoardControl
 import com.rfsentinel.app.link.LinkGuide
 import com.rfsentinel.app.link.LinkHardware
 import com.rfsentinel.app.link.LinkStore
@@ -447,6 +448,10 @@ class SentinelLinkActivity : AppCompatActivity() {
             addView(header); addView(about); addView(switch); addView(alertSwitch(PhoneLink.Path.NET))
             views.forEach { addView(it) }
             addView(checkCert); addView(plain); addView(mqttStatus)
+            if (LinkStore.boardNetCapable(ctx)) addView(MaterialButton(ctx, null, android.R.attr.borderlessButtonStyle).apply {
+                text = boardWifiLabel()
+                setOnClickListener { boardWifi(this) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             setPadding(0, 0, 0, pad(12))
         }
     }
@@ -611,14 +616,94 @@ class SentinelLinkActivity : AppCompatActivity() {
             list.addView(TextView(this).apply {
                 textSize = 15f
                 setPadding(0, pad(6), 0, pad(6))
-                text = "${m.name}\n$detail"
+                text = "${m.name}\n$detail" + BoardControl.text(m.id).let { if (it.isEmpty()) "" else "\n$it" }
             })
+            if (BoardControl.isBoard(this, m.id)) list.addView(MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Control this board"
+                contentDescription = "Control ${m.name}"
+                setOnClickListener { controlBoard(m.id, m.name) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             for (hw in LinkHardware.of(m.id, now)) {
                 list.addView(hardwareCards.cardFor(hw.status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = pad(4) })
             }
         }
     }
+
+    /** What a board of the group can be told, over its own link or the mesh ([BoardControl]). */
+    private fun controlBoard(id: Long, name: String) {
+        val s = BoardControl.state(id)
+        val items = ArrayList<Pair<String, Int>>()
+        items += "Ask how it is" to BoardControl.STATE
+        if (s?.watching != true) items += "Start watching" to BoardControl.WATCH
+        if (s?.watching != false) items += "Stop watching" to BoardControl.STOP
+        if (s?.saving != true) items += "Save power: listen 15 seconds a minute" to BoardControl.SAVE_POWER
+        if (s?.saving != false) items += "Listen all the time" to BoardControl.FULL_POWER
+        MaterialAlertDialogBuilder(this)
+            .setTitle(name)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i ->
+                BoardControl.send(this, id, items[i].second)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** The board sends to the broker by itself over the user's WiFi ([com.rfsentinel.app.esp.BoardNet]). */
+    private fun boardWifi(button: MaterialButton) {
+        val name = EditText(this).apply {
+            hint = "WiFi name, 2.4 GHz"; setSingleLine(true); setText(LinkStore.boardWifi(this@SentinelLinkActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val password = EditText(this).apply {
+            hint = "WiFi password"; setSingleLine(true); setText(LinkStore.boardWifiPassword(this@SentinelLinkActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(name); addView(password)
+        }
+        fun save(on: Boolean) {
+            LinkStore.setBoardNetOn(this, on)
+            com.rfsentinel.app.esp.SentinelBoard.applyRelay()
+            button.text = boardWifiLabel()
+            refresh()
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Board sends over your WiFi")
+            .setMessage("With no phone near, the board joins this WiFi for a few seconds, sends what it heard to the broker above " +
+                "and goes back to listening: at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile.\n\n" +
+                "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
+                "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
+                "could read them. A guest network is a good choice.\n\nNot yet tested on a real board.")
+            .setView(box)
+            .setPositiveButton("Turn on", null)
+            .setNegativeButton("Cancel", null)
+        if (LinkStore.boardNetOn(this)) dialog.setNeutralButton("Turn off") { _, _ -> LinkStore.setBoardWifi(this, "", ""); save(false) }
+        val shown = dialog.show()
+        // Stays open when something doesn't fit.
+        shown.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val n = name.text.toString(); val p = password.text.toString()
+            val size = p.toByteArray().size
+            when {
+                n.isEmpty() || n.toByteArray().size > 32 -> name.error = "1 to 32 characters"
+                size != 0 && size !in 8..63 -> password.error = "8 to 63 characters, or empty for an open network"
+                else -> {
+                    if (LinkStore.mqttBroker(this).isBlank()) LinkStore.setMqttBroker(this, LinkStore.MQTT_DEFAULT_BROKER)
+                    LinkStore.setBoardWifi(this, n, p)
+                    if (com.rfsentinel.app.esp.BoardNet.setup(n, p, MqttRelay.parse(LinkStore.mqttBroker(this)) ?: run {
+                            name.error = "Set a valid broker first"; return@setOnClickListener
+                        }, LinkStore.mqttUser(this), LinkStore.mqttPassword(this).orEmpty(), ByteArray(8)) == null) {
+                        name.error = "The broker's name, username or password is too long for the board"; return@setOnClickListener
+                    }
+                    save(true); shown.dismiss()
+                    if (com.rfsentinel.app.esp.SentinelBoard.linkedId == null)
+                        Toast.makeText(this, "The board gets it when this phone next connects to it", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun boardWifiLabel() = "Board sends over your WiFi: " + if (LinkStore.boardNetOn(this)) "on" else "off"
 
     private fun confirmLeave() {
         MaterialAlertDialogBuilder(this)

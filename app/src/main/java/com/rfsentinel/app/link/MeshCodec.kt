@@ -32,6 +32,9 @@ object MeshCodec {
     private const val HARDWARE = 3
     private const val PLACE = 4
     private const val LIVE = 5
+    /** A command to a board, and a board's state ([BoardControl]). Older versions drop both. */
+    private const val COMMAND = 6
+    private const val BOARD = 7
     private const val HEADER = 18
     private const val GCM_TAG = 16
     /** Room for the body in one packet. */
@@ -63,8 +66,10 @@ object MeshCodec {
         val place: List<PlaceNote>? = null,
         /** Devices sent in full before, still heard: only in a live packet. */
         val refs: List<Ref> = emptyList(),
+        /** How an RFS-32 board is: only in a board packet. */
+        val board: BoardControl.State? = null,
     ) {
-        fun with(time: Long, devices: List<Device>) = Message(origin, counter, time, lat, lon, name, devices, planes, hardware, place, refs)
+        fun with(time: Long, devices: List<Device>) = Message(origin, counter, time, lat, lon, name, devices, planes, hardware, place, refs, board)
     }
 
     /** A device by its [shortId], with its signal now. */
@@ -199,6 +204,13 @@ object MeshCodec {
         return close(key, HARDWARE, origin, counter, body)
     }
 
+    /** [command] for the board [target]; [seq] must be above the last one it took ([BoardControl]). */
+    fun sealCommand(key: ByteArray, origin: Long, counter: Int, timeMs: Long, seq: Long, target: Long, command: Int): ByteArray {
+        val body = base(timeMs, Double.NaN, Double.NaN, null)
+        body.write(ByteBuffer.allocate(13).putInt(seq.toInt()).putLong(target).put(command.toByte()).array())
+        return close(key, COMMAND, origin, counter, body)
+    }
+
     /** Flags, time, position and name: how every body starts. */
     private fun base(timeMs: Long, lat: Double, lon: Double, name: String?): ByteArrayOutputStream {
         val hasPos = !lat.isNaN() && !lon.isNaN()
@@ -222,7 +234,7 @@ object MeshCodec {
     fun open(key: ByteArray, bytes: ByteArray): Message? = runCatching {
         if (bytes.size < HEADER + GCM_TAG || bytes[0].toInt() != MAGIC) return null
         val version = bytes[1].toInt()
-        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE) return null
+        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE && version != BOARD) return null
         val header = bytes.copyOfRange(0, HEADER)
         if (!header.copyOfRange(2, 6).contentEquals(groupTag(key))) return null
         val hb = ByteBuffer.wrap(header, 6, 12)
@@ -257,6 +269,7 @@ object MeshCodec {
             }
             return Message(origin, counter, time, lat, lon, name, emptyList(), place = notes)
         }
+        if (version == BOARD) return Message(origin, counter, time, lat, lon, name, emptyList(), board = BoardControl.read(body))
         if (version == LIVE) return Message(origin, counter, time, lat, lon, name, emptyList(),
             refs = List(body.get().toInt() and 0xFF) { Ref(body.short.toInt() and 0xFFFF, body.get().toInt()) })
         val devices = ArrayList<Device>()

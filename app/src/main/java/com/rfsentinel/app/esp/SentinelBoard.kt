@@ -34,6 +34,16 @@ object SentinelBoard {
     private var lastStatusAt = 0L
     /** What the linked board says it keeps for "works without the phone" ("0" = off); null = its firmware can't. */
     @Volatile private var boardAlone: String? = null
+    /** The same for its sending over the home WiFi ([BoardNet]). */
+    @Volatile private var boardNet: String? = null
+    /** The linked board's Sentinel Link id, null while none is linked or its firmware doesn't say (before 0.5.0). */
+    @Volatile var linkedId: Long? = null; private set
+    /** What came of the board's last send over the home WiFi, in words. */
+    @Volatile var netState = ""; private set
+    private val controls = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+
+    /** A [com.rfsentinel.app.link.BoardControl] command for the linked board. */
+    fun control(command: Int) { controls += command; applyRelay() }
     /** What [aloneSetup] was made from last time: made again only when one of them changed. */
     @Volatile private var setupFrom: List<Any?>? = null
     @Volatile private var trustFrom: List<Any?>? = null
@@ -69,13 +79,25 @@ object SentinelBoard {
     /** [config], then the "works without the phone" setup when the board's differs from what Settings want. */
     fun commands(context: Context): List<ByteArray> {
         if (flashWanted) { flashWanted = false; return listOf(P.FLASH) + commands(context) }
-        val have = boardAlone ?: return listOf(config(context))
-        val setup = aloneSetup(context)
-        val want = BoardAlone.hash(setup)
-        if (want == have) return listOf(config(context))
-        boardAlone = want
-        log.log("Board: ${if (want == "0") "switching off watching without the phone" else "sending the watch setup (${setup.size} bytes)"}")
-        return listOf(config(context)) + BoardAlone.chunks(setup)
+        val out = arrayListOf(config(context))
+        while (true) out += P.control(controls.poll() ?: break)
+        boardAlone?.let { have ->
+            val setup = aloneSetup(context)
+            val want = BoardAlone.hash(setup)
+            if (want == have) return@let
+            boardAlone = want
+            log.log("Board: ${if (want == "0") "switching off watching without the phone" else "sending the watch setup (${setup.size} bytes)"}")
+            out += BoardAlone.chunks(setup)
+        }
+        boardNet?.let { have ->
+            val setup = BoardNet.wanted(context)
+            val want = BoardAlone.hash(setup)
+            if (want == have) return@let
+            boardNet = want
+            log.log("Board: sending over the home WiFi ${if (want == "0") "off" else "on"}")
+            out += BoardNet.command(setup)
+        }
+        return out
     }
 
     /** [config], with the setup again when the group, the watchlist or what you trust changed since; call now and then. */
@@ -89,7 +111,7 @@ object SentinelBoard {
     private fun sources(context: Context): List<Any?> {
         val link = com.rfsentinel.app.link.LinkStore
         return listOf(Prefs.boardAlone(context), link.groupKey(context)?.contentHashCode(), link.myName(context), link.meshHops(context),
-            com.rfsentinel.app.oui.OuiWatchlist.version)
+            com.rfsentinel.app.oui.OuiWatchlist.version, link.boardNetOn(context), link.boardWifi(context), link.mqttBroker(context), link.mqttUser(context))
     }
 
     private fun trusted(): List<Any?> = listOf(com.rfsentinel.app.data.WhitelistCache.macs(), com.rfsentinel.app.data.TrustedNetworks.macs(),
@@ -113,6 +135,9 @@ object SentinelBoard {
         val fw = info["fw"] ?: "?"
         if (remember) Prefs.setBoardFirmware(context, fw)
         boardAlone = info["alone"]
+        boardNet = info["net"]
+        if (remember || boardNet != null) com.rfsentinel.app.link.LinkStore.setBoardNetCapable(context, boardNet != null)
+        details(context, info)
         aloneState = BoardAlone.stateText(info)
         needsRegion = remember && BoardAlone.noRegion(info)
         if (aloneState.isNotEmpty()) log.log("Board on its own: $aloneState")
@@ -125,6 +150,18 @@ object SentinelBoard {
         val wifi = Prefs.boardRelayWifi(context); val ble = Prefs.boardRelayBle(context)
         log.log("Board relay: asking for " + listOfNotNull("WiFi".takeIf { wifi }, "Bluetooth".takeIf { ble }).joinToString(" and ").ifEmpty { "nothing (both off in Settings)" })
         setStatus(if (wifi || ble) "RFS-32 firmware $fw: starting the relay…" else "RFS-32 firmware $fw: relay off in Settings")
+    }
+
+    private var app: Context? = null
+
+    /** What firmware 0.5.0 adds: its id, what it is doing, its last send over WiFi. */
+    private fun details(context: Context, info: Map<String, String>) {
+        app = context.applicationContext
+        netState = BoardNet.stateText(info["netst"])
+        val id = info["id"]?.toULongOrNull(16)?.toLong() ?: return
+        linkedId = id
+        com.rfsentinel.app.link.BoardControl.received(context, id, info)
+        com.rfsentinel.app.link.PhoneLink.boardChanged()
     }
 
     /** Settings changed what to relay: tell the board, over Bluetooth and / or USB. */
@@ -141,6 +178,7 @@ object SentinelBoard {
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
         frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
+        boardNet = null; linkedId = null; controls.clear()
         setStatus("")
     }
 
@@ -151,7 +189,7 @@ object SentinelBoard {
             is P.Ble -> { adverts++; onBle?.invoke(UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)")) }
             is P.Status -> status(r, now)
             is P.Note -> log.log("Board: ${r.text}")
-            is P.Info -> {} // read by the link before the records start
+            is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
         if (now - lastEmit >= EMIT_MS) {
             lastEmit = now

@@ -134,7 +134,11 @@ object BoardAlone {
     /** The board's own account ("state", "sent", "boots" of its details) in words; "" from firmware that doesn't say. */
     fun stateText(info: Map<String, String>): String {
         val sent = info["sent"] ?: return ""
-        val what = when (info["state"]) {
+        return "${what(info["state"].orEmpty())} · $sent packet${if (sent == "1") "" else "s"} since power-on · ${info["boots"] ?: "?"} start${if (info["boots"] == "1") "" else "s"} since erased"
+    }
+
+    /** The board's state word, in words. */
+    fun what(state: String): String = when (state) {
             "off" -> "not set up to watch without the phone"
             "ready" -> "ready, nothing sent yet"
             "sending" -> "sending"
@@ -145,10 +149,9 @@ object BoardAlone {
             "noclock" -> "waiting for the time"
             "busy" -> "waiting: the LoRa channel is busy or its hourly limit is near"
             "nomemory" -> "can't watch: not enough memory"
-            else -> info["state"].orEmpty()
+            "stopped" -> "stopped from a phone"
+            else -> state
         }
-        return "$what · $sent packet${if (sent == "1") "" else "s"} since power-on · ${info["boots"] ?: "?"} start${if (info["boots"] == "1") "" else "s"} since erased"
-    }
 
     /** What the board reports for [setup] in its details ("alone=..."): FNV-1a, lowercase hex; "0" when off. */
     fun hash(setup: ByteArray): String {

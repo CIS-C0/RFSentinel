@@ -48,8 +48,8 @@ object MqttRelay {
     }.getOrNull()
 
     /** The group's topic: from the group key, so it says nothing about the group and others can't guess it. */
-    fun topic(groupKey: ByteArray) =
-        "rfsentinel/" + LinkCrypto.hmac(groupKey, "mqtt topic".toByteArray()).copyOf(8).joinToString("") { "%02x".format(it) }
+    fun topic(groupKey: ByteArray) = "rfsentinel/" + topicBytes(groupKey).joinToString("") { "%02x".format(it) }
+    fun topicBytes(groupKey: ByteArray): ByteArray = LinkCrypto.hmac(groupKey, "mqtt topic".toByteArray()).copyOf(8)
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
 

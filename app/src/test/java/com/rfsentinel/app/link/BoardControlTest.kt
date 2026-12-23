@@ -1,0 +1,86 @@
+package com.rfsentinel.app.link
+
+import android.app.Application
+import com.rfsentinel.app.esp.BoardAlone
+import com.rfsentinel.app.esp.BoardNet
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import java.nio.ByteBuffer
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/** Commands to an RFS-32 board, its state, and its WiFi setup: the bytes firmware/src expects. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class BoardControlTest {
+    private val key = MeshCodec.messageKey(ByteArray(32) { it.toByte() })
+    private val board = 0x0102030405060708L
+
+    private fun gcm(mode: Int, header: ByteArray) = Cipher.getInstance("AES/GCM/NoPadding").apply {
+        init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, header, 6, 12)); updateAAD(header)
+    }
+
+    @Test fun aCommandHasTheBytesTheBoardReads() {
+        val p = MeshCodec.sealCommand(key, 9L, 7, 1_700_000_000_000, 1_700_000_001, board, BoardControl.STOP)
+        assertEquals(6, p[1].toInt())
+        val body = ByteBuffer.wrap(gcm(Cipher.DECRYPT_MODE, p.copyOf(18)).doFinal(p, 18, p.size - 18))
+        assertEquals(18, body.remaining())
+        assertEquals(0, body.get().toInt())
+        assertEquals(1_700_000_000, body.int)
+        assertEquals(1_700_000_001, body.int)
+        assertEquals(board, body.long)
+        assertEquals(BoardControl.STOP, body.get().toInt())
+        assertNull("other phones don't take a command for devices", MeshCodec.open(key, p))
+    }
+
+    private fun state(seq: Int, bits: Int, battery: Int, word: String): ByteArray {
+        val header = ByteBuffer.allocate(18).put(0x52).put(7).put(MeshCodec.groupTag(key)).putLong(board).putInt(3).array()
+        val body = ByteBuffer.allocate(18 + word.length).put(0).putInt(0).putInt(seq).put(bits.toByte()).putShort(90).put(battery.toByte())
+            .putInt(12).put(word.length.toByte()).put(word.toByteArray()).array()
+        return header + gcm(Cipher.ENCRYPT_MODE, header).doFinal(body)
+    }
+
+    @Test fun aBoardsStateIsRead() {
+        val s = MeshCodec.open(key, state(50, 1 or 2 or 4, 255, "sending"))!!.board!!
+        assertEquals(50L, s.lastSeq); assertEquals(90, s.upMinutes); assertEquals(12L, s.sent); assertEquals("sending", s.word)
+        assertTrue(s.watching && s.saving && s.answer)
+        assertNull("no battery reading", s.battery)
+        assertNull("cut short", MeshCodec.open(key, state(50, 1, 80, "ready").copyOf(40)))
+    }
+
+    @Test fun eachCommandIsNumberedAboveTheLast() {
+        assertEquals(1_700_000_000L, BoardControl.nextSeq(1_700_000_000_000, 5))
+        assertEquals("a phone whose clock is behind", 1_800_000_001L, BoardControl.nextSeq(1_700_000_000_000, 1_800_000_000))
+    }
+
+    @Test fun aBoardsNumberIsKeptForTheNextCommand() {
+        val c = RuntimeEnvironment.getApplication()
+        assertTrue(!BoardControl.isBoard(c, board))
+        BoardControl.received(c, board, MeshCodec.open(key, state(1_800_000_000, 1, 80, "nothing"))!!.board!!, 1L)
+        assertEquals(1_800_000_000L, LinkStore.boardSeq(c, board))
+        assertEquals("Watching · battery 80% · hears no device yet", BoardControl.text(board))
+        assertNotNull("no group and no node: says why", BoardControl.send(c, board, BoardControl.STOP))
+    }
+
+    @Test fun theWifiSetupFitsWhatTheBoardTakes() {
+        val b = MqttRelay.Broker(true, "h", 8883)
+        val s = BoardNet.setup("net", "password", b, "", "", ByteArray(8) { 9 })!!
+        val want = byteArrayOf(1, 1, 3) + "net".toByteArray() + byteArrayOf(8) + "password".toByteArray() + byteArrayOf(1, 1) + "h".toByteArray() +
+            byteArrayOf(0xB3.toByte(), 0x22, 0, 0) + ByteArray(8) { 9 }
+        assertEquals(want.toList(), s.toList())
+        assertEquals("0", BoardAlone.hash(BoardNet.OFF))
+        assertNull(BoardNet.setup("n".repeat(33), "", b, "", "", ByteArray(8)))
+        assertNull(BoardNet.setup("", "", b, "", "", ByteArray(8)))
+        assertTrue(BoardNet.command(BoardNet.setup("n".repeat(32), "p".repeat(63), MqttRelay.Broker(true, "h".repeat(64), 1), "u".repeat(64), "p".repeat(64), ByteArray(8))!!).size <= 400)
+    }
+}

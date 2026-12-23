@@ -188,6 +188,23 @@ object LinkStore {
     /** The default broker is open to anyone: readable JSON there would publish where you are. */
     fun publicBroker(url: String) = MqttRelay.parse(url)?.host.equals(MqttRelay.parse(MQTT_DEFAULT_BROKER)?.host, ignoreCase = true)
 
+    /** The number of the last command [id] took or was sent; null when it isn't a board that takes commands ([BoardControl]). */
+    fun boardSeq(c: Context, id: Long): Long? = sp(c).getLong("board_seq_$id", -1L).takeIf { it >= 0 }
+    fun setBoardSeq(c: Context, id: Long, seq: Long) = sp(c).edit { putLong("board_seq_$id", seq) }
+
+    // ---- The board sends over the home WiFi by itself ([com.rfsentinel.app.esp.BoardNet])
+    fun boardNetOn(c: Context) = sp(c).getBoolean("board_net_on", false)
+    fun setBoardNetOn(c: Context, on: Boolean) = sp(c).edit { putBoolean("board_net_on", on) }
+    fun boardWifi(c: Context): String = sp(c).getString("board_wifi", "") ?: ""
+    fun boardWifiPassword(c: Context): String = SecureStore.get(c, "board_wifi_password").orEmpty()
+    fun setBoardWifi(c: Context, name: String, password: String) {
+        sp(c).edit { putString("board_wifi", name) }
+        SecureStore.put(c, "board_wifi_password", password.ifEmpty { null })
+    }
+    /** The paired board's firmware can (0.5.0 and later, with a pairing PIN). */
+    fun boardNetCapable(c: Context) = sp(c).getBoolean("board_net_capable", false)
+    fun setBoardNetCapable(c: Context, can: Boolean) = sp(c).edit { putBoolean("board_net_capable", can) }
+
     private var meshNext = -1L
     private var meshReserved = 0L
 

@@ -85,6 +85,9 @@ object SentinelBoardProtocol {
     /** Flash the board's LEDs: an alert on something it heard. Older firmware ignores it. */
     val FLASH = byteArrayOf(0x06)
 
+    /** A [com.rfsentinel.app.link.BoardControl] command over the board's own link; it answers with its details. */
+    fun control(command: Int) = byteArrayOf(0x07, command.toByte())
+
     /** USB: one command framed for the serial line. */
     fun serial(command: ByteArray) =
         byteArrayOf(0x94.toByte(), 0xC5.toByte(), (command.size ushr 8).toByte(), command.size.toByte()) + command

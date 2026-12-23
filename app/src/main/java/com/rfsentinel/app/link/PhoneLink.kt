@@ -164,6 +164,8 @@ object PhoneLink {
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
     private fun changed() = main.post { listeners.forEach { it() } }
+    /** [BoardControl] has news for the Sentinel Link screen. */
+    fun boardChanged() { changed() }
 
     /** How a batch came: straight over Bluetooth, through the Meshtastic node, or through the internet relay (MQTT). */
     enum class Path { BLUETOOTH, MESH, NET }
@@ -984,6 +986,12 @@ object PhoneLink {
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
         lastHeard[m.origin] = now
         (if (viaNet) lastHeardNet else lastHeardMesh)[m.origin] = now
+        m.board?.let {
+            if (LinkStore.members(c).none { x -> x.id == m.origin }) {
+                LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, "RFS-32 board"))); names = LinkStore.members(c).associate { x -> x.id to x.name }
+            }
+            BoardControl.received(c, m.origin, it, now); changed(); return
+        }
         if (m.hardware != null) { hardwareIn(m); return }
         if (m.place != null) { placeIn(m, if (viaNet) Path.NET else Path.MESH); changed(); return }
         val b = MeshCodec.toBatch(m)
