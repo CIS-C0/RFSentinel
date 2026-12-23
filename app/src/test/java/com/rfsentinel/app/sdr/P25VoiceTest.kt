@@ -1,5 +1,8 @@
 package com.rfsentinel.app.sdr
 
+import com.rfsentinel.app.sdr.P25TestSignal.ldu
+import com.rfsentinel.app.sdr.P25TestSignal.voice
+import com.rfsentinel.app.sdr.P25TestSignal.withStatus
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,46 +16,11 @@ import kotlin.math.sin
 
 class P25VoiceTest {
 
-    /** A codeword as a transmitter builds it from 88 info bits: coded, scrambled, interleaved into 72 dibits. */
-    private fun codeword(bits: ByteArray): IntArray {
-        var b = 0
-        val u = IntArray(8) { c -> var x = 0; repeat(P25Voice.INFO[c]) { x = x shl 1 or bits[b++].toInt() }; x }
-        val w = IntArray(8)
-        for (c in 0..3) w[c] = u[c] shl 11 or P25Voice.golayParity(u[c])
-        for (c in 4..6) w[c] = (0 until 16).map { u[c] shl 4 or it }.first { P25Voice.hammingSyndrome(it) == 0 }
-        w[7] = u[7]
-        val pn = P25Voice.pn(u[0]); var k = 0
-        for (c in 1..6) for (j in P25Voice.SIZE[c] - 1 downTo 0) { if (pn[k++] == 1) w[c] = w[c] xor (1 shl j) }
-        return IntArray(72) { i ->
-            (w[P25Voice.IW[i]] shr P25Voice.IX[i] and 1) shl 1 or (w[P25Voice.IY[i]] shr P25Voice.IZ[i] and 1)
-        }
-    }
-
-    private fun hexWord(v: Int): IntArray = P25TestSignal.dibitsOf((v shl 4 or P25Voice.hexParity(v)).toLong(), 5)
-
-    /** An LDU after its sync, status symbols in: NID, the nine codewords, the algorithm ID for an LDU2. */
-    private fun ldu(duid: Int, voice: List<ByteArray>, algid: Int = P25Voice.ALGID_CLEAR, lc: IntArray = IntArray(12), hit: (IntArray) -> Unit = {}): IntArray {
-        val d = IntArray(816)
-        P25TestSignal.dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or duid) shl 1, 32).copyInto(d)
-        for (i in 0 until 9) codeword(voice[i]).copyInto(d, P25Voice.VOICE_AT[i])
-        // Encryption sync (zero MI and key ID) or link control (zeros), with its Reed-Solomon parity.
-        val es = IntArray(16).also { it[12] = algid shr 2; it[13] = algid and 3 shl 4 }
-        val words = if (duid == P25Voice.DUID_LDU2) es + P25ReedSolomon.encode(es, 8) else lc + P25ReedSolomon.encode(lc, 12)
-        for (i in 0 until 24) hexWord(words[i]).copyInto(d, intArrayOf(176, 268, 360, 452, 544, 636)[i / 4] + 5 * (i % 4))
-        hit(d)
-        return withStatus(d)
-    }
-
     /** A call's terminator after its sync, padded to an LDU's length. */
     private fun tdu(): IntArray {
         val d = IntArray(816)
         P25TestSignal.dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or 0x3) shl 1, 32).copyInto(d)
         return withStatus(d)
-    }
-
-    private fun withStatus(d: IntArray): IntArray {
-        val data = ArrayDeque(d.toList())
-        return IntArray(P25Voice.LDU_DIBITS) { i -> if ((i + 25) % 36 == 0) 2 else data.removeFirst() }
     }
 
     /** [dibits] on the air as the dongle hears them: 250 kHz up, plus 700 Hz of crystal error, 8-bit I/Q. */
@@ -73,11 +41,6 @@ class P25VoiceTest {
     private fun chunks(iq: ByteArray, feed: (ByteArray, Int) -> Unit) {
         var at = 0
         while (at < iq.size) { val len = minOf(16_384, iq.size - at); feed(iq.copyOfRange(at, at + len), len / 2); at += len }
-    }
-
-    private fun voice(seed: Long): List<ByteArray> {
-        val rnd = java.util.Random(seed)
-        return List(9) { ByteArray(88) { rnd.nextInt(2).toByte() } }
     }
 
     @Test
@@ -139,8 +102,8 @@ class P25VoiceTest {
     fun aCallIsFollowedLiveUntilItsTerminator() {
         val dibits = IntArray(60) { (it * 5 + 1) % 4 } + P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(5)) +
             P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU2, voice(6)) + P25TestSignal.SYNC + tdu() +
-            // After the terminator: more voice, which isn't played.
-            P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(7)) + IntArray(60) { it % 4 }
+            // Well after the terminator: more voice, which isn't played.
+            IntArray(1_200) { it % 4 } + P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(7)) + IntArray(60) { it % 4 }
         var played = 0
         val follow = P25Follow(250_000.0) { assertEquals(ImbeDecoder.N, it.size); played++ }
         chunks(iq(dibits), follow::feed)
@@ -178,6 +141,33 @@ class P25VoiceTest {
         assertEquals(1, noisy.garbled)
         assertEquals(2, noisy.frames)
         assertEquals(18, heard)
+    }
+
+    @Test
+    fun terminatorsBeforeTheVoiceDontEndTheCall() {
+        fun frame(d: IntArray) = P25TestSignal.SYNC + d
+        val waiting = (0 until 8).flatMap { frame(tdu()).toList() }.toIntArray() // 1.4 s of them while the radio keys up
+        val talk = frame(ldu(P25Voice.DUID_LDU1, voice(21))) + frame(ldu(P25Voice.DUID_LDU2, voice(22)))
+        var played = 0
+        val call = P25Follow(250_000.0, grantClear = true) { played++ }
+        // Another radio talks right after the first one's terminator: same call.
+        chunks(iq(waiting + talk + frame(tdu()) + talk + frame(tdu()) + IntArray(2_400) { it % 4 }), call::feed)
+        assertEquals(36, played)
+        assertEquals("terminator", call.endedBy)
+
+        // An encrypted one after it is never heard, whatever the grant said of the first.
+        val secret = IntArray(12).also { it[2] = 1 }
+        var heard = 0
+        val next = P25Follow(250_000.0, grantClear = true) { heard++ }
+        chunks(iq(IntArray(60) { it % 4 } + talk + frame(tdu()) + frame(ldu(P25Voice.DUID_LDU2, voice(8), algid = 0x84)) +
+            frame(ldu(P25Voice.DUID_LDU1, voice(11), lc = secret)) + IntArray(60) { it % 4 }), next::feed)
+        assertEquals(18, heard)
+        assertTrue(next.ended)
+
+        // Terminators, then nothing: nobody will talk.
+        val nobody = P25Follow(250_000.0) { }
+        chunks(iq(waiting + IntArray(4_800 * 5 / 4) { it % 4 }), nobody::feed)
+        assertEquals("terminator, no voice", nobody.endedBy)
     }
 
     @Test

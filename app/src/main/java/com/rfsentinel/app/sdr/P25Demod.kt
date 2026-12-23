@@ -187,8 +187,19 @@ class P25Demod(offsetHz: Double, private val frameDibits: Int = FRAME_DIBITS, va
                     if (bestAt - lastSync > SYNC.size * SPS) found(bestAt)
                     best = 0.0; bestAt = -1
                 }
+                if (due.isNotEmpty() && n >= due.first() + PEAK + COAST) coast(due.removeFirst())
             }
             n++
+        }
+
+        /** Where the sync after each voice frame should end: they come back to back. */
+        private val due = ArrayDeque<Long>()
+        /** No sync was found near [at], where one should end: a weaker one there will do, the NID after it is checked anyway. */
+        private fun coast(at: Long) {
+            if (lastSync >= at - 2 * COAST) return
+            var most = 0.0; var where = -1L
+            for (t in at - COAST..at + COAST) { val c = lsmSync(t, COAST_SYNC); if (c > most) { most = c; where = t } }
+            if (where >= 0) found(where)
         }
 
         /** How well the 24 symbols ending at [end] match the sync, 0 when not enough. */
@@ -205,7 +216,7 @@ class P25Demod(offsetHz: Double, private val frameDibits: Int = FRAME_DIBITS, va
          * own steps taken off add up ([turnR], [turnI]) to nearly the sum of their sizes ([size]). A turn past ±90°
          * (±1200 Hz) isn't one: a bare carrier would pass for a sync there.
          */
-        private fun lsmSync(end: Long): Double {
+        private fun lsmSync(end: Long, least: Double = LSM_SYNC): Double {
             var pr = 0.0; var pi = 0.0; var mr = 0.0; var mi = 0.0; size = 0.0
             var k = slot(end - (SYNC.size - 1) * SPS)
             for (s in SYNC) { if (s > 0) { pr += a[k]; pi += b[k] } else { mr += a[k]; mi += b[k] }; size += m[k]; k = (k + SPS) and (HIST - 1) }
@@ -213,7 +224,7 @@ class P25Demod(offsetHz: Double, private val frameDibits: Int = FRAME_DIBITS, va
             turnR = HALF_ROOT * (pi - pr - mr - mi); turnI = HALF_ROOT * (mr - mi - pr - pi)
             if (turnR <= 0) return 0.0
             val sum = turnR * turnR + turnI * turnI
-            return if (sum > LSM_SYNC * LSM_SYNC * size * size) sqrt(sum) / size else 0.0
+            return if (sum > least * least * size * size) sqrt(sum) / size else 0.0
         }
 
         private fun hand(c: Collect) {
@@ -224,9 +235,10 @@ class P25Demod(offsetHz: Double, private val frameDibits: Int = FRAME_DIBITS, va
 
         private fun found(end: Long) {
             lastSync = end
+            if (isLsm && frameDibits == P25Voice.LDU_DIBITS) due.addLast(end + (SYNC.size + frameDibits) * SPS)
             val x: Double; val y: Double
             if (isLsm) {
-                lsmSync(end)
+                lsmSync(end, 0.0)
                 val scale = SYNC.size / (hypot(turnR, turnI) * size)
                 x = turnR * scale; y = -turnI * scale
             } else {
@@ -262,6 +274,9 @@ class P25Demod(offsetHz: Double, private val frameDibits: Int = FRAME_DIBITS, va
         /** Low enough for frames at the edge of range: a false sync is thrown out by the NID's BCH check after it. */
         private const val SYNC_CORR = 0.75
         private const val LSM_SYNC = 0.7
+        /** The same where a voice frame's sync is due, give or take [COAST] samples. */
+        private const val COAST_SYNC = 0.5
+        private const val COAST = 5
         /** Samples a sync waits for a better one: half a sync, so noise just before a faded one doesn't take its place. */
         private const val PEAK = 120
         /** A C4FM bit counts for no more than a clean ±1's: past that a value is a discriminator click, not a surer bit. */

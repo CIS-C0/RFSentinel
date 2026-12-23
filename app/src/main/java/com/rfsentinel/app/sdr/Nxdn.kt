@@ -1,5 +1,7 @@
 package com.rfsentinel.app.sdr
 
+import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -18,9 +20,10 @@ import kotlin.math.sqrt
 class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoice: (ShortArray) -> Unit) {
 
     private val sps = rate.toDouble() / BAUD
-    // A short moving average against noise (the symbol pulse is wider).
-    private val boxN = maxOf(1, (sps * 0.6).toInt())
-    private val box = DoubleArray(boxN); private var boxAt = 0; private var boxSum = 0.0
+    // The filter matched to the transmitter's pulse, over the last samples (kept twice, so they are always in one run), as in [Dmr].
+    private val taps = Dmr.matched(rate, BAUD, 3, unshape = true)
+    private val audioA = exp(-2 * PI * Dmr.AUDIO_CUT_HZ / rate); private var last = 0.0
+    private val line = DoubleArray(2 * taps.size); private var lineAt = 0
     private val hist = DoubleArray(HIST)
     private var n = 0L
     private var best = 0.0; private var bestAt = -1L; private var lastSync = Long.MIN_VALUE / 2
@@ -58,9 +61,12 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
 
     /** One discriminator sample. */
     fun sample(v: Double) {
-        boxSum += v - box[boxAt]; box[boxAt] = v; if (++boxAt == boxN) boxAt = 0
-        hist[(n and MASK).toInt()] = boxSum / boxN
-        if (n > SYNC.size * sps + boxN) {
+        val u = ((v - audioA * last) / (1 - audioA)).coerceIn(-Dmr.LOUDEST, Dmr.LOUDEST); last = v
+        line[lineAt] = u; line[lineAt + taps.size] = u; if (++lineAt == taps.size) lineAt = 0
+        var y = 0.0
+        for (k in taps.indices) y += taps[k] * line[lineAt + k]
+        hist[(n and MASK).toInt()] = y
+        if (n > SYNC.size * sps + taps.size) {
             var dot = 0.0; var sum = 0.0; var sq = 0.0
             for (k in SYNC.indices) {
                 val x = at(n - (SYNC.size - 1 - k) * sps)

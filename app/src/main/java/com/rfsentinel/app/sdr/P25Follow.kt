@@ -3,7 +3,9 @@ package com.rfsentinel.app.sdr
 /**
  * P25 voice, fourth step: one call heard live. A voice channel's samples (as [P25Demod.feed] takes them) to speech:
  * its voice frames ([P25Voice]) through the vocoder ([ImbeDecoder]) to [onSpeech], 20 ms (8 kHz) at a time.
- * [ended] once the call's terminator is heard, or it turns out encrypted; [quietS]: seconds since the last voice frame.
+ * [ended] once the call's terminator is heard with no voice right after it, or it turns out encrypted; [quietS]: seconds
+ * since the last voice frame. Terminators before any voice don't end it: a site fills a new call's channel with them until
+ * its radio talks.
  * [lsm]: the LSM path (a symbol's phase change): simulcast sites need it, and real recordings decoded C4FM sites at least as well.
  * [onOtherCall]: another talkgroup's call going on, as the link control announces it (channel, talkgroup), each time
  * after the first; [talker] the radio talking, from its link control.
@@ -32,6 +34,9 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
     /** The grant, a link control or a sync said clear: nothing mutes it again. */
     private var known = grantClear
     private val held = ArrayList<ShortArray>()
+    /** When the terminator that may end the call was heard (the last one before any voice, the first one after it), or -1. */
+    private var overAt = -1L
+    private var talked = false
     var talker: Int? = null; private set
     private val updates = HashSet<Long>()
     var dataPackets = 0; private set
@@ -45,8 +50,9 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
         if (nid != null) { if (nid.nac == nacRead) nac = nid.nac; nacRead = nid.nac }
         when {
             // Of this channel's own network code: a word of noise reads as some NID once in a while, and cut the call.
-            v == null -> if (nid != null && nid.duid in TERMINATORS && (nac == null || nid.nac == nac)) { ended = true; endedBy = "terminator" }
+            v == null -> if (nid != null && nid.duid in TERMINATORS && (nac == null || nid.nac == nac) && (!talked || overAt < 0)) overAt = samples
             v.encrypted -> {
+                voiceHeard()
                 // A grant that said clear takes a real cipher ID: weak clear calls were cut by two garbled LDU2s alike.
                 if (P25Voice.confirmsEncryption(lastAlgid, v.algid!!) && (!grantClear || v.algid in P25Voice.CIPHERS)) {
                     ended = true; endedBy = "encrypted (ALGID 0x%02X)".format(v.algid)
@@ -58,13 +64,14 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
             }
             v.lc?.let(P25Voice::lcEncrypted) == true -> { ended = true; endedBy = "encrypted (link control)"; held.clear() }
             else -> {
+                voiceHeard()
                 if (v.algid != null) lastAlgid = v.algid
                 if (v.lc?.let(P25Voice::lcEncrypted) == false || v.algid == P25Voice.ALGID_CLEAR) { known = true; clear = true }
                 frames++; lastVoice = samples
                 for (c in v.voice) held += imbe.decode(c.bits, c.errors)
                 // Nothing said either way for a while (damaged link control and sync): played as before, unless a
                 // Reed-Solomon checked sync named a cipher once.
-                if (frames >= HOLD_FRAMES && lastAlgid !in P25Voice.CIPHERS) clear = true
+                if (held.size >= HOLD_FRAMES * v.voice.size && lastAlgid !in P25Voice.CIPHERS) clear = true
                 if (clear) { held.forEach(onSpeech); held.clear() }
                 v.lc?.let(::linkControl)
             }
@@ -92,10 +99,23 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
         }
     }
 
+    /** A voice frame came: after a terminator it is another radio's turn, which has to say for itself that it is clear. */
+    private fun voiceHeard() {
+        if (talked && overAt >= 0) { clear = false; known = false; lastAlgid = null; held.clear() }
+        talked = true; overAt = -1
+    }
+
+    private fun checkOver() {
+        if (!ended && overAt >= 0 && samples - overAt > (if (talked) REPLY_S else START_S) * P25Demod.SAMPLE_RATE) {
+            ended = true; endedBy = if (talked) "terminator" else "terminator, no voice"
+        }
+    }
+
     fun feed(buf: ByteArray, count: Int) {
         if (ended) return
         demod.feed(buf, count)
         samples += count
+        checkOver()
     }
 
     /** One channel sample, as [P25Record] saves them: recorded calls played through on a computer. */
@@ -103,6 +123,7 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
         if (ended) return
         demod.feedChannel(r, i)
         samples += P25Demod.DECIM
+        checkOver()
     }
 
     val quietS get() = (samples - lastVoice).toDouble() / P25Demod.SAMPLE_RATE
@@ -110,6 +131,10 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
     companion object {
         /** The end of a call: a terminator, plain or with link control. */
         private val TERMINATORS = setOf(0x3, 0xF)
+        /** Another radio's voice this soon after a terminator is still followed (real calls: within 0.1 s, or not before a new grant). */
+        private const val REPLY_S = 0.25
+        /** Before any voice, terminators come every 45 ms until the radio talks: gone this long, nobody will. */
+        private const val START_S = 1.0
         /** Voice frames held at most (180 ms each) while nothing says whether the call is clear. */
         internal const val HOLD_FRAMES = 4
     }

@@ -40,6 +40,46 @@ object P25TestSignal {
         return IntArray(size) { i -> if ((i + 25) % 36 == 0) 2 else data.removeFirstOrNull() ?: 0 }
     }
 
+    /** A codeword as a transmitter builds it from 88 info bits: coded, scrambled, interleaved into 72 dibits. */
+    fun codeword(bits: ByteArray): IntArray {
+        var b = 0
+        val u = IntArray(8) { c -> var x = 0; repeat(P25Voice.INFO[c]) { x = x shl 1 or bits[b++].toInt() }; x }
+        val w = IntArray(8)
+        for (c in 0..3) w[c] = u[c] shl 11 or P25Voice.golayParity(u[c])
+        for (c in 4..6) w[c] = (0 until 16).map { u[c] shl 4 or it }.first { P25Voice.hammingSyndrome(it) == 0 }
+        w[7] = u[7]
+        val pn = P25Voice.pn(u[0]); var k = 0
+        for (c in 1..6) for (j in P25Voice.SIZE[c] - 1 downTo 0) { if (pn[k++] == 1) w[c] = w[c] xor (1 shl j) }
+        return IntArray(72) { i ->
+            (w[P25Voice.IW[i]] shr P25Voice.IX[i] and 1) shl 1 or (w[P25Voice.IY[i]] shr P25Voice.IZ[i] and 1)
+        }
+    }
+
+    fun hexWord(v: Int): IntArray = dibitsOf((v shl 4 or P25Voice.hexParity(v)).toLong(), 5)
+
+    /** An LDU after its sync, status symbols in: NID, the nine codewords, the algorithm ID for an LDU2. */
+    fun ldu(duid: Int, voice: List<ByteArray>, algid: Int = P25Voice.ALGID_CLEAR, lc: IntArray = IntArray(12), hit: (IntArray) -> Unit = {}): IntArray {
+        val d = IntArray(816)
+        dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or duid) shl 1, 32).copyInto(d)
+        for (i in 0 until 9) codeword(voice[i]).copyInto(d, P25Voice.VOICE_AT[i])
+        // Encryption sync (zero MI and key ID) or link control (zeros), with its Reed-Solomon parity.
+        val es = IntArray(16).also { it[12] = algid shr 2; it[13] = algid and 3 shl 4 }
+        val words = if (duid == P25Voice.DUID_LDU2) es + P25ReedSolomon.encode(es, 8) else lc + P25ReedSolomon.encode(lc, 12)
+        for (i in 0 until 24) hexWord(words[i]).copyInto(d, intArrayOf(176, 268, 360, 452, 544, 636)[i / 4] + 5 * (i % 4))
+        hit(d)
+        return withStatus(d)
+    }
+
+    fun withStatus(d: IntArray): IntArray {
+        val data = ArrayDeque(d.toList())
+        return IntArray(P25Voice.LDU_DIBITS) { i -> if ((i + 25) % 36 == 0) 2 else data.removeFirst() }
+    }
+
+    fun voice(seed: Long): List<ByteArray> {
+        val rnd = java.util.Random(seed)
+        return List(9) { ByteArray(88) { rnd.nextInt(2).toByte() } }
+    }
+
     /** Clean soft bits of [dibits], as [P25Demod.soft] gives them (two a dibit, 0 bits above 0), each off by [noise]. */
     fun soft(dibits: IntArray, noise: () -> Double = { 0.0 }) =
         DoubleArray(2 * dibits.size) { i -> (if (dibits[i / 2] shr (1 - i % 2) and 1 == 0) 0.7 else -0.7) + noise() }
