@@ -189,3 +189,16 @@ static struct Watch {
         }
     }
 } watch;
+
+// QEMU has no I2C chips, and the real driver waits out every address of the scan: "nobody there", at once.
+extern "C" esp_err_t __wrap_i2cWrite(uint8_t, uint16_t, const uint8_t *, size_t, uint32_t) { return ESP_FAIL; }
+extern "C" esp_err_t __wrap_i2cRead(uint8_t, uint16_t, uint8_t *, size_t, uint32_t, size_t *got)
+{
+    if (got) *got = 0;
+    return ESP_FAIL;
+}
+extern "C" esp_err_t __wrap_i2cWriteReadNonStop(uint8_t, uint16_t, const uint8_t *, size_t, uint8_t *, size_t, uint32_t, size_t *got)
+{
+    if (got) *got = 0;
+    return ESP_FAIL;
+}
