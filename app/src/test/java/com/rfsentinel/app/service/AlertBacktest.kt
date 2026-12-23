@@ -75,7 +75,8 @@ class AlertBacktest {
             d.at(10.0 + (h.a.timestamp - t0) * 0.015 / 111_000, 20.0)
             val before = d.alerts.size
             d.hear(h.a)
-            if (d.alerts.size > before) at.getOrPut(h.car) { ArrayList() } += h.a.timestamp
+            // Two different cars' signs within 2 minutes also give one "Emergency vehicle nearby", as they should: not a repeat.
+            if (d.alerts.drop(before).any { !it.title.startsWith("Emergency vehicle") }) at.getOrPut(h.car) { ArrayList() } += h.a.timestamp
         }
         val ms = (System.nanoTime() - began) / 1_000_000
         d.destroy()
@@ -125,7 +126,7 @@ class AlertBacktest {
         q.close()
         events.sortBy { it.at }
 
-        class Visit(val firstHeard: Long) { var proof: Long? = null; val alerts = ArrayList<Long>() }
+        class Visit(val firstHeard: Long) { var proof: Long? = null; var why = ""; val alerts = ArrayList<Long>() }
         var d: AlertDrive? = null
         var last = 0L; var ticked = 0L; var sessions = 0
         val visits = ArrayList<Pair<String, Visit>>()
@@ -144,6 +145,7 @@ class AlertBacktest {
             if (e.hit != null) {
                 d!!.evidence(e.mac, listOf(e.hit), e.at)
                 if (v.proof == null && e.hit.category != Category.TRACKER && e.hit.confidence >= 50) v.proof = e.at
+                v.why = "${e.hit.category} ${e.hit.confidence}${if (e.wifi) " wifi" else ""}"
             }
             val type = if ((e.mac.take(2).toIntOrNull(16) ?: 0) and 2 != 0) AddressType.RESOLVABLE_PRIVATE else AddressType.PUBLIC
             val before = d!!.alerts.size
@@ -163,7 +165,9 @@ class AlertBacktest {
         report("history", "scans $sessions, device visits ${seen.size}, due an alert ${due.size}, missed ${due.count { it.alerts.isEmpty() }}, " +
             "alerts ${seen.sumOf { it.alerts.size }} $kinds, repeats ${seen.sumOf { (it.alerts.size - 1).coerceAtLeast(0) }} " +
             "(inside 5 min ${seen.sumOf { v -> v.alerts.zipWithNext().count { (a, b) -> b - a <= AlertDrive.WINDOW_MS } }}, most for one device ${seen.maxOf { it.alerts.size }}), " +
-            "not due but alerted ${seen.count { it.proof == null && it.alerts.isNotEmpty() }}, following $following, fused $fused; " +
+            "not due but alerted ${seen.count { it.proof == null && it.alerts.isNotEmpty() }}, " +
+            "missed by ${seen.filter { it.proof != null && it.alerts.isEmpty() }.groupingBy { it.why }.eachCount()}, " +
+            "not due by ${seen.filter { it.proof == null && it.alerts.isNotEmpty() }.groupingBy { it.why }.eachCount()}, following $following, fused $fused; " +
             "delay from the first match logged: median ${delays.getOrNull(delays.size / 2)} ms, worst ${delays.lastOrNull()} ms; " +
             "from first heard: median ${heardFirst.getOrNull(heardFirst.size / 2)} s, p90 ${heardFirst.getOrNull(heardFirst.size * 9 / 10)} s; " +
             "${events.size} events in ${(System.nanoTime() - began) / 1_000_000} ms")
