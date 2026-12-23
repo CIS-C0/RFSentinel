@@ -54,6 +54,12 @@ class WifiScanEngine(
     companion object {
         /** Cached scan results older than this are ignored (ScanResult.timestamp is µs since boot). */
         const val MAX_RESULT_AGE_US = 30_000_000L
+
+        /**
+         * Android allows an app 4 scans in 2 minutes unless its throttle is off (Developer options): asked every 5 s, all 4
+         * go in the first 15 s and WiFi is deaf for the next 105. Evenly spread, the longest gap is 30 s.
+         */
+        fun pollMs(chosenMs: Long, throttled: Boolean) = if (throttled) maxOf(chosenMs, 30_000L) else chosenMs
     }
 
     fun start() {

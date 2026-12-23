@@ -116,6 +116,12 @@ class ScanForegroundService : Service() {
         private const val FUSED_SILENT_FAST_MS = 15_000L
         private const val FUSED_SILENT_MS = 30_000L
 
+        internal fun blindNote(locationType: Boolean?, permitted: Boolean, heard: Boolean, wanted: Boolean): String? = when {
+            locationType != false || heard || !wanted -> null
+            permitted -> "Phone scan blocked: open the app"
+            else -> "Phone scan blocked: allow location"
+        }
+
         private const val TAG = "ScanForegroundService"
         const val ACTION_STOP = "com.rfsentinel.app.action.STOP"
         /** Re-evaluates location updates, e.g. after trace recording starts or stops. */
@@ -161,7 +167,10 @@ class ScanForegroundService : Service() {
         /** Re-run identification/signatures per device at most this often; RSSI still updates every advert. */
         private const val CLASSIFY_INTERVAL_MS = 2_000L
 
+        /** The first results wait at most this long for the whitelist and the maker lists. */
+        private const val LISTS_WAIT_MS = 5_000L
         private const val STATUS_INTERVAL_MS = 10_000L
+        private const val REGAIN_GAP_MS = 60_000L
         /** Watch this place: heard this recently by a radio here counts; its "New device" match lasts this long. */
         private const val PLACE_HEARD_MS = 60_000L
         private const val PLACE_HIT_MS = 5 * 60_000L
@@ -275,7 +284,9 @@ class ScanForegroundService : Service() {
     }
 
     private class Classified(val time: Long, val hits: List<Hit>, val identity: DeviceIntel.Identity, val vendor: String?,
-                             val contents: com.rfsentinel.app.detect.AdvertContents)
+                             val contents: com.rfsentinel.app.detect.AdvertContents,
+                             /** The last packet that matched something: the newest one may be a kind that says nothing. */
+                             val matched: Advert?)
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var wakeLock: PowerManager.WakeLock? = null
@@ -286,7 +297,7 @@ class ScanForegroundService : Service() {
      * busy street never stalls the UI.
      */
     private lateinit var pipelineThread: HandlerThread
-    private lateinit var pipeline: Handler
+    @VisibleForTesting internal lateinit var pipeline: Handler
 
     private lateinit var bleEngine: BleScanEngine
     private lateinit var wifiEngine: WifiScanEngine
@@ -316,8 +327,11 @@ class ScanForegroundService : Service() {
     private val lastAlerted = ConcurrentHashMap<String, Long>()
     /** How sure the last alert for each was: a match that becomes strong alerts again inside the repeat window. */
     private val alertedTier = ConcurrentHashMap<String, com.rfsentinel.app.detect.Tier>()
-    private val lastLogged = ConcurrentHashMap<String, Long>()
+    /** When each was last logged, and how sure that match was. */
+    private val lastLogged = ConcurrentHashMap<String, Pair<Long, com.rfsentinel.app.detect.Tier>>()
     private val lastDroneOverhead = ConcurrentHashMap<String, Long>()
+    /** Devices found following you while muted: said when the mute ends, if they still are (pipeline thread). */
+    private val followMuted = HashSet<String>()
     private var wifiPollJob: Job? = null
     private var bleRestartJob: Job? = null
     private var housekeepingJob: Job? = null
@@ -329,7 +343,7 @@ class ScanForegroundService : Service() {
     private var btStateReceiverRegistered = false
     private var lastHistoryFlush = 0L
 
-    @Volatile private var lastLocation: Location? = null
+    @VisibleForTesting @Volatile internal var lastLocation: Location? = null
     private var locationListening = false
     /** 0 = balanced, 1 = precise every 3 s, 2 = precise every second (pinpointing a flagged device). */
     private var locationMode = 0
@@ -443,7 +457,15 @@ class ScanForegroundService : Service() {
         super.onCreate()
         NotificationHelper.createChannels(this)
         OuiWatchlist.load(this)
-        serviceScope.launch {
+        val lists = serviceScope.launch(Dispatchers.IO) {
+            // What the first packets are judged by. The app loads these too, but a scan started with it (boot, the car) can be
+            // faster: your own whitelisted device would alert, and a maker's match wait for the next WiFi scan.
+            runCatching {
+                com.rfsentinel.app.data.TrackerMutes.load(this@ScanForegroundService)
+                com.rfsentinel.app.data.TrustedNetworks.load(this@ScanForegroundService)
+                com.rfsentinel.app.data.TrustRules.load(this@ScanForegroundService)
+                VendorDb.load { assets.open(it) }
+            }.onFailure { Log.w(TAG, "Lists not loaded before the scan", it) }
             val today = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
             }.timeInMillis
@@ -452,11 +474,19 @@ class ScanForegroundService : Service() {
                 val macs = db.knownDeviceDao().familiarFixed(com.rfsentinel.app.detect.FixedRouter.MIN_SESSIONS, today)
                 // In chunks: older Androids' SQLite takes at most 999 values in one query.
                 com.rfsentinel.app.detect.FixedRouter.load(macs, macs.chunked(500).flatMap { db.detectionDao().spots(it) })
+                // The whitelist's mirror fills from the database on its own: until it has what the table holds.
+                val mine = db.whitelistDao().list().map { it.mac }
+                kotlinx.coroutines.withTimeoutOrNull(LISTS_WAIT_MS) { while (!WhitelistCache.macs().containsAll(mine)) delay(20) }
             }
         }
 
         pipelineThread = HandlerThread("rf-pipeline").apply { start() }
         pipeline = Handler(pipelineThread.looper)
+        // Results queue behind this (each keeps the time it was heard); a slow phone starts without the lists after a while.
+        pipeline.post {
+            if (kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(LISTS_WAIT_MS) { lists.join() } } == null)
+                com.rfsentinel.app.util.HwLogs.phone.log("Whitelist and maker lists still loading after ${LISTS_WAIT_MS / 1000} s: scan goes on without them")
+        }
         bleEngine = BleScanEngine(this) { r ->
             val t = System.currentTimeMillis()
             lastBleResultAt = t
@@ -689,6 +719,24 @@ class ScanForegroundService : Service() {
         fgsLocation = location
     }
 
+    private var regainAt = 0L
+
+    /**
+     * The scan runs without location access and the app is open: only a new start command from here gives the service the
+     * `location` type ([onForegroundType]). Without it the phone hears devices while the app shows and goes deaf again
+     * as soon as you switch to the maps.
+     */
+    @VisibleForTesting
+    internal fun regainLocation(now: Long) {
+        if (fgsLocation != false || !RFSentinelApp.inForeground || !hasFineLocation() || now - regainAt < REGAIN_GAP_MS) return
+        regainAt = now
+        runCatching { start(this) }.onFailure { Log.w(TAG, "Couldn't restart with location access", it) }
+    }
+
+    /** For the scan notification: the phone's own scans hear nothing (see [onForegroundType]), which looks the same as a quiet road. */
+    private fun blindNote(): String? = blindNote(fgsLocation, hasFineLocation(),
+        (bleWanted() && lastBleResultAt >= bleStartedAt) || (wifiWanted() && lastWifiResultAt >= wifiStartedAt), bleWanted() || wifiWanted())
+
     private fun hasFineLocation() = ContextCompat.checkSelfPermission(
         this, Manifest.permission.ACCESS_FINE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
@@ -790,6 +838,7 @@ class ScanForegroundService : Service() {
     }
 
     private fun startBle() {
+        if (!serviceScope.isActive) return // a watchdog restart posted just before the scan stopped
         bleStartedAt = System.currentTimeMillis()
         val watched = bleWatched()
         bleStartedWith = bleSettingsKey()
@@ -812,13 +861,15 @@ class ScanForegroundService : Service() {
     }
 
     private fun startWifiPolling() {
+        if (!serviceScope.isActive) return
         wifiStartedAt = System.currentTimeMillis()
         wifiEngine.start()
         wifiPollJob?.cancel()
         wifiPollJob = serviceScope.launch {
             while (isActive) {
                 holdAwake()
-                val interval = Prefs.scanIntervalMs(this@ScanForegroundService)
+                val interval = WifiScanEngine.pollMs(Prefs.scanIntervalMs(this@ScanForegroundService),
+                    Prefs.wifiScanThrottled(this@ScanForegroundService))
                 com.rfsentinel.app.ui.LiveWindow.wifiScanMs = interval
                 com.rfsentinel.app.ui.LiveWindow.usbQuickClear = Prefs.usbQuickClear(this@ScanForegroundService)
                 com.rfsentinel.app.ui.LiveWindow.wifiScanAt = System.currentTimeMillis()
@@ -845,6 +896,7 @@ class ScanForegroundService : Service() {
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
+        if (!serviceScope.isActive) return // posted just before the scan stopped: GPS would stay on for good
         val locating = Prefs.pinpointFlagged(this) && System.currentTimeMillis() < locatingUntil
         val wanted = hasFineLocation() &&
             (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
@@ -963,7 +1015,8 @@ class ScanForegroundService : Service() {
      * @param via the linked Sentinel that heard it (Sentinel Link), with [peerAt] where that Sentinel was;
      * null for what this phone and its hardware heard. [quiet]: listed and logged, no alert (Sentinel Link screen).
      */
-    private fun process(a: Advert, reportedRemoteId: RemoteId.Info? = null, broadcast: DeviceRegistry.GeoSample? = null,
+    @VisibleForTesting
+    internal fun process(a: Advert, reportedRemoteId: RemoteId.Info? = null, broadcast: DeviceRegistry.GeoSample? = null,
                         via: String? = null, peerAt: Location? = null, toMesh: Boolean = via == null, quiet: Boolean = false) {
         val now = a.timestamp
         val mac = a.mac
@@ -991,11 +1044,11 @@ class ScanForegroundService : Service() {
         val prev = classified[mac]
         // A newly heard address counts toward a Bluetooth spam flood (HackerWatch).
         val spam = if (prev == null) com.rfsentinel.app.detect.HackerWatch.bleSpam(a, now) else null
-        // Nothing matched yet and this packet says something its last ones didn't (its name came late): looked at now, not
-        // in 2 s, which a passing car may not leave.
-        val news = prev != null && prev.hits.isEmpty() && a.isBle && prev.contents.isNew(a)
+        // No strong match yet and this packet says something its last ones didn't (its name came late): looked at now, not
+        // in 2 s, which a passing car may not leave, and when another kind of packet may be the one looked at.
+        val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && a.isBle && prev.contents.isNew(a)
         val c = if (prev == null || news || now - prev.time >= CLASSIFY_INTERVAL_MS) {
-            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev?.contents)
+            classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev)
                 .also { it.contents.isNew(a); classified[mac] = it }
         } else {
             prev
@@ -1013,7 +1066,7 @@ class ScanForegroundService : Service() {
         val geo = if (via != null) loc?.let { DeviceRegistry.GeoSample(now, it.latitude, it.longitude) } else loc?.let { placeNow(it, now) }
         val here = lastLocation?.let { DeviceRegistry.GeoSample(now, it.latitude, it.longitude) }
         val isFirst = DeviceRegistry.report(a, c.hits, c.identity, c.vendor, remoteId, geo, now, broadcast, here, lora, via != null)
-        if (isFirst) serviceScope.launch { loadHistory(mac) }
+        if (isFirst) { carryAlert(mac, now); serviceScope.launch { loadHistory(mac) } }
         // Over the mesh too (Meshtastic node): not the user's own whitelisted devices.
         if (toMesh && sharing() && !WhitelistCache.contains(mac)) { meshOutbox?.add(a, c.hits, now); mqttOutbox?.add(a, c.hits, now) }
         if (TripRecorder.isRecording) {
@@ -1040,10 +1093,12 @@ class ScanForegroundService : Service() {
         if (WhitelistCache.contains(mac)) return
         // Where it's heard from: this phone, or the linked Sentinel that heard it.
         val from = if (via != null) peerAt else lastLocation
-        if (!com.rfsentinel.app.detect.FixedRouter.quiet(mac, c.hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)) noteLocating(mac)
+        // A shop's router or printer you pass every day, near its usual spot, or a router on open or branch-router WiFi: listed and logged, no alert.
+        val shop = com.rfsentinel.app.detect.FixedRouter.quiet(mac, c.hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)
+        if (!shop) noteLocating(mac)
 
-        maybeLog(a, best, c.vendor, loc, now, via)
-        if (!quiet) maybeAlert(a, best, c.hits, now, via, from)
+        maybeLog(a, best, c.vendor, loc, now, via, shop)
+        if (!quiet && !shop) maybeAlert(a, best, c.hits, now, via)
         if (!quiet) radarHeard(mac, a.rssi)
         // Following is about this phone: a device near another Sentinel isn't following it.
         if (via != null) return
@@ -1057,11 +1112,14 @@ class ScanForegroundService : Service() {
         // side is that phone owner's, like an AirTag near its iPhone: no follow alert while that holds.
         val withOwner = loc != null && best.category == Category.TRACKER && !SignatureEngine.reportsOwnerState(best) &&
             ownerPhone(mac, now) != null
-        if (loc != null && Prefs.followerAlerts(this) && !trackerPaused && !best.listOnly && !withOwner &&
+        val may = Prefs.followerAlerts(this) && !trackerPaused && !best.listOnly && !withOwner
+        val found = may && loc != null &&
             (DeviceRegistry.checkFollowing(mac, followMs, followM).also { if (it) placeFollow.alertedNow(mac, now) } ||
-                placeFollow.follower(mac, now, followMs, followM).also { if (it) DeviceRegistry.markFollowing(mac) }) &&
-            !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now)
-        ) {
+                placeFollow.follower(mac, now, followMs, followM).also { if (it) DeviceRegistry.markFollowing(mac) })
+        if (found) followMuted += mac
+        if (may && mac in followMuted && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now)) {
+            followMuted -= mac
+            if (!found && DeviceRegistry.get(mac)?.following != true) return // left and came back since
             val off = alertsOff(best.category, mac, c.hits)
             NotificationHelper.sendAlert(this, mac, best, a.rssi, following = true, banner = AlertKind.BANNER !in off)
             AlertPlayer.play(this, best.tier, com.rfsentinel.app.util.Spoken.device(this, best, following = true), following = true, off = off)
@@ -1509,15 +1567,16 @@ class ScanForegroundService : Service() {
      */
     private fun recheckWatchlist(now: Long) {
         watchlistVersion = OuiWatchlist.version
+        val before = HashMap(classified)
         classified.clear()
         for (a in DeviceRegistry.lastAdverts()) {
-            val c = classify(a, now)
-            DeviceRegistry.replaceHits(a.mac, c.hits)
-            if (c.hits.isEmpty()) lastAlerted.remove(a.mac)
+            val hits = classify(a, now).hits.ifEmpty { before[a.mac]?.matched?.let { classify(it, now).hits }.orEmpty() }
+            DeviceRegistry.replaceHits(a.mac, hits)
+            if (hits.isEmpty()) lastAlerted.remove(a.mac)
         }
     }
 
-    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList(), contents: com.rfsentinel.app.detect.AdvertContents? = null): Classified {
+    private fun classify(a: Advert, now: Long, extra: List<Hit> = emptyList(), prev: Classified? = null): Classified {
         val macVendor = if (a.randomBle) null else VendorDb.macVendor(a.mac)
         val identity = DeviceIntel.identify(a, macVendor)
         val companyVendors = a.manufacturerData.keys.mapNotNull { VendorDb.company(it) }
@@ -1551,23 +1610,28 @@ class ScanForegroundService : Service() {
         // cameras off): listed like any other device, no colour, no alert, not logged.
         val quiet = if (hits.isEmpty()) EvidenceFusion.fuse(off).firstOrNull()?.takeIf { !it.listOnly } else null
         val named = quiet?.let { DeviceIntel.quietlyIdentified(identity, it) } ?: identity
-        return Classified(now, hits, named, vendor, contents ?: com.rfsentinel.app.detect.AdvertContents())
+        return Classified(now, hits, named, vendor, prev?.contents ?: com.rfsentinel.app.detect.AdvertContents(),
+            if (hits.isNotEmpty()) a else prev?.matched)
     }
 
-    private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null) {
+    private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null, shop: Boolean = false) {
         if (via != null && !Prefs.saveLinked(this)) return
-        val prevLogged = lastLogged[a.mac] ?: 0L
-        if (now - prevLogged < LOG_THROTTLE_MS) return
-        lastLogged[a.mac] = now
+        // A maybe that became strong alerts at once, so its row doesn't wait either.
+        lastLogged[a.mac]?.let { (at, tier) ->
+            if (now - at < LOG_THROTTLE_MS && !com.rfsentinel.app.detect.Tier.becameStrong(tier, best.tier)) return
+        }
+        lastLogged[a.mac] = now to best.tier
         logDetection(a.mac, a.source.name, best, now, loc?.latitude, loc?.longitude,
             rssi = a.rssi, vendor = vendor, deviceName = a.name,
             radio = com.rfsentinel.app.detect.DeviceIntel.radioSummary(a),
-            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name))
+            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name), sign = !shop)
     }
 
     private fun logDetection(
         mac: String, source: String, hit: Hit, now: Long, latitude: Double?, longitude: Double?,
-        rssi: Int = 0, vendor: String? = null, deviceName: String? = null, radio: String? = null, heardBy: String? = null
+        rssi: Int = 0, vendor: String? = null, deviceName: String? = null, radio: String? = null, heardBy: String? = null,
+        /** Counts toward [EmergencyFusion]: not a shop's own router or printer. */
+        sign: Boolean = true
     ) {
         val tag = Prefs.gpsTaggingEnabled(this)
         val row = DetectionEntity(
@@ -1581,8 +1645,8 @@ class ScanForegroundService : Service() {
         }
         com.rfsentinel.app.link.TakCot.send(this, mac, hit.label, hit.category.shortTag, hit.confidence, latitude, longitude, now = now)
         // Swiped-away (muted) devices don't count as signs.
-        if (EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
-            synchronized(emergencyFusion) { emergencyFusion.add(hit, now) }?.let { onEmergencyFused(it, now, latitude, longitude) }
+        if (sign && EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
+            synchronized(emergencyFusion) { emergencyFusion.add(hit, now, mac) }?.let { onEmergencyFused(it, now, latitude, longitude) }
     }
 
     private val emergencyFusion = EmergencyFusion()
@@ -1601,12 +1665,23 @@ class ScanForegroundService : Service() {
     private fun alertsOff(category: Category, mac: String? = null, hits: List<Hit> = emptyList()): Set<AlertKind> =
         Prefs.categoryAlertsOff(this, category) + (if (mac != null) OuiWatchlist.alertsOff(mac, hits) else emptySet())
 
-    private fun maybeAlert(a: Advert, best: Hit, hits: List<Hit>, now: Long, via: String? = null, from: Location? = null) {
+    /** [mac] is a new address of a device already heard: its last alert counts for it too, or every address change would alert again. */
+    private fun carryAlert(mac: String, now: Long) {
+        val before = DeviceRegistry.linkedFrom(mac) ?: return
+        lastAlerted[before]?.let { lastAlerted.putIfAbsent(mac, it) }
+        alertedTier[before]?.let { alertedTier.putIfAbsent(mac, it) }
+        if (followMuted.remove(before)) followMuted += mac
+        // A mute only looks one address back: handed on at each change. The first address and the latest keep it, not every one between.
+        com.rfsentinel.app.data.AlertMutes.mutedUntil(this, before, now)?.let { until ->
+            com.rfsentinel.app.data.AlertMutes.mute(this, mac, until)
+            if (DeviceRegistry.linkedFrom(before) != null) com.rfsentinel.app.data.AlertMutes.mute(this, before, 0L)
+        }
+    }
+
+    private fun maybeAlert(a: Advert, best: Hit, hits: List<Hit>, now: Long, via: String? = null) {
         // Someone else's tracker nearby is normal; trackers only alert when they follow you.
         if (best.category == Category.TRACKER) return
         if (best.listOnly || best.confidence < Prefs.alertThreshold(this, best.category)) return
-        // A shop's router or printer you pass every day, near its usual spot, or a router on open or branch-router WiFi: listed and logged, no alert.
-        if (com.rfsentinel.app.detect.FixedRouter.quiet(a.mac, hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)) return
         // Acknowledged from the list: listed and logged, no alert.
         if (com.rfsentinel.app.data.AlertMutes.isMuted(this, a.mac, now)) return
         val window = Prefs.dedupeWindowMs(this)
@@ -1830,7 +1905,7 @@ class ScanForegroundService : Service() {
                 val devices = DeviceRegistry.snapshot()
                 val flagged = devices.count { d -> com.rfsentinel.app.ui.LiveWindow.alerting(d) }
                 val place = runCatching { checkPlaceWatch(devices) }.onFailure { Log.w(TAG, "Place watch failed", it) }.getOrNull()
-                val text = (if (flagged > 0) "$flagged flagged" else "Nothing flagged") +
+                val text = (blindNote()?.let { "$it · " } ?: "") + (if (flagged > 0) "$flagged flagged" else "Nothing flagged") +
                     " · ${devices.size} device${if (devices.size == 1) "" else "s"} nearby" + (place?.let { " · $it" } ?: "") +
                     (com.rfsentinel.app.sdr.SdrRadio.p25Hold?.let { " · holding P25 talkgroup $it" } ?: "")
                 NotificationHelper.updateServiceNotification(this@ScanForegroundService, text)
@@ -1851,6 +1926,7 @@ class ScanForegroundService : Service() {
                 pruneTimestamps(System.currentTimeMillis())
                 fixedPosition(System.currentTimeMillis())
                 watchdog()
+                regainLocation(System.currentTimeMillis())
             }
         }
     }
@@ -2031,14 +2107,16 @@ class ScanForegroundService : Service() {
      * Drops per-address timestamps old enough to make no difference any more (an entry past its window acts
      * the same as none), so a long scan past thousands of rotating addresses doesn't keep every one of them.
      */
-    private fun pruneTimestamps(now: Long) {
+    @VisibleForTesting
+    internal fun pruneTimestamps(now: Long) {
         val alertKeep = maxOf(Prefs.dedupeWindowMs(this), RADAR_HOLD_MS)
         lastAlerted.entries.removeAll { now - it.value > alertKeep }
         alertedTier.keys.retainAll(lastAlerted.keys)
-        lastLogged.entries.removeAll { now - it.value >= LOG_THROTTLE_MS }
+        lastLogged.entries.removeAll { now - it.value.first >= LOG_THROTTLE_MS }
         lastDroneOverhead.entries.removeAll { now - it.value >= DRONE_OVERHEAD_REPEAT_MS }
-        // These two belong to the pipeline thread.
+        // These belong to the pipeline thread.
         pipeline.post {
+            followMuted.removeAll { DeviceRegistry.get(it) == null }
             espHits.entries.removeAll { now - it.value.first >= ESP_HIT_TTL_MS }
             probeHits.entries.removeAll { now - it.value.first >= ESP_HIT_TTL_MS }
         }

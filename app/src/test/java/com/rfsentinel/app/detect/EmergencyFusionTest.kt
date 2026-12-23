@@ -23,6 +23,20 @@ class EmergencyFusionTest {
         assertNull(EmergencyFusion.family(fused))
     }
 
+    @Test fun oneDeviceIsOneSign() {
+        val f = EmergencyFusion()
+        assertNull(f.add(hit(Category.PUBLIC_SAFETY, "Police radio maker"), 0, "a"))
+        assertNull(f.add(hit(Category.BODY_CAM, "Axon body camera"), 1_000, "a"))
+        assertNotNull(f.add(hit(Category.PUBLIC_SAFETY, "Police radio maker"), 2_000, "b"))
+    }
+
+    /** A printer's own alerts are off at first: a fused alert of that kind would make no sound. */
+    @Test fun aPrinterDoesNotSilenceTheFusedAlert() {
+        val f = EmergencyFusion()
+        f.add(hit(Category.MOBILE_PRINTER, "Zebra printer", 65), 0, "a")
+        assertEquals(Category.PUBLIC_SAFETY, f.add(hit(Category.PUBLIC_SAFETY, "Vehicle router", 40), 1_000, "b")!!.category)
+    }
+
     @Test fun oldSignsAndNonSignsDontCount() {
         val f = EmergencyFusion()
         f.add(hit(Category.V2X, "Traffic light preempted", 90), 0)

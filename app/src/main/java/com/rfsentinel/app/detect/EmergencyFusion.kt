@@ -7,23 +7,28 @@ package com.rfsentinel.app.detect
  * even when each sign alone stayed below the alert threshold. Pure: the service feeds it every logged hit.
  */
 class EmergencyFusion {
-    private class Sign(val at: Long, val label: String, val confidence: Int, val category: Category)
+    private class Sign(val at: Long, val label: String, val confidence: Int, val category: Category, val mac: String?)
 
     private val signs = HashMap<String, Sign>()
     private var reportedAt: Long? = null
 
-    /** The fused hit when this one makes two or more families, at most once per [REPEAT_MS]; null otherwise. */
-    fun add(hit: Hit, now: Long): Hit? {
+    /**
+     * The fused hit when this one makes two or more families, at most once per [REPEAT_MS]; null otherwise.
+     * One device ([mac]) is one sign, the last it gave: police gear that turns out to be a body camera isn't two radios.
+     */
+    fun add(hit: Hit, now: Long, mac: String? = null): Hit? {
         val family = family(hit) ?: return null
-        signs[family] = Sign(now, hit.label, hit.confidence, hit.category)
-        signs.values.removeAll { now - it.at > WINDOW_MS }
+        signs.values.removeAll { now - it.at > WINDOW_MS || (mac != null && it.mac == mac) }
+        signs[family] = Sign(now, hit.label, hit.confidence, hit.category, mac)
         if (signs.size < 2 || reportedAt?.let { now - it < REPEAT_MS } == true) return null
         reportedAt = now
         val list = signs.entries.sortedByDescending { it.value.confidence }
         val evidence = "Signs from ${list.size} different radios within ${WINDOW_MS / 60_000} minutes: " +
             list.joinToString("; ") { (f, s) -> "$f - ${s.label} (${(now - s.at) / 1000} s ago)" } +
             ". Each alone can be something else; together they point to a police or emergency vehicle near you."
-        return Hit(list.first().value.category, "Emergency vehicle nearby - ${list.size} signs", CONFIDENCE, evidence, "Several radios together")
+        // Not the printer's kind: its own alerts are off at first, which would silence this one too.
+        val category = list.first { it.value.category != Category.MOBILE_PRINTER }.value.category
+        return Hit(category, "Emergency vehicle nearby - ${list.size} signs", CONFIDENCE, evidence, "Several radios together")
     }
 
     companion object {
