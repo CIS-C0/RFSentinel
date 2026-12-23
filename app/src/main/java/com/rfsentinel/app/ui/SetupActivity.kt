@@ -32,6 +32,7 @@ class SetupActivity : AppCompatActivity() {
     companion object {
         private const val STEPS = 6
         private const val KEY_STEP = "step"
+        private const val KEY_QUICK = "quick"
         /**
          * Step to resume after a theme change. Picking a theme can trigger two
          * back-to-back recreations (ours + AppCompat's night-mode switch), and
@@ -45,6 +46,8 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySetupBinding
     private var step = 0
     private var startAfter = true
+    /** "Start listening" on the first page was tapped: once Android's prompt is answered, setup ends and scanning starts. */
+    private var quick = false
     private var prefetchOnFinish = true
     private var stopObservingPrefetch: (() -> Unit)? = null
     /** Set when the theme maker was opened from here: the list shows a new theme when we come back. */
@@ -52,7 +55,9 @@ class SetupActivity : AppCompatActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { render() }
+    ) {
+        if (quick) startNow(ask = false) else render()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,11 +66,19 @@ class SetupActivity : AppCompatActivity() {
         binding.root.applySystemBarInsets()
         supportActionBar?.hide()
         step = resumeStep ?: savedInstanceState?.getInt(KEY_STEP) ?: 0
+        // First run: the watchlist of the country the phone is in (from the phone itself, no position, nothing sent).
+        if (savedInstanceState == null && resumeStep == null && !Prefs.onboardingDone(this)) {
+            val country = getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso?.ifBlank { null }
+                ?: java.util.Locale.getDefault().country
+            OuiWatchlist.presetFor(country)?.let { OuiWatchlist.setEnabledPresets(this, OuiWatchlist.getEnabledPresets(this) + it) }
+        }
         resumeStep = null
+        quick = savedInstanceState?.getBoolean(KEY_QUICK) == true
 
-        binding.backButton.setOnClickListener { if (step > 0) { step--; render() } }
+        binding.backButton.setOnClickListener { if (step > 0) { step--; render() } else { step = 1; render() } }
         binding.nextButton.setOnClickListener {
-            if (step < STEPS - 1) { step++; render() } else finishSetup()
+            if (step == 0) startNow(ask = true)
+            else if (step < STEPS - 1) { step++; render() } else finishSetup()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -102,14 +115,15 @@ class SetupActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(KEY_STEP, step)
+        outState.putBoolean(KEY_QUICK, quick)
     }
 
     private fun render() {
         binding.stepText.text = "STEP ${step + 1} OF $STEPS"
         binding.progress.setProgressCompat(step + 1, true)
-        binding.backButton.visibility = if (step == 0) View.INVISIBLE else View.VISIBLE
+        binding.backButton.text = if (step == 0) "Set it up first" else "Back"
         binding.nextButton.text = when (step) {
-            0 -> "Get started"
+            0 -> "Start listening"
             STEPS - 1 -> "Finish"
             else -> "Next"
         }
@@ -128,7 +142,8 @@ class SetupActivity : AppCompatActivity() {
     // ---- Pages ----------------------------------------------------------------------
 
     private fun welcome() {
-        header("Welcome to RF Sentinel", "A quick setup, about a minute. You can change everything later in Settings.")
+        header("Welcome to RF Sentinel", "It listens for police gear, trackers and cameras near you, and tells you when it hears one. " +
+            "Start now with the recommended settings, or set it up first, about a minute. Everything can be changed later in Settings.")
         para("RF Sentinel listens passively to the Bluetooth and WiFi signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
         bullet("It never transmits to, connects to or interferes with any device.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
@@ -343,7 +358,19 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    private fun finishSetup() {
+    /** Straight to listening with the recommended settings; a refused permission leads to the page that explains it. */
+    private fun startNow(ask: Boolean) {
+        val missing = Permissions.missingRequired(this)
+        if (missing.isNotEmpty() && ask) {
+            quick = true
+            permissionLauncher.launch((Permissions.required() + Permissions.optional()).toTypedArray())
+            return
+        }
+        quick = false
+        if (missing.isEmpty()) finishSetup(start = true) else { step = STEPS - 1; render() }
+    }
+
+    private fun finishSetup(start: Boolean = step == STEPS - 1 && startAfter) {
         // Before the flag: a finished setup with no saved regions reads as an older install (OuiWatchlist.defaultPresets).
         OuiWatchlist.setEnabledPresets(this, OuiWatchlist.getEnabledPresets(this))
         Prefs.setOnboardingDone(this)
@@ -353,7 +380,7 @@ class SetupActivity : AppCompatActivity() {
         ) {
             prefetch.start(this) // carries on in the background; progress in the notification
         }
-        if (step == STEPS - 1 && startAfter && Permissions.missingRequired(this).isEmpty() && !ScanForegroundService.isRunning) {
+        if (start && Permissions.missingRequired(this).isEmpty() && !ScanForegroundService.isRunning) {
             runCatching { ScanForegroundService.start(this) }
                 .onFailure { Toast.makeText(this, "Couldn't start scanning: tap Start on the main screen", Toast.LENGTH_LONG).show() }
         }

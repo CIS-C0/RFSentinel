@@ -160,7 +160,7 @@ object NotificationHelper {
     }
 
     /**
-     * The ongoing "Passive scan active" notification. Tapping it returns to the
+     * The ongoing "RF Sentinel is listening" notification. Tapping it returns to the
      * app; the Stop action ends scanning without opening it.
      */
     fun buildServiceNotification(context: Context, text: String): Notification {
@@ -171,7 +171,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
-            .setContentTitle(if (discreet) "Scanner active" else "Passive scan active")
+            .setContentTitle(if (discreet) "Scanner active" else "RF Sentinel is listening")
             .setContentText(if (discreet) "Tap to open" else text)
             .setSmallIcon(R.drawable.ic_tile_scan)
             .setOngoing(true)

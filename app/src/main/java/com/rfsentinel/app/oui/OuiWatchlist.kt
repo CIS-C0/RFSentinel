@@ -149,6 +149,13 @@ object OuiWatchlist {
     /** With no saved choice: an install set up before Canada stopped being a default keeps it, so its detection doesn't silently change. */
     fun defaultPresets(setupDone: Boolean) = if (setupDone) DEFAULT_PRESETS + "canada" else DEFAULT_PRESETS
 
+    /** The watchlist for a country code ("FR"), or null when there's none: setup ticks it, so nobody has to know it exists. */
+    fun presetFor(country: String?): String? = when (country?.uppercase()) {
+        "CA" -> "canada"; "US" -> "us"; "FR" -> "france"; "GB" -> "uk"; "PT" -> "portugal"; "DE" -> "germany"
+        "ES" -> "spain"; "IT" -> "italy"; "NL" -> "netherlands"; "SE" -> "sweden"; "BG" -> "bulgaria"
+        else -> null
+    }?.takeIf { it in availablePresets }
+
     fun getEnabledPresets(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val default = defaultPresets(com.rfsentinel.app.util.Prefs.onboardingDone(context))

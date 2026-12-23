@@ -234,6 +234,13 @@ class DeviceDetailActivity : AppCompatActivity() {
                 AlertWhy.reason(this@DeviceDetailActivity, s, best)?.let { append("\n"); color(secondaryText) { append(it) } }
         }
 
+        val hit = best ?: pastBest.takeIf { s == null }
+        showPlainWords(when {
+            hit != null && !whitelisted -> PlainWords.match(hit.category, hit.tier, (s?.following ?: last?.following) == true, live != null)
+            s == null -> PlainWords.GONE
+            else -> PlainWords.ordinary(DeviceFilter.CAMERAS.matches(s))
+        }, hit?.takeIf { !whitelisted }?.let { if (it.tier == Tier.WEAK) 0xFFB26A00.toInt() else it.category.colorArgb } ?: 0xFF6B7B80.toInt())
+
         // Visual style: the dial and ring take the place of the big number.
         val visual = this.visual
         binding.visualTop.visibility = if (visual) View.VISIBLE else View.GONE
@@ -298,6 +305,30 @@ class DeviceDetailActivity : AppCompatActivity() {
             sectionsKey = key
             renderSections(content)
         }
+    }
+
+    private var plainShown: Any? = null
+
+    /** The plain answer above the numbers. Folded by a tap to its first line, and it stays the way you left it. */
+    private fun showPlainWords(w: PlainWords.Words, color: Int) {
+        val prefs = getSharedPreferences("rf_sentinel_prefs", MODE_PRIVATE)
+        val more = listOf(w.sure, w.next).filter { it.isNotEmpty() }
+        val folded = more.isNotEmpty() && prefs.getBoolean("plain_folded", false)
+        val key = Triple(w, color, folded)
+        if (key == plainShown) return // rebuilt every second otherwise, and TalkBack would lose its place
+        plainShown = key
+        binding.plainText.background = VisualMode.card(this, ThemeManager.ink(this, color), 0x18, 0x55, 12f)
+        binding.plainText.text = buildSpannedString {
+            lead(w.what)
+            if (folded) color(secondaryText) { append("  ▾") } else more.forEach { append("\n$it") }
+        }
+        binding.plainText.contentDescription = if (folded) w.what else (listOf(w.what) + more).joinToString(" ")
+        androidx.core.view.ViewCompat.setStateDescription(binding.plainText, if (more.isEmpty()) null else if (folded) "collapsed" else "expanded")
+        binding.plainText.setOnClickListener(if (more.isEmpty()) null else View.OnClickListener {
+            prefs.edit().putBoolean("plain_folded", !folded).apply()
+            showPlainWords(w, color)
+        })
+        binding.plainText.isClickable = more.isNotEmpty()
     }
 
     private val primaryText by lazy { com.google.android.material.color.MaterialColors.getColor(this, android.R.attr.textColorPrimary, 0xFF888888.toInt()) }

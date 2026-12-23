@@ -84,6 +84,23 @@ class StatusPanelTest {
     }
 
     @Test
+    fun hardwareThatNeedsYouShowsItsButtonWhileFolded() {
+        val p = StatusPanel(ctx).also { it.root.visibility = View.VISIBLE }
+        var taps = 0
+        val silent = StatusPanel.Hardware("Meshtastic node: not paired - tap here to pair", onTap = { taps++ }, button = "Pair")
+        for (text in listOf(false, true)) { // both status styles
+            if (text) p.updateNeeds(live + silent) else p.update(running = true, warning = null, hardware = live + silent)
+            val t = shownTexts(p.root)
+            assertTrue(t.toString(), t.contains("Pair") && t.contains("Not paired"))
+            assertFalse("the working adapter's card stays folded", t.any { it.contains("32 access points") })
+            fun find(v: View): View? = if ((v as? TextView)?.text?.toString() == "Pair") v
+                else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+            find(p.root)!!.performClick()
+        }
+        assertEquals(2, taps)
+    }
+
+    @Test
     fun warningOnlyWhileScanning() {
         val p = StatusPanel(ctx).also { it.root.visibility = View.VISIBLE }
         p.update(running = false, warning = null, hardware = emptyList())

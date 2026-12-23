@@ -62,6 +62,7 @@ class SettingsActivity : AppCompatActivity() {
         const val SECTION_NAV = "navigation"
         const val SECTION_DATA = "data"
         const val SECTION_RADIO = "radio"
+        const val SECTION_HARDWARE = "hardware"
 
         /** Settings opened on the RTL-SDR radio section, for screens that need a scan ticked there. */
         fun openRadio(from: android.content.Context) = from.startActivity(Intent(from, SettingsActivity::class.java).putExtra(EXTRA_SECTION, SECTION_RADIO))

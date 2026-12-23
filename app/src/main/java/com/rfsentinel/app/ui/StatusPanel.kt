@@ -20,7 +20,10 @@ class StatusPanel(private val context: Context) {
 
     /** One line of hardware status ("USB WiFi (MT7612U) · live · …") with an optional per-second counter. */
     class Hardware(val status: String, val counter: (() -> Long)? = null, val unit: String = "/s", val onDismiss: (() -> Unit)? = null,
-                   val phase: (() -> Phase?)? = null, val onTap: (() -> Unit)? = null)
+                   val phase: (() -> Phase?)? = null, val onTap: (() -> Unit)? = null, val button: String? = null) {
+        /** It needs the user: its card shows even while the strip is folded, with [button] doing what [onTap] does. */
+        val needsYou get() = button != null
+    }
 
     /** What the hardware is doing now (the SDR's scan): its graph is coloured by it; [counts] false = no messages to rate. */
     class Phase(val label: String, val color: Int, val counts: Boolean = true)
@@ -105,6 +108,7 @@ class StatusPanel(private val context: Context) {
      * [onWarningTap]: what tapping the warning does (e.g. open the Location setting), null when it does nothing.
      */
     fun update(running: Boolean, warning: String?, hardware: List<Hardware>, onWarningTap: (() -> Unit)? = null, gpsLine: CharSequence? = null) {
+        cardsOnly = false
         gps.visibility = if (gpsLine == null) View.GONE else View.VISIBLE
         gps.text = gpsLine
         val grey = (ChipStyle.onSurface(context) and 0x00FFFFFF) or 0x99000000.toInt()
@@ -121,16 +125,28 @@ class StatusPanel(private val context: Context) {
         showHardware(hardware)
     }
 
-    private fun showHardware(list: List<Hardware>) {
+    /** The text status style: only the cards of hardware that needs the user; its text lines say the rest. */
+    fun updateNeeds(hardware: List<Hardware>) {
+        cardsOnly = true
+        gps.visibility = View.GONE
+        noteRow.visibility = View.GONE
+        showHardware(hardware.filter { it.needsYou })
+    }
+
+    private var cardsOnly = false
+
+    private fun showHardware(given: List<Hardware>) {
+        // What needs you comes first.
+        val list = given.sortedBy { !it.needsYou }
         last = list
         val now = System.currentTimeMillis()
         val sig = signature(list)
         hiddenAt?.let { if (it != sig && list.isNotEmpty()) hiddenAt = null }
-        val hidden = list.isEmpty() || hiddenAt == sig
-        strip.visibility = if (hidden) View.GONE else View.VISIBLE
+        val hidden = list.isEmpty() || (hiddenAt == sig && !cardsOnly)
+        strip.visibility = if (hidden || cardsOnly) View.GONE else View.VISIBLE
         val rateText = list.associate { h -> name(h.status) to sample(h, now) }
         val unfolded = !hidden && !folded
-        cards.visibility = if (unfolded) View.VISIBLE else View.GONE
+        cards.visibility = if (unfolded || (!hidden && list.any { it.needsYou })) View.VISIBLE else View.GONE
         chipScroll.visibility = if (unfolded) View.GONE else View.VISIBLE
         title.visibility = if (unfolded) View.VISIBLE else View.GONE
         VisualMode.text(foldButton, if (unfolded) "▴" else "▾")
@@ -157,7 +173,9 @@ class StatusPanel(private val context: Context) {
             VisualMode.text(chip, "● $n" + (rateText[n]?.let { " · $it" } ?: ""))
             VisualMode.chip(chip, color)
             chip.setPadding((8 * dp).toInt(), (3 * dp).toInt(), (8 * dp).toInt(), (3 * dp).toInt())
-            if (unfolded) bind(cards.getChildAt(i) as LinearLayout, h, color, rateText[n])
+            val card = cards.getChildAt(i) as LinearLayout
+            card.visibility = if (unfolded || h.needsYou) View.VISIBLE else View.GONE
+            if (unfolded || h.needsYou) bind(card, h, color, rateText[n])
         }
     }
 
@@ -193,6 +211,17 @@ class StatusPanel(private val context: Context) {
             addView(TextView(context).apply { textSize = 13f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END })
             addView(TextView(context).apply { textSize = 12f; alpha = 0.8f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            // Under the words, so a long label or big text never squeezes them.
+            addView(TextView(context).apply {
+                textSize = 14f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
+                minHeight = (48 * dp).toInt(); minWidth = (48 * dp).toInt(); visibility = View.GONE
+                setTextColor(ChipStyle.accent(context).first)
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info); info.className = "android.widget.Button"
+                    }
+                }
+            }, LinearLayout.LayoutParams(-2, -2))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -212,7 +241,16 @@ class StatusPanel(private val context: Context) {
         }
         val texts = card.getChildAt(1) as LinearLayout
         VisualMode.text(texts.getChildAt(0) as TextView, name(h.status))
-        VisualMode.text(texts.getChildAt(1) as TextView, detail(h.status))
+        (texts.getChildAt(1) as TextView).apply {
+            // A problem is read to the end: it says what to do.
+            maxLines = if (h.needsYou) 6 else 2
+            VisualMode.text(this, detail(if (h.needsYou) HardwareHelp.words(h.status) else h.status))
+        }
+        (texts.getChildAt(2) as TextView).apply {
+            visibility = if (h.needsYou) View.VISIBLE else View.GONE
+            VisualMode.text(this, h.button.orEmpty())
+            setOnClickListener(h.onTap?.let { t -> View.OnClickListener { t() } })
+        }
         (card.getChildAt(3) as TextView).apply {
             visibility = if (h.onDismiss != null) View.VISIBLE else View.GONE
             setOnClickListener { h.onDismiss?.invoke(); showHardware(last.filter { it !== h }) }

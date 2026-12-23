@@ -313,6 +313,10 @@ object Prefs {
     fun fullscreen(context: Context): Boolean = bool(context, "fullscreen", false)
     fun setFullscreen(context: Context, value: Boolean) = setBool(context, "fullscreen", value)
 
+    /** ⋮ › Fold alike devices: many rows saying the same thing show as one ([com.rfsentinel.app.ui.Lookalikes]). */
+    fun foldAlike(context: Context): Boolean = bool(context, "fold_alike", true)
+    fun setFoldAlike(context: Context, value: Boolean) = setBool(context, "fold_alike", value)
+
     fun followerAlerts(context: Context): Boolean = bool(context, "follower_alerts", true)
     fun setFollowerAlerts(context: Context, value: Boolean) = setBool(context, "follower_alerts", value)
 

@@ -30,7 +30,7 @@ import kotlin.math.min
 
 /**
  * A small floating bubble drawn over other apps (e.g. Waze, Google Maps) while
- * scanning: green = all clear, orange = a probable match, red = a strong match
+ * scanning: green = nothing flagged, orange = a probable match, red = a strong match
  * or something following you, with the number of flagged devices. Tap to open
  * the app, drag to move. Needs the "Display over other apps" permission; hidden
  * while RF Sentinel itself is on screen. Each new alert also shows a small card
@@ -245,7 +245,7 @@ object ThreatBubble {
         fun set(level: Level, count: Int) {
             if (level == this.level && count == this.count) return
             this.level = level; this.count = count
-            contentDescription = "RF Sentinel: ${if (count == 0) "all clear" else "$count flagged"}"
+            contentDescription = "RF Sentinel: ${if (count == 0) "nothing flagged" else "$count flagged"}"
             invalidate()
         }
 
