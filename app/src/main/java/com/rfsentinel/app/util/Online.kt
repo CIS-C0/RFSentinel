@@ -69,17 +69,16 @@ object Online {
         asking = true
         val all = Service.entries
         val ticked = BooleanArray(all.size) { allowed(all[it]) }
+        fun save(on: (Int) -> Boolean) {
+            all.forEachIndexed { i, s -> set(activity, s, on(i)) }
+            Prefs.setOnlineAsked(activity, true); then()
+        }
         MaterialAlertDialogBuilder(activity)
             .setTitle("Online services")
             .setMultiChoiceItems(all.map { "${it.label}\n${it.notice}" }.toTypedArray(), ticked) { _, i, v -> ticked[i] = v }
-            .setPositiveButton("Save") { _, _ ->
-                all.forEachIndexed { i, s -> set(activity, s, ticked[i]) }
-                Prefs.setOnlineAsked(activity, true); then()
-            }
-            .setNegativeButton("Allow none") { _, _ ->
-                all.forEach { set(activity, it, false) }
-                Prefs.setOnlineAsked(activity, true); then()
-            }
+            .setPositiveButton("Save") { _, _ -> save { ticked[it] } }
+            .setNegativeButton("Allow none") { _, _ -> save { false } }
+            .setNeutralButton("Allow all") { _, _ -> save { true } }
             .setCancelable(false)
             .setOnDismissListener { asking = false }
             .show()
