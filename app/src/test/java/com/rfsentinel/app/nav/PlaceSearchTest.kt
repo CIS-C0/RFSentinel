@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -286,12 +287,14 @@ class PlaceSearchTest {
     fun aNewerSearchStopsTheOlderOnesRequests() = runBlocking {
         val photonStopped = AtomicBoolean(false)
         val nominatimStopped = AtomicBoolean(false)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
         Places.fetcher = { url, _, _ ->
+            asked.incrementAndGet()
             val flag = if (url.startsWith(Places.NOMINATIM_URL)) nominatimStopped else photonStopped
             try { delay(10_000); "[]" } catch (e: CancellationException) { flag.set(true); throw e }
         }
         val job = launch { Places.searchSubmitted("x", null, null, "test") { } }
-        delay(100)
+        withTimeout(20_000) { while (asked.get() < 2) delay(10) } // both are waiting for an answer, however slow this machine is
         job.cancel(); job.join()
         assertTrue(photonStopped.get()); assertTrue(nominatimStopped.get())
         assertFalse(job.isActive)

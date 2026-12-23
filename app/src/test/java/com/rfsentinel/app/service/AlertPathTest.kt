@@ -127,6 +127,10 @@ class AlertPathTest {
 
     @Test fun shopGearYouPassEveryDayIsNoEmergencyVehicle() {
         val d = drive()
+        // The service's own lists load first: they would replace the ones below.
+        val loaded = CountDownLatch(1)
+        d.service.pipeline.post { loaded.countDown() }
+        assertTrue(loaded.await(20, TimeUnit.SECONDS))
         FixedRouter.load(listOf("00:07:4D:00:00:01", "00:30:44:00:00:01"))
         d.hear(ble("00:07:4D:00:00:01", t0, name = "XXRBJ000000001", service = 0xFE79))
         d.hear(wifi("00:30:44:00:00:01", t0 + 5_000, "IBR900-0a1"))
