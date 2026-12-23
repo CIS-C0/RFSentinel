@@ -79,6 +79,22 @@ class P25SimulcastTest {
     }
 
     @Test
+    fun aVoiceFrameWhoseSyncFadedIsReadAnyway() {
+        val sent = List(6) { P25TestSignal.voice(40L + it) }
+        // The third and fourth frames' syncs with 4 of their 24 symbols the other way round: a match of 0.67, under the usual limit.
+        val hurt = P25TestSignal.SYNC.copyOf().also { for (k in intArrayOf(3, 9, 14, 20)) it[k] = it[k] xor 3 }
+        val iq = P25TestSignal.lsm(filler(40) + (0 until 6).flatMap { ((if (it == 2 || it == 3) hurt else P25TestSignal.SYNC) + P25TestSignal.ldu(5 + 5 * (it % 2), sent[it])).toList() } + filler(60))
+        for (i in iq.indices) iq[i] *= 1000.0
+        var right = 0
+        lateinit var demod: P25Demod
+        demod = P25Demod(0.0, P25Voice.LDU_DIBITS, P25Demod.Mod.LSM) { f ->
+            P25Voice.decode(f, demod.soft, 0x293)?.let { v -> if (sent.any { s -> s.indices.all { s[it].contentEquals(v.voice[it].bits) } }) right++ }
+        }
+        feed(demod, iq)
+        assertEquals(6, right)
+    }
+
+    @Test
     fun c4fmIsReadThroughItToo() {
         // What a C4FM site sends: the frequency moves, the strength doesn't. 300 Hz off centre.
         var phase = 0.0; val rnd = java.util.Random(4)
