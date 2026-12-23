@@ -1175,7 +1175,7 @@ class SettingsActivity : AppCompatActivity() {
                 "• USB Bluetooth adapters: a second Bluetooth scanner with more range. Most plain dongles work, and the Bluetooth part of " +
                 "MT7921AU, RTL8821AU and RTL8822BU adapters.\n\n" +
                 "• Meshtastic or MeshCore radios, on USB or over Bluetooth (experimental): the nodes they hear land on the map. " +
-                "Read-only, nothing on the radio changes.\n\n" +
+                "Read-only, nothing on the radio changes. This only lists nodes: to share with another phone, link both in Sentinel Link.\n\n" +
                 "AWUS036ACS 5 GHz (experimental, off by default): the RTL8811AU / 8821AU also hops 5 GHz channels 36-48 and " +
                 "149-165. Untested on every unit: if it misbehaves, turn it off and send the USB WiFi adapter log. Applies when the adapter is plugged in.\n\n" +
                 "Adapter light: the AWUS036ACS blinks with received traffic; switch it off to keep it dark (for example in a car at night). " +

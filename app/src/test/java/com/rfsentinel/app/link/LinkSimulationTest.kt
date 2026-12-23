@@ -203,6 +203,263 @@ class LinkSimulationTest {
         }
     }
 
+    // ---------------------------------------------------------------- two phones, [LinkPolicy], and a radio that fails
+
+    /** One phone's end of a connection. [far]: the other phone's end; a phone isn't always told that it's gone. */
+    private class End(val opened: Boolean, val address: String, var lastRx: Long) {
+        var ready = false
+        var closed = false
+        var far: End? = null
+    }
+
+    private class SimPhone(val id: Long) {
+        var policy = LinkPolicy()
+        val ends = ArrayList<End>()
+        var address = "$id/0"
+        var on = true
+        var hears = 0.25
+        var advertAt = -10_000L
+        val seen = SeenBatches()
+        val got = HashSet<Int>()
+        var repeated = 0
+        var seq = 0
+        val backlog = LinkBacklog()
+    }
+
+    /** Both phones send a batch a second; PhoneLink's rules, in 250 ms steps of made-up time. */
+    private class Air(seed: Int, val refuse: Double) {
+        val rnd = Random(seed.toLong())
+        val a = SimPhone(1); val b = SimPhone(2)
+        var now = 0L
+        var inRange = true
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        fun other(p: SimPhone) = if (p === a) b else a
+        fun at(ms: Long, block: () -> Unit) { later += now + ms to block }
+
+        fun drop(p: SimPhone, e: End, tellAfter: Long?) {
+            if (e.closed) return
+            e.closed = true; p.ends -= e
+            if (e.ready) p.backlog.dropped(other(p).id, e.lastRx)
+            val far = e.far ?: return
+            if (tellAfter != null) at(tellAfter) { drop(other(p), far, null) }
+        }
+
+        fun advert(p: SimPhone) {
+            val o = other(p)
+            if (now - p.advertAt < 5_000) return
+            p.advertAt = now
+            p.ends.filter { it.ready && LinkPolicy.stale(it.lastRx, now) }.forEach { drop(p, it, 500) }
+            if (p.ends.any { it.ready || it.address == o.address }) return
+            if (!p.policy.connect(p.id, o.id, o.address, now)) return
+            val e = End(true, o.address, now)
+            p.ends += e
+            if (rnd.nextDouble() < refuse) { at(1_000) { drop(p, e, null) }; return } // GATT 133
+            at(1_500L + rnd.nextInt(1_500)) {
+                if (e.closed) return@at
+                if (!inRange || !o.on) { at(22_000) { drop(p, e, null) }; return@at }
+                val f = End(false, p.address, now).also { it.far = e; e.far = it }
+                o.ends += f
+                ready(p, e); if (!f.closed) ready(o, f)
+            }
+        }
+
+        fun ready(p: SimPhone, e: End) {
+            e.ready = true; e.lastRx = now
+            for (x in p.ends.filter { it !== e && it.ready }) {
+                val stays = LinkPolicy.newStays(p.id, other(p).id, e.opened, x.opened, x.lastRx, now)
+                // Only the phone that opened a connection ends it for the other one too.
+                val loser = if (stays) x else e
+                drop(p, loser, if (loser.opened) 500 else null)
+                if (!stays) break
+            }
+            p.ends.first { it.ready }.let { p.policy.linked(other(p).id, it.address, it.opened) }
+            if (!e.closed) p.backlog.missed(other(p).id, now).forEach { deliver(p, e, it) }
+        }
+
+        fun carries(e: End) = inRange && e.far?.closed == false
+        fun linked() = a.ends.any { it.ready && carries(it) && it.far!!.ready }
+
+        fun batch(p: SimPhone) {
+            val radio = LinkCodec.Radio(1, 1, "", 0, 0, "", 0, null, false, false, now)
+            val entry = p.backlog.add(LinkCodec.Batch(p.id, ++p.seq, 0, now, 0.0, 0.0, emptyList(), listOf(radio)), null, now)
+            for (e in p.ends.filter { it.ready }) deliver(p, e, entry)
+        }
+
+        fun deliver(p: SimPhone, e: End, entry: LinkBacklog.Entry) {
+            if (!carries(e)) return
+            val o = other(p)
+            entry.taken[o.id] = now
+            e.far!!.lastRx = now
+            val b = LinkCodec.readBatch(entry.bytes)!!
+            if (o.seen.first(b.origin, b.seq)) o.got += b.seq else o.repeated++
+        }
+
+        fun step() {
+            now += 250
+            later.filter { it.first <= now }.also { later.removeAll(it) }.forEach { it.second() }
+            for (p in listOf(a, b)) {
+                if (!p.on) continue
+                p.ends.filter { it.ready && now - it.lastRx > 60_000 }.forEach { drop(p, it, 500) }
+                if (inRange && other(p).on && rnd.nextDouble() < p.hears) advert(p)
+                if (now % 1_000 == 0L) batch(p)
+            }
+        }
+
+        fun run(ms: Long) { val end = now + ms; while (now < end) step() }
+
+        /** Its Bluetooth or the whole phone goes: its links are gone, the other finds out after [tellAfter] or not at all. */
+        fun gone(p: SimPhone, tellAfter: Long?) {
+            p.on = false
+            p.ends.toList().forEach { drop(p, it, tellAfter) }
+            p.policy = LinkPolicy()
+            p.address += "+"
+        }
+
+        /** Milliseconds until both are linked again, then how many batches the other phone never got. */
+        fun measure(): Pair<Long, Int> {
+            val from = now
+            while (!linked() && now - from < 300_000) step()
+            val took = now - from
+            run(30_000)
+            a.on = true; b.on = true
+            return took to (a.seq - b.got.size) + (b.seq - a.got.size)
+        }
+    }
+
+    private class Outcome(val median: Long, val p95: Long, val lost: Int, val repeated: Int)
+
+    private fun simulate(name: String, refuse: Double = 0.0, setUp: Air.() -> Unit = {}, event: Air.() -> Unit): Outcome {
+        var repeated = 0
+        val runs = (1..300).map { seed ->
+            Air(seed, refuse).run {
+                setUp()
+                while (!linked() && now < 300_000) step()
+                run(40_000L + rnd.nextInt(20_000))
+                a.seq = 0; b.seq = 0; a.got.clear(); b.got.clear(); a.seen.clear(); b.seen.clear(); a.repeated = 0; b.repeated = 0
+                event()
+                measure().also { repeated += a.repeated + b.repeated }
+            }
+        }
+        val t = runs.map { it.first }.sorted()
+        return Outcome(t[150], t[285], runs.map { it.second }.sorted()[150], repeated).also {
+            println("LINK SIM $name: linked again after ${it.median / 1000.0} s (95%: ${it.p95 / 1000.0} s), batches lost ${it.lost} (median), sent twice ${it.repeated}") }
+    }
+
+    @Test
+    fun aPhoneThatRestartedIsLinkedAgainThoughTheOtherWasntTold() {
+        val low = simulate("the lower id restarts, the other isn't told") { gone(a, null); run(8_000); a.on = true }
+        val high = simulate("the higher id restarts, the other isn't told") { gone(b, null); run(8_000); b.on = true }
+        assertTrue(low.p95 <= 35_000); assertTrue(high.p95 <= 35_000)
+    }
+
+    @Test
+    fun bluetoothOffAndOnAndOutOfRangeAndBack() {
+        val off = simulate("Bluetooth off 8 s") { gone(b, 5_000); run(8_000); b.on = true }
+        val range = simulate("out of range 20 s") { inRange = false
+            (a.ends + b.ends).forEach { e -> at(5_000) { drop(if (e in a.ends) a else b, e, null) } }; run(20_000); inRange = true }
+        assertTrue(off.p95 <= 15_000); assertTrue(range.p95 <= 15_000)
+    }
+
+    @Test
+    fun refusedConnectionsAreTriedAgainSoon() {
+        val r = simulate("4 connections in 10 refused (GATT 133)", refuse = 0.4) { gone(b, 5_000); run(8_000); b.on = true }
+        assertTrue(r.p95 <= 45_000)
+    }
+
+    @Test
+    fun aPhoneTheOtherNeverHearsConnectsBackAtOnce() {
+        // The lower id should connect, but can't hear the other (its scan is off, or the other can't advertise).
+        val r = simulate("the lower id hears nothing", setUp = { a.hears = 0.0 }) { inRange = false
+            (a.ends + b.ends).forEach { e -> at(5_000) { drop(if (e in a.ends) a else b, e, null) } }; run(20_000); inRange = true }
+        assertTrue(r.p95 <= 15_000)
+    }
+
+    @Test
+    fun connectingToEachOtherAtOnceLeavesOneLink() {
+        repeat(300) { seed ->
+            Air(seed, 0.0).run {
+                a.hears = 1.0; b.hears = 1.0
+                a.policy.linked(2, "", true); b.policy.linked(1, "", true)
+                run(60_000)
+                assertTrue(linked()); assertEquals(1, a.ends.size); assertEquals(1, b.ends.size)
+            }
+        }
+    }
+
+    @Test
+    fun batchesHeardWhileTheLinkWasDownStillArrive() {
+        val r = simulate("batches over a 20 s gap") { inRange = false
+            (a.ends + b.ends).forEach { e -> at(5_000) { drop(if (e in a.ends) a else b, e, null) } }; run(20_000); inRange = true }
+        assertEquals(0, r.lost)
+    }
+
+    @Test
+    fun theBacklogKeepsAgesAndTheLastOfEachDevice() {
+        val log = LinkBacklog()
+        fun batch(seq: Int, time: Long) = LinkCodec.Batch(1, seq, 0, time, 0.0, 0.0,
+            listOf(LinkCodec.Sighting(0, Advert("AA:00:00:00:00:01", Advert.Source.BLE, -60 - seq, timestamp = time - 500))), emptyList())
+        log.add(batch(1, 1_000_000), null, 1_000)
+        log.add(null, byteArrayOf(LinkCodec.HARDWARE.toByte(), 9), 1_500)
+        val last = log.add(batch(2, 1_001_000), null, 2_000)
+        val missed = log.missed(5, 12_000)
+        assertEquals(2, missed.size)
+        assertArrayEquals(byteArrayOf(LinkCodec.HARDWARE.toByte(), 9), missed[0].bytes)
+        val b = LinkCodec.readBatch(missed[1].bytes)!!
+        assertEquals(2, b.seq)
+        assertEquals(10_500L, b.time - b.sightings.single().advert.timestamp) // half a second old, then ten waiting
+        // Taken, then the link drops: only what went out after the other phone was last heard goes again.
+        last.taken[5] = 12_000
+        assertEquals(1, log.missed(5, 12_000).count { it.batch?.seq == 1 })
+        log.dropped(5, 12_500); assertTrue(log.missed(5, 12_000).none { it.batch?.seq == 2 })
+        log.dropped(5, 11_000); assertTrue(log.missed(5, 12_000).any { it.batch?.seq == 2 })
+        assertTrue(log.missed(5, 2_001 + LinkBacklog.KEEP_MS).isEmpty())
+    }
+
+    @Test
+    fun aSentinelWithAWrongClockIsRecognised() {
+        val now = 1_700_000_000_000L
+        val slots = LinkCrypto.groupSlots(gk, LinkCrypto.slot(now))
+        fun off(ms: Long) = slots[ByteBuffer.wrap(LinkCrypto.groupTag(gk, LinkCrypto.slot(now + ms))).int]?.minus(LinkCrypto.slot(now))
+        assertEquals(0L, off(0)); assertEquals(12L, off(3 * 3_600_000L)); assertEquals(-4L, off(-3_600_000L))
+        assertNull(off(48 * 3_600_000L))
+        assertNull(slots[ByteBuffer.wrap(LinkCrypto.groupTag(ByteArray(32), LinkCrypto.slot(now))).int]) // another group
+    }
+
+    @Test
+    fun aClockSetBackDoesntSilenceAnything() {
+        val hour = 3_600_000L
+        val t = 10 * hour
+        fun adv(at: Long) = Advert("AA:00:00:00:00:01", Advert.Source.BLE, -60, timestamp = at)
+        val box = LinkOutbox(1)
+        box.add(LinkCodec.Sighting(0, adv(t))); box.drain(t, 0.0, 0.0)
+        box.add(LinkCodec.Sighting(0, adv(t - hour)))
+        assertEquals("Bluetooth", 1, box.drain(t - hour, 0.0, 0.0)?.sightings?.size)
+
+        val hit = com.rfsentinel.app.detect.Hit(com.rfsentinel.app.detect.Category.CUSTOM, "Mine", 90, "", "")
+        val mesh = MeshOutbox()
+        mesh.add(adv(t), listOf(hit), t); assertEquals(1, mesh.take(t, 200).size)
+        mesh.add(adv(t - hour), listOf(hit), t - hour)
+        assertEquals("mesh", 1, mesh.take(t - hour, 200).size)
+
+        val items = listOf(LinkHardware.Item(LinkHardware.Kind.SDR, com.rfsentinel.app.ui.StatusPanel.State.LIVE, null))
+        val beat = LinkHardware.Beat(1_000, 60_000)
+        beat.sent(items, t)
+        assertTrue("hardware out", beat.due(items, t - hour))
+        LinkHardware.remote.remove(77)
+        LinkHardware.received(77, t, items, t)
+        LinkHardware.received(77, t - 60_000, emptyList(), t) // late, by another way
+        assertEquals(1, LinkHardware.of(77, t).size)
+        LinkHardware.received(77, t - hour, emptyList(), t + 1)
+        assertEquals("hardware in", 0, LinkHardware.of(77, t + 1).size)
+    }
+
+    @Test
+    fun aSharedWatchlistCantUnpackToHundredsOfMegabytes() {
+        val secret = WatchlistShare.newSecret()
+        assertNull(WatchlistShare.open(secret, WatchlistShare.seal(secret, "x".repeat(40_000_000), 1)))
+        assertEquals("[]", WatchlistShare.open(secret, WatchlistShare.seal(secret, "[]", 1))!!.json)
+    }
+
     private companion object {
         // Made by the encoders of 2.55.0 (hello, sealed info, mesh packet, advert tags): released phones send and expect these.
         val SAMPLES = listOf(

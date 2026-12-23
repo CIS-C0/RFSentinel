@@ -21,7 +21,7 @@ import java.util.zip.InflaterInputStream
 /** What one Sentinel shares, and its wire format (big-endian, plain JVM so it's unit-tested). */
 object LinkCodec {
     // ---- Message types: the first byte of every frame ----
-    /** Joiner -> host: ECDH public key + nonce. */
+    /** Joiner -> host: ECDH public key + nonce, then the version (missing before version 2, which ignores it). */
     const val PAIR_HELLO = 1
     /** Host -> joiner: ECDH public key + nonce. */
     const val PAIR_REPLY = 2
@@ -30,6 +30,12 @@ object LinkCodec {
     /** Host -> joiner, sealed: the group key and the Sentinels in it. */
     const val PAIR_GROUP = 4
     const val PAIR_CANCEL = 5
+    /** Version 2 ([PairExchange]). Host -> joiner: public key + commitment to its nonce. */
+    const val PAIR_COMMIT = 6
+    /** Joiner -> host: its nonce. */
+    const val PAIR_NONCE = 7
+    /** Host -> joiner: the nonce it committed to. */
+    const val PAIR_OPEN = 8
     /** Connecting Sentinel -> other: nonce + proof of the group key. */
     const val HELLO = 10
     /** Answer to [HELLO]: nonce + proof. */
@@ -88,12 +94,24 @@ object LinkCodec {
 
     // ---- Small messages ----
 
-    fun pairHello(type: Int, pub: ByteArray, nonce: ByteArray): ByteArray = write {
-        writeByte(type); bytes(pub); bytes(nonce)
+    /** [version]: only in a [PAIR_HELLO], and only from 2 on. */
+    fun pairHello(type: Int, pub: ByteArray, nonce: ByteArray, version: Int = 1): ByteArray = write {
+        writeByte(type); bytes(pub); bytes(nonce); if (version > 1) writeByte(version)
     }
 
-    /** (public key, nonce) of [PAIR_HELLO] / [PAIR_REPLY]. */
-    fun readPairHello(b: ByteArray): Pair<ByteArray, ByteArray> = read(b) { readByte(); bytes() to bytes() }
+    /** [nonce]: the commitment in a [PAIR_COMMIT]. */
+    class PairHello(val pub: ByteArray, val nonce: ByteArray, val version: Int)
+
+    /** A [PAIR_HELLO], [PAIR_REPLY] or [PAIR_COMMIT]. */
+    fun readPairHello(b: ByteArray): PairHello = read(b) { readByte(); PairHello(bytes(), bytes(), if (available() > 0) readUnsignedByte() else 1) }
+
+    fun pairNonce(type: Int, nonce: ByteArray): ByteArray = byteArrayOf(type.toByte()) + nonce
+
+    /** The nonce of a [PAIR_NONCE] / [PAIR_OPEN]: one length only, two lengths could give the same commitment. */
+    fun readPairNonce(b: ByteArray): ByteArray {
+        require(b.size == 1 + LinkCrypto.NONCE_BYTES) { "bad nonce" }
+        return b.copyOfRange(1, b.size)
+    }
 
     fun member(m: Member): ByteArray = write { writeLong(m.id); writeUTF(m.name.take(40)) }
     fun readMember(b: ByteArray): Member = read(b) { Member(readLong(), readUTF()) }
@@ -179,7 +197,8 @@ object LinkCodec {
     /** A batch unpacked: a real one (400 devices) is under 300 KB; a few KB could unpack to hundreds of MB. */
     private const val MAX_BATCH_BYTES = 4 * 1024 * 1024
 
-    private class Capped(input: InputStream, private var left: Int) : FilterInputStream(input) {
+    /** Refuses to give more than [left] bytes. */
+    internal class Capped(input: InputStream, private var left: Int) : FilterInputStream(input) {
         private fun count(n: Int): Int { left -= n; if (left < 0) throw IOException("batch too big"); return n }
         override fun read(): Int = super.read().also { if (it >= 0) count(1) }
         override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }

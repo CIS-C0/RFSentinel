@@ -64,7 +64,7 @@ object LinkHardware {
         private var at = 0L
 
         fun due(items: List<Item>, now: Long) =
-            if (items != sent) now - at >= minGapMs else items.isNotEmpty() && now - at >= heartbeatMs
+            if (items != sent) now - at !in 0 until minGapMs else items.isNotEmpty() && now - at !in 0 until heartbeatMs
 
         fun sent(items: List<Item>, now: Long) { sent = items; at = now }
     }
@@ -76,11 +76,11 @@ object LinkHardware {
 
     /**
      * A summary from Sentinel [origin]; the adapters that were running and now are gone or in error (to notify).
-     * An older summary arriving late (another way of linking) changes nothing.
+     * An older summary arriving late (another way of linking) changes nothing; one much older is a clock set back.
      */
     fun received(origin: Long, time: Long, items: List<Item>, now: Long): List<Item> {
         val before = remote[origin]
-        if (before != null && time < before.time) return emptyList()
+        if (before != null && before.time - time in 1..LATE_MS) return emptyList()
         remote[origin] = Remote(time, now, items)
         if (before == null) return emptyList()
         val after = items.associateBy { it.kind }
@@ -98,6 +98,7 @@ object LinkHardware {
     const val MESH_HEARTBEAT_MS = 15 * 60_000L
     const val NET_HEARTBEAT_MS = 2 * 60_000L
     const val BT_HEARTBEAT_MS = 60_000L
+    private const val LATE_MS = 15 * 60_000L
     /** Two mesh heartbeats missed and a bit. */
     const val STALE_MS = 2 * MESH_HEARTBEAT_MS + 5 * 60_000L
 }

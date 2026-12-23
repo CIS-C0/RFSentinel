@@ -101,6 +101,7 @@ object MeshNode {
     private var retryMs = RETRY_MIN_MS
     private var retryPending = false
     private var ticking = false
+    private var watchingBluetooth = false
 
     // What the node told us.
     private var myNode = 0L
@@ -162,6 +163,10 @@ object MeshNode {
         if (running && !changedNode) return@post
         if (running) teardown()
         running = true
+        if (!watchingBluetooth) {
+            watchingBluetooth = true
+            PhoneLink.onBluetoothOff(context.applicationContext, h) { if (running && gatt != null) lost("Bluetooth went off") }
+        }
         channelTries = 0
         tidied = false
         retryMs = RETRY_MIN_MS
@@ -260,7 +265,7 @@ object MeshNode {
         val addr = address ?: return
         if (!PhoneLink.canUse(c)) { setStatus("Meshtastic node: allow \"Nearby devices\""); scheduleRetry(); return }
         val adapter = adapter()
-        if (adapter == null || !adapter.isEnabled) { setStatus("Meshtastic node: Bluetooth is off"); scheduleRetry(); return }
+        if (adapter == null || !adapter.isEnabled) { setStatus("Meshtastic node: Bluetooth is off"); retryMs = RETRY_MIN_MS; scheduleRetry(5_000L); return }
         val device = runCatching { adapter.getRemoteDevice(addr) }.getOrNull()
             ?: run { setStatus("Meshtastic node: choose the node again"); return }
         // Meshtastic nodes want a paired phone (PIN on the node's screen, or 123456). Pairing asked from the
@@ -293,6 +298,8 @@ object MeshNode {
         gatt?.let { g -> runCatching { g.disconnect() }; runCatching { g.close() } }
         gatt = null
         toRadio = null; fromRadio = null
+        val unsent = ops.count { it is Op.Write } + if (inFlight is Op.Write) 1 else 0
+        if (ready && unsent > 0) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: $unsent messages lost with the link")
         ops.clear(); inFlight = null; ioReady = false; busyTries = 0; probeAt = 0L
         draining = false; drainAgain = false
         channels.clear(); channelIndex = -1; myNode = 0L; queueFree = -1; setupProblem = null; extNotif = null
@@ -339,6 +346,8 @@ object MeshNode {
         if (!running) { ticking = false; return }
         val now = SystemClock.elapsedRealtime()
         val problem = setupProblem
+        // Android doesn't always say that its connections went with it.
+        if (gatt != null && adapter()?.isEnabled != true) lost("Bluetooth went off")
         if (gatt != null && !ready && now - connectStarted > SETUP_TIMEOUT_MS) {
             // Settings the user has to change: say that, not "no answer", and look again later.
             if (problem != null) { teardown(); setStatus("Meshtastic node: $problem"); scheduleRetry() } else lost("no answer")
@@ -402,19 +411,16 @@ object MeshNode {
                 val cccd = num?.getDescriptor(CCCD)
                 if (num == null || cccd == null) { onIoReady(); return@post }
                 g.setCharacteristicNotification(num, true)
-                val ok = runCatching {
-                    if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
-                    else {
-                        @Suppress("DEPRECATION") cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                        @Suppress("DEPRECATION") g.writeDescriptor(cccd)
-                    }
-                }.getOrDefault(false)
-                if (!ok) onIoReady()
+                subscribe(g, cccd)
             }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            h.post { if (gatt === g && !ioReady) onIoReady() }
+            h.post {
+                if (gatt !== g || ioReady) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: its notifications were refused, status $status")
+                onIoReady()
+            }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
@@ -449,6 +455,22 @@ object MeshNode {
     }
 
     private fun discover(g: BluetoothGatt) { if (!g.discoverServices()) lost("can't read the node") }
+
+    /** Android refuses while another link of this phone (the board's relay) writes to the same node: without a retry the node is never heard. */
+    private fun subscribe(g: BluetoothGatt, cccd: BluetoothGattDescriptor, tries: Int = 25) {
+        if (gatt !== g || ioReady) return
+        val ok = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+            else {
+                @Suppress("DEPRECATION") cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                @Suppress("DEPRECATION") g.writeDescriptor(cccd)
+            }
+        }.getOrDefault(false)
+        if (ok) return
+        if (tries > 0) { h.postDelayed({ subscribe(g, cccd, tries - 1) }, 200L); return }
+        com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: Android wouldn't ask for its notifications, going on without")
+        onIoReady()
+    }
 
     private fun onIoReady() {
         ioReady = true
@@ -629,7 +651,7 @@ object MeshNode {
         val raw = loraRaw ?: return
         val code = pendingRegion
         pendingRegion = 0  // once: a node that doesn't take it asks again, no write loop
-        setStatus("Meshtastic node: setting its LoRa region to ${MeshProto.REGIONS[code]}, it restarts…")
+        setStatus("Meshtastic node: setting its LoRa region to ${MeshProto.REGIONS[code]}, it restarts, this can take a minute…")
         enqueue(Op.Write(MeshProto.packet(myNode, 0, MeshProto.PORT_ADMIN_APP, MeshProto.setRegion(raw, code), packetId(), 0, MeshProto.PRIORITY_RELIABLE)))
         // Restarting is the node's answer ([MeshProto.From.Rebooted] reconnects); if it doesn't, read its settings again.
         val g = gatt
