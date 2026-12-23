@@ -252,7 +252,8 @@ static bool wifiTrouble()
                 CHECK(emuNow - from < 2500 && listening());
                 break;
             case 2:
-                mesh(sealed({2, 50})); run(2500);
+                mesh(sealed({2, 1000u + stage * 2})); run(2500); // flash stays between stages: numbers must rise
+                CHECK(rfsalone::lastSeq == 1000u + stage * 2);
                 CHECK(!emuWifi.init && !emuTask.alive && !emuBle.scanning);
                 break;
             case 3:
@@ -261,7 +262,7 @@ static bool wifiTrouble()
                 return;
             }
             emuNet.broker = ANSWERS;
-            leave(); mesh(sealed({1, 60}));
+            leave(); mesh(sealed({1, 1001u + stage * 2}));
             for (int i = 0; i < 400; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
             CHECK(!emuNet.published.empty() && has(info(), "netst=ok;"));
         });
