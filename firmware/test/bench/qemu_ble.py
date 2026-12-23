@@ -37,17 +37,39 @@ class Board:
 
     def __init__(self, flash, port, machine="esp32s3"):
         self.flash, self.port, self.machine, self.log = flash, port, machine, flash + ".log"
-        self.proc = None
+        self.proc = self.way = None
         open(self.log, "w").close()
 
+    def args(self, console, memory, watchdog):
+        a = [QEMU, "-M", self.machine, "-display", "none", "-monitor", "none", "-drive", f"file={self.flash},if=mtd,format=raw"]
+        if memory:
+            a += ["-m", memory]
+        a += ["-serial", console, "-serial", "null", "-serial", f"tcp:127.0.0.1:{self.port},server=on,wait=off"]
+        return a + (["-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"] if watchdog else [])
+
     def start(self):
-        self.out = open(self.log, "ab")
-        self.proc = subprocess.Popen(
-            [QEMU, "-M", self.machine, "-display", "none", "-monitor", "none", "-m", "4M" if self.machine == "esp32" else "8M",
-             "-drive", f"file={self.flash},if=mtd,format=raw", "-serial", "stdio", "-serial", "null",
-             "-serial", f"tcp:127.0.0.1:{self.port},server=on,wait=off",
-             "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"],
-            stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        """The first start also finds the emulator options this QEMU boots with: said once, then kept."""
+        memory = "4M" if self.machine == "esp32" else "8M"
+        ways = [self.way] if self.way else [("stdio", memory, True), (f"file:{self.log}.uart", memory, True), ("stdio", None, True),
+                                            ("stdio", memory, False), ("stdio", "2M", True), ("stdio", "32M", True)]
+        for way in ways:
+            self.out = open(self.log, "ab")
+            self.proc = subprocess.Popen(self.args(*way), stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            if self.way:
+                return
+            time.sleep(15)
+            uart = f"{self.log}.uart"
+            said = self.text() + (open(uart, "rb").read().decode("utf-8", "replace") if os.path.exists(uart) else "")
+            with open(f"/proc/{self.proc.pid}/stat") as f:
+                cpu = f.read().split()[13]
+            print("emulator", way, "exit", self.proc.poll(), "cpu", cpu, "said", len(said), repr(said[-300:]), flush=True)
+            if "ESP-ROM" in said or "rst:" in said or "EMU start" in said:
+                if way[0] == "stdio":
+                    self.way = way
+                    return
+            self.cut()
+            open(self.log, "w").close()
+        raise SystemExit("this QEMU boots the image with none of these options")
 
     def cut(self):
         """The power goes, now."""
