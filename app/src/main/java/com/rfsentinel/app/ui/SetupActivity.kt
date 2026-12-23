@@ -46,7 +46,7 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySetupBinding
     private var step = 0
     private var startAfter = true
-    /** "Start listening" on the first page was tapped: once Android's prompt is answered, setup ends and scanning starts. */
+    /** "Skip setup" on the first page was tapped: once Android's prompt is answered, setup ends and scanning starts. */
     private var quick = false
     private var prefetchOnFinish = true
     private var stopObservingPrefetch: (() -> Unit)? = null
@@ -75,10 +75,9 @@ class SetupActivity : AppCompatActivity() {
         resumeStep = null
         quick = savedInstanceState?.getBoolean(KEY_QUICK) == true
 
-        binding.backButton.setOnClickListener { if (step > 0) { step--; render() } else { step = 1; render() } }
+        binding.backButton.setOnClickListener { if (step > 0) { step--; render() } else startNow(ask = true) }
         binding.nextButton.setOnClickListener {
-            if (step == 0) startNow(ask = true)
-            else if (step < STEPS - 1) { step++; render() } else finishSetup()
+            if (step < STEPS - 1) { step++; render() } else finishSetup()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -121,9 +120,9 @@ class SetupActivity : AppCompatActivity() {
     private fun render() {
         binding.stepText.text = "STEP ${step + 1} OF $STEPS"
         binding.progress.setProgressCompat(step + 1, true)
-        binding.backButton.text = if (step == 0) "Set it up first" else "Back"
+        binding.backButton.text = if (step == 0) "Skip setup" else "Back"
         binding.nextButton.text = when (step) {
-            0 -> "Start listening"
+            0 -> "Set it up"
             STEPS - 1 -> "Finish"
             else -> "Next"
         }
@@ -143,7 +142,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun welcome() {
         header("Welcome to RF Sentinel", "It listens for the signals of body cameras, plate cameras, drones, trackers and camera glasses near you, and tells you when it hears one. " +
-            "Start now with the recommended settings, or set it up first, about a minute. Everything can be changed later in Settings.")
+            "Setting it up for you takes about a minute. Everything can be changed later in Settings.")
         bullet("It never transmits to, connects to or interferes with any device.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
         bullet("Scans, detections and history stay on this phone.")
