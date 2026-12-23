@@ -273,7 +273,12 @@ async def scenario(image, work, cycles):
 
     try:
         await on()
-        await world.connect(180)
+        try:
+            await world.connect(180)
+        except Exception as e:
+            print("no link:", type(e).__name__, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
+            print("board log:\n" + board.text()[-6000:])
+            raise
         check("erased board: starts, advertises, pairs with its PIN", world.keys.asked == 1)
         t = await world.info()
         check("details readable", t.startswith("rfs=1;fw="), t)
