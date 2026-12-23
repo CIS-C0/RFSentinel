@@ -465,6 +465,7 @@ class SentinelLinkActivity : AppCompatActivity() {
     }
 
     /** Lists the Meshtastic nodes nearby; the one tapped is paired (Android asks for its PIN) and used. */
+    @android.annotation.SuppressLint("MissingPermission") // withPermission asks first
     private fun chooseNode() = withPermission {
         val names = ArrayList<String>()
         val addresses = ArrayList<String>()
