@@ -32,6 +32,8 @@ object GnssWatch {
     private var agcDb: Double? = null
     private var agcAt = 0L
     private val handler by lazy { Handler(Looper.getMainLooper()) }
+    /** Listening is asked for and given up here, in order: Android's location service can take many seconds to answer, and on the main thread that froze the app. */
+    private val calls by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "gnss-calls").apply { isDaemon = true } } }
 
     private val statusCallback = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -97,10 +99,12 @@ object GnssWatch {
         users++
         if (users > 1) return
         val lm = context.applicationContext.getSystemService(LocationManager::class.java) ?: return
-        runCatching { lm.registerGnssStatusCallback(statusCallback, handler) }
-        runCatching { lm.registerGnssMeasurementsCallback(measurementsCallback, handler) }
-        // Fixes other parts of the app (or other apps) ask for; costs nothing extra.
-        runCatching { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1_000L, 0f, fixListener, Looper.getMainLooper()) }
+        calls.execute {
+            runCatching { lm.registerGnssStatusCallback(statusCallback, handler) }
+            runCatching { lm.registerGnssMeasurementsCallback(measurementsCallback, handler) }
+            // Fixes other parts of the app (or other apps) ask for; costs nothing extra.
+            runCatching { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1_000L, 0f, fixListener, Looper.getMainLooper()) }
+        }
     }
 
     @Synchronized
@@ -110,8 +114,10 @@ object GnssWatch {
         users--
         if (users > 0) return
         val lm = context.applicationContext.getSystemService(LocationManager::class.java) ?: return
-        runCatching { lm.unregisterGnssStatusCallback(statusCallback) }
-        runCatching { lm.unregisterGnssMeasurementsCallback(measurementsCallback) }
-        runCatching { lm.removeUpdates(fixListener) }
+        calls.execute {
+            runCatching { lm.unregisterGnssStatusCallback(statusCallback) }
+            runCatching { lm.unregisterGnssMeasurementsCallback(measurementsCallback) }
+            runCatching { lm.removeUpdates(fixListener) }
+        }
     }
 }
