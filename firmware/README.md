@@ -59,6 +59,13 @@ a computer and prints how long 80 devices take. The setup blob's last bytes say 
 with an older app the board keeps 0.3.0's packets and pace. INFO ends with `state`, `sent` and `boots` (1 = first start
 since erased).
 
+The app can tell a board to watch, stop or save power (listen 15 s of each minute while alone), over its own link
+(CMD_CONTROL 0x07) or from afar over the group's LoRa channel (packet version 6, answered with version 7). A command
+counts once, for one board, within 10 minutes when the board has a clock; it is written to flash before it is done.
+CMD_NET (0x08) gives the board a home WiFi and an MQTT broker, off unless the app sends it (`src/RfsNet.cpp`): every
+few minutes it stops listening on WiFi, joins, sends the same sealed packets, and listens again. TLS is encrypted, but
+the broker's certificate is not checked.
+
 ## Build
 
 ```
