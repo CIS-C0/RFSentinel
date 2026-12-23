@@ -260,6 +260,7 @@ async def scenario(image, work, cycles):
     board = Board(flash, 5571)
     world = World(board)
     world.make_phone()
+    await world.phone.power_on()  # until then it ignores every answer of its own radio
     crowd = asyncio.create_task(world.crowd())
 
     async def on():
