@@ -60,6 +60,7 @@ object AboutDialog {
             &bull; MT7921AU (WiFi 6E) USB driver after mt76-usb-macos by Network Weather and the Linux mt76 driver (MediaTek, Lorenzo Bianconi, Felix Fietkau; BSD-3-Clause-Clear); MediaTek firmware under its own licence<br/>
             &bull; MT7921AU raw-signal (I/Q) capture after Mtk79ICAP by the MtkWifiRev contributors (MIT; driver parts BSD-3-Clause-Clear), its firmware patch applied in memory only<br/>
             &bull; P25 voice (experimental): voice frame layout and IMBE vocoder ported from DSD (Copyright (C) 2010 DSD Author) and mbelib (Copyright (C) 2010 mbelib Author), ISC License (assets/licenses)<br/>
+            &bull; Map look modified from OSM Liberty / OpenFreeMap (OSM Bright, Copyright (c) 2014 Mapbox; BSD, assets/licenses)<br/>
             &bull; Research by ryanohoro and GainSec (Flock); Alan Meekins' DEF CON 31 talk (Axon)<br/><br/>
 
             DedSec, fsociety and Night Vision theme font: Share Tech Mono &copy; Carrois Type Design, SIL Open Font

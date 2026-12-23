@@ -51,14 +51,22 @@ class MapEngineTest {
     }
 
     @Test
-    fun theNightMapsExtraLayersAreValid() {
-        for (text in NightLabels.layers) {
-            val l = JSONObject(text)
-            assertTrue(l.getString("id"), l.getString("id").startsWith("night-") && l.has("source-layer") && l.has("layout"))
-            // Every layout / paint value converts to what MapLibre takes (no exception).
-            for (part in listOf("layout", "paint")) l.optJSONObject(part)?.let { o -> o.keys().forEach { k -> MapLibreEngine.value(k, o.get(k)) } }
+    fun theDayAndNightMapsShipWithTheApp() {
+        val assets = org.robolectric.RuntimeEnvironment.getApplication().assets
+        for (name in listOf("day", "night")) {
+            val style = JSONObject(assets.open("map/$name.json").bufferedReader().use { it.readText() })
+            val layers = style.getJSONArray("layers").let { a -> List(a.length()) { a.getJSONObject(it) } }
+            assertEquals("one id each", layers.size, layers.map { it.getString("id") }.toSet().size)
+            // Every layer draws from OpenFreeMap's tiles, and every expression is one MapLibre takes.
+            assertEquals(setOf("openmaptiles"), style.getJSONObject("sources").keys().asSequence().toSet())
+            for (l in layers) {
+                if (l.getString("type") != "background") assertEquals(l.getString("id"), "openmaptiles", l.getString("source"))
+                for (part in listOf("layout", "paint")) l.optJSONObject(part)?.let { o -> o.keys().forEach { k -> MapLibreEngine.value(k, o.get(k)) } }
+            }
+            // What drivers read: arrows, road numbers, shops, buildings, river names.
+            for (id in listOf("road_one_way_arrow", "highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us", "poi_r1", "poi_r7", "poi_r20", "building-3d", "waterway_line_label", "airport"))
+                assertTrue("$name $id", layers.any { it.getString("id") == id })
         }
-        assertEquals(9, NightLabels.layers.size)
     }
 
     @Test
