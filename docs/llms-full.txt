@@ -848,9 +848,13 @@ RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, 
 
 - Bluetooth: a passive scan from the board's own antenna, usually further out than the phone's.
 
-- Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi.
+- Only while linked: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi, unless you turn on one of the two options below.
 
 - Keep watching without the phone (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the other devices it hears. New devices go first, then short "still here" updates, as fast as the channel's quiet time and your region's rules allow. By our calculation 80 devices take about 1 to 2 minutes to show up on LongFast (3 to 4 on a busy mesh), and about 15 seconds on MediumFast or ShortFast, which reach less far and need every node on the same preset. It starts by itself after a power cut, no phone needed (0.4.0 and later; the phones of the group need RF Sentinel 2.56 or later). Over Bluetooth or USB it's live.
+
+- Control over LoRa (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, not yet tested on real boards): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.
+
+- Send over your own WiFi (RFS-32 Mesh 0.5.0, off by default, not yet tested on real boards): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash.
 
 - Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
