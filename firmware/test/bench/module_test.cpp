@@ -313,7 +313,9 @@ static bool region()
 {
     bool a = power([] {
         config.lora.region = 0;
-        boot(); connect(); giveSetup(setup(RULES)); run(500); leave(); run(1000);
+        boot(); connect(); giveSetup(setup(RULES)); run(500);
+        CHECK(has(info(), "state=noregion;")); // said while the phone is there, not only once it left
+        leave(); run(1000);
         for (int i = 0; i < 20; i++) { air(mgmt(0x80, i, "net")); run(500); }
         CHECK(has(info(), "state=noregion;sent=0;") && emuSent.empty());
     });

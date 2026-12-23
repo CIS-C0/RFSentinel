@@ -66,7 +66,7 @@ struct Seen {
 // Setup (main loop only).
 uint8_t *blob;
 size_t blobLen;
-bool enabled;
+std::atomic<bool> enabled;
 const uint8_t *msgKey, *groupTag, *chanKey;
 const char *name, *cats[MAX_CATS];
 uint8_t nameLen, catLen[MAX_CATS], ncat;
@@ -755,7 +755,7 @@ uint32_t setupHash()
 
 size_t state(char *text, size_t cap)
 {
-    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", why.load(), (unsigned)sentPackets, (unsigned)boots);
+    return snprintf(text, cap, "state=%s;sent=%u;boots=%u;", enabled && config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET ? "noregion" : why.load(), (unsigned)sentPackets, (unsigned)boots);
 }
 
 void record(const uint8_t *r, size_t n)

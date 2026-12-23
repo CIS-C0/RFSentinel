@@ -16,7 +16,7 @@ static void air(int devices, int first)
         const uint8_t mac[6] = {2, 1, 2, 3, (uint8_t)(who >> 8), (uint8_t)who};
         memcpy(f + 10, mac, 6);
         memcpy(f + 16, mac, 6);
-        int n = snprintf((char *)f + 38, 20, "%s-%d", who % 20 ? "net" : "camera", who);
+        int n = snprintf((char *)f + 38, 20, "%s-%d", who % 20 == 1 ? "camera" : "net", who);
         f[37] = n;
         if (i % 2)
             emuWifiFrame(f, 38 + n, -40 - who % 50);
