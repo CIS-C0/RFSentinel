@@ -1,0 +1,8 @@
+- New map look, day and night, with fewer buttons
+- Settings on 8 pages; each row says how it is set
+- Alert loudness has its own slider
+- Main screen says what was checked, or why it can't hear
+- Fewer missed and repeated alerts
+- P25 and NXDN: more speech from weak signals
+- Sentinel Link: safer pairing, faster reconnection
+- RFS-32 0.5.0: control a board over LoRa, send over WiFi
