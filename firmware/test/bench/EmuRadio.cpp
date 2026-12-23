@@ -56,11 +56,9 @@ static void hciTask(void *)
     }
 }
 
-// The callers are in prebuilt libraries: without this, link-time optimization drops the replacements.
-#define KEEP __attribute__((used, externally_visible))
 extern "C" {
-KEEP esp_err_t __wrap_esp_bt_controller_mem_release(esp_bt_mode_t) { return ESP_OK; }
-KEEP esp_err_t __wrap_esp_bt_controller_init(esp_bt_controller_config_t *)
+esp_err_t __wrap_esp_bt_controller_mem_release(esp_bt_mode_t) { return ESP_OK; }
+esp_err_t __wrap_esp_bt_controller_init(esp_bt_controller_config_t *)
 {
     static bool begun;
     if (!begun) {
@@ -76,13 +74,13 @@ KEEP esp_err_t __wrap_esp_bt_controller_init(esp_bt_controller_config_t *)
     }
     return ESP_OK;
 }
-KEEP esp_err_t __wrap_esp_bt_controller_enable(esp_bt_mode_t) { btOn = true; return ESP_OK; }
-KEEP esp_err_t __wrap_esp_bt_controller_disable() { btOn = false; SAY("bluetooth off\n"); return ESP_OK; }
-KEEP esp_err_t __wrap_esp_bt_controller_deinit() { return ESP_OK; }
-KEEP esp_bt_controller_status_t __wrap_esp_bt_controller_get_status() { return btOn ? ESP_BT_CONTROLLER_STATUS_ENABLED : ESP_BT_CONTROLLER_STATUS_IDLE; }
-KEEP esp_err_t __wrap_esp_vhci_host_register_callback(const esp_vhci_host_callback_t *cb) { host = cb; return ESP_OK; }
-KEEP bool __wrap_esp_vhci_host_check_send_available() { return true; }
-KEEP void __wrap_esp_vhci_host_send_packet(uint8_t *p, uint16_t n)
+esp_err_t __wrap_esp_bt_controller_enable(esp_bt_mode_t) { btOn = true; return ESP_OK; }
+esp_err_t __wrap_esp_bt_controller_disable() { btOn = false; SAY("bluetooth off\n"); return ESP_OK; }
+esp_err_t __wrap_esp_bt_controller_deinit() { return ESP_OK; }
+esp_bt_controller_status_t __wrap_esp_bt_controller_get_status() { return btOn ? ESP_BT_CONTROLLER_STATUS_ENABLED : ESP_BT_CONTROLLER_STATUS_IDLE; }
+esp_err_t __wrap_esp_vhci_host_register_callback(const esp_vhci_host_callback_t *cb) { host = cb; return ESP_OK; }
+bool __wrap_esp_vhci_host_check_send_available() { return true; }
+void __wrap_esp_vhci_host_send_packet(uint8_t *p, uint16_t n)
 {
     if (!btOn)
         SAY("CRASH: HCI packet with the controller off\n");
@@ -90,8 +88,8 @@ KEEP void __wrap_esp_vhci_host_send_packet(uint8_t *p, uint16_t n)
     if (host)
         host->notify_host_send_available();
 }
-KEEP esp_err_t __wrap_esp_ble_tx_power_set(esp_ble_power_type_t, esp_power_level_t) { return ESP_OK; }
-KEEP esp_power_level_t __wrap_esp_ble_tx_power_get(esp_ble_power_type_t) { return ESP_PWR_LVL_P9; }
+esp_err_t __wrap_esp_ble_tx_power_set(esp_ble_power_type_t, esp_power_level_t) { return ESP_OK; }
+esp_power_level_t __wrap_esp_ble_tx_power_get(esp_ble_power_type_t) { return ESP_PWR_LVL_P9; }
 
 // ---- WiFi. [busy]: inside a call, as the real driver's API lock; memory as the real driver takes it (about 50 KB).
 static SemaphoreHandle_t busy;
@@ -128,7 +126,7 @@ static void airTask(void *)
     }
 }
 
-KEEP esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *)
+esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *)
 {
     if (!busy) {
         busy = xSemaphoreCreateMutex();
@@ -140,11 +138,11 @@ KEEP esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *)
     wifiInit = true;
     return ESP_OK;
 }
-KEEP esp_err_t __wrap_esp_wifi_set_storage(wifi_storage_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-KEEP esp_err_t __wrap_esp_wifi_set_mode(wifi_mode_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-KEEP esp_err_t __wrap_esp_wifi_start() { wifiStarted = wifiInit; SAY("wifi on\n"); return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-KEEP esp_err_t __wrap_esp_wifi_stop() { wifiStarted = false; vTaskDelay(pdMS_TO_TICKS(20)); return ESP_OK; }
-KEEP esp_err_t __wrap_esp_wifi_deinit()
+esp_err_t __wrap_esp_wifi_set_storage(wifi_storage_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
+esp_err_t __wrap_esp_wifi_set_mode(wifi_mode_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
+esp_err_t __wrap_esp_wifi_start() { wifiStarted = wifiInit; SAY("wifi on\n"); return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
+esp_err_t __wrap_esp_wifi_stop() { wifiStarted = false; vTaskDelay(pdMS_TO_TICKS(20)); return ESP_OK; }
+esp_err_t __wrap_esp_wifi_deinit()
 {
     if (!wifiInit)
         return ESP_ERR_WIFI_NOT_INIT;
@@ -159,10 +157,10 @@ KEEP esp_err_t __wrap_esp_wifi_deinit()
     SAY("wifi off\n");
     return ESP_OK;
 }
-KEEP esp_err_t __wrap_esp_wifi_set_promiscuous(bool on) { listening = on && wifiStarted; return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-KEEP esp_err_t __wrap_esp_wifi_set_promiscuous_filter(const wifi_promiscuous_filter_t *) { return ESP_OK; }
-KEEP esp_err_t __wrap_esp_wifi_set_promiscuous_rx_cb(wifi_promiscuous_cb_t cb) { rx = cb; return ESP_OK; }
-KEEP esp_err_t __wrap_esp_wifi_set_channel(uint8_t c, wifi_second_chan_t)
+esp_err_t __wrap_esp_wifi_set_promiscuous(bool on) { listening = on && wifiStarted; return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
+esp_err_t __wrap_esp_wifi_set_promiscuous_filter(const wifi_promiscuous_filter_t *) { return ESP_OK; }
+esp_err_t __wrap_esp_wifi_set_promiscuous_rx_cb(wifi_promiscuous_cb_t cb) { rx = cb; return ESP_OK; }
+esp_err_t __wrap_esp_wifi_set_channel(uint8_t c, wifi_second_chan_t)
 {
     if (!wifiStarted) {
         SAY("CRASH: channel change while the WiFi driver is stopping\n");

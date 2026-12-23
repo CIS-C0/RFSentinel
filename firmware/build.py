@@ -138,6 +138,8 @@ def build_relay(work, out, target):
 
 def build(work, env_name, out, emu):
     env = dict(os.environ)
+    if emu:
+        env["PLATFORMIO_EXTRA_SCRIPTS"] = "pre:" + os.path.join(HERE, "test", "bench", "no_lto.py")
     env["PLATFORMIO_BUILD_FLAGS"] = (env.get("PLATFORMIO_BUILD_FLAGS", "") + " " + " ".join([EXTRA_FLAGS] + (EMU if emu else []))).strip()
     run([sys.executable, "-m", "platformio", "run", "-e", env_name] + JOBS, cwd=work, env=env)
     built = os.path.join(work, ".pio", "build", env_name)

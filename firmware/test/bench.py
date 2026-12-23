@@ -69,8 +69,9 @@ def native(a):
         with open(os.path.join(a.src, name), encoding="utf-8") as f:
             text = f.read()
         text = text.replace("#if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_BLUETOOTH", "#if 1")
+        text = text.replace("class Stream;", "#include <Arduino.h>")  # in a namespace there
         if name == "RfsAlone.cpp":  # the simulated radio is another class, and its envelope takes 6 bytes of the packet
-            text = text.replace("RadioLibInterface", "SimRadio").replace('"SimRadio.h"', '"platform/portduino/SimRadio.h"')
+            text = text.replace("RadioLibInterface::instance->getPacketTime", "((RadioInterface *)SimRadio::instance)->getPacketTime").replace("RadioLibInterface", "SimRadio").replace('"SimRadio.h"', '"platform/portduino/SimRadio.h"')
             text = text.replace("- TAG - 3;", "- TAG - 9;")
         if name == "RFSentinelModule.cpp":
             text = text.replace("serialOut->availableForWrite() <= 0", "false")  # a socket always takes it
@@ -82,7 +83,7 @@ def native(a):
     inc = stubs(a.out, "esp_fakes.h", esp, "stubs-native")
     build.apply([p for p in build.PATCHES if "StreamAPI" in p[0]] + [
         ("src/modules/Modules.cpp", "void setupModules()\n{\n", "    extern void rfsNativeStart();\n    rfsNativeStart();\n"),
-        ("variants/native/portduino.ini", "  -lyaml-cpp\n", f"  -lmbedcrypto\n  -I{inc}\n  -Isrc/modules/rfs\n")], build.REPLACES, work)
+        ("variants/native/portduino.ini", "  -lyaml-cpp\n", f"  -lmbedcrypto\n  -Uunix\n  -I{inc}\n  -Isrc/modules/rfs\n")], build.REPLACES, work)
     subprocess.run(pio, cwd=work, check=True)
     shutil.copy(built, ours)
     return subprocess.run([sys.executable, os.path.join(HERE, "bench", "native_mesh.py"), ours, stock, a.out]).returncode
