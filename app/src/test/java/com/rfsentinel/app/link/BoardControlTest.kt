@@ -43,6 +43,18 @@ class BoardControlTest {
         assertNull("other phones don't take a command for devices", MeshCodec.open(key, p))
     }
 
+    private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    /** firmware/test/golden/control.txt: the board's own tests use the same bytes. */
+    @Test fun theBoardAndTheAppAgreeOnTheBytes() {
+        val command = MeshCodec.sealCommand(key, 0x1122334455667788, 7, 1_790_000_000_000, 1_790_000_001, board, BoardControl.STOP)
+        assertEquals("5206b974f53a1122334455667788000000078f233087a7a717d0d5bd5cf31347aa95b25dce8727b3fa64939587a37a7b65826a18",
+            command.joinToString("") { "%02x".format(it) })
+        val s = MeshCodec.open(key, hex("5207b974f53a0102030405060708000000402666fd53410a082abfd238b2621808cf96724592400f8cc3fc94a12b8a5dd73b01d6f7b5abedd71a75"))!!.board!!
+        assertEquals(1_790_000_001L, s.lastSeq); assertEquals(61, s.upMinutes); assertEquals(87, s.battery); assertEquals("stopped", s.word)
+        assertTrue(s.answer && !s.watching && !s.saving)
+    }
+
     private fun state(seq: Int, bits: Int, battery: Int, word: String): ByteArray {
         val header = ByteBuffer.allocate(18).put(0x52).put(7).put(MeshCodec.groupTag(key)).putLong(board).putInt(3).array()
         val body = ByteBuffer.allocate(18 + word.length).put(0).putInt(0).putInt(seq).put(bits.toByte()).putShort(90).put(battery.toByte())

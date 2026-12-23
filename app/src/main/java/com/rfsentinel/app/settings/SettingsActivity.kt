@@ -746,6 +746,8 @@ class SettingsActivity : AppCompatActivity() {
             .setPositiveButton("Apply") { _, _ ->
                 Prefs.setBoardRelayWifi(this, checked[0]); Prefs.setBoardRelayBle(this, checked[1]); Prefs.setBoardRelayClients(this, checked[2])
                 if (alone) {
+                    // A board stopped from a phone stays stopped until told, whatever setup it gets.
+                    if (checked[3] && !Prefs.boardAlone(this)) com.rfsentinel.app.esp.SentinelBoard.control(com.rfsentinel.app.link.BoardControl.WATCH)
                     Prefs.setBoardAlone(this, checked[3])
                     if (checked[3] && com.rfsentinel.app.link.LinkStore.groupKey(this) == null)
                         Toast.makeText(this, "Watching without the phone starts once you link up a Sentinel (Sentinel Link)", Toast.LENGTH_LONG).show()

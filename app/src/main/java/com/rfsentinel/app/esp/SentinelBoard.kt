@@ -178,7 +178,7 @@ object SentinelBoard {
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
         frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
-        boardNet = null; linkedId = null; controls.clear()
+        boardNet = null; linkedId = null
         setStatus("")
     }
 

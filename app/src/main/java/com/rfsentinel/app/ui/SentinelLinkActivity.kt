@@ -689,6 +689,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                 size != 0 && size !in 8..63 -> password.error = "8 to 63 characters, or empty for an open network"
                 else -> {
                     if (LinkStore.mqttBroker(this).isBlank()) LinkStore.setMqttBroker(this, LinkStore.MQTT_DEFAULT_BROKER)
+                    if (MqttRelay.parse(LinkStore.mqttBroker(this))?.host?.endsWith(".local", ignoreCase = true) == true) {
+                        name.error = "The board can't find a .local broker: use its IP address"; return@setOnClickListener
+                    }
                     LinkStore.setBoardWifi(this, n, p)
                     if (com.rfsentinel.app.esp.BoardNet.setup(n, p, MqttRelay.parse(LinkStore.mqttBroker(this)) ?: run {
                             name.error = "Set a valid broker first"; return@setOnClickListener
