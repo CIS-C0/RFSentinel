@@ -1646,7 +1646,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.link.TakCot.send(this, mac, hit.label, hit.category.shortTag, hit.confidence, latitude, longitude, now = now)
         // Swiped-away (muted) devices don't count as signs.
         if (sign && EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
-            synchronized(emergencyFusion) { emergencyFusion.add(hit, now) }?.let { onEmergencyFused(it, now, latitude, longitude) }
+            synchronized(emergencyFusion) { emergencyFusion.add(hit, now, mac) }?.let { onEmergencyFused(it, now, latitude, longitude) }
     }
 
     private val emergencyFusion = EmergencyFusion()
