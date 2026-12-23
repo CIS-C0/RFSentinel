@@ -78,7 +78,7 @@ object PhoneLink {
     /** Android has this long to say the Bluetooth service is up. */
     private const val SERVER_UP_MS = 15_000L
     private const val SERVER_FAILED = "Bluetooth link failed to start, trying again. If it stays, turn Bluetooth off and on"
-    private const val CLOCK_OFF = "a Sentinel's clock is wrong, set the date and time to automatic on both phones"
+    private const val CLOCK_OFF = "couldn't link, a Sentinel's clock is wrong: set the date and time to automatic on both phones"
     private const val SUMMARY_MS = 10 * 60_000L
     /** More waiting than this and the link is too slow: new batches skip it rather than pile up. */
     private const val MAX_QUEUED_BYTES = 256 * 1024

@@ -165,7 +165,7 @@ object MeshNode {
         running = true
         if (!watchingBluetooth) {
             watchingBluetooth = true
-            PhoneLink.onBluetoothOff(context.applicationContext, h) { if (running && gatt != null) lost("Bluetooth went off") }
+            PhoneLink.onBluetoothOff(context.applicationContext, h) { if (running && gatt != null) lost("Bluetooth is off") }
         }
         channelTries = 0
         tidied = false
@@ -347,7 +347,7 @@ object MeshNode {
         val now = SystemClock.elapsedRealtime()
         val problem = setupProblem
         // Android doesn't always say that its connections went with it.
-        if (gatt != null && adapter()?.isEnabled != true) lost("Bluetooth went off")
+        if (gatt != null && adapter()?.isEnabled != true) lost("Bluetooth is off")
         if (gatt != null && !ready && now - connectStarted > SETUP_TIMEOUT_MS) {
             // Settings the user has to change: say that, not "no answer", and look again later.
             if (problem != null) { teardown(); setStatus("Meshtastic node: $problem"); scheduleRetry() } else lost("no answer")
