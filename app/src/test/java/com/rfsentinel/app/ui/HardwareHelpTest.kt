@@ -12,7 +12,7 @@ class HardwareHelpTest {
         assertEquals(HardwareHelp.PAIR, HardwareHelp.of("Meshtastic node: not paired - tap here to pair"))
         assertEquals(HardwareHelp.PAIR, HardwareHelp.of("Meshtastic node: ${PairWords.FORGOT}"))
         assertEquals(HardwareHelp.ALLOW, HardwareHelp.of("OUI-SPY: allow \"Nearby devices\" to connect to the board"))
-        assertEquals(HardwareHelp.SCANS, HardwareHelp.of("RTL-SDR · idle: no scan ticked in Settings › RTL-SDR radio"))
+        assertEquals(HardwareHelp.SCANS, HardwareHelp.of("RTL-SDR · idle: no scan ticked in Settings › Hardware › RTL-SDR radio"))
     }
 
     @Test fun workingOrStillTryingHardwareAsksNothing() {

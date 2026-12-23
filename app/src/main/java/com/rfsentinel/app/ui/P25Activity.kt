@@ -133,7 +133,7 @@ class P25Activity : AppCompatActivity() {
         if (SdrRadio.p25Hold == tg) {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Release talkgroup $tg?")
-                .setMessage("The SDR goes back to all its scans in Settings › RTL-SDR radio.")
+                .setMessage("The SDR goes back to all its scans in Settings › Hardware › RTL-SDR radio.")
                 .setPositiveButton("Release") { _, _ -> hold(null) }
                 .setNegativeButton("Cancel", null).show()
             return
@@ -223,7 +223,7 @@ class P25Activity : AppCompatActivity() {
         val b = com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Talkgroup names")
         if (auth == null) {
             b.setMessage("Names come from RadioReference.com: enter your RadioReference Premium login and developer key in " +
-                "Settings › RTL-SDR radio first.").setPositiveButton("OK", null).show()
+                "Settings › Hardware › RTL-SDR radio first.").setPositiveButton("OK", null).show()
             return
         }
         b.setMessage((if (sysId != null) "Import the talkgroup names RadioReference lists for this system (ID %03X)? ".format(sysId)
@@ -383,7 +383,7 @@ class P25Activity : AppCompatActivity() {
         val empty = when {
             rows.isNotEmpty() -> null
             q.isNotEmpty() -> "Nothing matches."
-            p25Off -> "P25 is off.\nTap here to open Settings › RTL-SDR radio and tick P25 control channel. It runs while scanning, with an RTL-SDR plugged in."
+            p25Off -> "P25 is off.\nTap here to open Settings › Hardware › RTL-SDR radio and tick P25 control channel. It runs while scanning, with an RTL-SDR plugged in."
             else -> "No calls heard yet.\nTalkgroups show up here as the control channel grants them a channel."
         }
         binding.recyclerView.visibility = if (empty == null) View.VISIBLE else View.GONE
@@ -421,7 +421,7 @@ class P25Activity : AppCompatActivity() {
             q.isEmpty() || listOfNotNull(h.tg?.toString(), h.target?.toString(), h.tg?.let { watched[it] }, rr(h.tg)).any { it.contains(q, ignoreCase = true) }
         }
         val days = Prefs.p25LogDays(this)
-        header.text = if (days == 0) "The call log is off (Settings › RTL-SDR radio › Keep the P25 call log)."
+        header.text = if (days == 0) "The call log is off (Settings › Hardware › RTL-SDR radio › Keep the P25 call log)."
             else "Calls kept for $days days: ${all.sumOf { it.all }} calls, ${all.size} talkgroups / private calls." +
                 (noList(all.mapNotNull { it.system }.distinct())?.let { "\n" + it } ?: "")
         adapter.notifyDataSetChanged()

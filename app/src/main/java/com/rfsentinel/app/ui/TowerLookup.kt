@@ -27,7 +27,7 @@ object TowerLookup {
     fun attach(a: AppCompatActivity, dialog: AlertDialog, base: String, cell: CellAnalyzer.Cell?, heardLat: Double?, heardLon: Double?, heardWhat: String) {
         if (cell == null || CellDb.request(cell) == null) return
         if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.TOWERS)) {
-            dialog.setMessage("$base\n\nbeaconDB lookup: off (Settings › Online services).")
+            dialog.setMessage("$base\n\nbeaconDB lookup: off (Settings › Data & privacy › Online services).")
             com.rfsentinel.app.util.Online.ask(a, com.rfsentinel.app.util.Online.Service.TOWERS) { if (dialog.isShowing) attach(a, dialog, base, cell, heardLat, heardLon, heardWhat) }
             return
         }

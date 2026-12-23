@@ -56,13 +56,22 @@ class SettingsActivity : AppCompatActivity() {
             "back_min" to "min", "radius_m" to "m", "jump_db" to "dB", "jumps" to "times")
         /** The widest unit in Trackers & followers: every field there gets its width, so they line up. */
         private const val PLACE_UNIT_WIDEST = "times"
-        /** Opens Settings on one section (expanded and scrolled to): e.g. [SECTION_MAP] from the map. */
+        /** Opens Settings on one section's page (Back then leaves Settings): e.g. [SECTION_MAP] from the map. */
         const val EXTRA_SECTION = "open_section"
         const val SECTION_MAP = "map"
         const val SECTION_NAV = "navigation"
         const val SECTION_DATA = "data"
         const val SECTION_RADIO = "radio"
         const val SECTION_HARDWARE = "hardware"
+        const val SECTION_USB_WIFI = "usbwifi"
+        const val SECTION_USB_BT = "usbbt"
+        const val SECTION_BOARDS = "boards"
+        const val SECTION_OUISPY = "ouispy"
+        const val SECTION_V1 = "v1"
+        private const val HOME = "home"
+        private const val KEY_TRAIL = "trail"
+        /** Tag of a fold's box, which starts a setting of its own in the search. */
+        private const val FOLD = "fold"
 
         /** Settings opened on the RTL-SDR radio section, for screens that need a scan ticked there. */
         fun openRadio(from: android.content.Context) = from.startActivity(Intent(from, SettingsActivity::class.java).putExtra(EXTRA_SECTION, SECTION_RADIO))
@@ -693,9 +702,11 @@ class SettingsActivity : AppCompatActivity() {
         v1Text?.text = if (v1 == null) "Valentine One radar detector: not paired"
         else com.rfsentinel.app.esp.ValentineOne.status.ifBlank { "Valentine One: connects while scanning" }
         v1Button?.text = if (v1 == null) "Pair Valentine One" else "Change or forget Valentine One"
+        refreshLinks()
     }
 
     private var boardRelayButton: android.widget.Button? = null
+    private var onlineButton: View? = null
 
     /**
      * What a mesh radio running RFS-32 firmware relays; shown once the paired radio answered with the firmware.
@@ -962,25 +973,25 @@ class SettingsActivity : AppCompatActivity() {
     /** A foldable settings section: its header, its content and what the ⓘ button explains. */
     private class Section(val key: String, val header: android.widget.TextView, val body: View, val info: String)
 
-    /** A folded section on screen, for the search: its header row, divider, body and fold state. */
-    private class SectionUi(
-        val title: String, val info: String, val row: View, val divider: View?, val body: View,
-        val restore: () -> Unit, val expand: () -> Unit, val setOpen: (Boolean) -> Unit
+    /** A group of settings on a page: its header row (title and ⓘ) and its controls. */
+    private class Block(val key: String, val title: String, val info: String?, val row: View, val name: TextView, val body: android.view.ViewGroup)
+
+    /** A page of Settings: the pages it leads to first, then its own [blocks]. [state] says in a few words how it's set. */
+    private class Page(
+        val key: String, val title: String, val icon: Int, val blocks: List<String> = emptyList(),
+        val pages: List<String> = emptyList(), val state: () -> String
     )
 
-    private val sectionUi = mutableListOf<SectionUi>()
-    /** RTL-SDR radio's folding groups: each one opens while searching (true) and goes back to its fold (false). */
+    private val blocks = LinkedHashMap<String, Block>()
+    private val pages = LinkedHashMap<String, Page>()
+    /** The pages gone through to get here: Back goes up it, each at the height it was left. */
+    private val trail = ArrayList<String>()
+    private val leftAt = HashMap<String, Int>()
+    /** The rows leading to the current page's pages. */
+    private lateinit var links: android.widget.LinearLayout
+    private lateinit var nothingFound: TextView
+    /** Folds inside a page: each one opens while searching (true) and goes back to its fold (false). */
     private val radioFolds = mutableListOf<(Boolean) -> Unit>()
-
-    private val sectionIcons = mapOf(
-        "general" to R.drawable.ic_settings, "appearance" to R.drawable.ic_set_palette, "detect" to R.drawable.ic_set_visibility,
-        "scanning" to R.drawable.ic_tile_scan, "autostart" to R.drawable.ic_set_power, "follow" to R.drawable.ic_set_people,
-        "cameras" to R.drawable.ic_set_camera, "cell" to R.drawable.ic_car_tower, "alerts" to R.drawable.ic_set_bell,
-        "voice" to R.drawable.ic_car_voice, "overlay" to R.drawable.ic_set_overlay, "map" to R.drawable.ic_map,
-        "radar" to R.drawable.ic_radar, "navigation" to R.drawable.ic_nav_navigation, "location" to R.drawable.ic_nav_place,
-        "hardware" to R.drawable.ic_car_usb, "radio" to R.drawable.ic_set_antenna, "link" to R.drawable.ic_set_link,
-        "data" to R.drawable.ic_set_storage, "more" to R.drawable.ic_set_info
-    )
 
     private fun sections() = listOf(
         Section("general", binding.headerGeneral, binding.sectionGeneral,
@@ -988,15 +999,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Update check: asks GitHub at most every 6 hours and only speaks up when a new version is out.\n\n" +
                 "Check for updates: asks GitHub for a newer version now. \"Install now\" downloads it and installs it over this " +
                 "one (Android asks you once to allow RF Sentinel to install apps, then shows its own Update card). History and " +
-                "settings are kept, and scanning stops while it installs.\n\n" +
-                "Discreet mode: hides details on the lock screen and in notifications.\n\n" +
-                "Fullscreen: hides the status bar and Android's navigation bar for more room.\n\n" +
-                "Screen: \"On while charging\" suits a car or a desk; \"Normal\" turns off like other apps.\n\n" +
-                "Screen rotation: phones like the Pixel never auto-rotate upside down. \"Auto-rotate, upside down too\" turns " +
-                "the app whichever way the phone is held, upside down included (rotation lock still applies); \"Always upside down\" " +
-                "keeps the USB-C port at the top (an antenna, a WiFi adapter or an ESP32 board plugged in). The status bar and " +
-                "Android's own navigation buttons or gestures turn with it and work normally. Only while the app is on screen: " +
-                "other apps and the home screen stay as usual."),
+                "settings are kept, and scanning stops while it installs."),
         Section("appearance", binding.headerAppearance, binding.sectionAppearance,
             "Banner image: shown above the animated header in the styled themes (Night Drive, Synthwave...); " +
                 "in DedSec and fsociety it replaces the poster. The image is copied privately into the app."),
@@ -1249,76 +1252,358 @@ class SettingsActivity : AppCompatActivity() {
                 "automatically). Export it to send to the developer; the app also offers this the next time it opens.")
     )
 
-    /** Folds each section under a tappable header (remembered) with an ⓘ button for the details. */
-    private fun setupSections() {
-        val ui = getSharedPreferences("settings_sections", MODE_PRIVATE)
-        val defaultOpen = setOf("general", "detect", "alerts")
-        val dp = resources.displayMetrics.density
-        val ripple = android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
-        val divider = androidx.core.graphics.ColorUtils.setAlphaComponent(
-            com.google.android.material.color.MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface), 0x22)
-        sections().forEachIndexed { i, s ->
-            val parent = s.header.parent as android.widget.LinearLayout
-            val at = parent.indexOfChild(s.header)
-            parent.removeView(s.header)
-            val title = s.header.text.toString()
-            s.header.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            s.header.setPadding(0, (14 * dp).toInt(), 0, (14 * dp).toInt())
-            val info = android.widget.TextView(this).apply {
-                text = "ⓘ"
-                textSize = 20f
-                setTextColor(s.header.currentTextColor)
-                minWidth = (48 * dp).toInt(); minHeight = (48 * dp).toInt(); gravity = android.view.Gravity.CENTER
-                setBackgroundResource(ripple)
-                contentDescription = "About $title"
-                setOnClickListener {
-                    MaterialAlertDialogBuilder(this@SettingsActivity).setTitle(title).setMessage(s.info)
-                        .setPositiveButton("OK", null).show()
-                }
-            }
+    // ---- Pages ---------------------------------------------------------------------------
+
+    /**
+     * Sorts the settings, all built by now, into pages: a first page of 8 rows, each saying how it's set, and the
+     * less common settings a level or a fold further. Every control stays the one built above; it only moves.
+     */
+    private fun setupPages() {
+        val list = binding.root.getChildAt(0) as android.widget.LinearLayout
+        val all = sections()
+        list.removeAllViews()
+
+        links = column()
+        nothingFound = TextView(this).apply { textSize = 15f; setPadding(0, dp(24), 0, dp(24)); visibility = View.GONE }
+        list.addView(links); list.addView(nothingFound)
+        fun block(key: String, title: String, info: String?, body: android.view.ViewGroup) {
+            val name = heading(title)
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setBackgroundResource(ripple)
-                addView(android.widget.ImageView(this@SettingsActivity).apply {
-                    setImageResource(sectionIcons.getValue(s.key))
-                    imageTintList = android.content.res.ColorStateList.valueOf(s.header.currentTextColor)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, android.widget.LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt()).apply { marginEnd = (10 * dp).toInt() })
-                addView(s.header)
-                addView(info)
+                addView(name, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                if (info != null) addView(com.rfsentinel.app.ui.infoIcon(this@SettingsActivity, info) { title })
             }
-            parent.addView(row, at, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-            val dividerView = if (i == 0) null else View(this).apply { setBackgroundColor(divider) }
-            dividerView?.let { parent.addView(it, at,
-                android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, dp.toInt()))) }
-            s.body.setPadding(0, 0, 0, (10 * dp).toInt())
-            val requested = intent.getStringExtra(EXTRA_SECTION) == s.key
-            if (requested) ui.edit().putBoolean(s.key, true).apply()
-            var open = ui.getBoolean(s.key, s.key in defaultOpen)
-            fun show() {
-                s.body.visibility = if (open) View.VISIBLE else View.GONE
-                s.header.text = (if (open) "▾  " else "▸  ") + title
-                row.contentDescription = "$title, ${if (open) "expanded" else "collapsed"}"
-            }
-            show()
-            // After the sections above have laid out (expanded / collapsed), so the header lands on top.
-            if (requested) binding.root.postDelayed({ if (!isFinishing) binding.root.smoothScrollTo(0, row.top) }, 250)
-            row.setOnClickListener {
-                open = !open
-                ui.edit().putBoolean(s.key, open).apply()
-                show()
-            }
-            sectionUi += SectionUi(title, s.info, row, dividerView, s.body, restore = { show() }, expand = {
-                s.body.visibility = View.VISIBLE
-                s.header.text = "▾  $title"
-            }, setOpen = { want ->
-                open = want
-                ui.edit().putBoolean(s.key, open).apply()
-                show()
-            })
+            body.setPadding(0, 0, 0, dp(10))
+            list.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
+            list.addView(body, android.widget.LinearLayout.LayoutParams(-1, -2))
+            blocks[key] = Block(key, title, info, row, name, body)
         }
+        all.forEach {
+            block(it.key, if (it.key == "hardware") "Hardware help & logs" else it.header.text.toString(), it.info, it.body as android.view.ViewGroup)
+        }
+
+        // General's screen and privacy settings, next to the ones they belong with.
+        val general = blocks.getValue("general").body
+        val screen = column()
+        val privacy = column()
+        take(general, screen, binding.fullscreenSwitch)
+        takeRange(general, screen, binding.screenLabel, null)
+        take(general, privacy, binding.discreetSwitch, onlineButton)
+        block("screen", "Screen & units", null, screen)
+        block("privacy", "Privacy", null, privacy)
+
+        // External hardware: a page per kind of device.
+        val hw = blocks.getValue("hardware").body
+        val wifi = column()
+        val bt = column()
+        val boards = column()
+        val spy = column()
+        val v1 = column()
+        take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
+            binding.wifiRawGroup, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
+        take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
+        take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, binding.espStatusText)
+        take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
+        take(hw, v1, v1Text, v1Button)
+        rowIn(hw, binding.sdrStatusText)?.let { hw.removeView(it); blocks.getValue("radio").body.addView(it, 0) }
+        block(SECTION_USB_WIFI, "USB WiFi adapter", null, wifi)
+        block(SECTION_USB_BT, "USB Bluetooth adapter", null, bt)
+        block(SECTION_BOARDS, "ESP32 and mesh boards", null, boards)
+        block(SECTION_OUISPY, "OUI-SPY board", null, spy)
+        block(SECTION_V1, "Valentine One", null, v1)
+
+        // What few people change, folded at the end of its page.
+        fold("wifi_advanced", "Advanced", wifi) { takeRange(wifi, it, binding.wifiRawLabel, null) }
+        blocks.getValue("scanning").body.let { b ->
+            fold("scan_advanced", "Advanced", b) {
+                take(b, it, binding.blePassiveSwitch, binding.bleScreenOffAllSwitch, binding.intervalLabel, binding.intervalInput,
+                    binding.wifiThrottleText, binding.wifiThrottleButton)
+            }
+        }
+        blocks.getValue("alerts").body.let { b ->
+            fold("alert_sounds", "Detector sounds and intro", b) { takeRange(b, it, binding.detectorSoundSwitch, binding.testIntroButton) }
+        }
+        binding.placeWatchOptions.let { b -> fold("place_timings", "Timings and distance", b) { takeRange(b, it, b.getChildAt(0), null) } }
+
+        pages[HOME] = Page(HOME, "Settings", R.drawable.ic_settings,
+            pages = listOf("detect", "alerts", "scanning", "map", "hardware", "look", "data", "help")) { "" }
+        addPages()
+        tick(list)
+        onBackPressedDispatcher.addCallback(this, goBack)
+    }
+
+    private fun addPage(key: String, title: String, icon: Int, blocks: List<String> = listOf(key), pages: List<String> = emptyList(), state: () -> String) {
+        this.pages[key] = Page(key, title, icon, blocks, pages, state)
+    }
+
+    /** The pages, each with what its row says about how it's set now. */
+    private fun addPages() {
+        fun some(vararg parts: Pair<String, Boolean>) = parts.filter { it.second }.map { it.first }
+        fun device(status: String, paired: Boolean = false) = com.rfsentinel.app.ui.HardwareHelp.words(status.lineSequence().first())
+            .ifBlank { if (paired) "Paired · connects while scanning" else "Not connected" }
+
+        addPage("detect", "What to detect", R.drawable.ic_set_visibility, pages = listOf("cameras", "follow", "cell")) {
+            "${categorySwitches.values.count { it.isChecked }} of ${categorySwitches.size} kinds on"
+        }
+        addPage("cameras", "Known cameras", R.drawable.ic_set_camera) {
+            some("plate readers" to binding.knownAlprSwitch.isChecked, "speed and red light" to binding.speedCameraSwitch.isChecked)
+                .joinToString(", ").ifEmpty { null }?.let { "Warns before $it" } ?: "No warnings"
+        }
+        addPage("follow", "Trackers & followers", R.drawable.ic_set_people) {
+            (if (binding.followSwitch.isChecked) "On" else "Off") + if (binding.placeWatchSwitch.isChecked) " · watching this place" else ""
+        }
+        addPage("cell", "Cell network", R.drawable.ic_car_tower) {
+            if (binding.cellChangeSwitch.isChecked) "Alerts when the tower changes" else "No tower change alerts"
+        }
+        addPage("alerts", "Alerts & sound", R.drawable.ic_set_bell, pages = listOf("voice", "overlay")) {
+            listOf("Every match", "Probable and up", "Strong only")[binding.thresholdGroup.checkedIndex.coerceIn(0, 2)] + " · " +
+                some("sound" to binding.soundSwitch.isChecked, "voice" to binding.voiceSwitch.isChecked, "vibration" to binding.vibrateSwitch.isChecked)
+                    .joinToString(", ").ifEmpty { "silent" }
+        }
+        addPage("voice", "Voice", R.drawable.ic_car_voice) {
+            if (!binding.voiceSwitch.isChecked) "Off" else if (binding.shortVoiceSwitch.isChecked) "On · short" else "On"
+        }
+        addPage("overlay", "Over other apps", R.drawable.ic_set_overlay) {
+            some("Threat bubble" to binding.bubbleSwitch.isChecked, "Mini map" to binding.floatingMapSwitch.isChecked).joinToString(", ").ifEmpty { "Off" }
+        }
+        addPage("scanning", "Scanning", R.drawable.ic_tile_scan, blocks = listOf("scanning", "autostart")) {
+            some("Bluetooth" to binding.bleSwitch.isChecked, "WiFi" to binding.wifiSwitch.isChecked).joinToString(" and ").ifEmpty { "Phone scans off" } +
+                some("with the phone" to binding.bootSwitch.isChecked, "in the car" to binding.carAutoSwitch.isChecked)
+                    .joinToString(" and ").let { if (it.isEmpty()) "" else " · starts $it" }
+        }
+        addPage("map", "Map & driving", R.drawable.ic_map, pages = listOf("navigation", "radar")) {
+            binding.mapProviderButton.text.toString().substringBefore("  ")
+        }
+        addPage("navigation", "Navigation", R.drawable.ic_nav_navigation) { if (Prefs.navVoice(this)) "Spoken directions" else "Silent directions" }
+        addPage("radar", "Radar", R.drawable.ic_radar) { if (binding.radarTopGroup.checkedIndex == 1) "North at the top" else "Turns the way you face" }
+        val devices = listOf(SECTION_USB_WIFI, SECTION_USB_BT, "radio", SECTION_BOARDS, SECTION_OUISPY, SECTION_V1, "link")
+        addPage("hardware", "Hardware", R.drawable.ic_car_usb, pages = devices) {
+            devices.filter { connected(it) }.joinToString(", ") { pages.getValue(it).title }.ifEmpty { "Nothing connected" }
+        }
+        addPage(SECTION_USB_WIFI, "USB WiFi adapter", R.drawable.ic_car_usb) { device(com.rfsentinel.app.usb.UsbWifi.status) }
+        addPage(SECTION_USB_BT, "USB Bluetooth adapter", R.drawable.ic_car_usb) {
+            if (Prefs.usbBluetooth(this)) device(com.rfsentinel.app.usb.UsbBluetooth.status) else "Off"
+        }
+        addPage("radio", "RTL-SDR radio", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.SdrRadio.status) }
+        addPage(SECTION_BOARDS, "ESP32 and mesh boards", R.drawable.ic_set_antenna) {
+            device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.meshRadio(this) != null)
+        }
+        addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
+        addPage(SECTION_V1, "Valentine One", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.ValentineOne.status, Prefs.valentineOne(this) != null) }
+        addPage("link", "Sentinel Link", R.drawable.ic_set_link) { binding.linkStatusText.text.toString().lineSequence().first() }
+        addPage("look", "Look & screen", R.drawable.ic_set_palette, blocks = listOf("appearance", "screen")) {
+            ThemeManager.current(this).let { t -> if (t == ThemeManager.AppTheme.CUSTOM) ThemeManager.custom(this)?.name ?: t.title else t.title }
+        }
+        addPage("data", "Data & privacy", R.drawable.ic_set_storage, blocks = listOf("privacy", "data", "location")) {
+            (binding.retentionInput.text.toString().toIntOrNull() ?: 90).let { if (it <= 0) "History kept forever" else "History kept $it days" } +
+                if (binding.discreetSwitch.isChecked) " · discreet" else ""
+        }
+        addPage("help", "Help & about", R.drawable.ic_set_info, blocks = listOf("general", "more")) { "Version ${com.rfsentinel.app.BuildConfig.VERSION_NAME}" }
+    }
+
+    /** Whether the hardware page [key] has something connected, paired or linked. */
+    private fun connected(key: String) = when (key) {
+        SECTION_USB_WIFI -> com.rfsentinel.app.usb.UsbWifi.status.isNotBlank()
+        SECTION_USB_BT -> com.rfsentinel.app.usb.UsbBluetooth.status.isNotBlank()
+        "radio" -> com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
+        SECTION_BOARDS -> Prefs.meshRadio(this) != null || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
+        SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
+        SECTION_V1 -> Prefs.valentineOne(this) != null
+        "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
+        else -> false
+    }
+
+    private fun column() = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+
+    private fun heading(title: String) = TextView(this, null, 0, R.style.SettingsHeader).apply {
+        text = title
+        setPadding(0, dp(14), 0, dp(10))
+        androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+    }
+
+    /** [v]'s whole row in [body]: itself, or the row it shares with its ⓘ. */
+    private fun rowIn(body: View, v: View): View? = generateSequence(v) { it.parent as? View }.firstOrNull { it.parent === body }
+
+    /** Moves the rows of [views] from [from] to the end of [to]. */
+    private fun take(from: android.view.ViewGroup, to: android.view.ViewGroup, vararg views: View?) {
+        views.mapNotNull { v -> v?.let { rowIn(from, it) } }.distinct().forEach { from.removeView(it); to.addView(it) }
+    }
+
+    /** Moves everything from [first]'s row to [last]'s (or the end). */
+    private fun takeRange(from: android.view.ViewGroup, to: android.view.ViewGroup, first: View, last: View?) {
+        val a = rowIn(from, first)?.let { from.indexOfChild(it) } ?: return
+        val b = last?.let { rowIn(from, it) }?.let { from.indexOfChild(it) } ?: (from.childCount - 1)
+        (a..b).map { from.getChildAt(it) }.forEach { from.removeView(it); to.addView(it) }
+    }
+
+    /** A remembered fold at the end of [body]; [fill] moves its settings in. A search opens it. */
+    private fun fold(key: String, title: String, body: android.view.ViewGroup, fill: (android.view.ViewGroup) -> Unit) {
+        val inner = column().also(fill)
+        val head = TextView(this).apply {
+            textSize = 14f; minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(com.rfsentinel.app.ui.ChipStyle.accent(context).first)
+            setBackgroundResource(ripple())
+        }
+        val saved = getSharedPreferences("settings_sections", MODE_PRIVATE)
+        var open = saved.getBoolean("fold_$key", false)
+        fun show(searching: Boolean) {
+            val shown = open || searching
+            inner.shownIf(shown)
+            head.text = (if (shown) "▾  " else "▸  ") + title
+            head.contentDescription = "$title, ${if (shown) "expanded" else "collapsed"}"
+        }
+        head.setOnClickListener { open = !open; saved.edit().putBoolean("fold_$key", open).apply(); show(false) }
+        show(false)
+        radioFolds += { show(it) }
+        body.addView(column().apply {
+            tag = FOLD
+            addView(head, android.widget.LinearLayout.LayoutParams(-1, -2))
+            addView(inner, android.widget.LinearLayout.LayoutParams(-1, -2))
+        }, android.widget.LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun ripple() = android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
+
+    /** A light tap under the finger as a switch turns (the phone's own touch feedback setting still decides). */
+    private fun tick(v: View) {
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) tick(v.getChildAt(i))
+        else if (v is SwitchMaterial && !v.hasOnClickListeners()) v.setOnClickListener {
+            it.performHapticFeedback(
+                if (android.os.Build.VERSION.SDK_INT < 34) android.view.HapticFeedbackConstants.CLOCK_TICK
+                else if (v.isChecked) android.view.HapticFeedbackConstants.TOGGLE_ON else android.view.HapticFeedbackConstants.TOGGLE_OFF)
+        }
+    }
+
+    private val current get() = pages.getValue(trail.last())
+
+    /** The page holding a section asked for by another screen. */
+    private fun pageOf(section: String?): String? =
+        section?.let { s -> pages[s]?.key ?: pages.values.firstOrNull { s in it.blocks }?.key }
+
+    /** Shows the trail's last page. [way]: 1 going in, -1 going back, 0 in place. */
+    private fun showPage(way: Int = 0) {
+        val p = current
+        supportActionBar?.title = p.title
+        blocks.values.forEach { b ->
+            val here = b.key in p.blocks
+            b.body.visibility = if (here) View.VISIBLE else View.GONE
+            // A page with one group under its own name says that name once: its ⓘ goes in the bar.
+            b.row.visibility = if (here && !alone(p, b)) View.VISIBLE else View.GONE
+            b.name.text = b.title
+            b.row.setOnClickListener(null); b.row.isClickable = false; b.row.background = null
+        }
+        nothingFound.visibility = View.GONE
+        fillLinks()
+        invalidateOptionsMenu()
+        goBack.isEnabled = trail.size > 1
+        if (way == 0) return
+        searchInput.clearFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(binding.root.windowToken, 0)
+        val y = if (way < 0) leftAt[p.key] ?: 0 else 0
+        binding.root.scrollTo(0, y)
+        binding.root.post { if (!isDestroyed) binding.root.scrollTo(0, y) } // again once laid out
+        // Follows the phone's animation setting (off: none).
+        val list = binding.root.getChildAt(0)
+        list.animate().cancel()
+        list.translationX = way * dp(32).toFloat(); list.alpha = 0f
+        list.animate().translationX(0f).alpha(1f).setDuration(180L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun alone(p: Page, b: Block) = p.pages.isEmpty() && p.blocks.first() == b.key && b.title == p.title
+
+    private fun open(key: String) {
+        if (searchInput.text.isNotEmpty()) searchInput.setText("")
+        if (key == trail.last()) { binding.root.scrollTo(0, 0); return }
+        leftAt[trail.last()] = binding.root.scrollY
+        trail += key
+        showPage(1)
+    }
+
+    /** Back: out of a search, then up a page, then out of Settings. */
+    private val goBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (searchInput.text.isNotEmpty()) searchInput.setText("")
+            else if (trail.size > 1) { trail.removeAt(trail.size - 1); showPage(-1) }
+        }
+    }
+
+    /** What each row last said: one that changed since lights up for a moment. */
+    private val lastState = HashMap<String, String>()
+
+    /** The rows leading on from the current page, each with how it's set now. Hardware lists what's connected first. */
+    private fun fillLinks() {
+        links.removeAllViews()
+        val p = current
+        links.visibility = if (p.pages.isEmpty() || searchInput.text.isNotEmpty()) View.GONE else View.VISIBLE
+        val (here, other) = if (p.key == "hardware") p.pages.partition { connected(it) } else p.pages to emptyList()
+        if (p.key == "hardware" && here.isNotEmpty()) links.addView(heading("Yours"))
+        here.forEach { links.addView(linkRow(pages.getValue(it))) }
+        if (other.isNotEmpty()) links.addView(heading("Add hardware"))
+        other.forEach { links.addView(linkRow(pages.getValue(it))) }
+    }
+
+    private fun linkRow(p: Page): View {
+        val state = p.state()
+        return android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPadding(0, dp(8), 0, dp(8))
+            setBackgroundResource(ripple())
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(p.icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(
+                    com.google.android.material.color.MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSecondary))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, android.widget.LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) })
+            addView(column().apply {
+                addView(TextView(context).apply { text = p.title; textSize = 16f })
+                if (state.isNotEmpty()) addView(TextView(context).apply {
+                    text = state; textSize = 13f; alpha = 0.75f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+            }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply {
+                text = "›"; textSize = 22f; alpha = 0.6f; setPadding(dp(12), 0, dp(4), 0)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            contentDescription = if (state.isEmpty()) p.title else "${p.title}, $state"
+            setOnClickListener { open(p.key) }
+            if (lastState.put(p.key, state).let { it != null && it != state }) lightUp(this)
+        }
+    }
+
+    /** A soft flash that fades: this is what you just changed. */
+    private fun lightUp(row: View) {
+        val glow = android.graphics.drawable.ColorDrawable(
+            com.google.android.material.color.MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)).apply { alpha = 0 }
+        row.foreground = glow
+        android.animation.ValueAnimator.ofInt(60, 0).apply {
+            duration = 900
+            addUpdateListener { glow.alpha = it.animatedValue as Int }
+        }.start()
+    }
+
+    /** The rows follow what's plugged in while their page is open. */
+    private fun refreshLinks() {
+        if (trail.isEmpty() || searchInput.text.isNotEmpty()) return
+        if (current.pages.any { pages.getValue(it).state() != lastState[it] }) fillLinks()
+    }
+
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        if (trail.isEmpty() || searchInput.text.isNotEmpty()) return true
+        val p = current
+        val b = p.blocks.mapNotNull { blocks[it] }.firstOrNull { alone(p, it) } ?: return true
+        val info = b.info ?: return true
+        menu.add("About ${b.title}").setActionView(com.rfsentinel.app.ui.infoIcon(this, info) { b.title })
+            .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(KEY_TRAIL, trail)
     }
 
     /** Fixed position › Use current position: the scan's fix, else the phone's last known one. */
@@ -1747,41 +2032,11 @@ class SettingsActivity : AppCompatActivity() {
             setPadding((16 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt(), 0)
             addView(searchInput, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(clear)
-            addView(foldAllButton())
-        }
-    }
-
-    /** Folds every section (or, when all are folded, unfolds them all) and goes back to the top. */
-    private fun foldAllButton(): View {
-        val dp = resources.displayMetrics.density
-        val ripple = android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }.resourceId
-        return android.widget.TextView(this).apply {
-            text = "Collapse all"
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(com.google.android.material.color.MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, currentTextColor))
-            setPadding((10 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
-            setBackgroundResource(ripple)
-            fun label() {
-                val anyOpen = sectionUi.any { it.body.visibility == View.VISIBLE }
-                val want = if (anyOpen) "Collapse all" else "Expand all"
-                if (text.toString() != want) { text = want; contentDescription = want } // only on a change: setting text lays out again
-            }
-            setOnClickListener {
-                if (searchInput.text.isNotEmpty()) searchInput.setText("")
-                val anyOpen = sectionUi.any { it.body.visibility == View.VISIBLE }
-                sectionUi.forEach { it.setOpen(!anyOpen) }
-                binding.root.scrollTo(0, 0)
-                label()
-            }
-            // Section headers toggled by hand change what the button does.
-            post { label() }
-            binding.root.viewTreeObserver.addOnGlobalLayoutListener { label() }
         }
     }
 
     /**
-     * Shows only the sections with a setting (or ⓘ text) matching [raw], unfolded, tints the
+     * Shows only the groups with a setting (or ⓘ text) matching [raw], from every page, tints the
      * matching settings and scrolls to the first one. Empty: everything back as it was.
      */
     private fun filterSettings(raw: String) {
@@ -1793,52 +2048,41 @@ class SettingsActivity : AppCompatActivity() {
         val q = raw.trim().lowercase()
         folds.values.forEach { it.searching(q.isNotEmpty()) }
         radioFolds.forEach { it(q.isNotEmpty()) }
-        if (q.isEmpty()) {
-            sectionUi.forEach { it.row.visibility = View.VISIBLE; it.divider?.visibility = View.VISIBLE; it.restore() }
-            return
-        }
+        if (q.isEmpty()) { showPage(); return }
+        goBack.isEnabled = true
+        links.visibility = View.GONE
         val tint = androidx.core.graphics.ColorUtils.setAlphaComponent(
             com.google.android.material.color.MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary), 0x40)
-        var first: View? = null
-        val score = HashMap<SectionUi, Int>()
-        val firstHit = HashMap<SectionUi, View>()
-        for (s in sectionUi) {
+        val score = HashMap<Block, Int>()
+        for (b in blocks.values) {
             val hits = mutableListOf<View>()
             val nameHits = LinkedHashMap<View, Int>()
-            collectMatches(s.body, q, hits, nameHits)
-            val show = hits.isNotEmpty() || s.title.lowercase().contains(q) || s.info.lowercase().contains(q)
-            s.row.visibility = if (show) View.VISIBLE else View.GONE
-            s.divider?.visibility = s.row.visibility
-            if (!show) { s.body.visibility = View.GONE; continue }
-            score[s] = maxOf(matchScore(s.title, q), nameHits.values.maxOrNull() ?: 0)
-            (nameHits.maxByOrNull { it.value }?.key ?: hits.firstOrNull())?.let { firstHit[s] = it }
-            s.expand()
-            // Only the matching settings, unless the section's own name matches.
-            if (hits.isNotEmpty() && !s.title.lowercase().contains(q)) (s.body as? android.view.ViewGroup)?.let { narrow(it, hits, nameHits) }
+            collectMatches(b.body, q, hits, nameHits)
+            val named = b.title.lowercase().contains(q)
+            val show = hits.isNotEmpty() || named || b.info?.lowercase()?.contains(q) == true
+            b.row.visibility = if (show) View.VISIBLE else View.GONE
+            // Its settings when some match or it's what you named; only its name when just its ⓘ mentions it.
+            b.body.visibility = if (named || hits.isNotEmpty()) View.VISIBLE else View.GONE
+            if (!show) continue
+            score[b] = maxOf(matchScore(b.title, q), nameHits.values.maxOrNull() ?: 0)
+            // Where it lives; a tap goes there.
+            val home = pages.values.first { b.key in it.blocks }
+            val up = pages.values.firstOrNull { home.key in it.pages && it.key != HOME }
+            b.name.text = listOfNotNull(up?.title, home.title, b.title).distinct().joinToString(" › ")
+            b.row.setBackgroundResource(ripple())
+            b.row.setOnClickListener { open(home.key) }
+            // Only the matching settings, unless the group's own name matches.
+            if (hits.isNotEmpty() && !named) narrow(b.body, hits, nameHits)
             for (v in hits) {
                 highlighted += v to v.background
                 v.background = android.graphics.drawable.ColorDrawable(tint)
             }
         }
+        nothingFound.visibility = if (score.isEmpty()) View.VISIBLE else View.GONE
+        nothingFound.text = "Nothing called \"${raw.trim()}\". Try one word, like sound, map or USB."
         // The best-named settings first, those only their ⓘ mentions last: sections first, then inside them.
-        val ordered = sectionUi.sortedByDescending { score[it] ?: 0 }
-        if (ordered != sectionUi) reorderSections(ordered)
-        for (s in ordered) {
-            if (s.row.visibility != View.VISIBLE) continue
-            first = firstHit[s] ?: s.row
-            s.divider?.visibility = View.GONE // no line above the top section
-            break
-        }
-        val target = first ?: return
-        binding.root.post {
-            if (isFinishing) return@post
-            val content = binding.root.getChildAt(0) as? android.view.ViewGroup ?: return@post
-            val r = android.graphics.Rect()
-            target.getDrawingRect(r)
-            runCatching { content.offsetDescendantRectToMyCoords(target, r) }.onSuccess {
-                binding.root.scrollTo(0, maxOf(0, r.top - (24 * resources.displayMetrics.density).toInt()))
-            }
-        }
+        reorderBlocks(blocks.values.sortedByDescending { score[it] ?: -1 })
+        binding.root.scrollTo(0, 0)
     }
 
     /**
@@ -1869,7 +2113,7 @@ class SettingsActivity : AppCompatActivity() {
         for (i in 0 until box.childCount) {
             val c = box.getChildAt(i)
             if (c.visibility == View.GONE) continue
-            if (groups.isEmpty() || startsSetting(c)) groups += mutableListOf(c) else groups.last() += c
+            if (groups.isEmpty() || startsSetting(c) || c.tag == FOLD) groups += mutableListOf(c) else groups.last() += c
         }
         var any = false
         for (g in groups) {
@@ -1910,15 +2154,10 @@ class SettingsActivity : AppCompatActivity() {
         searchOrder.clear()
     }
 
-    /** The sections' header rows, dividers and bodies in the order [ordered], where the first of them was. */
-    private fun reorderSections(ordered: List<SectionUi>) {
-        val parent = sectionUi.first().row.parent as? android.view.ViewGroup ?: return
-        val block = { s: SectionUi -> listOfNotNull(s.divider, s.row, s.body).filter { it.parent === parent } }
-        val all = ordered.flatMap(block)
-        val kids = (0 until parent.childCount).map { parent.getChildAt(it) }
-        val at = kids.indexOfFirst { it in all }.takeIf { it >= 0 } ?: return
-        val rest = kids.filter { it !in all }
-        reorder(parent, rest.take(at) + all + rest.drop(at))
+    /** The groups' header rows and bodies in the order [ordered]. */
+    private fun reorderBlocks(ordered: List<Block>) {
+        val list = binding.root.getChildAt(0) as? android.view.ViewGroup ?: return
+        reorder(list, listOf(links, nothingFound) + ordered.flatMap { listOf(it.row, it.body) })
     }
 
     /** Visible settings under [v] whose label, text or hint contains [q]. */
@@ -3106,7 +3345,7 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setCategoryThreshold(this, c, listOf(null, 0, 50, 80)[it])
         }
         box.addView(level)
-        info(level, "How sure a match must be before this category alerts you. \"Alerts setting\" follows Settings › Alerts; " +
+        info(level, "How sure a match must be before this category alerts you. \"Alerts setting\" follows Settings › Alerts & sound; " +
             "pick Weak, Probable or Strong only to set this category on its own. Weaker matches are still listed.", "Alert from")
         box.addView(android.widget.TextView(this).apply {
             text = "Alerts you with"
@@ -3175,7 +3414,7 @@ class SettingsActivity : AppCompatActivity() {
             text = "Online aircraft feeds"; isChecked = Prefs.aircraftOnline(this@SettingsActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setAircraftOnline(this@SettingsActivity, v); if (v) com.rfsentinel.app.util.Online.ask(this@SettingsActivity, com.rfsentinel.app.util.Online.Service.AIRCRAFT) }
         }, "Asks adsb.fi / adsb.lol for aircraft near a position rounded to about 1 km. Turn off to use only " +
-            "the aircraft your RTL-SDR hears itself (Settings › RTL-SDR radio › ADS-B aircraft receiver): nothing leaves the phone."))
+            "the aircraft your RTL-SDR hears itself (Settings › Hardware › RTL-SDR radio › ADS-B aircraft receiver): nothing leaves the phone."))
         box.addView(detectRow(SwitchMaterial(this).apply {
             text = "Alert for circling aircraft"; isChecked = Prefs.aircraftCircling(this@SettingsActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setAircraftCircling(this@SettingsActivity, v) }
@@ -3516,7 +3755,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
-        // The search field stays pinned above the scrolling settings.
+        // The search field stays pinned above the pages.
         val page = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             // The page holds focus, so opening Settings doesn't pop the keyboard up.
@@ -3553,7 +3792,6 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Banner removed", Toast.LENGTH_SHORT).show()
         }
         updateBannerButtons()
-        setupSections()
 
         // Scanning
         binding.bleSwitch.isChecked = Prefs.bleEnabled(this)
@@ -3879,6 +4117,17 @@ class SettingsActivity : AppCompatActivity() {
         setupExcam()
         setupValentineOne()
         setupBoardRelay()
+        setupPages()
+        // Where you were, else the page another screen asked for, else the first page.
+        savedInstanceState?.getStringArrayList(KEY_TRAIL)?.filter { it in pages }?.let { trail += it }
+        val asked = intent.getStringExtra(EXTRA_SECTION)
+        if (trail.isEmpty()) trail += pageOf(asked) ?: HOME
+        showPage()
+        // A group further down its page: brought into view.
+        if (savedInstanceState == null) blocks[asked]?.takeIf { it.key in current.blocks.drop(1) }?.let { b ->
+            binding.root.post { if (!isDestroyed) binding.root.scrollTo(0, b.row.top) }
+        }
+        loaded = true
     }
 
     private lateinit var excamButton: android.widget.Button
@@ -3948,15 +4197,16 @@ class SettingsActivity : AppCompatActivity() {
         updateIgnoredSsidsButton()
         binding.checkUpdateButton.setOnClickListener { com.rfsentinel.app.util.UpdateChecker.check(this) }
         // Built here, not in the layout: its binding class is at Java's 255-parameter limit.
-        val onlineButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        val online = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Online services"
             setOnClickListener { com.rfsentinel.app.util.Online.askAll(this@SettingsActivity) }
         }
         (binding.checkUpdateButton.parent as android.view.ViewGroup).let { p ->
-            p.addView(onlineButton, p.indexOfChild(binding.checkUpdateButton) + 1, android.widget.LinearLayout.LayoutParams(
+            p.addView(online, p.indexOfChild(binding.checkUpdateButton) + 1, android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        info(onlineButton, "Which services may contact their servers: map tiles, road ahead, camera locations, aircraft overhead, " +
+        onlineButton = online
+        info(online, "Which services may contact their servers: map tiles, road ahead, camera locations, aircraft overhead, " +
             "flight restrictions, the cell tower database, search and routes. Each is off until you allow it; the server sees your IP " +
             "address and what the service needs (named in the list). Nothing about your scans is sent.")
         binding.aboutButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.show(this) }
@@ -3986,8 +4236,6 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
-
-        loaded = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -4003,6 +4251,7 @@ class SettingsActivity : AppCompatActivity() {
         if (loaded) buildThemeList()
         updatePcap()
         updateUsbPickers()
+        refreshLinks()
         // The user may be coming back from Developer options.
         updateWifiThrottleHint()
         showNote(aircraftStatusText, com.rfsentinel.app.online.OnlineWatch.aircraftStatus)
@@ -4165,7 +4414,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onSupportNavigateUp(): Boolean {
-        finish()
+        if (goBack.isEnabled) goBack.handleOnBackPressed() else finish()
         return true
     }
 }

@@ -21,13 +21,13 @@ object HardwareList {
     class Item(val name: String, val hint: String, val status: String, val section: String?)
 
     internal fun items() = listOf(
-        Item("USB WiFi adapter", "Hears farther, and devices on a network. Plug it in while scanning", UsbWifi.status, SettingsActivity.SECTION_HARDWARE),
-        Item("USB Bluetooth adapter", "Hears body cameras and trackers farther. Plug it in while scanning", UsbBluetooth.status, SettingsActivity.SECTION_HARDWARE),
+        Item("USB WiFi adapter", "Hears farther, and devices on a network. Plug it in while scanning", UsbWifi.status, SettingsActivity.SECTION_USB_WIFI),
+        Item("USB Bluetooth adapter", "Hears body cameras and trackers farther. Plug it in while scanning", UsbBluetooth.status, SettingsActivity.SECTION_USB_BT),
         Item("RTL-SDR or HackRF", "Two-way radios, aircraft and pagers. Plug it in while scanning", SdrRadio.status, SettingsActivity.SECTION_RADIO),
-        Item("RFS-32, Meshtastic or MeshCore board", "A receiver of its own that can also link phones far apart", MeshBle.status, SettingsActivity.SECTION_HARDWARE),
+        Item("RFS-32, Meshtastic or MeshCore board", "A receiver of its own that can also link phones far apart", MeshBle.status, SettingsActivity.SECTION_BOARDS),
         Item("ESP32 board with OUI-SPY or similar", "A small extra receiver, on USB or over Bluetooth",
-            listOf(OuiSpyBle.status, EspBoards.status).filter { it.isNotBlank() }.joinToString("\n"), SettingsActivity.SECTION_HARDWARE),
-        Item("Valentine One radar detector", "Its alerts, in the app and the car", ValentineOne.status, SettingsActivity.SECTION_HARDWARE),
+            listOf(OuiSpyBle.status, EspBoards.status).filter { it.isNotBlank() }.joinToString("\n"), SettingsActivity.SECTION_OUISPY),
+        Item("Valentine One radar detector", "Its alerts, in the app and the car", ValentineOne.status, SettingsActivity.SECTION_V1),
         Item("Another phone with RF Sentinel", "Share what each phone hears with Sentinel Link", PhoneLink.status, null)
     )
 

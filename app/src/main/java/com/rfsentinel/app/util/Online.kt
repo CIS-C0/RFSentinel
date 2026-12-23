@@ -22,7 +22,7 @@ object Online {
         NAV("nav", "Search and routes", "Photon, Nominatim, Overpass and Valhalla (OpenStreetMap community servers) find places, routes and speed limits: they see your IP address, what you search for and your route.")
     }
 
-    class Blocked(s: Service) : IOException("${s.label} is off: allow it in Settings › Online services")
+    class Blocked(s: Service) : IOException("${s.label} is off: allow it in Settings › Data & privacy › Online services")
 
     @Volatile private var ok: Set<Service> = emptySet()
 
@@ -54,7 +54,7 @@ object Online {
         asking = true
         MaterialAlertDialogBuilder(activity)
             .setTitle("Allow ${s.label.lowercase()}?")
-            .setMessage(s.notice + "\n\nNothing about your scans is sent. You can change this any time in Settings › Online services.")
+            .setMessage(s.notice + "\n\nNothing about your scans is sent. You can change this any time in Settings › Data & privacy › Online services.")
             .setPositiveButton("Allow") { _, _ -> set(activity, s, true); then() }
             .setNegativeButton("Not now", null)
             .setOnDismissListener { asking = false }

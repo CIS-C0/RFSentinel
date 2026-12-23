@@ -79,7 +79,7 @@ class OnlineWatch(
 
     private fun pollAircraft() {
         if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.AIRCRAFT)) {
-            aircraftStatus = "Off: allow aircraft overhead in Settings › Online services"; return
+            aircraftStatus = "Off: allow aircraft overhead in Settings › Data & privacy › Online services"; return
         }
         val me = location() ?: run { aircraftStatus = "Waiting for a GPS fix"; return }
         val registry = PoliceAircraft.load(context)

@@ -876,7 +876,7 @@ object SdrRadio {
             tuned = false
             if (m == null) {
                 mode = null
-                status = "$deviceLabel · idle: no scan ticked in Settings › RTL-SDR radio"
+                status = "$deviceLabel · idle: no scan ticked in Settings › Hardware › RTL-SDR radio"
                 Thread.sleep(500); continue
             }
             val turn = turnMs[m] ?: 60_000L

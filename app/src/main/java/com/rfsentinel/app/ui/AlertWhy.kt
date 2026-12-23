@@ -40,13 +40,13 @@ object AlertWhy {
         f.whitelisted -> "No alert: it's on your whitelist."
         f.listOnly -> "No alert: this kind of match is listed, never alerted."
         // Moving with you: the follow alert, which skips the alert level.
-        f.following && !f.followerAlertsOn -> "No follow alert: follower alerts are off. Settings › Trackers & followers."
+        f.following && !f.followerAlertsOn -> "No follow alert: follower alerts are off. Settings › What to detect › Trackers & followers."
         f.following && f.trackerPausedUntil != null -> "No follow alert: tracker follow warnings are paused until ${time(f.trackerPausedUntil)}."
         f.following -> quiet(f, time)
         f.category == Category.TRACKER ->
             "No alert yet: a tracker alerts only when it moves with you, so someone else's tag nearby stays quiet."
         f.confidence < f.threshold ->
-            "No alert: ${f.tierLabel.lowercase()} match ${f.confidence}%, under your alert level of ${f.threshold}% for this kind. Settings › Alerts."
+            "No alert: ${f.tierLabel.lowercase()} match ${f.confidence}%, under your alert level of ${f.threshold}% for this kind. Settings › Alerts & sound."
         f.fixedRouter -> "No alert: a router or printer you pass often, near its usual spot, or on open WiFi."
         else -> quiet(f, time)
     }

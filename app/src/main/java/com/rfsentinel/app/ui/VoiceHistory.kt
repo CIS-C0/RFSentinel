@@ -29,7 +29,7 @@ object VoiceHistory {
         }
         if (l.calls.isEmpty()) {
             android.widget.Toast.makeText(a, "Nothing saved yet: turn on Save played calls or Record voice transmissions " +
-                "in Settings › RTL-SDR radio", android.widget.Toast.LENGTH_LONG).show()
+                "in Settings › Hardware › RTL-SDR radio", android.widget.Toast.LENGTH_LONG).show()
             return@launch
         }
         val labels = l.calls.mapIndexed { i, c ->

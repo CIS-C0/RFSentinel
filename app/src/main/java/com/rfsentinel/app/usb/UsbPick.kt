@@ -64,7 +64,7 @@ object UsbPick {
         val key = list.joinToString { it.deviceName } + ">" + d.deviceName
         if (told[kind] == key) return
         told[kind] = key
-        val msg = "${list.size} ${kind.what} plugged in · using ${label(d)}. Pick one in Settings › External hardware"
+        val msg = "${list.size} ${kind.what} plugged in · using ${label(d)}. Pick one in Settings › Hardware"
         val app = context.applicationContext
         main.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
     }

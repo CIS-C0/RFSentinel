@@ -13,7 +13,8 @@ class HelpDialogTest {
             Regex("Settings › ([A-Z][\\w &-]*?)(?= can |[.:\\n]| shows| ›|$)").findAll(text).map { it.groupValues[1] }
         }.toSet()
         assertTrue(named.toString(), named.size >= 4)
-        for (n in named) assertTrue(n, layout.contains("android:text=\"$n\""))
+        val settings = File("src/main/java/com/rfsentinel/app/settings/SettingsActivity.kt").readText()
+        for (n in named) assertTrue(n, Regex("addPage\\([A-Za-z0-9_\"]+, \"${Regex.escape(n)}\"").containsMatchIn(settings))
         assertTrue(layout.contains("android:text=\"Watchlist presets\""))
     }
 }

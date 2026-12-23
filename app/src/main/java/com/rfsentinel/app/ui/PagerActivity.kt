@@ -121,7 +121,7 @@ class PagerActivity : AppCompatActivity() {
             rows.isNotEmpty() -> null
             q.isNotEmpty() -> "Nothing matches."
             tones > 0 -> "Only tone-only pages so far: the channel is decoding."
-            pagerOff -> "Pager messages is off.\nTap here to open Settings › RTL-SDR radio and tick it. It runs while scanning, with an RTL-SDR or HackRF plugged in."
+            pagerOff -> "Pager messages is off.\nTap here to open Settings › Hardware › RTL-SDR radio and tick it. It runs while scanning, with an RTL-SDR or HackRF plugged in."
             else -> "No pages heard yet.\nThey show up here as a paging channel is decoded."
         }
         binding.recyclerView.visibility = if (empty == null) View.VISIBLE else View.GONE

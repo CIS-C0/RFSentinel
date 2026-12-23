@@ -1931,7 +1931,7 @@ class ScanForegroundService : Service() {
 
     private fun placeName(d: DeviceRegistry.Snapshot) = d.name ?: d.vendor ?: d.deviceType.takeIf { it.isNotBlank() }
 
-    private fun placeHow(who: String) = "Watch this place on $who (Settings › Trackers & followers)"
+    private fun placeHow(who: String) = "Watch this place on $who (Settings › What to detect › Trackers & followers)"
 
     /**
      * A Watch this place report. A new device gets a "New device" match for [PLACE_HIT_MS]: it alerts, is logged and goes to

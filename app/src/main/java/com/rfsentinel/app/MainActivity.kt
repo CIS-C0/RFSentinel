@@ -1184,9 +1184,9 @@ class MainActivity : AppCompatActivity() {
             filter == com.rfsentinel.app.ui.DeviceFilter.WAZE ->
                 "No Waze reports in range.\nTurn on Waze police reports in Settings and keep scanning."
             filter == com.rfsentinel.app.ui.DeviceFilter.RADIO ->
-                "No radio transmissions heard in the last 5 minutes.\nNeeds an RTL-SDR on USB. Set it up in Settings › RTL-SDR radio."
+                "No radio transmissions heard in the last 5 minutes.\nNeeds an RTL-SDR on USB. Set it up in Settings › Hardware › RTL-SDR radio."
             filter == com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS ->
-                "No talkgroups in the last 5 minutes.\nNeeds an RTL-SDR on USB with P25 control channel on in Settings › RTL-SDR radio."
+                "No talkgroups in the last 5 minutes.\nNeeds an RTL-SDR on USB with P25 control channel on in Settings › Hardware › RTL-SDR radio."
             filter == com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT ->
                 "No aircraft yet.\nNeeds an RTL-SDR on USB, or the online feeds. Both are in Settings."
             filter == com.rfsentinel.app.ui.DeviceFilter.CELLS ->

@@ -22,7 +22,7 @@ object HelpDialog {
             "Often normal. Many cars and officers carry nothing that says so over Bluetooth or WiFi, and some change their address all the time.\n\n" +
             "• The phone alone hears a body camera at tens of metres, less through a car body.\n" +
             "• Android scans WiFi only every 30 s, so a car driving past can be missed. Settings › Scanning shows how to go faster.\n" +
-            "• A weak match is listed but doesn't alert below your level: Settings › Alerts.\n" +
+            "• A weak match is listed but doesn't alert below your level: Settings › Alerts & sound.\n" +
             "• Turn on your country: Settings › What to detect › Watchlist presets. Not listed? Global covers the common gear.\n" +
             "• In much of Europe police radios use TETRA, which needs an RTL-SDR.\n\n" +
             "No alert never means nobody is there.",
@@ -40,9 +40,9 @@ object HelpDialog {
             "4. On some phones OTG has its own switch in Android's settings, and it turns itself off after a while.\n" +
             "5. It keeps dropping out? Usually power: use a powered hub or an OTG cable with power delivery, and plug the power in first.\n" +
             "6. An ESP32 with OUI-Spy on USB sends only its own matches, so 0 can be right. Over Bluetooth, " +
-            "Settings › External hardware can relay everything it hears.\n\n" +
+            "Settings › Hardware can relay everything it hears.\n\n" +
             "Wired Android Auto uses the phone's only USB port: use it wirelessly with USB hardware.\n\n" +
-            "Still nothing? Export the hardware log in Settings › External hardware.",
+            "Still nothing? Export the hardware log in Settings › Hardware.",
         "It keeps alerting on something harmless" to
             "Long-press it in the list:\n\n" +
             "• Whitelist: this one device, for good.\n" +

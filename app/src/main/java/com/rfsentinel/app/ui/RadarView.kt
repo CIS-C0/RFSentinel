@@ -344,7 +344,7 @@ class RadarView @JvmOverloads constructor(
         return when {
             directional && heading != null && compass.unreliable && !fusion.gpsSet(now) ->
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
-            pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Location shows where alerts are", "Pinpoint off: Settings › Location")
+            pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Data & privacy shows where alerts are", "Pinpoint off: Settings › Data & privacy")
             unplaced && compass.degrees != null -> pick("Turn around slowly, phone in front of you, to place alerts", "Turn around slowly to place alerts")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")
             else -> pick("Closer to centre = stronger signal · angle is not direction", "Closer = stronger · angle isn't direction")
