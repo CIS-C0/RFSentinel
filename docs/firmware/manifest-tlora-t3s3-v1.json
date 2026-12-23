@@ -1,6 +1,6 @@
 {
   "name": "RFS-32 Mesh (Meshtastic + relay) for LilyGO T3-S3",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,11 +8,11 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "rfs32-mesh-tlora-t3s3-v1-0.4.0.part1.bin",
+          "path": "rfs32-mesh-tlora-t3s3-v1-0.5.0.part1.bin",
           "offset": 0
         },
         {
-          "path": "rfs32-mesh-tlora-t3s3-v1-0.4.0.part2.bin",
+          "path": "rfs32-mesh-tlora-t3s3-v1-0.5.0.part2.bin",
           "offset": 57344
         }
       ]
