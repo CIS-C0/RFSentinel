@@ -142,9 +142,8 @@ class SetupActivity : AppCompatActivity() {
     // ---- Pages ----------------------------------------------------------------------
 
     private fun welcome() {
-        header("Welcome to RF Sentinel", "It listens for police gear, trackers and cameras near you, and tells you when it hears one. " +
+        header("Welcome to RF Sentinel", "It listens for the signals of body cameras, plate cameras, drones, trackers and camera glasses near you, and tells you when it hears one. " +
             "Start now with the recommended settings, or set it up first, about a minute. Everything can be changed later in Settings.")
-        para("RF Sentinel listens passively to the Bluetooth and WiFi signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
         bullet("It never transmits to, connects to or interferes with any device.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
         bullet("Scans, detections and history stay on this phone.")

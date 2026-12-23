@@ -2,6 +2,8 @@ package com.rfsentinel.app.ui
 
 import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.text.bold
+import androidx.core.text.buildSpannedString
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.esp.EspBoards
 import com.rfsentinel.app.esp.MeshBle
@@ -34,7 +36,10 @@ object HardwareList {
         val items = items().sortedBy { it.status.isBlank() }
         MaterialAlertDialogBuilder(activity)
             .setTitle("What do you want to connect?")
-            .setItems(items.map { i -> i.name + "\n" + (i.status.ifBlank { null }?.let { "● " + HardwareHelp.words(it) } ?: i.hint) }.toTypedArray()) { _, n ->
+            .setItems(items.map { i -> buildSpannedString {
+                bold { append(i.name) }
+                append("\n" + (i.status.ifBlank { null }?.let { "● " + HardwareHelp.words(it) } ?: i.hint))
+            } }.toTypedArray<CharSequence>()) { _, n ->
                 val i = items[n]
                 activity.startActivity(if (i.section == null) Intent(activity, SentinelLinkActivity::class.java)
                     else Intent(activity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_SECTION, i.section))

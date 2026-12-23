@@ -20,7 +20,7 @@ object Answer {
 
     /** The line while nothing is flagged. [listeningMs]: since the scan started; [checked]: devices heard since then. */
     fun quiet(listeningMs: Long, checked: Int, locationOn: Boolean, bluetoothOn: Boolean): Line = when {
-        !locationOn -> Line(State.DEAF, LOCATION_OFF, "Android shares no WiFi or Bluetooth results without it. Tap to turn it on.")
+        !locationOn -> Line(State.DEAF, LOCATION_OFF, "Android needs it to hear anything. Tap to turn it on.")
         !bluetoothOn -> Line(State.DEAF, "Only hearing WiFi: Bluetooth is off", "Body cameras and trackers mostly use Bluetooth. Tap to turn it on.")
         listeningMs < STARTING_MS -> Line(State.STARTING, "Listening…", "The first results take a few seconds")
         checked == 0 -> Line(State.STARTING, "Listening, nothing heard yet", "Normal far from homes and people")
