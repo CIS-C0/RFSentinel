@@ -530,6 +530,7 @@ class EspReader(
                 frames++
                 com.rfsentinel.app.usb.PcapRecorder.frame(f, 0, f.size, V2x.CCH_MHZ, null, now)
                 val m = V2x.decode(f) ?: continue
+                com.rfsentinel.app.util.PreemptionLog.v2x(m)
                 stations[m.mac] = now
                 // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
                 val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: continue

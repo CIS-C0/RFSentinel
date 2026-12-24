@@ -40,7 +40,7 @@ object TakCot {
     fun send(context: Context, uid: String, label: String, category: String, confidence: Int, lat: Double?, lon: Double?,
              air: Boolean = false, now: Long = System.currentTimeMillis()) {
         if (!Prefs.takOn(context) || lat == null || lon == null || lat.isNaN() || lon.isNaN()) return
-        if (now - (lastSent[uid] ?: 0L) < GAP_MS) return
+        if (now - (lastSent[uid] ?: 0L) in 0 until GAP_MS) return
         lastSent[uid] = now
         if (lastSent.size > 500) lastSent.values.removeAll { now - it >= GAP_MS }
         val target = parse(Prefs.takTarget(context)) ?: return

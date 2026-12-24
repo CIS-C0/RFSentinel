@@ -31,6 +31,9 @@ object MeshBle {
     private const val TAG = "MeshBle"
     private const val MTU = 512
     private const val RECONNECT_MS = 10_000L
+    /** The first tries after [start] come sooner: someone is waiting. */
+    private const val QUICK_MS = 2_000L
+    private const val QUICK_TRIES = 2
     private const val RELAY_REPEAT_MS = 15_000L
     /** A second connection to a radio the phone is already linked to may get no MTU answer (older Android). */
     private const val MTU_WAIT_MS = 3_000L
@@ -52,6 +55,8 @@ object MeshBle {
     private var onSightings: ((List<EspSighting>) -> Unit)? = null
     private var active = false
     private var live = false
+    private var quickTries = 0
+    private val stages = com.rfsentinel.app.util.Stages("Mesh radio") { com.rfsentinel.app.util.HwLogs.meshRadio.log(it) }
     /** Sentinel Link holds this radio's Meshtastic service (MeshNode): use only its RFS-32 relay service, if it has one. */
     private var relayOnly = false
 
@@ -123,6 +128,7 @@ object MeshBle {
         address = radio
         this.relayOnly = relayOnly
         active = true
+        quickTries = QUICK_TRIES
         connect()
     }
 
@@ -131,6 +137,7 @@ object MeshBle {
     private fun stopNow() {
         active = false
         main.removeCallbacks(connector); main.removeCallbacks(stall)
+        stages.failed("switched off")
         drop()
         setStatus("")
     }
@@ -160,14 +167,18 @@ object MeshBle {
     }
 
     private val connector = Runnable { connect() }
-    private val stall = Runnable { if (active && !live) lost("mesh radio: no answer - reconnecting…") }
+    private val stall = Runnable {
+        if (active && !live) lost("Mesh radio: gave up waiting" + (stages.name?.let { " while $it" } ?: "") +
+            ". Keep it close and powered, close the Meshtastic app - reconnecting…")
+    }
 
     private fun lost(why: String) {
         drop()
         if (!active) return
+        stages.failed("lost")
         setStatus(why)
         main.removeCallbacks(stall); main.removeCallbacks(connector)
-        main.postDelayed(connector, RECONNECT_MS)
+        main.postDelayed(connector, if (quickTries-- > 0) QUICK_MS else RECONNECT_MS)
     }
 
     private fun connect() {
@@ -181,6 +192,7 @@ object MeshBle {
         if (relayOnly && device.bondState != BluetoothDevice.BOND_BONDED && !com.rfsentinel.app.link.LinkStore.meshOpen(ctx, device.address)) {
             lost("Mesh radio: waiting for the Meshtastic node to be paired"); return
         }
+        stages.enter("connecting")
         setStatus("Mesh radio: connecting…")
         gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
         main.postDelayed(stall, SETUP_TIMEOUT_MS)
@@ -230,7 +242,7 @@ object MeshBle {
     }
 
     private fun report(s: EspSighting?, count: Int, what: String) {
-        if (!live) { live = true; main.removeCallbacks(stall) }
+        if (!live) { live = true; main.removeCallbacks(stall); stages.enter(null) }
         s?.let { onSightings?.invoke(listOf(it)) }
         setStatus("$what · live · $count node${if (count == 1) "" else "s"} heard")
     }
@@ -257,7 +269,9 @@ object MeshBle {
             main.post {
                 if (g !== gatt) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    setStatus("Mesh radio: connected, setting up…")
+                    if (g.device.bondState == BluetoothDevice.BOND_BONDED) {
+                        stages.enter("setting up"); setStatus("Mesh radio: connected, setting up…")
+                    } else { stages.enter("pairing"); setStatus("Mesh radio: pairing - enter the PIN if Android asks for one") }
                     if (!g.requestMtu(MTU)) discover(g)
                     else main.postDelayed({ if (g === gatt) discover(g) }, MTU_WAIT_MS)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) lost("Mesh radio: out of reach - reconnecting…")
@@ -322,6 +336,7 @@ object MeshBle {
                     pump(g)
                     return@post
                 }
+                if (!live) { stages.enter("reading its settings"); setStatus("Mesh radio: reading its settings…") }
                 writes.addLast(if (meshtastic != null) MeshProto.wantConfig(MeshProto.NODES_ONLY) else MeshCoreLog.APP_START)
                 val rf = relayFrames
                 if (rf != null) { subscribeRelay(g, rf); return@post }
@@ -336,7 +351,7 @@ object MeshBle {
             else {
                 SentinelBoard.found(ctx, SentinelBoardProtocol.info(value)); relayWrites.addAll(SentinelBoard.commands(ctx))
                 main.removeCallbacks(relayRepeat); main.postDelayed(relayRepeat, RELAY_REPEAT_MS)
-                if (meshtastic == null && meshCore == null) { live = true; main.removeCallbacks(stall); setStatus("Relay board · connected") }
+                if (meshtastic == null && meshCore == null) { live = true; main.removeCallbacks(stall); stages.enter(null); setStatus("Relay board · connected") }
             }
             pump(g)
         }

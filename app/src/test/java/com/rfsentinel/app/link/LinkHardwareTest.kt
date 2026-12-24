@@ -91,6 +91,12 @@ class LinkHardwareTest {
     }
 
     @Test
+    fun aNewBeatIsDueJustAfterBootToo() {
+        // Paced on elapsedRealtime, which is small after a restart.
+        assertTrue(LinkHardware.Beat(60_000L, 900_000L).due(listOf(wifi), 5_000L))
+    }
+
+    @Test
     fun beatSendsOnChangeSpacedOutAndAHeartbeatOnlyWithHardware() {
         val beat = LinkHardware.Beat(60_000L, 900_000L)
         val t = 1_000_000L

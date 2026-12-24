@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.PowerManager
 import android.service.quicksettings.TileService
 import android.util.Log
@@ -195,6 +196,8 @@ class ScanForegroundService : Service() {
         private const val HEARD_HERE_MS = 10_000L
         /** Mesh: how often the send queue is checked, the shortest gap for a watchlist match, a presence packet, the name. */
         private const val MESH_TICK_MS = 5_000L
+        /** "Not sent yet" on the elapsedRealtime clock, which starts at 0 at boot. */
+        private const val NEVER = Long.MIN_VALUE / 2
         private const val MESH_MIN_GAP_MS = 15_000L
         /** The node's own telemetry older than this is not used for the automatic pace. */
         private const val OWN_STATS_MS = 2 * 3_600_000L
@@ -611,7 +614,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
-        com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> pipeline.post { onRawSignal(f) } }
+        com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> com.rfsentinel.app.util.PreemptionLog.raw(f); pipeline.post { onRawSignal(f) } }
         com.rfsentinel.app.esp.CellScan.listener = { cells -> pipeline.post {
             CellTowerStore.record(this, cells, lastFix, live = false)
             cellScanWatch.check(cells).forEach(::onCellAnomaly)
@@ -1068,7 +1071,7 @@ class ScanForegroundService : Service() {
         val isFirst = DeviceRegistry.report(a, c.hits, c.identity, c.vendor, remoteId, geo, now, broadcast, here, lora, via != null)
         if (isFirst) { carryAlert(mac, now); serviceScope.launch { loadHistory(mac) } }
         // Over the mesh too (Meshtastic node): not the user's own whitelisted devices.
-        if (toMesh && sharing() && !WhitelistCache.contains(mac)) { meshOutbox?.add(a, c.hits, now); mqttOutbox?.add(a, c.hits, now) }
+        if (toMesh && sharing() && !WhitelistCache.contains(mac)) { val tick = SystemClock.elapsedRealtime(); meshOutbox?.add(a, c.hits, tick); mqttOutbox?.add(a, c.hits, tick) }
         if (TripRecorder.isRecording) {
             TripRecorder.onDevice(
                 mac, a.rssi, a.source.name,
@@ -1230,7 +1233,7 @@ class ScanForegroundService : Service() {
 
     /** What this phone heard, waiting to go to the linked Sentinels (null while Sentinel Link is off). */
     @Volatile private var linkOutbox: LinkOutbox? = null
-    private var linkPlanesAt = 0L
+    private var linkPlanesAt = NEVER
 
     /** This phone's own aircraft to share: police and government first, then the nearest. */
     private fun planesToShare(now: Long, lat: Double, lon: Double): List<com.rfsentinel.app.online.PoliceAircraft.Plane> {
@@ -1267,14 +1270,15 @@ class ScanForegroundService : Service() {
             val box = linkOutbox ?: return
             val loc = lastLocation?.takeIf { usableForPlacing(it) }
             val now = System.currentTimeMillis()
-            hardwareHere()?.takeIf { linkHwBeat.due(it, now) }?.let { hw ->
-                hardwarePacket(hw, now)?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it); linkHwBeat.sent(hw, now) }
+            val tick = SystemClock.elapsedRealtime() // pacing: a clock set back must not stop sends
+            hardwareHere()?.takeIf { linkHwBeat.due(it, tick) }?.let { hw ->
+                hardwarePacket(hw, now)?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it); linkHwBeat.sent(hw, tick) }
             }
             // Taken only with a phone to give it to: taking it marks it as sent.
             if (com.rfsentinel.app.link.PhoneLink.linked.isNotEmpty()) placePacket(com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH, now, loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
                 ?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it) }
-            if (now - linkPlanesAt >= LINK_PLANES_MS && sharing()) {
-                linkPlanesAt = now
+            if (tick - linkPlanesAt >= LINK_PLANES_MS && sharing()) {
+                linkPlanesAt = tick
                 box.setPlanes(com.rfsentinel.app.online.PoliceAircraft.own(now).map { it.plane })
             }
             box.drain(System.currentTimeMillis(), loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
@@ -1310,8 +1314,8 @@ class ScanForegroundService : Service() {
 
     /** What goes out through the MQTT broker (null while it's off). */
     @Volatile private var mqttOutbox: com.rfsentinel.app.link.MeshOutbox? = null
-    private var mqttLastSend = 0L
-    private var mqttLastName = 0L
+    private var mqttLastSend = NEVER
+    private var mqttLastName = NEVER
 
     /** The internet relay runs while it's turned on and a broker is set (Bluetooth sharing on or off). */
     private fun updateMqtt() {
@@ -1323,14 +1327,31 @@ class ScanForegroundService : Service() {
         if (mqttOutbox == null) {
             mqttOutbox = com.rfsentinel.app.link.MeshOutbox(com.rfsentinel.app.link.MeshOutbox.NET_REPEAT_MS)
             mqttHwBeat = LinkHardware.Beat(HW_NET_GAP_MS, LinkHardware.NET_HEARTBEAT_MS)
-            mqttLastSend = 0L
-            mqttLastName = 0L
+            mqttLastSend = NEVER
+            mqttLastName = NEVER
             pipeline.postDelayed(mqttFlush, MQTT_TICK_MS)
         }
+        watchNetwork()
         relay.start(broker, link.mqttUser(this), link.mqttPassword(this), link.mqttCheckCert(this), key, link.mqttPlain(this)) { com.rfsentinel.app.link.PhoneLink.meshIn(it, viaNet = true) }
     }
 
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** While the internet relay is on: it retries as soon as Android has a network again. */
+    private fun watchNetwork() {
+        if (netCallback != null) return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = com.rfsentinel.app.link.MqttRelay.networkBack()
+            override fun onLost(network: android.net.Network) = com.rfsentinel.app.link.MqttRelay.networkLost()
+        }
+        // Refused (too many callbacks): the timed retries still run.
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(cb) }
+            .onSuccess { netCallback = cb }
+    }
+
     private fun stopMqtt() {
+        netCallback?.let { runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        netCallback = null
         if (mqttOutbox == null) return
         mqttOutbox = null
         pipeline.removeCallbacks(mqttFlush)
@@ -1347,7 +1368,8 @@ class ScanForegroundService : Service() {
             pipeline.postDelayed(this, MQTT_TICK_MS)
             val relay = com.rfsentinel.app.link.MqttRelay
             val now = System.currentTimeMillis()
-            relay.keepAlive(now)
+            val tick = SystemClock.elapsedRealtime() // pacing
+            relay.keepAlive(tick)
             if (!relay.ready) return
             val ctx = this@ScanForegroundService
             val link = com.rfsentinel.app.link.LinkStore
@@ -1356,12 +1378,12 @@ class ScanForegroundService : Service() {
             val lat = loc?.latitude ?: Double.NaN
             val lon = loc?.longitude ?: Double.NaN
             val codec = com.rfsentinel.app.link.MeshCodec
-            hardwareHere()?.takeIf { mqttHwBeat.due(it, now) }?.let { hw ->
-                if (relay.send(codec.sealHardware(codec.messageKey(key), link.myId(ctx), link.nextMeshCounter(ctx), now, hw), lat, lon)) mqttHwBeat.sent(hw, now)
+            hardwareHere()?.takeIf { mqttHwBeat.due(it, tick) }?.let { hw ->
+                if (relay.send(codec.sealHardware(codec.messageKey(key), link.myId(ctx), link.nextMeshCounter(ctx), now, hw), lat, lon)) mqttHwBeat.sent(hw, tick)
             }
             placePacket(com.rfsentinel.app.link.PlaceOutbox.NET, now, lat, lon)?.let { relay.send(it) }
-            if (now - mqttPlanesAt >= MQTT_PLANES_MS) {
-                mqttPlanesAt = now
+            if (tick - mqttPlanesAt >= MQTT_PLANES_MS) {
+                mqttPlanesAt = tick
                 var planes = planesToShare(now, lat, lon)
                 for (i in 0 until MQTT_PLANE_PACKETS) {
                     val part = codec.fit(planes, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), null))
@@ -1370,26 +1392,26 @@ class ScanForegroundService : Service() {
                     planes = planes.drop(part.size)
                 }
             }
-            var presence = now - mqttLastSend >= MQTT_PRESENCE_MS
+            var presence = tick - mqttLastSend >= MQTT_PRESENCE_MS
             repeat(MQTT_MAX_PACKETS) {
-                val name = if (now - mqttLastName >= MESH_NAME_MS) link.myName(ctx) else null
-                val devices = box.take(now, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name))
+                val name = if (tick - mqttLastName >= MESH_NAME_MS) link.myName(ctx) else null
+                val devices = box.take(tick, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name))
                 if (devices.isEmpty() && !presence) return
                 val bytes = codec.seal(codec.messageKey(key), link.myId(ctx), link.nextMeshCounter(ctx), now, lat, lon, name, devices)
                 if (!relay.send(bytes)) return
-                mqttLastSend = now
+                mqttLastSend = tick
                 presence = false
-                if (name != null) mqttLastName = now
+                if (name != null) mqttLastName = tick
             }
         }
     }
 
     /** What goes out over the Meshtastic node (null while it's off). */
     @Volatile private var meshOutbox: com.rfsentinel.app.link.MeshOutbox? = null
-    private var meshLastSend = 0L
-    private var meshPlanesAt = 0L
-    private var mqttPlanesAt = 0L
-    private var meshLastName = 0L
+    private var meshLastSend = NEVER
+    private var meshPlanesAt = NEVER
+    private var mqttPlanesAt = NEVER
+    private var meshLastName = NEVER
 
     /** The Meshtastic node runs while it's turned on and chosen (Bluetooth sharing on or off). */
     private fun updateMesh() {
@@ -1400,8 +1422,8 @@ class ScanForegroundService : Service() {
         if (meshOutbox == null) {
             meshOutbox = com.rfsentinel.app.link.MeshOutbox()
             meshHwBeat = LinkHardware.Beat(LinkHardware.MESH_GAP_MS, LinkHardware.MESH_HEARTBEAT_MS)
-            meshLastSend = 0L
-            meshLastName = 0L
+            meshLastSend = NEVER
+            meshLastName = NEVER
             pipeline.postDelayed(meshFlush, MESH_TICK_MS)
         }
         val meshLog = com.rfsentinel.app.esp.MeshtasticLog()
@@ -1443,14 +1465,15 @@ class ScanForegroundService : Service() {
             val ctx = this@ScanForegroundService
             val link = com.rfsentinel.app.link.LinkStore
             val now = System.currentTimeMillis()
-            val since = now - meshLastSend
-            val urgent = box.urgent(now)
+            val tick = SystemClock.elapsedRealtime() // pacing
+            val since = tick - meshLastSend
+            val urgent = box.urgent(tick)
             val interval = link.meshIntervalSec(ctx).let { s ->
                 if (s != link.MESH_INTERVAL_AUTO) s * 1000L
                 else com.rfsentinel.app.esp.LoRaStats.let { st ->
                     val own = st.own?.takeIf { now - st.ownAt < OWN_STATS_MS }
                     com.rfsentinel.app.link.MeshPace.intervalMs(own?.channelUtil, own?.airUtilTx,
-                        com.rfsentinel.app.link.MeshNode.queueFree, box.waiting(now))
+                        com.rfsentinel.app.link.MeshNode.queueFree, box.waiting(tick))
                 }
             }
             // Checking in: the "still here" packet at the chosen pace instead of every 10 minutes.
@@ -1460,17 +1483,17 @@ class ScanForegroundService : Service() {
             val lon = loc?.longitude ?: Double.NaN
             val codec = com.rfsentinel.app.link.MeshCodec
             // Watch this place's reports: one back or moving as soon as the node may, the rest at the usual pace.
-            val placeUrgent = placeOutbox.urgent(com.rfsentinel.app.link.PlaceOutbox.MESH, now)
+            val placeUrgent = placeOutbox.urgent(com.rfsentinel.app.link.PlaceOutbox.MESH, tick)
             if (since >= MESH_MIN_GAP_MS && (placeUrgent || since >= interval))
-                placePacket(com.rfsentinel.app.link.PlaceOutbox.MESH, now, lat, lon)?.let { if (node.send(it, placeUrgent)) { meshLastSend = now; return } }
+                placePacket(com.rfsentinel.app.link.PlaceOutbox.MESH, now, lat, lon)?.let { if (node.send(it, placeUrgent)) { meshLastSend = tick; return } }
             // Hardware: a few bytes when it changes (a minute apart at most) and every 15 minutes; devices follow a tick later.
-            if (!urgent && since >= MESH_MIN_GAP_MS) hardwareHere()?.takeIf { meshHwBeat.due(it, now) }?.let { hw ->
+            if (!urgent && since >= MESH_MIN_GAP_MS) hardwareHere()?.takeIf { meshHwBeat.due(it, tick) }?.let { hw ->
                 val packet = hardwarePacket(hw, now) ?: return
-                if (node.send(packet, false)) { meshHwBeat.sent(hw, now); return }
+                if (node.send(packet, false)) { meshHwBeat.sent(hw, tick); return }
             }
             // Aircraft: one packet of their own at the same pace, police first; the devices' packet follows a tick later.
-            if (!urgent && now - meshPlanesAt >= interval && since >= MESH_TICK_MS) {
-                meshPlanesAt = now
+            if (!urgent && tick - meshPlanesAt >= interval && since >= MESH_TICK_MS) {
+                meshPlanesAt = tick
                 val planes = codec.fit(planesToShare(now, lat, lon), codec.MAX_BODY - codec.baseSize(!lat.isNaN(), null))
                 val key = link.groupKey(ctx) ?: return
                 if (planes.isNotEmpty() &&
@@ -1478,13 +1501,13 @@ class ScanForegroundService : Service() {
             }
             if (since < interval && !(urgent && since >= MESH_MIN_GAP_MS) && !presence) return
             val key = link.groupKey(ctx) ?: return
-            val name = if (now - meshLastName >= MESH_NAME_MS) link.myName(ctx) else null
-            val devices = box.take(now, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name))
+            val name = if (tick - meshLastName >= MESH_NAME_MS) link.myName(ctx) else null
+            val devices = box.take(tick, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name))
             if (devices.isEmpty() && !presence) return
             val bytes = codec.seal(codec.messageKey(key), link.myId(ctx), link.nextMeshCounter(ctx), now, lat, lon, name, devices)
             if (node.send(bytes, urgent)) {
-                meshLastSend = now
-                if (name != null) meshLastName = now
+                meshLastSend = tick
+                if (name != null) meshLastName = tick
             }
         }
     }
@@ -2034,7 +2057,7 @@ class ScanForegroundService : Service() {
         val hit = placeNoteHit(note, "here", how) ?: return
         reportAttack(e.mac, e.source, hit, name, "place:${e.kind}:${e.mac}", placeSpoken(note), now,
             d?.let { com.rfsentinel.app.esp.HeardBy.tag(it.mac, it.source) })
-        if (sharing()) placeOutbox.add(note, note.kind != codec.PLACE_GONE, now)
+        if (sharing()) placeOutbox.add(note, note.kind != codec.PLACE_GONE, SystemClock.elapsedRealtime())
     }
 
     /** Watch this place's state (on, learned, off): logged, and told to the linked Sentinels. */
@@ -2043,7 +2066,7 @@ class ScanForegroundService : Service() {
         placeNoteHit(note, "here", placeHow(com.rfsentinel.app.link.LinkStore.myName(this)))?.let { hit ->
             pipeline.post { reportAttack("PLACE", "BLE", hit, null, "place:status", hit.label, now, null) }
         }
-        if (sharing()) placeOutbox.add(note, false, now)
+        if (sharing()) placeOutbox.add(note, false, SystemClock.elapsedRealtime())
     }
 
     /** What a place report says, [where] it was made: "here", or "at Pixel's watched place". */
@@ -2093,12 +2116,13 @@ class ScanForegroundService : Service() {
 
     /** The place reports not sent [way] yet, in one packet, or null with none. */
     private fun placePacket(way: Int, now: Long, lat: Double, lon: Double): ByteArray? {
-        if (!placeOutbox.waiting(way, now)) return null
+        val tick = SystemClock.elapsedRealtime()
+        if (!placeOutbox.waiting(way, tick)) return null
         val link = com.rfsentinel.app.link.LinkStore
         val key = link.groupKey(this) ?: return null
         val codec = com.rfsentinel.app.link.MeshCodec
         val name = link.myName(this)
-        val notes = placeOutbox.take(way, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name), now)
+        val notes = placeOutbox.take(way, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name), tick)
         if (notes.isEmpty()) return null
         return codec.sealPlace(codec.messageKey(key), link.myId(this), link.nextMeshCounter(this), now, lat, lon, name, notes)
     }

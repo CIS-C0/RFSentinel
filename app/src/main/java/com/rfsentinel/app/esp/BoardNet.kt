@@ -45,7 +45,7 @@ object BoardNet {
         "wait" -> "nothing sent yet"
         "ok" -> "last send worked"
         "nowifi" -> "couldn't join the WiFi: check its name and password (2.4 GHz only)"
-        "nobroker" -> "joined the WiFi, couldn't reach the broker"
+        "nobroker" -> "joined the WiFi, couldn't reach the broker: likely a sign-in page on that network, or a wrong broker address"
         "refused" -> "the broker refused the username or password"
         "busy" -> "waiting: the board's own WiFi or Paxcounter is on"
         "nomemory" -> "not enough memory on this board"
