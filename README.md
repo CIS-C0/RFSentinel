@@ -777,8 +777,10 @@ as high as it goes without drowning out nearby aircraft. A 1090 MHz antenna help
 
 Plug an RTL-SDR dongle (R820T / R820T2 / R860 tuner, e.g. RTL-SDR Blog V3, or the
 RTL-SDR Blog V4 or V4L) or a **HackRF One** into the phone with an OTG cable while scanning.
-The HackRF is only ever used to receive: its transmitter and RF amplifier stay off, and so
-does its antenna-port power unless you turn on *Bias-tee power*. RF Sentinel
+The HackRF is only ever used to receive: its transmitter stays off, and so do its RF amplifier
+and its antenna-port power unless you turn them on (*HackRF RF amplifier*, *Bias-tee power*).
+Its gain sets itself for each band, or is set by hand with *Automatic HackRF gain* off. A
+PortaPack has to be put in HackRF mode on its own screen first. RF Sentinel
 sweeps the North American public-safety radio bands - the 700 and 800 MHz bands
 where police, fire and EMS radios (not towers) transmit, and the shared VHF / UHF
 land-mobile bands - and measures only **how much energy each 12.5 kHz channel

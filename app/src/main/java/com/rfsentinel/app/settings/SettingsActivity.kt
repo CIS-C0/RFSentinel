@@ -2302,9 +2302,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupRadioSection() {
         val section = binding.sectionRadio
         var box = section // the open group's body: everything below goes in it
-        fun slider(from: Int, to: Int, value: Int, text: (Int) -> String, save: (Int) -> Unit) {
+        fun slider(from: Int, to: Int, value: Int, text: (Int) -> String, step: Int = 1, save: (Int) -> Unit) {
             val l = box.label(text(value))
-            box.addView(this@SettingsActivity.slider(from, to, value, description = text(value)) {
+            box.addView(this@SettingsActivity.slider(from, to, value, step, description = text(value)) {
                 save(it)
                 l.text = text(it)
             })
@@ -2787,6 +2787,26 @@ class SettingsActivity : AppCompatActivity() {
             "antenna that shorts the cable to ground can damage the SDR. The power goes off when scanning stops.") {
             Prefs.setSdrBiasTee(this, it); com.rfsentinel.app.sdr.SdrRadio.deviceSettingsChanged()
         }
+        val hackRfRows = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        box.toggle("Automatic HackRF gain", Prefs.hackRfAuto(this),
+            "Measures what the HackRF's converter receives and settles on the gain that lifts faint signals without overload, for " +
+            "each band. It never uses the RF amplifier. Turn it off to set the gain by hand. RTL-SDR dongles aren't affected.") {
+            Prefs.setHackRfAuto(this, it); hackRfRows.shownIf(!it)
+        }
+        box.addView(hackRfRows)
+        hackRfRows.shownIf(!Prefs.hackRfAuto(this))
+        val connectionBox = box
+        box = hackRfRows
+        val hackRfNow = Prefs.hackRfManual(this)
+        slider(0, 40, hackRfNow.lna, { "HackRF LNA gain: $it dB" }, 8) { Prefs.setHackRfLna(this, it) }
+        slider(0, 62, hackRfNow.vga, { "HackRF VGA gain: $it dB" }, 2) { Prefs.setHackRfVga(this, it) }
+        box.toggle("HackRF RF amplifier", hackRfNow.amp,
+            "Adds about 11 dB right at the antenna, for faint signals far from any transmitter. It takes in everything the antenna " +
+            "hears before any filter, so a radio, phone or broadcast tower nearby overloads it and hides what you want to hear. A " +
+            "strong transmitter close to the antenna can destroy it for good: that is why the automatic gain never turns it on. Off when scanning stops.") {
+            Prefs.setHackRfAmp(this, it)
+        }
+        box = connectionBox
         box.toggle("Correct the frequency automatically", Prefs.sdrPpmAuto(this),
             "Learns how far off the SDR's crystal is from a P25 control channel, which broadcasts its own exact frequency, and " +
             "corrects every frequency after that. Cheap dongles can be 20 to 50 ppm off, more than a whole radio channel at " +

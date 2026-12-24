@@ -984,6 +984,15 @@ object Prefs {
     /** Power up the SDR's antenna cable (bias-tee), for an active antenna or amplifier. */
     fun sdrBiasTee(context: Context): Boolean = bool(context, "sdr_bias_tee", false)
     fun setSdrBiasTee(context: Context, v: Boolean) = setBool(context, "sdr_bias_tee", v)
+    /** The HackRF's gain set by hand; null while it is automatic (the default). */
+    internal fun hackRfGain(context: Context): com.rfsentinel.app.sdr.HackRfRx.Gains? = if (hackRfAuto(context)) null else hackRfManual(context)
+    fun hackRfAuto(context: Context): Boolean = bool(context, "hackrf_gain_auto", true)
+    fun setHackRfAuto(context: Context, v: Boolean) = setBool(context, "hackrf_gain_auto", v)
+    internal fun hackRfManual(context: Context) = com.rfsentinel.app.sdr.HackRfRx.Gains(
+        sp(context).getInt("hackrf_lna", 32).coerceIn(0, 40) / 8 * 8, sp(context).getInt("hackrf_vga", 30).coerceIn(0, 62) / 2 * 2, bool(context, "hackrf_amp", false))
+    fun setHackRfLna(context: Context, db: Int) = sp(context).edit { putInt("hackrf_lna", db) }
+    fun setHackRfVga(context: Context, db: Int) = sp(context).edit { putInt("hackrf_vga", db) }
+    fun setHackRfAmp(context: Context, v: Boolean) = setBool(context, "hackrf_amp", v)
     /** Learn the SDR's frequency error from P25 control channels. */
     fun sdrPpmAuto(context: Context): Boolean = bool(context, "sdr_ppm_auto", true)
     fun setSdrPpmAuto(context: Context, v: Boolean) = setBool(context, "sdr_ppm_auto", v)

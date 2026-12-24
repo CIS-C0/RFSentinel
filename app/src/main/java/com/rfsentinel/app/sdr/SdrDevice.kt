@@ -25,6 +25,8 @@ interface SdrDevice {
     fun tune(hz: Long): Boolean
     /** Fixed gain in tenths of a dB: a steady scale for comparing channels over time. */
     fun setGain(tenthsDb: Int)
+    /** The gain in use, in dB, after [setGain] asked for [tenthsDb]: a HackRF settles on its own ([HackRfRx]). */
+    fun gainDb(tenthsDb: Int): Double = tenthsDb / 10.0
     /** Restarts the sample stream after it stalled. */
     fun resetBuffer()
     /** Reads unsigned 8-bit I/Q into [buf]; bytes read, or a negative value on error. */

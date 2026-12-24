@@ -101,7 +101,7 @@
 </ul>
 
 <h2 id="hackrf">HackRF One</h2>
-<p><code>sdr/HackRf.kt</code> speaks libhackrf's USB vendor requests, receive only: amplifier off, antenna port power off, sample rate 2 to 20 MS/s. The HackRF sends signed 8-bit I/Q; it is converted to the RTL-SDR's unsigned format so the rest of the code is shared. About 48 KB of samples still in flight after a retune are dropped, so they don't land in the wrong channel.</p>
+<p><code>sdr/HackRf.kt</code> speaks libhackrf's USB vendor requests, receive only: amplifier and antenna port power off unless you turn them on, sample rate 2 to 20 MS/s. Under 8 MS/s it runs at twice the rate wanted, then filters and halves it (<code>sdr/HackRfRx.kt</code>). The HackRF sends signed 8-bit I/Q; it is converted to the RTL-SDR's unsigned format so the rest of the code is shared. Its gain is set by what its converter sees: up until the noise covers a few steps, down when the band nears full scale or clips, for each 25 MHz separately. The RF amplifier is never turned on automatically: it has no filter before it and a strong transmitter nearby can overload or destroy it. Samples still in flight after a retune or a gain change are dropped, so they don't land in the wrong channel.</p>
 
 <h2 id="network-sdr">Network SDR (rtl_tcp)</h2>
 <p>Settings › RTL-SDR radio › Network SDR reads an RTL-SDR plugged into another device on your WiFi, such as a computer running <code>rtl_tcp</code> (default port 1234 if left out) (<code>sdr/RtlTcp.kt</code>).</p>

@@ -38,6 +38,7 @@ object SdrRadio {
     private const val WIFI_READS = 6
     /** HackRF background raw-signal checks: one 2.4 + 4.9 GHz pass at most this often, between radio sweeps. */
     private const val RAW_EVERY_MS = 5_000L
+    private const val PORTAPACK = "PortaPack found: choose HackRF mode on its screen to use it as an SDR"
     private const val NET = "net:"             // runningDevice of a network SDR
     private const val NET_RETRY_MS = 10_000L
     private const val ERROR_RETRY_MS = 30_000L
@@ -502,6 +503,7 @@ object SdrRadio {
                                 com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel dropped off USB (unplugged, or it reset itself)")
                                 droppedOff(); halt(UNPLUGGED); clearUnpluggedSoon()
                             }
+                            else if (d != null && status == PORTAPACK) status = ""
                             // Between two tries on a silent one: its status said "trying again".
                             else if (d != null && d.deviceName == stuck.first && runningDevice == null) { stuck = "" to 0; droppedOff(); status = UNPLUGGED; clearUnpluggedSoon() }
                             else if (d != null && extras.remove(d.deviceName) != null) com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: an extra SDR was unplugged")
@@ -588,6 +590,10 @@ object SdrRadio {
         if (d == null) {
             val net = RtlTcp.parse(com.rfsentinel.app.util.Prefs.networkSdr(context))
             if (net != null) connectNet(net.first, net.second)
+            else if (all.any { HackRf.isPortaPackMenu(it.vendorId, it.productId) }) {
+                if (status != PORTAPACK) com.rfsentinel.app.util.HwLogs.sdr.log("PortaPack plugged in but in its own menu (1d50:6018): it is an SDR only in HackRF mode")
+                status = PORTAPACK
+            }
             else com.rfsentinel.app.usb.UsbPick.waitingFor(context, com.rfsentinel.app.usb.UsbPick.Kind.SDR, all)?.let {
                 status = "SDR: waiting for $it, picked in Settings"
             }
@@ -628,7 +634,9 @@ object SdrRadio {
     }
 
     private fun device(conn: android.hardware.usb.UsbDeviceConnection, d: UsbDevice): SdrDevice =
-        if (HackRf.isHackRf(d.vendorId, d.productId)) HackRf(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log) else RtlSdr(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log)
+        if (HackRf.isHackRf(d.vendorId, d.productId)) HackRf(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log) {
+            appContext?.let { com.rfsentinel.app.util.Prefs.hackRfGain(it) }
+        } else RtlSdr(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log)
 
     /**
      * The SDRs plugged in besides [first] watch the TETRA band nonstop ([TetraWatch]) while Detect TETRA radios is on. Two RTL-SDR
@@ -1102,6 +1110,9 @@ object SdrRadio {
                 failedChunks = 0
                 val bursts = if (slotted) RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate) else null
                 val psd = bursts?.psd ?: RadioWatch.powerSpectrum(iq, got / 2)
+                // A HackRF's gain moves on its own: taken out, or the cellular check would see the band itself rise and fall.
+                val extra = (sdr.gainDb(GAIN_TENTHS_DB) - GAIN_TENTHS_DB / 10.0).toFloat()
+                if (extra != 0f) for (a in listOf(psd) + bursts?.groups.orEmpty()) for (k in a.indices) a[k] -= extra
                 cfg.bands.firstOrNull { RadioWatch.covers(it, center) }?.let { b ->
                     val med = RadioWatch.noiseDb(psd).toDouble()
                     noise.merge(b.startHz, med to 1) { a, c -> (a.first + c.first) to (a.second + c.second) }
@@ -1813,7 +1824,7 @@ object SdrRadio {
                 }
             }
             bursts[band] += demod.bursts; peak[band] = maxOf(peak[band], demod.peakDb)
-            if (!stop()) jamCheck(band, demod.floorDb - gain / 10.0, usual, lastFloor, over)
+            if (!stop()) jamCheck(band, demod.floorDb - sdr.gainDb(gain), usual, lastFloor, over)
             // Every sensor heard shows here: alerts only come for one that follows you, so this is how to see it works.
             if (!halted) status = "$deviceLabel · tire sensors · " + when {
                 tpmsSensors.isNotEmpty() || remotes.isNotEmpty() -> "${tpmsSensors.size} tire sensors, ${remotes.size} remotes / sensors heard since start"
