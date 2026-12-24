@@ -4,6 +4,7 @@
 // - WiFi: a task at the WiFi driver's priority makes up frames of a busy street and calls the promiscuous callback.
 // Build: python3 bench.py emu-image. SPDX-License-Identifier: GPL-3.0-only
 #include <initializer_list>
+#include <driver/adc.h>
 #include <driver/i2c.h>
 #include <driver/uart.h>
 #include <esp_bt.h>
@@ -190,6 +191,9 @@ static struct Watch {
         }
     }
 } watch;
+
+// QEMU has no converter either, and the real call waits for its answer for ever: 0 V, a board on USB power without a battery.
+extern "C" int __wrap_adc1_get_raw(adc1_channel_t) { return 0; }
 
 // QEMU has no I2C chips, and the real driver waits a second for each address of the scan: "nobody there", at once.
 // ESP-IDF's own calls: Arduino's (i2cWrite) can't be replaced, link-time optimization joins them to Wire before --wrap.

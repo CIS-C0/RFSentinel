@@ -30,7 +30,8 @@ EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_contro
 esp_bt_controller_deinit esp_bt_controller_get_status esp_vhci_host_register_callback esp_vhci_host_check_send_available
 esp_vhci_host_send_packet esp_ble_tx_power_set esp_ble_tx_power_get esp_wifi_init esp_wifi_set_storage esp_wifi_set_mode esp_wifi_start
 esp_wifi_stop esp_wifi_deinit esp_wifi_set_promiscuous esp_wifi_set_promiscuous_filter esp_wifi_set_promiscuous_rx_cb
-esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device""".split()]
+esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device
+adc1_get_raw""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
 PATCHES = [
@@ -149,6 +150,7 @@ def build(work, env_name, out, emu):
     if emu:
         os.makedirs(out, exist_ok=True)
         shutil.copy(factory[0], os.path.join(out, f"emu-{env_name}.bin"))  # never named like a release image
+        shutil.copy(factory[0].replace(".factory.bin", ".elf"), os.path.join(out, f"emu-{env_name}.elf"))  # to name where it hangs
         return
     update = factory[0].replace(".factory.bin", ".bin")
     os.makedirs(out, exist_ok=True)

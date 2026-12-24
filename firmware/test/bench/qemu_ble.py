@@ -4,11 +4,13 @@
 (EmuRadio.cpp). Flash is a file, so restarts, power cuts and updates are real. Run by: bench.py qemu
 """
 import asyncio
+import glob
 import os
 import random
 import re
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -45,7 +47,7 @@ class Board:
         self.runs += 1
         self.out = open(self.log, "ab")
         self.proc = subprocess.Popen(
-            [QEMU, "-M", self.machine, "-display", "none", "-monitor", "none", "-m", "4M" if self.machine == "esp32" else "8M",
+            [QEMU, "-M", self.machine, "-display", "none", "-monitor", f"tcp:127.0.0.1:{self.port + 100},server=on,wait=off", "-m", "4M" if self.machine == "esp32" else "8M",
              "-drive", f"file={self.flash},if=mtd,format=raw", "-serial", f"file:{self.log}.{self.runs:03d}", "-serial", "null",
              "-serial", f"tcp:127.0.0.1:{self.port},server=on,wait=off",
              "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"],
@@ -57,6 +59,26 @@ class Board:
             self.proc.send_signal(signal.SIGKILL)
             self.proc.wait()
             self.proc = None
+
+    def where(self, elf):
+        """What both processor cores are doing, a few times over: names the function a silent board hangs in."""
+        pcs = []
+        with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
+            s.settimeout(1)
+            for _ in range(6):
+                s.sendall(b"info registers -a\n")
+                said = b""
+                try:
+                    while said.count(b"PC=") < 2:
+                        said += s.recv(65536)
+                except OSError:
+                    pass
+                pcs += re.findall(rb"\bPC=([0-9a-f]{8})", said) + re.findall(rb"\bA0?0=([0-9a-f]{8})", said)
+                time.sleep(0.3)
+        tool = glob.glob(os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp*/bin/xtensa-esp32s3-elf-addr2line"))
+        # A return address holds the call size in its two highest bits: code is at 0x4.......
+        code = [f"0x{(int(x, 16) & 0x3FFFFFFF) | 0x40000000:x}" for x in pcs]
+        return subprocess.run([tool[0], "-pfCe", elf] + code, capture_output=True, text=True).stdout if tool else " ".join(code)
 
     def text(self):
         said = b""
@@ -284,6 +306,10 @@ async def scenario(image, work, cycles):
         except Exception as e:
             print("no link:", type(e).__name__, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
             print("board log:\n" + board.text()[-6000:])
+            try:
+                print("busy with:\n" + board.where(image[:-4] + ".elf"))
+            except Exception as x:
+                print("no answer from the emulator:", x)
             raise
         check("erased board: starts, advertises, pairs with its PIN", world.keys.asked == 1)
         t = await world.info()
