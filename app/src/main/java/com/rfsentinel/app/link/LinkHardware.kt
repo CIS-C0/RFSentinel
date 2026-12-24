@@ -61,7 +61,7 @@ object LinkHardware {
      */
     class Beat(private val minGapMs: Long, private val heartbeatMs: Long) {
         private var sent: List<Item> = emptyList()
-        private var at = 0L
+        private var at = Long.MIN_VALUE / 2
 
         fun due(items: List<Item>, now: Long) =
             if (items != sent) now - at !in 0 until minGapMs else items.isNotEmpty() && now - at !in 0 until heartbeatMs
