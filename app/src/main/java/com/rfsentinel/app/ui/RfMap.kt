@@ -80,6 +80,8 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
     var isDark = false; private set
     /** What the CCTV layer is doing, for the status line (null while the layer is off). */
     var cctvLine: String? = null; private set
+    /** Which [Notices] id the line is, or null while it shows progress. */
+    var cctvNotice: String? = null; private set
     /** Cell towers with a position (the Cells chip's count). */
     var towerCount = 0; private set
     /** After a camera download or an ignore changed what's on the map. */
@@ -512,6 +514,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
 
     /** The CCTV layer's state for the status line, as before; [view] null = the layer is off. */
     private fun updateCctvLine(view: MapEngine.Box?) {
+        cctvNotice = null
         if (!Prefs.showCctv(activity) || tripMode) { cctvLine = null; return }
         val store = CctvStore
         if (view == null) {
@@ -526,12 +529,14 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             map.camera.zoom < CCTV_MIN_ZOOM -> store.progress?.let { "CCTV: downloading around you, $it" }
             store.progress != null -> "CCTV: downloading around you, ${store.progress}"
             store.isBusy -> "CCTV: downloading..."
-            System.currentTimeMillis() - store.lastFailureAt < 60_000 -> "CCTV: map server busy - retrying"
+            System.currentTimeMillis() - store.lastFailureAt < 60_000 -> "CCTV: map server busy - retrying".also { cctvNotice = "cctvFail" }
             store.missingAreas > 0 && shown > 0 -> "CCTV: $shown in view - ${store.missingAreas} area(s) around you still missing (servers busy), retried next time"
+                .also { cctvNotice = "cctvMissing" }
             shown == 0 && store.needsDownload(view.south, view.west, view.north, view.east) -> "CCTV: downloading..."
             shown == 0 && hiddenPrivate > 0 -> "CCTV: only private ones here ($hiddenPrivate) - Settings > Known cameras > Include private"
+                .also { cctvNotice = "cctvPrivate" }
             shown == 0 -> null // nothing to say: no banner
-            else -> "CCTV: $shown in view" + if (hiddenPrivate > 0) " (+$hiddenPrivate private hidden)" else ""
+            else -> ("CCTV: $shown in view" + if (hiddenPrivate > 0) " (+$hiddenPrivate private hidden)" else "").also { cctvNotice = "cctvCount" }
         }
     }
 

@@ -68,6 +68,9 @@ import java.util.Locale
 class MapFragment : Fragment() {
 
     companion object {
+        private const val CCTV_FAIL = "cctvFail"
+        private const val CCTV_MISSING = "cctvMissing"
+        private val CCTV_NOTICES = listOf(CCTV_FAIL, CCTV_MISSING, "cctvPrivate", "cctvCount")
         /** Heading up turns the map only above this speed (~5 km/h): stopped, GPS bearing is noise. */
         const val HEADING_MIN_SPEED_MS = 1.4f
         const val EXTRA_TRIP_ID = "trip_id"
@@ -108,7 +111,7 @@ class MapFragment : Fragment() {
          */
         @Volatile private var heldBearing: Float? = null
         /** A failed camera download stays in the status line this long (the retry runs after a minute). */
-        private const val CAMERA_FAIL_SHOWN_MS = 90_000L
+        private const val CAMERA_FAIL = "cameraFail"
         /** [MapStart]'s levels are the classic raster map's: the vector map's are this much lower. */
         private const val ZOOM_SHIFT = MapStart.VECTOR_SHIFT
         /** A map screen opening carries on from the other one's view if it was on screen this recently; older, it starts on where you are. */
@@ -179,6 +182,9 @@ class MapFragment : Fragment() {
     private var downloadsHidden = false
     /** A camera / CCTV download line is on the banner now (its X hides those first). */
     private var downloadShown = false
+    /** A download is in progress on the status line (its X hides progress for this screen), and the notices on it (see [Notices]). */
+    private var progressShown = false
+    private var noticesShown: List<String> = emptyList()
     /** The live map opened on a world view because nothing was known about where you are: zoom in with the first fix. */
     private var startedOnWorld = false
     /** The map keeps your position centred until you pan it yourself. */
@@ -353,7 +359,10 @@ class MapFragment : Fragment() {
         if (embedded) compactControls()
         binding.statusDismiss.setOnClickListener {
             // A download line goes first; the recording banner with the next tap.
-            if (downloadShown) downloadsHidden = true else recBannerHiddenFor = TripRecorder.activeTripId
+            if (downloadShown) {
+                if (progressShown) downloadsHidden = true
+                noticesShown.forEach(Notices::hide)
+            } else recBannerHiddenFor = TripRecorder.activeTripId
             renderLive()
         }
     }
@@ -570,6 +579,19 @@ class MapFragment : Fragment() {
     private val glass get() = if (darkTiles()) GLASS_DARK else GLASS_LIGHT
     private val glassInk get() = if (darkTiles()) 0xFFF2F5FA.toInt() else 0xFF3C4654.toInt()
 
+    /**
+     * A button's shadow, fixed at [z]. The order matters: the compat setters put their own animator back, and without one
+     * the view keeps the FAB's old elevation, which showed as dark blotches under the capsule's see-through buttons.
+     */
+    private fun flatten(v: com.google.android.material.floatingactionbutton.FloatingActionButton, z: Float) {
+        v.compatElevation = z
+        v.compatPressedTranslationZ = 0f
+        v.compatHoveredFocusedTranslationZ = 0f
+        v.stateListAnimator = null
+        v.elevation = z
+        v.translationZ = 0f
+    }
+
     /** One quiet material for every button, dark on the night map and white on the day map; only what is on takes the accent. */
     private fun styleButtons() {
         val b = _binding ?: return
@@ -582,8 +604,7 @@ class MapFragment : Fragment() {
             // In the capsule a button has no disc of its own.
             val inside = v.parent === b.sideButtons
             v.backgroundTintList = tint(if (inside) 0 else back)
-            v.stateListAnimator = null
-            v.compatElevation = if (inside) 0f else 3 * d
+            flatten(v, if (inside) 0f else 3 * d)
             v.imageTintList = tint(ink)
         }
         b.searchPill.backgroundTintList = tint(back)
@@ -608,6 +629,10 @@ class MapFragment : Fragment() {
             Prefs.setMapDark(act, !dark); loadStyle()
         }
         if (!embedded && !immersive) items += Triple("Hide the toolbars", com.rfsentinel.app.R.drawable.ic_fullscreen) { setImmersive(true) }
+        // Problems whose banner has hidden but that are still true: one tap shows them again.
+        for ((id, label) in listOf(CAMERA_FAIL to "Cameras not downloaded", CCTV_FAIL to "CCTV not downloaded", CCTV_MISSING to "CCTV areas missing")) {
+            if (Notices.hidden(id)) items += Triple("⚠ $label", com.rfsentinel.app.R.drawable.ic_car_warning) { Notices.show(id); renderLive() }
+        }
         items += Triple("Map settings", com.rfsentinel.app.R.drawable.ic_settings) { openMapSettings() }
         val ink = ChipStyle.onSurface(act)
         android.widget.PopupMenu(act, binding.moreButton).apply {
@@ -959,7 +984,8 @@ class MapFragment : Fragment() {
         val row = b.compactControls
         if (row.visibility != View.VISIBLE || row.height == 0 || b.root.height == 0) return false
         val t = b.statusText
-        val bottom = b.statusBox.top + b.statusBox.translationY + t.paddingTop + t.paddingBottom + t.lineHeight * lines.coerceAtLeast(1)
+        val bottom = b.statusBox.top + b.statusBox.translationY +
+            maxOf(t.minHeight, t.paddingTop + t.paddingBottom + t.lineHeight * lines.coerceAtLeast(1))
         return bottom + 4 * resources.displayMetrics.density > row.top + row.translationY
     }
 
@@ -1504,20 +1530,32 @@ class MapFragment : Fragment() {
         val positioned = devices.count { it.place != null }
         // Hidden with its X: stays hidden for this trace, comes back with the next one.
         val showRec = recording && TripRecorder.activeTripId != recBannerHiddenFor
-        val download = when {
-            downloadsHidden -> null
-            bulkStatus() != null -> bulkStatus() // a camera download's progress wins
-            System.currentTimeMillis() - com.rfsentinel.app.alpr.AlprStore.lastAutoFailureAt < CAMERA_FAIL_SHOWN_MS ->
-                "Couldn't download the cameras for this area (map server busy or offline) - retrying"
-            else -> null
+        val now = System.currentTimeMillis()
+        fun keep(id: String, text: String, state: String = "") =
+            Notices.visible(id, state, Notices.timeout(act, text), now)
+        val shownIds = ArrayList<String>()
+        val progress = bulkStatus().takeUnless { downloadsHidden } // a camera download's progress wins
+        if (com.rfsentinel.app.alpr.AlprStore.lastAutoFailureAt == 0L) Notices.clear(CAMERA_FAIL)
+        val failText = if (embedded) "Couldn't download cameras - retrying"
+            else "Couldn't download the cameras for this area (map server busy or offline) - retrying"
+        val download = progress ?: failText.takeIf {
+            com.rfsentinel.app.alpr.AlprStore.lastAutoFailureAt != 0L && keep(CAMERA_FAIL, it).also { on -> if (on) shownIds += CAMERA_FAIL }
         }
-        val cctv = rf?.cctvLine?.takeUnless { downloadsHidden }
+        if (!Prefs.showCctv(act)) CCTV_NOTICES.forEach(Notices::clear)
+        if (com.rfsentinel.app.alpr.CctvStore.lastFailureAt == 0L) Notices.clear(CCTV_FAIL)
+        if (com.rfsentinel.app.alpr.CctvStore.missingAreas == 0) Notices.clear(CCTV_MISSING)
+        val cctvId = rf?.cctvNotice
+        val cctv = rf?.cctvLine?.takeIf { line ->
+            if (cctvId == null) !downloadsHidden // progress: stays while it runs
+            else keep(cctvId, line).also { on -> if (on) shownIds += cctvId }
+        }
         val status = when {
             download != null -> download
             Navigator.active && !showRec -> null // the guidance banner is the status
             // In the small pane the place card needs the room: the scan status is on the main screen above it anyway.
             embedded && nav?.cardShown == true && !showRec -> null
             !ScanForegroundService.isRunning -> "Not scanning - start scanning, then Record trace to save your route"
+                .also { Notices.clear("scan") }
             showRec -> {
                 val mins = (System.currentTimeMillis() - TripRecorder.startedAt) / 60000
                 String.format(
@@ -1525,28 +1563,40 @@ class MapFragment : Fragment() {
                     mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(TripRecorder.distanceM), devicesLabel(TripRecorder.deviceCount()), TripRecorder.flaggedCount()
                 )
             }
-            positioned == 0 -> "Scanning · waiting for GPS to place devices"
+            positioned == 0 -> "Scanning · waiting for GPS to place devices".takeIf { keep("scan", it, "gps") }
             // On the main screen the device count is already in the status line above the map.
             embedded -> null
-            else -> "Scanning · ${drawn.size} on map" + if (filter != DeviceFilter.ALL) " (${filter.label} only)" else ""
+            else -> ("Scanning · ${drawn.size} on map" + if (filter != DeviceFilter.ALL) " (${filter.label} only)" else "")
+                .takeIf { keep("scan", it, "count $filter") }
         }
         // The small pane has no height to spare (scale, credit, speed and buttons share it): one short line each.
-        val offlineGps = if (ScanForegroundService.isRunning) GpsDot.offlineLine(act) else null
+        var offlineGps = if (ScanForegroundService.isRunning) GpsDot.offlineLine(act) else null
+        if (offlineGps == null) Notices.clear("offlineGps") else if (!keep("offlineGps", offlineGps)) offlineGps = null
         val lines = listOfNotNull(status, offlineGps, cctv?.let { if (embedded) shortCctv(it) else it })
         val text = lines.joinToString("\n")
         // Each of these asks for a layout pass even unchanged, and the status box's layout listener places the credit again.
         if (binding.statusText.text.toString() != text) binding.statusText.text = text
-        val maxLines = if (embedded) lines.size.coerceAtLeast(1) else Int.MAX_VALUE
-        if (binding.statusText.maxLines != maxLines) binding.statusText.maxLines = maxLines
-        binding.statusText.ellipsize = if (embedded) android.text.TextUtils.TruncateAt.END else null
-        // A small pane dragged very short: the round buttons stay usable, the status line gives way.
-        val noRoom = embedded && rowCrowdsStatus(lines.size)
-        binding.statusText.visibility = if (text.isEmpty() || noRoom || (immersive && !Navigator.active)) View.GONE else View.VISIBLE
+        progressShown = progress != null || (cctv != null && cctvId == null)
+        noticesShown = shownIds
         downloadShown = download != null || cctv != null
-        val dismissable = (showRec || downloadShown) && binding.statusText.visibility == View.VISIBLE
-        binding.statusDismiss.visibility = if (dismissable) View.VISIBLE else View.GONE
-        binding.statusText.setPaddingRelative(binding.statusText.paddingStart, binding.statusText.paddingTop,
-            ((if (dismissable) 48 else 12) * resources.displayMetrics.density).toInt(), binding.statusText.paddingBottom)
+        val dismissable = (showRec || downloadShown) && text.isNotEmpty()
+        val t = binding.statusText
+        t.setPaddingRelative(t.paddingStart, t.paddingTop,
+            ((if (dismissable) 48 else 12) * resources.displayMetrics.density).toInt(), t.paddingBottom)
+        // Wraps in full. A small pane dragged very short: the round buttons stay usable, the status line gives way.
+        var maxLines = Int.MAX_VALUE
+        var noRoom = false
+        if (embedded && text.isNotEmpty()) {
+            val avail = (binding.statusBox.width - t.paddingLeft - t.paddingRight).coerceAtLeast(1)
+            val needed = lines.sumOf { kotlin.math.ceil(t.paint.measureText(it) / avail).toInt().coerceAtLeast(1) }
+            val fit = (needed downTo 1).firstOrNull { !rowCrowdsStatus(it) }
+            noRoom = fit == null
+            if (fit != null && fit < needed) maxLines = fit
+        }
+        if (t.maxLines != maxLines) t.maxLines = maxLines
+        t.ellipsize = if (maxLines != Int.MAX_VALUE) android.text.TextUtils.TruncateAt.END else null
+        t.visibility = if (text.isEmpty() || noRoom || (immersive && !Navigator.active)) View.GONE else View.VISIBLE
+        binding.statusDismiss.visibility = if (dismissable && t.visibility == View.VISIBLE) View.VISIBLE else View.GONE
         updateGauge()
         binding.statusText.background.mutate().setTint(if (showRec) 0xFFB3261E.toInt() else 0xE62B3749.toInt())
     }

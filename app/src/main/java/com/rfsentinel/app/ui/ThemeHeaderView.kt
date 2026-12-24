@@ -99,11 +99,20 @@ class ThemeHeaderView @JvmOverloads constructor(
             Style.GLITCH, Style.FSOCIETY -> if (poster != null) 190 * d else 125 * d
             Style.SUNSET -> 96 * d
             Style.BLUEPRINT, Style.MASTHEAD -> 84 * d
-            Style.HUD, Style.STENCIL -> 70 * d
+            Style.HUD -> (if (underBar) 92 else 70) * d
+            Style.STENCIL -> 70 * d
             else -> title.textSize + sub.textSize + 14 * d
         }
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(h.toInt(), heightMeasureSpec))
     }
+
+    /** The title bar (search, mute, settings) lies over the top of this header: a negative margin and no banner image above. */
+    private val underBar: Boolean
+        get() {
+            val box = parent as? android.view.ViewGroup ?: return false
+            val lp = box.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return false
+            return lp.topMargin < 0 && box.getChildAt(0).let { it === this || it.visibility != VISIBLE }
+        }
 
     /** Shrinks the title so [text] fits in [maxWidth]. */
     private fun fit(text: String, maxWidth: Float, base: Float) {
@@ -381,11 +390,13 @@ class ThemeHeaderView @JvmOverloads constructor(
         canvas.drawPath(path, line)
 
         val text = "RF SENTINEL"
-        fit(text, w - 40 * d, 26 * d)
+        // Under the title bar the name starts below the bar's icons.
+        val below = underBar
+        fit(text, w - 40 * d, (if (below) 22 else 26) * d)
         title.color = c
         title.setShadowLayer(6 * d, 0f, 0f, c)
         title.textAlign = Paint.Align.CENTER
-        canvas.drawText(text, w / 2, 8 * d + title.textSize, title)
+        canvas.drawText(text, w / 2, (if (below) 40 else 8) * d + title.textSize, title)
         title.clearShadowLayer(); title.textAlign = Paint.Align.LEFT
 
         // Heading tape: ticks scroll slowly, a fixed caret marks the centre.

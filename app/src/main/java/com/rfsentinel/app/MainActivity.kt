@@ -9,6 +9,7 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
+import com.rfsentinel.app.ui.Notices
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -47,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         private const val WAZE_ROW = "waze:"
         /** The quiet line closed with its X: alerts still show, and it comes back when the app restarts. */
         private var allClearClosed = false
+        private const val QUIET = "quiet"
         /** Folds of alike rows the user opened: they stay open until folded again or the app restarts. */
         private var openFolds = emptySet<String>()
         /** Alerts hidden with the banner's X: a new one, or one coming back, shows the banner again. */
@@ -1887,6 +1889,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateBanner(flagged: List<DeviceRegistry.Snapshot>, threshold: Int) {
         bannerDeaf = false
         if (!ScanForegroundService.isRunning && flagged.isEmpty()) {
+            Notices.clear(QUIET)
             binding.threatBanner.visibility = View.GONE
             showBannerClose(false)
             return
@@ -1896,6 +1899,8 @@ class MainActivity : AppCompatActivity() {
         // A camera close by, a police aircraft or a Waze report, when it outranks the devices.
         val nearby = com.rfsentinel.app.online.AmbientThreats.top(this)
         val ambient = nearby?.takeIf { following == null && it.score > (top?.best?.confidence ?: 0) }
+        // An alert took the banner: the all-clear after it is news again.
+        if (ambient != null || flagged.isNotEmpty()) Notices.clear(QUIET)
         bannerAlerts = buildSet {
             flagged.forEach { add(it.mac); if (it.following) add("following:${it.mac}") }
             // The label without its changing distance.
@@ -1943,6 +1948,7 @@ class MainActivity : AppCompatActivity() {
             locationOn() || demoMode, bluetoothOn() || demoMode)
         if (line.state == com.rfsentinel.app.ui.Answer.State.DEAF) {
             bannerDeaf = true
+            Notices.clear(QUIET)
             showBanner("⚠ ${line.title}", line.detail, 0xFFE0A33A.toInt(), calm = true, closable = false,
                 onTap = { if (!locationOn()) openLocationSettings() else openBluetoothSettings() })
             return
@@ -1952,11 +1958,26 @@ class MainActivity : AppCompatActivity() {
             showBannerClose(false)
             return
         }
+        quietLine = line
+        // Information only: it hides after a while and returns when what it says changes (see Notices).
+        if (!Notices.visible(QUIET, line.state.name, Notices.timeout(this, "${line.title} ${line.detail}"))) {
+            val was = binding.threatBanner.visibility == View.VISIBLE
+            binding.threatBanner.visibility = View.GONE
+            showBannerClose(false)
+            if (was) invalidateOptionsMenu() // "What was checked" takes its place
+            return
+        }
         val quiet = line.state == com.rfsentinel.app.ui.Answer.State.QUIET
-        showBanner(if (quiet) "✓ ${line.title}" else line.title, line.detail, 0xFF2E7D32.toInt(), calm = true, onTap = if (!quiet) null else ({
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(line.title)
-                .setMessage(com.rfsentinel.app.ui.Answer.explain(line)).setPositiveButton("OK", null).show()
-        }))
+        showBanner(if (quiet) "✓ ${line.title}" else line.title, line.detail, 0xFF2E7D32.toInt(), calm = true,
+            onTap = if (!quiet) null else ({ explainQuiet() }))
+    }
+
+    private var quietLine: com.rfsentinel.app.ui.Answer.Line? = null
+
+    private fun explainQuiet() {
+        val line = quietLine ?: return
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(line.title)
+            .setMessage(com.rfsentinel.app.ui.Answer.explain(line)).setPositiveButton("OK", null).show()
     }
 
     /** [calm]: a light tint with the theme's text colour; a full colour with white text is kept for alerts. */
@@ -2058,6 +2079,7 @@ class MainActivity : AppCompatActivity() {
         val wazeOn = com.rfsentinel.app.ui.WazeUi.on(this)
         menu.findItem(R.id.action_waze_now)?.isVisible = wazeOn
         menu.findItem(R.id.action_waze_status)?.isVisible = wazeOn
+        menu.findItem(R.id.action_checked)?.isVisible = Notices.hidden(QUIET) && quietLine != null
         menu.findItem(R.id.action_fullscreen)?.isChecked = Prefs.fullscreen(this)
         menu.findItem(R.id.action_fold_alike)?.isChecked = Prefs.foldAlike(this)
         menu.findItem(R.id.action_tetra_city)?.apply {
@@ -2230,6 +2252,7 @@ class MainActivity : AppCompatActivity() {
         if (com.rfsentinel.app.ui.DeviceOrder.onMenuItem(item, this)) { render(); return true }
         return when (item.itemId) {
             R.id.action_waze_now -> { com.rfsentinel.app.ui.WazeUi.checkNow(this); true }
+            R.id.action_checked -> { explainQuiet(); true }
             R.id.action_waze_status -> { com.rfsentinel.app.ui.WazeUi.openStatus(this); true }
             R.id.action_device_history -> { startActivity(Intent(this, com.rfsentinel.app.ui.DeviceHistoryActivity::class.java)); true }
             R.id.action_match_log -> { startActivity(Intent(this, DetectionLogActivity::class.java)); true }
