@@ -79,11 +79,15 @@ class GnssAnalyzer {
         val jammed = agcDrop != null && agcDrop >= AGC_JAM_DB && (cn0Drop ?: 0.0) >= CN0_JAM_DB
         if (jammed) {
             if (jamSince == 0L) jamSince = s.time
-            if (s.time - jamSince >= SUSTAIN_MS) report(out, s.time, "jam",
-                "GNSS jamming signs",
-                "The satellite receiver's noise rose by ${fmt(agcDrop!!)} dB while every satellite weakened by ${fmt(cn0Drop!!)} dB " +
-                    "(${systems(tracked)}). A jammer nearby, often a cheap \"GPS blocker\" in a vehicle, does this; a tunnel doesn't raise the noise.",
-                if (agcDrop >= 15) 75 else 60, JAM_REPEAT_MS)
+            // Two keys: a weak sign logged first must not hold back the alert for a strong one.
+            val strong = agcDrop!! >= AGC_ALERT_DB
+            if (s.time - jamSince >= SUSTAIN_MS) report(out, s.time, if (strong) "jam" else "jamweak",
+                if (strong) "GNSS jamming signs" else "GNSS noise, probably not jamming",
+                "The satellite receiver's noise rose by ${fmt(agcDrop)} dB while every satellite weakened by ${fmt(cn0Drop!!)} dB " +
+                    "(${systems(tracked)}). " +
+                    if (strong) "A jammer nearby, often a cheap \"GPS blocker\" in a vehicle, does this; a tunnel doesn't raise the noise."
+                    else "Going indoors next to a computer, a USB cable or a charger does this too. A jammer nearby raises the noise more.",
+                if (strong) 75 else 40, JAM_REPEAT_MS)
         } else jamSince = 0L
 
         // Total loss without an AGC reading: can't tell a jammer from a roof, so only a weak sign.
@@ -215,6 +219,9 @@ class GnssAnalyzer {
         // 6 dB fired ~once a day while driving (the car's own electronics, USB radios next to the phone): 21 of 36
         // jamming alerts in five weeks were 6-10 dB. A GPS blocker passing by raises the noise far more.
         private const val AGC_JAM_DB = 10.0
+        // Below this it's only listed: of the 10 alerts logged with a position, 9 came from one indoor spot on
+        // different days, at 6-14 dB (a desk with a computer and USB cables).
+        private const val AGC_ALERT_DB = 15.0
         /** In-car noise lasts the whole drive: one jamming alert per half hour, not every 10 minutes. */
         private const val JAM_REPEAT_MS = 30 * 60_000L
         private const val CN0_JAM_DB = 8.0
