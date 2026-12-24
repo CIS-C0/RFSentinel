@@ -164,6 +164,8 @@ class RadarView @JvmOverloads constructor(
     private val arrow = android.graphics.Path()
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val sweepBox = RectF()
     private val youPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = you }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -171,6 +173,10 @@ class RadarView @JvmOverloads constructor(
         sweepPaint.shader = SweepGradient(
             cx(), cy(), IntArray(SWEEP_AT.size) { alpha(scope, SWEEP_ALPHA[it]) }, SWEEP_AT
         )
+        val glow = GLOW_DP * density
+        glowPaint.shader = android.graphics.LinearGradient(0f, cy() - glow, 0f, cy() + glow,
+            intArrayOf(alpha(scope, 0), alpha(scope, 0x28), alpha(scope, 0x90), alpha(scope, 0x28), alpha(scope, 0)),
+            floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
     }
 
     // The compass runs only while the radar is on screen.
@@ -303,7 +309,12 @@ class RadarView @JvmOverloads constructor(
         if (sweepLine && !still) {
             canvas.save()
             canvas.rotate(LiveWindow.sweepAngle(now), cx, cy)
-            canvas.drawCircle(cx, cy, rad, sweepPaint)
+            canvas.save()
+            canvas.rotate(-SWEEP_FRONT, cx, cy)
+            sweepBox.set(cx - rad, cy - rad, cx + rad, cy + rad)
+            canvas.drawArc(sweepBox, SWEEP_FRONT - SWEEP_TAIL, SWEEP_TAIL, true, sweepPaint)
+            canvas.restore()
+            canvas.drawRect(cx, cy - GLOW_DP * density, cx + rad, cy + GLOW_DP * density, glowPaint)
             canvas.restore()
         }
 
@@ -512,9 +523,16 @@ class RadarView @JvmOverloads constructor(
         const val SAMPLE_MS = 50L
         /** The next frame after this: a 60 Hz screen then draws every second one (33 ms waited for the third: 20 a second). */
         const val FRAME_MS = 25L
-        /** The sweep's tail, thin at first; its front fades out over 2 degrees, as a hard edge there shows every pixel. */
-        val SWEEP_AT = floatArrayOf(0f, 0.68f, 0.78f, 0.87f, 0.94f, 0.994f, 1f)
-        val SWEEP_ALPHA = intArrayOf(0, 0, 0x08, 0x1C, 0x36, 0x55, 0)
+        /**
+         * The sweep is a slice of the circle, so its front edge is anti-aliased: a gradient that just stops there shows
+         * every pixel, most of all near the centre. Degrees: where the front is in the gradient, and how long the tail is.
+         */
+        const val SWEEP_FRONT = 324f
+        const val SWEEP_TAIL = 130f
+        val SWEEP_AT = floatArrayOf(0f, 0.54f, 0.64f, 0.74f, 0.83f, 0.9f, 1f)
+        val SWEEP_ALPHA = intArrayOf(0, 0, 0x08, 0x18, 0x2E, 0x48, 0x48)
+        /** Half the width of the soft line on the sweep's front, the same from the centre to the edge. */
+        const val GLOW_DP = 4f
         /** Faster than a brisk walk (m/s): driving. */
         const val WALK_MS = 3f
     }
