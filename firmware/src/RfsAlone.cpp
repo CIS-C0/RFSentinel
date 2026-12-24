@@ -113,7 +113,7 @@ struct Seen {
 uint8_t *blob;
 size_t blobLen;
 std::atomic<bool> enabled;
-bool starved; // the setup is good, but there was no memory for the tables: tried again in [loop]
+bool starved; // the setup is good, but there was no memory for it: it waits on flash until the phone leaves ([loop])
 uint32_t starvedMs;
 const uint8_t *msgKey, *groupTag, *chanKey;
 const char *name, *cats[MAX_CATS];
@@ -858,6 +858,30 @@ void use(uint8_t *b, size_t n)
     LOG_INFO("RFSentinel: works without the phone: %s, %u rules", enabled ? "on" : "off", (unsigned)nrules);
 }
 
+void load()
+{
+    uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
+    if (!b)
+        return;
+    size_t n = readFile(SETUP_FILE, b, MAX_SETUP);
+    if (n) {
+        uint8_t *fit = (uint8_t *)realloc(b, n);
+        use(fit ? fit : b, n);
+    } else {
+        free(b);
+    }
+}
+
+// No memory to watch: gives back what the setup took, or Meshtastic itself runs short. [enabled] is off, so nothing reads it.
+void unload()
+{
+    free(blob);
+    free(rules);
+    blob = nullptr;
+    rules = nullptr;
+    blobLen = nrules = 0;
+}
+
 } // namespace
 
 void begin()
@@ -874,16 +898,9 @@ void begin()
         saving = c[4] & 2;
     }
     new CommandModule(); // Meshtastic keeps the list
-    uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
-    if (!b)
-        return;
-    size_t n = readFile(SETUP_FILE, b, MAX_SETUP);
-    if (n) {
-        uint8_t *fit = (uint8_t *)realloc(b, n);
-        use(fit ? fit : b, n);
-    } else {
-        free(b);
-    }
+    load();
+    if (starved)
+        unload();
 }
 
 void chunk(const uint8_t *b, size_t n)
@@ -1021,18 +1038,19 @@ bool loop(bool linked)
             act((w >> 24) - 1, nullptr);
     if (b) {
         use(b, n);
-        bool saved = enabled || starved ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE);
+        bool waits = starved && !blob; // this one was refused: the setup waiting on flash stays
+        bool saved = waits || (enabled || starved ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE));
         if (!saved)
             LOG_WARN("RFSentinel: could not keep the watch setup on flash: it lasts until the board restarts");
+        if (starved)
+            unload();
     }
     uint32_t now = millis();
-    if (starved && now - starvedMs >= 10000) { // the phone's link and the radios give memory back when they stop
+    if (starved && !linked && now - starvedMs >= 10000) { // the radios stopped with the phone's link: there is more room now
         starvedMs = now;
-        if (makeTables()) {
-            starved = false;
-            enabled = true;
-            why = "ready";
-        }
+        load();
+        if (starved)
+            unload();
     }
     if (enabled && !linked && !channelTried) { // commands come in on it, so it can't wait for the first packet
         channelTried = true;

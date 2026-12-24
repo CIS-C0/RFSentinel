@@ -376,7 +376,8 @@ async def scenario(image, work, cycles):
         await world.setup(blob)
         await asyncio.sleep(3)
         t = await world.info()
-        check("10.8 KB watch setup accepted while relaying, no region said", f"alone={fnv(blob)};" in t and "state=noregion;" in t, t)
+        # A board without PSRAM may have no room for it beside the relay: then it waits on flash until the phone leaves.
+        check("10.8 KB watch setup kept while relaying", f"alone={fnv(blob)};" in t and ("state=noregion;" in t or "state=nomemory;" in t), t)
         cfg = await world.mesh_config()
         me = next(m.my_info.my_node_num for m in cfg if m.HasField("my_info"))
         lora = next(m.config.lora for m in cfg if m.HasField("config") and m.config.HasField("lora"))
@@ -396,7 +397,7 @@ async def scenario(image, work, cycles):
         await world.connect(180)
         check("bond kept: no new pairing", world.keys.asked == 1, f"PIN asked {world.keys.asked} times")
         t = await world.info()
-        check("setup and region kept, reset reason is a restart asked for", f"alone={fnv(blob)};" in t and "noregion" not in t and "reset=3;" in t, t)
+        check("setup and region kept, reset reason is a restart asked for", f"alone={fnv(blob)};" in t and "noregion" not in t and "nomemory" not in t and "reset=3;" in t, t)
         check("no crash so far", not board.crashes(), board.crashes()[:3])
 
         starts, slow = board.starts(), 0

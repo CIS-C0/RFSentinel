@@ -430,15 +430,16 @@ static bool limits()
         CHECK(has(info(), "alone=0;") && has(info(), "state=off;"));
         emuNoMemory = true; giveSetup(setup(RULES)); run(500);
         CHECK(has(info(), "state=nomemory;"));
-        run(15000);
-        CHECK(has(info(), "state=nomemory;"));
+        leave(); run(15000);
+        CHECK(has(info(), "state=nomemory;") && !rfsalone::on());
         emuNoMemory = false; run(11000); // it starts by itself once there is room
-        CHECK(has(info(), "state=ready;") && !has(info(), "alone=0;"));
-        emuNoMemory = true; giveSetup(Bytes("\1\0", 2)); run(500); giveSetup(setup(RULES)); run(500);
+        CHECK(!has(info(), "state=nomemory;") && !has(info(), "alone=0;") && rfsalone::on());
+        connect(); emuNoMemory = true; giveSetup(Bytes("\1\0", 2)); run(500); giveSetup(setup(RULES)); run(500);
         CHECK(has(info(), "state=nomemory;"));
+        giveSetup(Bytes("\1\1broken", 8)); run(500); // refused: the one that waits stays
     }) && power([] { // kept on flash: a restart is enough too
         boot(); connect(); run(500);
-        CHECK(!has(info(), "state=nomemory;") && !has(info(), "alone=0;"));
+        CHECK(!has(info(), "state=nomemory;") && !has(info(), "alone=0;") && rfsalone::on());
         giveSetup(Bytes("\1\0", 2)); run(11000); // taken away: it stays off
         CHECK(has(info(), "state=off;"));
     });
