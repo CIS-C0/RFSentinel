@@ -20,7 +20,7 @@ class SdrSettingsLayoutTest {
         "setRadioSpeakFreq", "setRadioRecord", "setP25SaveCalls", "setRadioCellOn", "setRadioTetraOn", "setRadioDmrOn", "setRadioTrendDb", "setRadioMatchKhz",
         "setP25Talkgroups", "setP25AlertsOff", "setP25LogDays", "setP25Unusual", "setP25Inputs", "setP25Record", "setP25Listen",
         "setPagerFreqs", "setPagerSpeeds", "setPagerWatch", "setPagerIgnore", "setPagerAlertsOff", "setPagerAlertText",
-        "setRadioReferenceOn", "setNetworkSdr", "setSdrLogAll", "setSdrBiasTee", "setSdrPpmAuto", "setSdrPpm",
+        "setRadioReferenceOn", "setNetworkSdr", "setSdrLogAll", "setSdrBiasTee", "setHackRfAuto", "setHackRfLna", "setHackRfVga", "setHackRfAmp", "setSdrPpmAuto", "setSdrPpm",
     )
 
     private fun count(text: String, what: Regex) = what.findAll(text).count()

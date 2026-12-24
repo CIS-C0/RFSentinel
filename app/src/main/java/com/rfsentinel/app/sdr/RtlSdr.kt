@@ -13,7 +13,6 @@ package com.rfsentinel.app.sdr
 
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
-import android.hardware.usb.UsbEndpoint
 
 class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevice, private val log: (String) -> Unit) : SdrDevice {
 
@@ -35,7 +34,7 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
     override var tunerWriteFails = 0; private set
     private var ctlFailRun = 0
     private var centerHz = 0L
-    private lateinit var rx: UsbEndpoint
+    private lateinit var bulk: UsbBulkIn
 
     // ---- R82xx tuner state ----
     private var i2cAddr = R820T_I2C_ADDR
@@ -55,10 +54,10 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
         while (!claimed && waits < 10) { try { Thread.sleep(300) } catch (_: InterruptedException) {}; waits++; claimed = conn.claimInterface(intf, true) }
         if (!claimed) log("RTL-SDR: couldn't claim the USB interface after ${waits * 300} ms (continuing)")
         else if (waits > 0) log("RTL-SDR: USB interface claimed after ${waits * 300} ms")
-        rx = (0 until intf.endpointCount).map { intf.getEndpoint(it) }.firstOrNull { it.address == 0x81 }
+        val ep = (0 until intf.endpointCount).map { intf.getEndpoint(it) }.firstOrNull { it.address == 0x81 }
             ?: run { log("RTL-SDR: no bulk-IN endpoint 0x81"); return false }
-        clearHalt() // a stall left on the sample endpoint by an earlier session
-        fastFails = 0
+        bulk = UsbBulkIn(conn, ep, "RTL-SDR", log) { lost = true }
+        bulk.clearHalt() // a stall left on the sample endpoint by an earlier session
         // A dummy write first, as librtlsdr does.
         writeReg(USBB, USB_SYSCTL, 0x09, 1)
         initBaseband()
@@ -203,96 +202,14 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
     }
 
     /** Reads raw 8-bit I/Q samples; bytes read, or a negative value on error. */
-    override fun read(buf: ByteArray, len: Int): Int {
-        val t0 = System.nanoTime()
-        val n = conn.bulkTransfer(rx, buf, len, 1000)
-        if (n > 0) {
-            // Whether clearing the endpoint worked: the log only said that reads failed.
-            if (fastFails > 0) log("RTL-SDR: samples back after $fastFails failed reads")
-            fastFails = 0; return n
-        }
-        // A quiet stream takes the whole timeout; a read that fails at once is a stalled endpoint or a lost
-        // interface. Clear the stall and pause instead of spinning, and give the dongle up after ~10 s of it
-        // (SdrRadio then opens it again from scratch).
-        if (n < 0 && System.nanoTime() - t0 < 50_000_000L) {
-            fastFails++
-            if (fastFails == 1) log("RTL-SDR: sample reads fail at once - clearing the endpoint")
-            if (fastFails % 8 == 1) clearHalt()
-            if (fastFails >= FAST_FAILS_LOST && !lost) { log("RTL-SDR: no samples after $fastFails failed reads - starting over"); lost = true }
-            try { Thread.sleep(50) } catch (_: InterruptedException) {}
-        }
-        return n
-    }
+    override fun read(buf: ByteArray, len: Int): Int = bulk.read(buf, len)
 
     /**
      * librtlsdr's async read: [STREAM_TRANSFERS] transfers queued, so the dongle always has one to fill. With one read
      * at a time its small buffer overflowed between reads: saved P25 calls were missing 3.3% of their samples, in gaps
      * inside two frames of three, and every codeword after a gap decoded as noise.
      */
-    override fun openStream(size: Int): SdrDevice.Stream? =
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || lost || notReturned) null
-        else runCatching { Queued(size) }.onFailure { log("RTL-SDR: queued reads unavailable - ${it.message}") }.getOrNull()
-
-    /** A closed queue left transfers in the kernel: one coming back to a new queue, freed, would crash in native code. */
-    @Volatile private var notReturned = false
-
-    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
-    private inner class Queued(size: Int) : SdrDevice.Stream {
-        private val bufs = Array(STREAM_TRANSFERS) { java.nio.ByteBuffer.allocateDirect(size) }
-        private val reqs = ArrayList<android.hardware.usb.UsbRequest>()
-        private val done = BooleanArray(STREAM_TRANSFERS)
-        private var next = 0
-
-        init {
-            for (i in 0 until STREAM_TRANSFERS) {
-                val r = android.hardware.usb.UsbRequest()
-                if (!r.initialize(conn, rx)) { r.close(); close(); error("request $i not set up") }
-                r.clientData = i; reqs += r
-                if (!r.queue(bufs[i])) { close(); error("request $i not queued") }
-            }
-        }
-
-        /** The next transfer's bytes, in order: its count, 0 when nothing came within a second, -1 when the stream broke. */
-        override fun read(buf: ByteArray): Int {
-            while (!done[next]) {
-                val t0 = System.nanoTime()
-                val r = try { conn.requestWait(1000) } catch (_: java.util.concurrent.TimeoutException) { return 0 }
-                // Null at once: nothing left to wait on (unplugged); the caller falls back to plain reads.
-                if (r == null) return if (System.nanoTime() - t0 < 500_000_000L) -1 else 0
-                (r.clientData as? Int)?.takeIf { it in done.indices && reqs[it] === r }?.let { done[it] = true }
-            }
-            val b = bufs[next]
-            val n = minOf(b.position(), buf.size)
-            b.rewind(); b.get(buf, 0, n); b.clear()
-            done[next] = false
-            val requeued = runCatching { reqs[next].queue(b) }.getOrDefault(false)
-            next = (next + 1) % STREAM_TRANSFERS
-            return if (requeued) n else -1
-        }
-
-        /** Cancels the transfers and collects each back before closing it (a freed request coming back crashes in native code). */
-        override fun close() {
-            reqs.forEach { runCatching { it.cancel() } }
-            val left = HashSet(reqs)
-            var waits = 0
-            while (left.isNotEmpty() && waits < 20) {
-                val t0 = System.nanoTime()
-                val r = try { conn.requestWait(50) } catch (_: Exception) { null }
-                if (r != null) { left.remove(r); continue }
-                waits++
-                // On a dongle that dropped off it returns at once: give the kernel the time all the same.
-                if (System.nanoTime() - t0 < 25_000_000L) try { Thread.sleep(25) } catch (_: InterruptedException) {}
-            }
-            if (left.isNotEmpty()) { notReturned = true; log("RTL-SDR: ${left.size} of ${reqs.size} queued reads didn't come back after cancelling") }
-            reqs.forEach { runCatching { it.close() } }
-            reqs.clear()
-        }
-    }
-
-    /** Sample reads that failed at once, in a row. */
-    private var fastFails = 0
-    /** CLEAR_FEATURE(ENDPOINT_HALT) on the sample endpoint. */
-    private fun clearHalt() { conn.controlTransfer(0x02, 0x01, 0, 0x81, null, 0, 300) }
+    override fun openStream(size: Int): SdrDevice.Stream? = if (lost) null else bulk.openStream(size, STREAM_TRANSFERS)
 
     // ---- register access ----
 
@@ -618,7 +535,6 @@ class RtlSdr(private val conn: UsbDeviceConnection, private val device: UsbDevic
         private const val MAX_FAIL_LOGS = 20
         /** Unbroken control-transfer failures before the dongle counts as gone (a working one fails a few at most). */
         private const val LOST_AFTER_FAILS = 25
-        private const val FAST_FAILS_LOST = 200
         /** Transfers queued at once: 16 of 16 KB is 68 ms of samples at 1.92 MS/s, librtlsdr's default is 15. */
         private const val STREAM_TRANSFERS = 16
         private const val VHF = 2; private const val UHF = 3
