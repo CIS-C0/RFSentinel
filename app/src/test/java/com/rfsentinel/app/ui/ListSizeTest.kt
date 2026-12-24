@@ -202,8 +202,8 @@ class ListSizeTest {
     @Test
     fun aReusedRowIsBoldOnlyWhenItsNewDeviceIs() {
         val h = bind(DeviceAdapter({}, {}), row().copy(bold = true))
-        // Without a bold font at hand, as here, Android thickens the plain one.
-        fun bold() = h.binding.titleText.let { it.typeface?.isBold == true || it.paint.isFakeBoldText }
+        // The test fonts only know their style, not isBold; without a bold font Android thickens the plain one.
+        fun bold() = h.binding.titleText.let { ((it.typeface?.style ?: 0) and android.graphics.Typeface.BOLD) != 0 || it.paint.isFakeBoldText }
         assertTrue(bold())
         bind(DeviceAdapter({}, {}), row().copy(mac = "00:25:DF:12:34:57"), h)
         assertFalse(bold())
