@@ -4,7 +4,10 @@
 (EmuRadio.cpp). Flash is a file, so restarts, power cuts and updates are real. Run by: bench.py qemu
 """
 import asyncio
+import collections
 import glob
+import inspect
+import logging
 import os
 import random
 import re
@@ -32,6 +35,23 @@ RFS = "e5f0b00%d-5246-5345-4e54-494e454c0000"
 TORADIO, FROMRADIO = UUID("f75c76d2-129e-4dad-a1dd-7866124401e7"), UUID("2c55e69e-4993-11ed-b878-0242ac120002")
 CONFIG = bytes([1, 7, 15, 0xFF, 0x1F])
 CRASH = re.compile(r"Guru Meditation|EMU CRASH|abort\(\)|assert failed|Stack canary|heap corrupt|CORRUPT|Backtrace:|ok 0$", re.M)
+
+
+class Trace(logging.Handler):
+    """The last Bluetooth traffic, shown when a step gets no answer."""
+
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.lines = collections.deque(maxlen=120)
+        log = logging.getLogger("bumble")
+        log.setLevel(logging.DEBUG)
+        log.addHandler(self)
+        log.propagate = False
+
+    def emit(self, record):
+        said = re.sub(r"\x1b\[[0-9;]*m", "", record.getMessage())
+        if "ADVERTISING_REPORT" not in said.upper() and "AdvInd" not in said:
+            self.lines.append(f"{time.time() % 1000:.2f} {said[:300]}")
 
 
 class Board:
@@ -110,12 +130,24 @@ class Keys(PairingDelegate):
         return 123456
 
 
+class Air(LocalLink):
+    """Bumble 0.0.236 says data comes from the sender's random address, also when it is connected with its public one, as the
+    board is: the phone would drop all of it. Later versions name the sender themselves."""
+
+    if "destination_address" in inspect.signature(LocalLink.send_acl_data).parameters:
+        def send_acl_data(self, sender_controller, destination_address, transport, data):
+            own = sender_controller.le_connections.get(destination_address)
+            to = self.find_le_controller(destination_address)
+            if own and to:
+                asyncio.get_running_loop().call_soon(to.on_link_acl_data, own.self_address, transport, data)
+
+
 class World:
     """The air: the board's controller, the phone's, and other devices' adverts."""
 
     def __init__(self, board):
         self.board = board
-        self.link = LocalLink()
+        self.link = Air()
         self.records, self.adverts, self.transport = [], 0, None
 
     async def attach(self):
@@ -154,7 +186,12 @@ class World:
                     self.ctrl.on_ll_advertising_pdu(ll.AdvInd(hci.Address(f"C2:00:00:00:00:{n:02X}"), ad))
                     self.adverts += 1
 
+    async def step(self, name, what, seconds=30):
+        self.at = name
+        return await asyncio.wait_for(what, seconds)
+
     async def connect(self, timeout=60):
+        self.at = "advertising"
         found = asyncio.get_running_loop().create_future()
 
         def heard(a):
@@ -168,14 +205,15 @@ class World:
         finally:
             await self.phone.stop_scanning()
             self.phone.remove_listener("advertisement", heard)
-        self.conn = await asyncio.wait_for(self.phone.connect(address), 20)
-        await (self.conn.encrypt() if await self.phone.keystore.get(str(address)) else self.conn.pair())
+        self.conn = await self.step("connecting", self.phone.connect(address), 20)
+        known = await self.phone.keystore.get(str(address))
+        await self.step("pairing", self.conn.encrypt() if known else self.conn.pair(), 60)
         from bumble.device import Peer
         self.peer = Peer(self.conn)
-        await self.peer.request_mtu(517)
-        await self.peer.discover_services()
+        await self.step("MTU", self.peer.request_mtu(517))
+        await self.step("services", self.peer.discover_services())
         for s in self.peer.services:
-            await s.discover_characteristics()
+            await self.step("characteristics", s.discover_characteristics())
         return address
 
     def ctrl_address(self, a):
@@ -285,6 +323,7 @@ async def scenario(image, work, cycles):
     with open(flash, "r+b") as f:
         f.seek(0, 2)
         f.write(b"\xff" * (8 * 1024 * 1024 - f.tell()))
+    trace = Trace()
     board = Board(flash, 5571)
     world = World(board)
     world.make_phone()
@@ -304,8 +343,9 @@ async def scenario(image, work, cycles):
         try:
             await world.connect(180)
         except Exception as e:
-            print("no link:", type(e).__name__, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
-            print("board log:\n" + board.text()[-6000:])
+            print("no link:", world.at, type(e).__name__, e, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
+            print("last traffic:\n" + "\n".join(trace.lines))
+            print("board log:\n" + board.text()[-9000:])
             try:
                 print("busy with:\n" + board.where(image[:-4] + ".elf"))
             except Exception as x:
