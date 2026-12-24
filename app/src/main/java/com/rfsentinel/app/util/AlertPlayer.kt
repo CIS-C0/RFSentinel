@@ -91,7 +91,7 @@ object AlertPlayer {
             // A new vibration cancels the one running: a weak one mustn't cut a stronger one short.
             val now = System.currentTimeMillis()
             if (vibeGate.foldedFor(rank, now) == 0L) {
-                vibeGate.sounds(rank, now, pattern.sum())
+                vibeGate.sounds(rank, now, pattern.sum().toInt())
                 vibrate(context, pattern)
             }
         }
