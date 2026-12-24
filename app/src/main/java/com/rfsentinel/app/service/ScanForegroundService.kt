@@ -2325,9 +2325,10 @@ class ScanForegroundService : Service() {
         val trend = com.rfsentinel.app.sdr.RadioLog.observe(e, name, Prefs.radioTrendDb(this), now)
         val firstNet = e.band.kind == com.rfsentinel.app.sdr.RadioWatch.Kind.FIRSTNET
         val cell = firstNet || e.band.kind == com.rfsentinel.app.sdr.RadioWatch.Kind.CELLULAR_UPLINK
-        if (trend != null && e.confidence >= threshold && via == null) {
+        if (trend != null && e.confidence >= threshold && via == null && AlertKind.VOICE !in alertsOff(Category.RADIO)) {
             AlertPlayer.callout(this, (if (cell) "Cellular signal " else "Radio ${spokenMhz(e.freqHz)} ") +
-                if (trend == com.rfsentinel.app.sdr.RadioLog.Trend.CLOSER) "getting closer" else "moving away")
+                if (trend == com.rfsentinel.app.sdr.RadioLog.Trend.CLOSER) "getting closer" else "moving away",
+                com.rfsentinel.app.util.VoiceQueue.PROBABLE)
         }
         if (e.repeat) return // same channel within 2 minutes: list and trend only, no new log entry or alert
         val near = if (tetra) proximity.lowercase() else when {
