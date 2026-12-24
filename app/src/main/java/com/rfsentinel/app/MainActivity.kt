@@ -943,7 +943,7 @@ class MainActivity : AppCompatActivity() {
             Prefs.setAlertTipShown(this, true)
             com.google.android.material.snackbar.Snackbar.make(binding.root,
                 "A pulsing row is an alert. Tap it to see why it's flagged; its speaker mutes it. Touching the list stops the pulsing.", 10_000)
-                .setAction("OK") {}.show()
+                .setTextMaxLines(5).setAction("OK") {}.show()
         }
         val rows = if (acknowledged.isEmpty()) all else all.map { if (it.flashing && it.mac in acknowledged) it.copy(flashing = false, settled = true) else it }
         val rv = binding.recyclerView
