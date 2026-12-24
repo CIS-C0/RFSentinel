@@ -153,10 +153,9 @@ class ListSizeTest {
 
     @Test
     fun aReusedRowIsBoldOnlyWhenItsNewDeviceIs() {
-        val adapter = DeviceAdapter({}, {})
-        val h = bind(adapter, row().copy(bold = true))
+        val h = bind(DeviceAdapter({}, {}), row().copy(bold = true))
         assertTrue(h.binding.titleText.typeface.isBold)
-        bind(adapter, row().copy(mac = "00:25:DF:12:34:57"), h)
+        bind(DeviceAdapter({}, {}), row().copy(mac = "00:25:DF:12:34:57"), h)
         assertFalse(h.binding.titleText.typeface?.isBold == true)
     }
 
