@@ -675,7 +675,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "and goes back to listening: at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile.\n\n" +
                 "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
                 "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
-                "could read them. A guest network is a good choice.\n\nNot yet tested on a real board.")
+                "could read them. A guest network is a good choice, but not one with a sign-in page (hotel, café, airport): the board " +
+                "can't get past it.\n\nNot yet tested on a real board." +
+                com.rfsentinel.app.esp.SentinelBoard.netState.takeIf { it.isNotEmpty() && LinkStore.boardNetOn(this) }?.let { "\n\nBoard: $it" }.orEmpty())
             .setView(box)
             .setPositiveButton("Turn on", null)
             .setNegativeButton("Cancel", null)

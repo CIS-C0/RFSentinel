@@ -689,7 +689,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
         else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" } +
             com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
-            com.rfsentinel.app.esp.SentinelBoard.aloneState.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty()
+            com.rfsentinel.app.esp.SentinelBoard.aloneState.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty() +
+            com.rfsentinel.app.esp.SentinelBoard.netState.takeIf { it.isNotEmpty() && com.rfsentinel.app.link.LinkStore.boardNetOn(this) }?.let { "\nOver your WiFi: $it" }.orEmpty()
         binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
         boardRelayButton?.let { b ->
             val fw = Prefs.boardFirmware(this)
