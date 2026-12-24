@@ -21,7 +21,7 @@ import sys
 MESHTASTIC_REPO = "https://github.com/meshtastic/firmware.git"
 MESHTASTIC_TAG = "v2.7.26.54e0d8d"  # latest Meshtastic beta; move together with a test on a real board
 HERE = os.path.dirname(os.path.abspath(__file__))
-PATCHED = ["src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
+PATCHED = ["src/main.cpp", "src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
 # More Bluetooth buffers so the relay and Meshtastic's own link do not starve each other (about 3 KB RAM).
 EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24"
 JOBS = []
@@ -35,6 +35,8 @@ adc1_get_raw""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
 PATCHES = [
+    # A LoRa chip that doesn't answer: its object is deleted, but the main loop goes on using it and the board restarts for ever.
+    ("src/main.cpp", "\n    auto rIf = initLoRa();\n", "    if (!rIf)\n        RadioLibInterface::instance = nullptr;\n"),
     ("src/nimble/NimbleBluetooth.cpp", '#include "NimbleBluetooth.h"\n',
      '#include "modules/esp32/RFSentinelModule.h"\n'),
     ("src/nimble/NimbleBluetooth.cpp", "    batteryService->start();\n",

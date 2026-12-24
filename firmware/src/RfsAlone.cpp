@@ -113,6 +113,8 @@ struct Seen {
 uint8_t *blob;
 size_t blobLen;
 std::atomic<bool> enabled;
+bool starved; // the setup is good, but there was no memory for the tables: tried again in [loop]
+uint32_t starvedMs;
 const uint8_t *msgKey, *groupTag, *chanKey;
 const char *name, *cats[MAX_CATS];
 uint8_t nameLen, catLen[MAX_CATS], ncat;
@@ -835,6 +837,7 @@ void use(uint8_t *b, size_t n)
     }
     blob = b;
     blobLen = n;
+    starved = false;
     hash = enabled ? fnv(b, n) : 0;
     free(old);
     if (seen && !enabled) {
@@ -844,6 +847,8 @@ void use(uint8_t *b, size_t n)
         memset(seen, 0, (MAX_SEEN + nothers) * sizeof(Seen));
     } else if (enabled && !makeTables()) {
         enabled = false;
+        starved = true;
+        starvedMs = millis();
         why = "nomemory";
         return;
     }
@@ -1016,11 +1021,19 @@ bool loop(bool linked)
             act((w >> 24) - 1, nullptr);
     if (b) {
         use(b, n);
-        bool saved = enabled ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE);
+        bool saved = enabled || starved ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE);
         if (!saved)
             LOG_WARN("RFSentinel: could not keep the watch setup on flash: it lasts until the board restarts");
     }
     uint32_t now = millis();
+    if (starved && now - starvedMs >= 10000) { // the phone's link and the radios give memory back when they stop
+        starvedMs = now;
+        if (makeTables()) {
+            starved = false;
+            enabled = true;
+            why = "ready";
+        }
+    }
     if (enabled && !linked && !channelTried) { // commands come in on it, so it can't wait for the first packet
         channelTried = true;
         ensureChannel();
