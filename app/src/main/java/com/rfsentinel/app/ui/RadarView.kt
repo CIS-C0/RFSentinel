@@ -364,12 +364,11 @@ class RadarView @JvmOverloads constructor(
         if (isShown) postDelayed(frame, if (moving) FRAME_MS else 3 * FRAME_MS)
     }
 
-    /** The source's shape: Bluetooth a dot, WiFi an open circle, radio a diamond, a camera a square. */
+    /** The source's shape: Bluetooth and WiFi a dot, told apart by colour, radio a diamond, a camera a square. */
     private fun drawDot(canvas: Canvas, source: Source, x: Float, y: Float, r: Float, color: Int) {
-        blipPaint.color = color; sourcePaint.color = color
+        blipPaint.color = color
         when (source) {
-            Source.BLUETOOTH -> canvas.drawCircle(x, y, r, blipPaint)
-            Source.WIFI -> canvas.drawCircle(x, y, r, sourcePaint)
+            Source.BLUETOOTH, Source.WIFI -> canvas.drawCircle(x, y, r, blipPaint)
             Source.CAMERA -> canvas.drawRect(x - r, y - r, x + r, y + r, blipPaint)
             Source.RADIO -> {
                 canvas.save(); canvas.rotate(45f, x, y)
