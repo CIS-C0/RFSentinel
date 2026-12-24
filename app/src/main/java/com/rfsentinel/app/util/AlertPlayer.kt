@@ -61,8 +61,9 @@ object AlertPlayer {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    /** How long an alert waits at most for a phrase being said. */
+    /** How long an alert waits at most for a phrase being said: a strong one or something following you sounds soon anyway. */
     private const val VOICE_WAIT_MS = 6_000L
+    private const val URGENT_WAIT_MS = 2_000L
     /** Music stays dipped this long after the beeps: the words take over the dip within it. */
     private const val DUCK_TAIL_MS = 600L
 
@@ -96,7 +97,7 @@ object AlertPlayer {
             }
         }
         sound(context.applicationContext, rank, tier, spoken, following, off, voiceKey,
-            System.currentTimeMillis() + VOICE_WAIT_MS)
+            System.currentTimeMillis() + if (rank >= VoiceQueue.STRONG) URGENT_WAIT_MS else VOICE_WAIT_MS)
     }
 
     /** The beeps, then the words. Waits (to [deadline] at most) for a phrase at least as urgent to finish. */
