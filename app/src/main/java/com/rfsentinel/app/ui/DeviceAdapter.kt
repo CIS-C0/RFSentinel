@@ -193,7 +193,11 @@ class DeviceAdapter(
                 animator = ValueAnimator.ofFloat(0f, 1f).apply {
                     duration = 2 * FLASH_MS
                     repeatCount = ValueAnimator.INFINITE
-                    addUpdateListener { binding.root.setBackgroundColor(flashColor(low, high, android.view.animation.AnimationUtils.currentAnimationTimeMillis())) }
+                    // 20 shades a second look the same as one per frame, and the screen is redrawn only when it changes.
+                    addUpdateListener {
+                        val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+                        binding.root.setBackgroundColor(flashColor(low, high, now - now % FLASH_STEP_MS))
+                    }
                     start()
                 }
             } else {
@@ -350,6 +354,7 @@ class DeviceAdapter(
         private const val HEADER = 1
         /** Half a flash: [low] to high, then back. */
         internal const val FLASH_MS = 450L
+        private const val FLASH_STEP_MS = 50L
 
         private fun animationsOn() = android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
         private val flashCurve = android.view.animation.AccelerateDecelerateInterpolator()

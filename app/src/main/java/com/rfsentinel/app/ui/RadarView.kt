@@ -163,14 +163,13 @@ class RadarView @JvmOverloads constructor(
     private val coneBox = RectF()
     private val arrow = android.graphics.Path()
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
-    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val youPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = you }
-    private val sweepColor = alpha(scope, 0x55)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         sweepPaint.shader = SweepGradient(
-            cx(), cy(), intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, sweepColor), floatArrayOf(0f, 0.75f, 1f)
+            cx(), cy(), IntArray(SWEEP_AT.size) { alpha(scope, SWEEP_ALPHA[it]) }, SWEEP_AT
         )
     }
 
@@ -511,7 +510,11 @@ class RadarView @JvmOverloads constructor(
         const val CIRCLES = 2
         const val NAMED_CAMERAS = 2
         const val SAMPLE_MS = 50L
-        const val FRAME_MS = 33L
+        /** The next frame after this: a 60 Hz screen then draws every second one (33 ms waited for the third: 20 a second). */
+        const val FRAME_MS = 25L
+        /** The sweep's tail, thin at first; its front fades out over 2 degrees, as a hard edge there shows every pixel. */
+        val SWEEP_AT = floatArrayOf(0f, 0.68f, 0.78f, 0.87f, 0.94f, 0.994f, 1f)
+        val SWEEP_ALPHA = intArrayOf(0, 0, 0x08, 0x1C, 0x36, 0x55, 0)
         /** Faster than a brisk walk (m/s): driving. */
         const val WALK_MS = 3f
     }
