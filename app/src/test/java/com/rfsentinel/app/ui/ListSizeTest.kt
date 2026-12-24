@@ -205,7 +205,9 @@ class ListSizeTest {
         // The test fonts only know their style, not isBold; without a bold font Android thickens the plain one.
         fun bold() = h.binding.titleText.let { ((it.typeface?.style ?: 0) and android.graphics.Typeface.BOLD) != 0 || it.paint.isFakeBoldText }
         assertTrue(bold())
-        bind(DeviceAdapter({}, {}), row().copy(mac = "00:25:DF:12:34:57"), h)
+        // A second list, as submitList only applies its first rows at once; it needs a row of its own to be set up.
+        val second = DeviceAdapter({}, {}).apply { onCreateViewHolder(parent, 0) }
+        bind(second, row().copy(mac = "00:25:DF:12:34:57"), h)
         assertFalse(bold())
     }
 
