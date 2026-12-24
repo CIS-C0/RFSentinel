@@ -122,11 +122,12 @@ object HwLogs {
     val link = HwLog("Sentinel Link Bluetooth", "link.log")
     val relay = HwLog("Sentinel Link internet relay", "relay.log")
     val phone = HwLog("Phone Bluetooth and WiFi", "phone.log")
-    val all = listOf(phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, meshNode, link, relay)
+    val preemption = HwLog("Traffic light preemption signals", "preemption.log")
+    val all = listOf(preemption, phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, meshNode, link, relay)
 
     /** [log]'s hardware status now, for its report. */
     fun status(log: HwLog): String = when (log) {
-        phone -> if (com.rfsentinel.app.service.ScanForegroundService.isRunning) "scanning" else ""
+        preemption, phone -> if (com.rfsentinel.app.service.ScanForegroundService.isRunning) "scanning" else ""
         usbWifi -> com.rfsentinel.app.usb.UsbWifi.status
         usbBt -> com.rfsentinel.app.usb.UsbBluetooth.status
         sdr -> com.rfsentinel.app.sdr.SdrRadio.status

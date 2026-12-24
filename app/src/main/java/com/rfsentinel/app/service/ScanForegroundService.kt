@@ -611,7 +611,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
-        com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> pipeline.post { onRawSignal(f) } }
+        com.rfsentinel.app.sdr.RawSignatures.onFound = { f -> com.rfsentinel.app.util.PreemptionLog.raw(f); pipeline.post { onRawSignal(f) } }
         com.rfsentinel.app.esp.CellScan.listener = { cells -> pipeline.post {
             CellTowerStore.record(this, cells, lastFix, live = false)
             cellScanWatch.check(cells).forEach(::onCellAnomaly)
