@@ -155,7 +155,7 @@ def images(a):
 
             said["boot"], boot, console = start("new", new)
             stops = console.count("Rebooting...")
-            if stops and env in NO_RADIO and console.count(NO_RADIO[env]) == stops:
+            if stops and env in NO_RADIO and console.count(NO_RADIO[env]) - stops in (0, 1):  # 1: switched off in the middle of a report
                 said["boot"], boot = True, "starts, up to the Bluetooth radio QEMU doesn't have"
             if not said["boot"]:
                 print(f"{env}, end of its console:\n{console[-5000:]}", flush=True)
