@@ -2,6 +2,7 @@ package com.rfsentinel.app.ui
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 
 /**
@@ -25,7 +26,7 @@ object Notices {
     }
 
     /** Whether the banner [id] is on screen now; a new [state] starts its time again. */
-    fun visible(id: String, state: String, ms: Long, now: Long = System.currentTimeMillis()): Boolean {
+    fun visible(id: String, state: String, ms: Long, now: Long = SystemClock.elapsedRealtime()): Boolean {
         val e = entries[id]?.takeIf { it.state == state } ?: Entry(state, now).also { entries[id] = it }
         e.off = e.hidden || now - e.since >= ms
         return !e.off
@@ -38,7 +39,7 @@ object Notices {
     fun hide(id: String) { entries[id]?.let { it.hidden = true; it.off = true } }
 
     /** Asked for again from a menu. */
-    fun show(id: String, now: Long = System.currentTimeMillis()) {
+    fun show(id: String, now: Long = SystemClock.elapsedRealtime()) {
         entries[id]?.let { it.since = now; it.hidden = false; it.off = false }
     }
 

@@ -1530,7 +1530,7 @@ class MapFragment : Fragment() {
         val positioned = devices.count { it.place != null }
         // Hidden with its X: stays hidden for this trace, comes back with the next one.
         val showRec = recording && TripRecorder.activeTripId != recBannerHiddenFor
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
         fun keep(id: String, text: String, state: String = "") =
             Notices.visible(id, state, Notices.timeout(act, text), now)
         val shownIds = ArrayList<String>()
