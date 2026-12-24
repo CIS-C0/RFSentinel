@@ -30,7 +30,7 @@ object Answer {
     fun time(ms: Long): String {
         val min = ms / 60_000
         return when {
-            min < 1 -> "under a minute"
+            min < 1 -> "under 1 min"
             min < 60 -> "$min min"
             else -> "${min / 60} h ${min % 60} min"
         }

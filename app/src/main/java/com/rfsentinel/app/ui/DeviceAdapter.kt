@@ -34,7 +34,7 @@ data class DeviceRow(
     val heardByPhone: Boolean = false,
     /** The linked Sentinel that heard it (Sentinel Link), or null. */
     val heardByPeer: String? = null,
-    /** For the visual style: the signal for the bars (null = none), and the match's confidence (null = not a match). */
+    /** For the visual style: the signal for the bars (null = none). [confidence]: the match's (null = not a match: a quiet row). */
     val rssi: Int? = null,
     val confidence: Int? = null,
     /** Added to [rssi] for the bars only: cell signals run about 10 dB lower than WiFi and Bluetooth. */
@@ -49,7 +49,11 @@ data class DeviceRow(
     /** Would pulse, but you've seen it (touched the list): a steady tint, stronger than other flagged rows. */
     val settled: Boolean = false,
     /** A row standing for several alike ones ([Lookalikes]): true folded, false open. Null: an ordinary row. */
-    val folded: Boolean? = null
+    val folded: Boolean? = null,
+    /** One of the alike rows under an open fold: set in, so where the group ends shows. */
+    val inFold: Boolean = false,
+    /** Out of range, still listed for a moment: its signal is the last one heard, drawn grey. */
+    val stale: Boolean = false
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -63,31 +67,38 @@ private const val USB_BADGE = 0xFF6A1B9A.toInt()
 internal const val PEER_BADGE = 0xFF00838F.toInt()
 internal const val NEAR_BADGE = 0xFFD0503C.toInt()
 
-/** The meta line, followed by small coloured "ESP32" / "INTERNAL" / "VIA <Sentinel>" badges. */
-private fun metaWithBadges(row: DeviceRow): CharSequence {
-    if (!row.heardByEsp && !row.heardByUsb && !row.heardByUsbBt && !row.heardByPhone && row.heardByPeer == null && row.badges.isEmpty()) return row.meta
-    val sb = android.text.SpannableStringBuilder(row.meta)
-    fun badge(label: String, color: Int) {
-        sb.append("  ")
-        appendBadge(sb, label, color)
-    }
-    if (row.heardByEsp) badge("ESP32", ESP_BADGE)
-    if (row.heardByUsb) badge("USB WIFI", USB_BADGE)
-    if (row.heardByUsbBt) badge("USB BT", USB_BADGE)
-    if (row.heardByPhone) badge("INTERNAL", PHONE_BADGE)
-    row.heardByPeer?.let { badge("VIA " + it.uppercase(), PEER_BADGE) }
-    row.badges.forEach { (label, color) -> badge(label, color) }
-    return sb
-}
+/**
+ * A small rounded label inside a line of text. One piece: it never breaks over two lines, as a background colour on the
+ * text did, and a label wider than [maxWidth] ends in "…".
+ */
+internal class BadgeSpan(private val fill: Int, private val ink: Int, private val dp: Float, private val maxWidth: Float) :
+    android.text.style.ReplacementSpan() {
+    private val own = android.text.TextPaint()
+    private val box = android.graphics.RectF()
 
-/** A small white-on-[color] box ("ESP32", or the tag in a smaller row's title). */
-private fun appendBadge(sb: android.text.SpannableStringBuilder, label: String, color: Int) {
-    val start = sb.length
-    sb.append(" ").append(label).append(" ")
-    val end = sb.length
-    sb.setSpan(android.text.style.BackgroundColorSpan(color), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    sb.setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    private fun label(text: CharSequence, start: Int, end: Int, paint: android.graphics.Paint): CharSequence {
+        own.set(paint)
+        own.textSize = paint.textSize * 0.88f
+        own.typeface = Typeface.DEFAULT_BOLD
+        return android.text.TextUtils.ellipsize(text.subSequence(start, end), own, maxWidth - 2 * PAD * dp, android.text.TextUtils.TruncateAt.END)
+    }
+
+    override fun getSize(paint: android.graphics.Paint, text: CharSequence, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
+        if (fm != null) paint.getFontMetricsInt(fm)
+        val l = label(text, start, end, paint)
+        return kotlin.math.ceil(own.measureText(l, 0, l.length) + 2 * PAD * dp).toInt()
+    }
+
+    override fun draw(canvas: android.graphics.Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: android.graphics.Paint) {
+        val l = label(text, start, end, paint)
+        box.set(x, y + paint.ascent(), x + own.measureText(l, 0, l.length) + 2 * PAD * dp, y + paint.descent())
+        own.color = fill
+        canvas.drawRoundRect(box, 4 * dp, 4 * dp, own)
+        own.color = ink
+        canvas.drawText(l, 0, l.length, x + PAD * dp, y.toFloat(), own)
+    }
+
+    private companion object { const val PAD = 5f }
 }
 
 class DeviceAdapter(
@@ -115,7 +126,10 @@ class DeviceAdapter(
     inner class VH(val binding: ItemDeviceBinding) : RecyclerView.ViewHolder(binding.root) {
         private var animator: ValueAnimator? = null
         private var animColor = 0
-        val metaColors = binding.metaText.textColors
+        /** Three weights, one per line: what it is, what matters now, its address. */
+        val titleColor = ChipStyle.onSurface(binding.root.context)
+        val factsColor = VisualMode.tint(titleColor, 0xD0)
+        val sourceColors: android.content.res.ColorStateList = binding.sourceText.textColors
         /** The size this row's views are set up for: changing it re-lays the row out, so only when it changes. */
         var shownSize: com.rfsentinel.app.util.Prefs.ListSize? = null
 
@@ -126,21 +140,18 @@ class DeviceAdapter(
             val dense = s == com.rfsentinel.app.util.Prefs.ListSize.DENSE
             val res = binding.root.resources
             val dp = res.displayMetrics.density
-            val pad = ((if (dense) 3 else if (small) 5 else 10) * dp).toInt()
+            val pad = ((if (dense) 3 else if (small) 5 else 8) * dp).toInt()
             binding.rowBox.setPaddingRelative(binding.rowBox.paddingStart, pad, binding.rowBox.paddingEnd, pad)
             // A row stays a comfortable touch target at any size.
             binding.rowBox.minimumHeight = (48 * dp).toInt()
-            fun TextView.size(regular: Int, smallSp: Float, lines: Int) {
+            fun TextView.size(regular: Int, smallSp: Float) {
                 if (small) setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, smallSp)
                 else setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(regular))
                 includeFontPadding = !small
-                maxLines = if (small) lines else Int.MAX_VALUE
-                ellipsize = if (small) android.text.TextUtils.TruncateAt.END else null
             }
-            binding.titleText.size(com.rfsentinel.app.R.dimen.text_subtitle, 14f, 1)
-            binding.macText.size(com.rfsentinel.app.R.dimen.text_body, 13f, 1)
-            binding.metaText.size(com.rfsentinel.app.R.dimen.text_caption, 12f, if (dense) 1 else 2)
-            binding.macText.visibility = if (dense) View.GONE else View.VISIBLE
+            binding.titleText.size(com.rfsentinel.app.R.dimen.text_subtitle, 14f)
+            binding.factsText.size(com.rfsentinel.app.R.dimen.text_body, 13f)
+            binding.sourceText.size(com.rfsentinel.app.R.dimen.text_caption, 12f)
             (binding.confidenceBar.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = ((if (small) 3 else 5) * dp).toInt()
             binding.signalBars.layoutParams = binding.signalBars.layoutParams.apply {
                 width = ((if (small) 22 else 28) * dp).toInt(); height = ((if (small) 17 else 22) * dp).toInt()
@@ -201,9 +212,15 @@ class DeviceAdapter(
 
     override fun getItemViewType(position: Int) = if (getItem(position).header) HEADER else DEVICE
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
-        if (viewType == HEADER) HeaderVH(groupHeader(parent))
+    private lateinit var context: android.content.Context
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        context = parent.context
+        // A label leaves room for the signal beside it, on a 320 dp screen too.
+        maxBadge = (context.resources.configuration.screenWidthDp - 120).coerceIn(120, 240) * context.resources.displayMetrics.density
+        return if (viewType == HEADER) HeaderVH(groupHeader(parent))
         else VH(ItemDeviceBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val row = getItem(position)
@@ -215,33 +232,61 @@ class DeviceAdapter(
         val small = rowSize != com.rfsentinel.app.util.Prefs.ListSize.REGULAR
         val dense = rowSize == com.rfsentinel.app.util.Prefs.ListSize.DENSE
         holder.applySize(rowSize)
-        if (row.tag != null && !small) {
+        val match = row.confidence != null
+        // A match's tag is loud, on its own line (smaller rows: before the title). Any other tag is a quiet label in the facts.
+        if (match && row.tag != null && !small) {
             b.tagText.visibility = View.VISIBLE
             b.tagText.text = row.tag
             b.tagText.background.mutate().setTint(row.tagColor)
         } else {
             b.tagText.visibility = View.GONE
         }
-        // Smaller rows: the tag goes in front of the title instead of on a line of its own.
-        b.titleText.text = if (row.tag != null && small)
-            android.text.SpannableStringBuilder().also { appendBadge(it, row.tag, row.tagColor); it.append("  ").append(row.title) }
+        b.titleText.text = if (match && row.tag != null && small)
+            android.text.SpannableStringBuilder().also { badge(it, row.tag, row.tagColor, solid = true); it.append(row.title) }
         else (when (row.folded) { true -> "▸  "; false -> "▾  "; null -> "" }) + row.title
         androidx.core.view.ViewCompat.setStateDescription(b.root, when (row.folded) { true -> "collapsed"; false -> "expanded"; null -> null })
         b.titleText.setTypeface(b.titleText.typeface, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
+
+        // The number is under the bars: the line keeps the word ("Near"), not both.
+        val numberShown = visual && row.rssi != null && !dense
+        val meta = if (numberShown) row.meta.replace(com.rfsentinel.app.util.ProximityUtil.signal(row.rssi!!), com.rfsentinel.app.util.ProximityUtil.band(row.rssi))
+            else row.meta
         // Only an address is monospaced: names and distances read as normal text.
-        val subtitle: CharSequence = if (row.subtitle.startsWith(row.mac)) android.text.SpannableString(row.subtitle).apply {
+        val address = row.subtitle.startsWith(row.mac)
+        val subtitle: CharSequence = if (address) android.text.SpannableString(row.subtitle).apply {
             setSpan(android.text.style.TypefaceSpan("monospace"), 0, row.mac.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else row.subtitle
-        b.macText.text = subtitle
-        val meta = metaWithBadges(row)
-        // Dense: the address and the details share one line.
-        b.metaText.text = if (dense && subtitle.isNotBlank() && meta.isNotBlank())
-            android.text.SpannableStringBuilder(subtitle).append("  ·  ").append(meta)
-        else if (dense && subtitle.isNotBlank()) subtitle
-        else meta
-        // Grey is hard to read on an alert's colour.
-        b.metaText.setTextColor(if (row.highlight != null) b.macText.textColors else holder.metaColors)
-        b.signalText.setTextColor(if (row.highlight != null) b.macText.textColors else holder.metaColors)
+        // How close and how long ago comes before an address; a report's or an aircraft's own first line says where it is.
+        val closenessFirst = address || row.folded != null
+        val facts = android.text.SpannableStringBuilder()
+        if (!match && row.tag != null) badge(facts, row.tag, row.tagColor, solid = false)
+        if (match) row.badges.forEach { (label, color) -> badge(facts, label, color, solid = true) }
+        val source = android.text.SpannableStringBuilder()
+        heardBy(row).forEach { (label, color) -> badge(source, label, color, solid = row.highlight != null) }
+        if (!match) row.badges.forEach { (label, color) -> badge(source, label, color, solid = false) }
+        val first = if (closenessFirst) meta else subtitle
+        val second = if (closenessFirst) subtitle else meta
+        if (dense) {
+            // One line, the labels first: the end is what gets cut.
+            facts.append(source).append(listOf(first, second).filter { it.isNotBlank() }.let { l -> android.text.TextUtils.concat(*l.flatMap { listOf("  ·  ", it) }.drop(1).toTypedArray()) })
+            source.clear()
+        } else { facts.append(first); source.append(second) }
+        b.factsText.text = facts
+        b.sourceText.text = source
+        b.factsText.visibility = if (facts.isEmpty()) View.GONE else View.VISIBLE
+        b.sourceText.visibility = if (source.isEmpty()) View.GONE else View.VISIBLE
+        // Fixed line counts, so "2s ago" becoming "12s ago" can't change a quiet row's height.
+        val largeText = b.root.resources.configuration.fontScale > 1.3f
+        b.titleText.lines(if (small) 1 else 2)
+        b.factsText.lines(if (!dense && (match || largeText)) 2 else 1)
+        b.sourceText.lines(if (small) 1 else 2)
+        // Everything at full strength on an alert's colour: grey is hard to read there.
+        val onAlert = row.highlight != null
+        b.titleText.setTextColor(if (row.stale && !onAlert) holder.factsColor else holder.titleColor)
+        b.factsText.setTextColor(if (onAlert) holder.titleColor else holder.factsColor)
+        for (v in listOf(b.sourceText, b.signalText)) if (onAlert) v.setTextColor(holder.titleColor) else v.setTextColor(holder.sourceColors)
+        val inset = ((if (row.inFold) 28 else 12) * b.root.resources.displayMetrics.density).toInt()
+        if (b.rowBox.paddingStart != inset) b.rowBox.setPaddingRelative(inset, b.rowBox.paddingTop, b.rowBox.paddingEnd, b.rowBox.paddingBottom)
         val conf = row.confidence
         // Dense: the tag already says the confidence, and the bars the signal without the number.
         b.confidenceBar.visibility = if (visual && conf != null && !dense) View.VISIBLE else View.GONE
@@ -249,7 +294,7 @@ class DeviceAdapter(
         b.signalBox.visibility = if (visual && row.rssi != null) View.VISIBLE else View.GONE
         b.signalText.visibility = if (dense) View.GONE else View.VISIBLE
         if (visual && row.rssi != null) {
-            b.signalBars.set(row.rssi + row.barBoost)
+            b.signalBars.set(row.rssi + row.barBoost, VisualMode.tint(holder.titleColor, 0x80).takeIf { row.stale })
             b.signalText.text = "${row.rssi}"
         }
         val mute = onMute?.takeIf { row.canMute }
@@ -268,6 +313,31 @@ class DeviceAdapter(
         holder.itemView.setOnClickListener { onClick(row) }
         holder.itemView.setOnLongClickListener { onLongPress(row); true }
     }
+
+    private var maxBadge = 0f
+    /** Quiet labels' text colours by their colour: read for every row, every second. */
+    private val inks = HashMap<Int, Int>()
+
+    /** Adds a label to a line. [solid]: white on its colour, kept for matches; else tinted, in a shade readable on this theme. */
+    private fun badge(to: android.text.SpannableStringBuilder, label: String, color: Int, solid: Boolean) {
+        val start = to.length
+        to.append(label)
+        val ink = inks.getOrPut(color) { DeviceRows.legible(context, color) }
+        to.setSpan(BadgeSpan(if (solid) color else VisualMode.tint(ink, 0x22), if (solid) Color.WHITE else ink,
+            context.resources.displayMetrics.density, maxBadge), start, to.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        to.append("  ")
+    }
+
+    /** setMaxLines lays the text out again even when nothing changed. */
+    private fun TextView.lines(n: Int) { if (maxLines != n) maxLines = n }
+
+    /** Which radios heard it: "ESP32", "INTERNAL", "VIA <Sentinel>". */
+    private fun heardBy(row: DeviceRow): List<Pair<String, Int>> = listOfNotNull(
+        ("ESP32" to ESP_BADGE).takeIf { row.heardByEsp },
+        ("USB WIFI" to USB_BADGE).takeIf { row.heardByUsb },
+        ("USB BT" to USB_BADGE).takeIf { row.heardByUsbBt },
+        ("INTERNAL" to PHONE_BADGE).takeIf { row.heardByPhone },
+        row.heardByPeer?.let { "VIA " + it.uppercase() to PEER_BADGE })
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         (holder as? VH)?.stopFlash()
@@ -301,6 +371,7 @@ class DeviceAdapter(
             val tv = android.util.TypedValue()
             if (context.theme.resolveAttribute(com.google.android.material.R.attr.colorSecondary, tv, true)) setTextColor(tv.data)
             isClickable = false
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
         }
     }
 }

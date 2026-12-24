@@ -364,7 +364,8 @@ A threat banner, the live list of everything in range, and the radar and map vie
 - **Live list:** every device in range (each leaves 30 s after it was last heard on Bluetooth, 60 s on WiFi, adjustable), with vendor, type,
   radio, signal, rough distance, and NEW / ★ / FOLLOWING badges. A green
   **INTERNAL** badge means the phone heard it; a blue **ESP32** badge means a
-  connected board reported it. Flagged devices sort first and flash in their
+  connected board reported it. Alike ordinary devices share one row, which says when a linked
+  phone heard them. Flagged devices sort first and flash in their
   category colour.
 - **List / Radar / Map:** turn on one view to fill the screen, or two or all
   three to see them together (stacked, side by side in landscape), with a handle
@@ -376,6 +377,7 @@ A threat banner, the live list of everything in range, and the radar and map vie
   once. Two turns in different places cross into a position, which then stays
   put as you walk (steps, compass and GPS). **Settings → Radar**: heading-up or
   north-up, what dots without a direction do, names beside alerts, the sweep line.
+  An alert whose side isn't known has a dashed circle through it: it can be anywhere on it.
 - **Swipe a flagged row:** right mutes or unmutes it, left dismisses its flag (it
   stays listed as an ordinary device; Waze reports and aircraft are hidden), with
   Undo. Choose what each way does in Settings → Alerts. Hidden rows come back when

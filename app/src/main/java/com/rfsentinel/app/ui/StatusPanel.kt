@@ -50,7 +50,9 @@ class StatusPanel(private val context: Context) {
     /** Called after the warning's ✕, e.g. to forget the restarted-scan note everywhere. */
     var onWarningHidden: (() -> Unit)? = null
     private val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+    private val chipScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength((28 * dp).toInt())
+    }
     private val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val title = TextView(context).apply {
         text = "External hardware"; textSize = 12f; setTypeface(typeface, Typeface.BOLD); alpha = 0.8f
@@ -166,11 +168,21 @@ class StatusPanel(private val context: Context) {
             }
             rates.keys.retainAll(list.map { name(it.status) }.toSet())
         }
+        // One device: its card says what it is, so the buttons go on it and the title's line is saved.
+        val solo = unfolded && list.size == 1 && !cardsOnly
+        if (solo) strip.visibility = View.GONE
+        val host = if (solo) cards.getChildAt(0) as LinearLayout else strip
+        for (b in listOf(foldButton, hideButton)) if (b.parent !== host) {
+            (b.parent as? android.view.ViewGroup)?.removeView(b)
+            host.addView(b)
+        }
         list.forEachIndexed { i, h ->
             val color = colorOf(h.status)
             val n = name(h.status)
             val chip = chips.getChildAt(i) as TextView
-            VisualMode.text(chip, "● $n" + (rateText[n]?.let { " · $it" } ?: ""))
+            // The dot's colour in words too.
+            val state = rateText[n] ?: when (stateOf(h.status)) { State.WAIT -> "waiting"; State.ERROR -> "problem"; else -> null }
+            VisualMode.text(chip, "● $n" + (state?.let { " · $it" } ?: ""))
             VisualMode.chip(chip, color)
             chip.setPadding((8 * dp).toInt(), (3 * dp).toInt(), (8 * dp).toInt(), (3 * dp).toInt())
             val card = cards.getChildAt(i) as LinearLayout

@@ -80,6 +80,10 @@ object DeviceRows {
     fun matchColor(context: Context, category: Category, tier: Tier): Int =
         ThemeManager.ink(context, if (tier == Tier.WEAK) WEAK_COLOR else category.colorArgb)
 
+    /** [color] as text or a small dot on this theme's background, light or dark: leaned [by] towards the text colour. */
+    fun legible(context: Context, color: Int, by: Float = 0.45f): Int =
+        androidx.core.graphics.ColorUtils.blendARGB(ThemeManager.ink(context, color), ChipStyle.onSurface(context) or 0xFF000000.toInt(), by)
+
     private val timeFmt = DateFormat.getTimeInstance(DateFormat.SHORT)
 
     /** A device saved in a snapshot, as the main list shows a live one (heard from-to instead of "now"). */
@@ -103,14 +107,15 @@ object DeviceRows {
             mac = d.mac,
             title = alias ?: label,
             subtitle = subtitle(d.mac, ssid, d.vendor),
-            meta = (listOfNotNull(
+            meta = (listOf(
+                ProximityUtil.signal(d.bestRssi),
+                timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))
+            ) + badges + listOfNotNull(
                 if (alias != null) label
                 else if (ssid != null) null
                 else if (category != null && d.name != null && d.name != label) "\"${d.name}\"" else type?.takeIf { it != label },
-                if (category != null) sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.ifEmpty { null } else null,
-                ProximityUtil.signal(d.bestRssi),
-                timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))
-            ) + badges).joinToString(" · "),
+                if (category != null) sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.ifEmpty { null } else null
+            )).joinToString(" · "),
             tag = tag,
             tagColor = when {
                 whitelisted -> ThemeManager.ink(context, WHITELIST_COLOR)

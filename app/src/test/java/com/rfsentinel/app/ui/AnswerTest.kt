@@ -25,7 +25,7 @@ class AnswerTest {
 
     @Test fun aQuietHourShowsItsWork() {
         assertEquals("Listening 1 h 0 min · 318 devices checked", line().detail)
-        assertEquals("Listening under a minute · 1 device checked", line(ms = 30_000, checked = 1).detail)
+        assertEquals("Listening under 1 min · 1 device checked", line(ms = 30_000, checked = 1).detail)
     }
 
     @Test fun neverPromisesSafety() {

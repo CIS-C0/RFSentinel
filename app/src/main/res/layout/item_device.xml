@@ -49,18 +49,21 @@
                 android:id="@+id/titleText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textSize="@dimen/text_subtitle" />
 
             <TextView
-                android:id="@+id/macText"
+                android:id="@+id/factsText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textSize="@dimen/text_body" />
 
             <TextView
-                android:id="@+id/metaText"
+                android:id="@+id/sourceText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_caption" />
         </LinearLayout>
