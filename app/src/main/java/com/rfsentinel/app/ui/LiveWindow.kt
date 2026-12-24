@@ -26,6 +26,16 @@ object LiveWindow {
     /** When the last WiFi scan was requested (kept current by the scan service): the radar line passes the top then. */
     @Volatile var wifiScanAt = 0L
 
+    /** When WiFi last answered, and when Android last refused a WiFi scan (its limit: 4 in 2 minutes). */
+    @Volatile var wifiResultAt = 0L
+    @Volatile var wifiRefusedAt = 0L
+
+    /** When the list was last pulled down: what hasn't been heard since is off the list ([cleared]). */
+    @Volatile var clearedAt = 0L
+
+    /** No WiFi answer this long after a pull: its devices come back on the list rather than seem gone. */
+    private const val WIFI_ANSWER_MS = 10_000L
+
     /**
      * The radar line's angle for Canvas.rotate (-90 = top): turns of about 5 s that fit a whole number of times in
      * the scan interval, so it passes the top at each scan request. It keeps turning when no scan is running.
@@ -50,6 +60,17 @@ object LiveWindow {
      */
     fun alerting(s: DeviceRegistry.Snapshot, now: Long = System.currentTimeMillis()): Boolean =
         s.best?.listOnly == false && !com.rfsentinel.app.data.WhitelistCache.contains(s.mac) && inRange(s, now)
+
+    /**
+     * Taken off the list and radar by a pull-down until it's heard again. Only off the screen: alerts, history and "following
+     * you" go on as before. What still alerts stays, and favourites, and what comes over the mesh, which repeats only every
+     * few minutes; WiFi waits for its next answer when Android refuses the scan.
+     */
+    fun cleared(s: DeviceRegistry.Snapshot, now: Long): Boolean {
+        if (s.lastSeen >= clearedAt || s.known?.favorite == true || alerting(s, now) || HeardBy.peerMesh.recent(s.mac, now)) return false
+        val wifi = Advert.Source.WIFI in s.sources || s.source == Advert.Source.WIFI
+        return !(wifi && wifiResultAt < clearedAt && (wifiRefusedAt >= clearedAt || now - clearedAt > WIFI_ANSWER_MS))
+    }
 
     fun keep(s: DeviceRegistry.Snapshot, now: Long, bleMs: Long, wifiMs: Long, externalMs: Long = wifiMs,
              meshMs: Long = HeardBy.MESH_HOLD_MS): Boolean {

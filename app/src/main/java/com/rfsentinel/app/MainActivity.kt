@@ -1030,8 +1030,6 @@ class MainActivity : AppCompatActivity() {
                 val stopWaze = com.rfsentinel.app.online.WazePolice.addListener {
                     runOnUiThread {
                         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
-                        // The answer to a pull-down check ends the spinner.
-                        if (binding.refreshSwipe.isRefreshing && com.rfsentinel.app.online.WazePolice.latestAt >= refreshAskedAt) binding.refreshSwipe.isRefreshing = false
                         render()
                     }
                 }
@@ -1052,6 +1050,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun render() {
         val now = System.currentTimeMillis()
+        endRefresh(now)
         // Ordinary devices leave the list and radar soon after they're out of range (LiveWindow).
         val bleMs = Prefs.liveBleSec(this) * 1000L
         val wifiMs = Prefs.liveWifiSec(this) * 1000L
@@ -1060,7 +1059,8 @@ class MainActivity : AppCompatActivity() {
         // Settings > Scanning: trusted (whitelisted) devices can be left out of the list and radar.
         val hideTrusted = Prefs.hideWhitelisted(this)
         val live = DeviceRegistry.snapshot(now).filter {
-            com.rfsentinel.app.ui.LiveWindow.keep(it, now, bleMs, wifiMs, externalMs, meshMs) && !(hideTrusted && WhitelistCache.contains(it.mac))
+            com.rfsentinel.app.ui.LiveWindow.keep(it, now, bleMs, wifiMs, externalMs, meshMs) &&
+                !com.rfsentinel.app.ui.LiveWindow.cleared(it, now) && !(hideTrusted && WhitelistCache.contains(it.mac))
         }
         if (!ScanForegroundService.isRunning) unhideAll() // stopped from the notification, tile or car too
         // Devices swiped left ([hideRow]) are listed as ordinary ones (no flag, banner or radar alert). Waze, aircraft, radio: see their rows.
@@ -1085,13 +1085,13 @@ class MainActivity : AppCompatActivity() {
         for ((f, chip) in filterChips) {
             val n = when (f) {
                 com.rfsentinel.app.ui.DeviceFilter.ALL -> com.rfsentinel.app.ui.DeviceFilter.allCount(all.size, aircraft, liveCellCount(now),
-                    currentWaze(now).size, if (ScanForegroundService.isRunning) com.rfsentinel.app.sdr.RadioLog.current(now).size else 0,
+                    currentWaze(now).size, if (ScanForegroundService.isRunning) currentRadio(now).size else 0,
                     currentTalkgroups(now).count { talkgroupOnAll(it, now) })
                 com.rfsentinel.app.ui.DeviceFilter.CELLS -> liveCellCount(now)
                 com.rfsentinel.app.ui.DeviceFilter.WAZE -> currentWaze(now).size
                 com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT -> aircraft.size
                 com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size // Waze police reports stay under Flagged (issue #29)
-                com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) com.rfsentinel.app.sdr.RadioLog.current(now).size else 0
+                com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) currentRadio(now).size else 0
                 com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> currentTalkgroups(now).size
                 else -> seen.count { f.matches(it) }
             }
@@ -1253,28 +1253,46 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.service.CellTowerStore.current.size else 0
 
     private var shownCells = 0
-    /** When the list was last pulled down to check Waze. */
-    private var refreshAskedAt = 0L
+    /** The pull-down asked Waze too: the spinner waits for its answer. */
+    private var refreshWaze = false
 
     /**
-     * The list's pull-down: WiFi scan, cell check and Waze check (when on) all at once, then the list redraws.
-     * The spinner stops when Waze answers, else after a WiFi scan's time.
+     * The list's pull-down: clears the list and scans again, so what comes back is what's around right now
+     * ([com.rfsentinel.app.ui.LiveWindow.cleared]). Bluetooth starts over, WiFi, the cells and Waze (when on) are checked.
+     * Not scanning: starts.
      */
     private fun refreshAll() {
         val swipe = binding.refreshSwipe
         if (!ScanForegroundService.isRunning) {
-            com.google.android.material.snackbar.Snackbar.make(binding.root, "Not scanning yet", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
-                .setAction("Start") { requestPermissionsAndStart() }.show()
             swipe.isRefreshing = false
+            requestPermissionsAndStart()
             return
         }
+        com.rfsentinel.app.ui.LiveWindow.clearedAt = System.currentTimeMillis()
         ScanForegroundService.rescan(this)
-        refreshAskedAt = System.currentTimeMillis()
         val waze = com.rfsentinel.app.online.WazePolice
-        val wazeAsked = com.rfsentinel.app.ui.WazeUi.on(this) && waze.running && !Prefs.wazePaused(this) &&
+        refreshWaze = com.rfsentinel.app.ui.WazeUi.on(this) && waze.running && !Prefs.wazePaused(this) &&
             waze.requestCheckNow(com.rfsentinel.app.online.WazeTiming.minGapS(Prefs.wazeBackend(this) == Prefs.WAZE_DIRECT)) == null
-        swipe.postDelayed({ swipe.isRefreshing = false; render() }, if (wazeAsked) 12_000L else 4_000L) // never spin for ever
+        swipe.removeCallbacks(refreshOver)
+        swipe.postDelayed(refreshOver, if (refreshWaze) 12_000L else 6_000L) // never spin for ever
         render()
+    }
+
+    private val refreshOver = Runnable { binding.refreshSwipe.isRefreshing = false; render() }
+
+    /** At each redraw: the spinner stops once WiFi and Waze answered, and says so when Android refused the WiFi scan. */
+    private fun endRefresh(now: Long) {
+        val swipe = binding.refreshSwipe
+        val live = com.rfsentinel.app.ui.LiveWindow
+        val asked = live.clearedAt
+        val refused = live.wifiRefusedAt >= asked && live.wifiResultAt < asked
+        if (!swipe.isRefreshing || now - asked < 1_500L || !(refused || live.wifiResultAt >= asked) ||
+            refreshWaze && com.rfsentinel.app.online.WazePolice.latestAt < asked) return
+        swipe.removeCallbacks(refreshOver)
+        swipe.isRefreshing = false
+        if (refused) com.google.android.material.snackbar.Snackbar.make(binding.root,
+            "Bluetooth is up to date. Android limits WiFi scans: next one in ${((live.wifiScanAt + live.wifiScanMs - now) / 1000).coerceAtLeast(1)} s", 5_000)
+            .setTextMaxLines(4).show()
     }
 
     /**
@@ -1325,6 +1343,10 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    /** The radio signals heard lately: after a pull-down, those still on the air or heard since. */
+    private fun currentRadio(now: Long) = com.rfsentinel.app.sdr.RadioLog.current(now)
+        .filter { it.lastSeen >= com.rfsentinel.app.ui.LiveWindow.clearedAt || now - it.lastSeen <= RADIO_LIVE_MS }
+
     /**
      * RTL-SDR transmissions of the last few minutes (the radio log), under the All and Radio
      * filters: frequency, its name when known, signal and closer / farther trend. One on the air
@@ -1336,7 +1358,7 @@ class MainActivity : AppCompatActivity() {
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
         // Under All a signal leaves with the other alerts; the Radio filter keeps the log's 5 minutes.
         val keep = if (filter == com.rfsentinel.app.ui.DeviceFilter.ALL) ALERT_ROW_FRESH_MS else com.rfsentinel.app.sdr.RadioLog.KEEP_MS
-        return com.rfsentinel.app.sdr.RadioLog.current(now)
+        return currentRadio(now)
             .filter { r -> now - r.lastSeen <= keep }
             .filter { r -> query.isBlank() || listOfNotNull(r.mhz, r.name, r.bandLabel).any { it.contains(query.trim(), ignoreCase = true) } }
             .map { r ->
@@ -1378,7 +1400,7 @@ class MainActivity : AppCompatActivity() {
         val own = Prefs.tpmsOwn(this)
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
-        return sdr.tpmsRecent.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        return sdr.tpmsRecent.entries.filter { it.value.lastSeen >= com.rfsentinel.app.ui.LiveWindow.clearedAt && now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
             .sortedByDescending { it.value.lastSeen }
             .mapNotNull { (key, t) ->
                 val r = t.reading
@@ -1410,7 +1432,7 @@ class MainActivity : AppCompatActivity() {
         if ((filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO) ||
             !ScanForegroundService.isRunning) return emptyList()
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
-        return com.rfsentinel.app.sdr.SdrRadio.radioFixes.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        return com.rfsentinel.app.sdr.SdrRadio.radioFixes.entries.filter { it.value.lastSeen >= com.rfsentinel.app.ui.LiveWindow.clearedAt && now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
             .sortedBy { it.value.metres ?: Double.MAX_VALUE }
             .mapNotNull { (key, s) ->
                 val f = s.fix
@@ -1444,7 +1466,7 @@ class MainActivity : AppCompatActivity() {
             !ScanForegroundService.isRunning) return emptyList()
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
-        return com.rfsentinel.app.sdr.SdrRadio.subGhzRecent.entries.filter { now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        return com.rfsentinel.app.sdr.SdrRadio.subGhzRecent.entries.filter { it.value.lastSeen >= com.rfsentinel.app.ui.LiveWindow.clearedAt && now - it.value.lastSeen <= com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
             .sortedByDescending { it.value.lastSeen }
             .mapNotNull { (key, t) ->
                 val m = t.message
@@ -1594,7 +1616,7 @@ class MainActivity : AppCompatActivity() {
         if ((filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO) ||
             !ScanForegroundService.isRunning) return emptyList()
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
-        return com.rfsentinel.app.sdr.RadioLog.current(now)
+        return currentRadio(now)
             .filter { now - it.lastSeen <= RADIO_RADAR_MS }
             .map { r ->
                 val alert = now - r.lastSeen <= RADIO_LIVE_MS && r.confidence >= threshold && !hidden(RADIO_ROW + r.freqHz, now)

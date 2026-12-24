@@ -86,13 +86,16 @@ class WifiScanEngine(
      * outside a small allowance (varies by OEM/API level). A foreground service
      * with a visible notification improves - but doesn't eliminate - this.
      */
-    fun requestScan() {
+    fun requestScan(): Boolean {
         try {
             @Suppress("DEPRECATION") // no replacement API; still the only way to request a scan
-            if (wifiManager.startScan()) refused = 0 else refused++
+            val taken = wifiManager.startScan()
+            if (taken) refused = 0 else { refused++; com.rfsentinel.app.ui.LiveWindow.wifiRefusedAt = System.currentTimeMillis() }
             com.rfsentinel.app.util.HwLogs.phone.logStatus("WiFi", if (refused >= 3) "WiFi: Android is refusing scan requests (its limit, or WiFi scanning is off)" else "WiFi: scanning")
+            return taken
         } catch (e: Exception) {
             // Throttled or disabled - safe to ignore, next cycle will retry.
+            return false
         }
     }
 }

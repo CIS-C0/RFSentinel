@@ -273,7 +273,7 @@ class ScanForegroundService : Service() {
             context.stopService(Intent(context, ScanForegroundService::class.java))
         }
 
-        /** The list's pull-down: a running scan scans WiFi and checks the cells right now (never starts a scan). */
+        /** The list's pull-down: a running scan starts over right now, Bluetooth, WiFi and the cells (never starts a scan). */
         fun rescan(context: Context) {
             if (!isRunning) return
             runCatching { context.startService(Intent(context, ScanForegroundService::class.java).setAction(ACTION_RESCAN)) }
@@ -502,6 +502,7 @@ class ScanForegroundService : Service() {
         wifiEngine = WifiScanEngine(this) { results ->
             val t = System.currentTimeMillis()
             lastWifiResultAt = t
+            com.rfsentinel.app.ui.LiveWindow.wifiResultAt = t
             wifiWatchdogRestartAt?.let { onRecovered("WiFi", it, t); wifiWatchdogRestartAt = null; wifiSilenceMs = WIFI_SILENCE_MS }
             pipeline.post { results.forEach { r -> AdvertFactory.fromWifi(r)?.let(::processPhone) } }
         }
@@ -529,8 +530,10 @@ class ScanForegroundService : Service() {
         }
         if (intent?.action == ACTION_RESCAN) {
             if (!isRunning) { stopSelf(); return START_NOT_STICKY }
-            // Bluetooth and the external boards report all the time; WiFi and the cells are polled.
-            if (wifiPollJob?.isActive == true) wifiEngine.requestScan()
+            // Android allows 5 Bluetooth starts in 30 s and one here takes two: not again right after the last one.
+            if (bleEngine.isScanning() && System.currentTimeMillis() - bleStartedAt >= 30_000L) keepBleFresh(now = true)
+            // Taken: the next scan is a full interval away. Refused (Android's limit): the one already planned stays.
+            if (wifiPollJob?.isActive == true && wifiEngine.requestScan()) pollWifi(scanned = true)
             if (cellJob?.isActive == true) startCellChecks()
             return START_STICKY
         }
@@ -843,13 +846,20 @@ class ScanForegroundService : Service() {
     private fun startBle() {
         if (!serviceScope.isActive) return // a watchdog restart posted just before the scan stopped
         bleStartedAt = System.currentTimeMillis()
-        val watched = bleWatched()
         bleStartedWith = bleSettingsKey()
-        bleEngine.start(bleMode(), watched, bleOnlyOrdinary())
+        bleEngine.start(bleMode(), bleWatched(), bleOnlyOrdinary())
+        keepBleFresh()
+    }
+
+    /** Starts the Bluetooth scan over from time to time, the first time right [now] when asked. */
+    private fun keepBleFresh(now: Boolean = false) {
+        val watched = bleWatched()
         bleRestartJob?.cancel()
         bleRestartJob = serviceScope.launch {
+            var wait = !now
             while (isActive) {
-                delay(bleRestartIntervalMs())
+                if (wait) delay(bleRestartIntervalMs())
+                wait = true
                 bleEngine.stop(forget = false)
                 delay(1_000)
                 bleStartedAt = System.currentTimeMillis()
@@ -867,8 +877,14 @@ class ScanForegroundService : Service() {
         if (!serviceScope.isActive) return
         wifiStartedAt = System.currentTimeMillis()
         wifiEngine.start()
+        pollWifi()
+    }
+
+    /** Asks for a WiFi scan at every interval; [scanned]: the first one was just asked for. */
+    private fun pollWifi(scanned: Boolean = false) {
         wifiPollJob?.cancel()
         wifiPollJob = serviceScope.launch {
+            var ask = !scanned
             while (isActive) {
                 holdAwake()
                 val interval = WifiScanEngine.pollMs(Prefs.scanIntervalMs(this@ScanForegroundService),
@@ -876,7 +892,8 @@ class ScanForegroundService : Service() {
                 com.rfsentinel.app.ui.LiveWindow.wifiScanMs = interval
                 com.rfsentinel.app.ui.LiveWindow.usbQuickClear = Prefs.usbQuickClear(this@ScanForegroundService)
                 com.rfsentinel.app.ui.LiveWindow.wifiScanAt = System.currentTimeMillis()
-                wifiEngine.requestScan()
+                if (ask) wifiEngine.requestScan()
+                ask = true
                 delay(interval)
             }
         }
