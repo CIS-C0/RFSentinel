@@ -1884,7 +1884,7 @@ class MainActivity : AppCompatActivity() {
         return DeviceRow(
             mac = s.mac,
             title = title,
-            subtitle = com.rfsentinel.app.ui.DeviceRows.subtitle(s.mac, ssid, s.vendor ?: s.addressType.label),
+            subtitle = com.rfsentinel.app.ui.DeviceRows.subtitle(s.mac, ssid, s.vendor ?: s.addressType.label.substringBefore(" (")),
             // What the first glance needs comes first: how close, how long ago, what's special. A narrow screen cuts the end.
             meta = (listOf(ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
                 age) + badges + listOf(

@@ -250,7 +250,8 @@ class DeviceAdapter(
             android.text.SpannableStringBuilder().also { badge(it, row.tag, row.tagColor, solid = true); it.append(row.title) }
         else (when (row.folded) { true -> "▸  "; false -> "▾  "; null -> "" }) + row.title
         androidx.core.view.ViewCompat.setStateDescription(b.root, when (row.folded) { true -> "collapsed"; false -> "expanded"; null -> null })
-        b.titleText.setTypeface(b.titleText.typeface, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
+        // From the default face, not the current one: a reused row that was bold stayed bold.
+        b.titleText.setTypeface(null, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
 
         // The number is under the bars: the line keeps the word ("Near"), not both.
         val numberShown = visual && row.rssi != null && !dense

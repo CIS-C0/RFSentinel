@@ -152,6 +152,15 @@ class ListSizeTest {
     }
 
     @Test
+    fun aReusedRowIsBoldOnlyWhenItsNewDeviceIs() {
+        val adapter = DeviceAdapter({}, {})
+        val h = bind(adapter, row().copy(bold = true))
+        assertTrue(h.binding.titleText.typeface.isBold)
+        bind(adapter, row().copy(mac = "00:25:DF:12:34:57"), h)
+        assertFalse(h.binding.titleText.typeface?.isBold == true)
+    }
+
+    @Test
     fun flashIsOneBeatFromTheClock() {
         val low = 0x26D0503C; val high = 0xE6D0503C.toInt()
         assertEquals(low, DeviceAdapter.flashColor(low, high, 0))
