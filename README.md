@@ -377,7 +377,7 @@ A threat banner, the live list of everything in range, and the radar and map vie
   once. Two turns in different places cross into a position, which then stays
   put as you walk (steps, compass and GPS). **Settings → Radar**: heading-up or
   north-up, what dots without a direction do, names beside alerts, the sweep line.
-  An alert whose side isn't known has a dashed circle through it: it can be anywhere on it.
+  An alert with a known side has a line from you to it; without the line, only how close it is counts.
 - **Swipe a flagged row:** right mutes or unmutes it, left dismisses its flag (it
   stays listed as an ordinary device; Waze reports and aircraft are hidden), with
   Undo. Choose what each way does in Settings → Alerts. Hidden rows come back when

@@ -200,12 +200,13 @@ class ListSizeTest {
     }
 
     @Test
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) // real fonts: the stand-in ones are never bold
     fun aReusedRowIsBoldOnlyWhenItsNewDeviceIs() {
         val h = bind(DeviceAdapter({}, {}), row().copy(bold = true))
-        assertTrue(h.binding.titleText.typeface.isBold)
+        // Without a bold font at hand, as here, Android thickens the plain one.
+        fun bold() = h.binding.titleText.let { it.typeface?.isBold == true || it.paint.isFakeBoldText }
+        assertTrue(bold())
         bind(DeviceAdapter({}, {}), row().copy(mac = "00:25:DF:12:34:57"), h)
-        assertFalse(h.binding.titleText.typeface?.isBold == true)
+        assertFalse(bold())
     }
 
     @Test

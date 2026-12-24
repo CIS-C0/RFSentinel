@@ -23,7 +23,7 @@ import kotlin.math.sin
  * Radar-style view of nearby devices, for a glance: is something flagged, how close, which way it's going.
  * Distance from the centre = signal strength (a stronger signal plots closer), in three bands. A single phone antenna
  * can't measure direction: an ordinary dot sits at a made-up angle, kept clear of the others and then kept, and an alert
- * without a known side has a dashed circle through it: it can be anywhere on it. An alert whose position is known
+ * without a known side looks the same, with a line under the radar saying so. An alert whose position is known
  * ([Blip.bearing]) plots in its real direction instead, with a line from you and its distance. Heading-up from the phone's
  * compass (set right by the GPS course while driving, [HeadingFusion]), else north-up.
  */
@@ -65,8 +65,6 @@ class RadarView @JvmOverloads constructor(
     private var items: List<Item> = emptyList()
     /** What gets a name, in order: alerts, strongest first, then the nearest cameras. The first ones keep theirs when room runs out. */
     private var labelled: List<IndexedValue<Item>> = emptyList()
-    /** Alerts without a known side, strongest first: the dashed circles. */
-    private var anywhere: List<Item> = emptyList()
     /** The made-up angles, degrees, kept while a device is on the radar. */
     private val angles = HashMap<String, Float>()
     private var legend: List<Source> = emptyList()
@@ -131,12 +129,6 @@ class RadarView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * density
         color = alpha(scope, 0x55)
-    }
-    private val nearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(scope, 0x16) }
-    private val anywherePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * density
-        pathEffect = android.graphics.DashPathEffect(floatArrayOf(6 * density, 6 * density), 0f)
     }
     private val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = alpha(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurface, 0xFF202020.toInt()), 0xD9)
@@ -211,7 +203,6 @@ class RadarView @JvmOverloads constructor(
         val named = items.withIndex().filter { it.value.title != null }.sortedByDescending { it.value.b.rssi }
         val alerts = named.filter { it.value.b.flagged }
         labelled = alerts + named.filter { it.value.b.camera && !it.value.b.flagged }.take(NAMED_CAMERAS)
-        anywhere = items.filter { it.b.flagged && it.b.bearing == null }.sortedByDescending { it.b.rssi }.take(CIRCLES)
         legend = Source.entries.filter { s -> items.any { it.b.source == s } }
         sides.keys.retainAll(labelled.mapTo(HashSet()) { it.value.b.mac })
         spread()
@@ -293,7 +284,6 @@ class RadarView @JvmOverloads constructor(
         // Signal bands: Near (>= -60), Nearby (>= -80), Far.
         val near = rad * RadarLayout.fraction(-60)
         val nearby = rad * RadarLayout.fraction(-80)
-        canvas.drawCircle(cx, cy, near, nearPaint)
         canvas.drawCircle(cx, cy, near, ringPaint)
         canvas.drawCircle(cx, cy, nearby, ringPaint)
         canvas.drawCircle(cx, cy, rad, ringPaint)
@@ -317,10 +307,6 @@ class RadarView @JvmOverloads constructor(
         // One beat for every alert; held still without animations.
         val t = if (still) 0.4f else (now % 1000L) / 1000f
         place()
-        for (it in anywhere) {
-            anywherePaint.color = fade(alpha(it.b.color, 0xAA), it.b.ageMs)
-            canvas.drawCircle(cx, cy, rad * RadarLayout.fraction(it.b.rssi), anywherePaint)
-        }
         // A crowd steps back so an alert in it still stands out.
         val crowd = items.size > CROWD
         // Ordinary devices first so flagged ones draw on top.
@@ -467,8 +453,8 @@ class RadarView @JvmOverloads constructor(
             directional && heading != null && compass.unreliable && !fusion.gpsSet(now) ->
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
             pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Data & privacy shows where alerts are", "Pinpoint off: Settings › Data & privacy")
-            unplaced && compass.degrees != null -> pick("Dashed circle: side unknown · turn around slowly to find it", "Turn slowly to find its side")
-            anywhere.isNotEmpty() -> pick("Dashed circle: could be anywhere on it", "Dashed = side unknown")
+            unplaced && compass.degrees != null -> pick("Alert side unknown: turn around slowly to find it", "Turn slowly to find its side")
+            items.any { it.b.flagged && it.b.bearing == null } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")
             else -> pick("Closer to centre = stronger signal · angle is not direction", "Closer = stronger · angle isn't direction")
         }
@@ -507,8 +493,6 @@ class RadarView @JvmOverloads constructor(
         const val CLOSE_RSSI = -45
         /** Past this many dots the ordinary ones shrink and pale. */
         const val CROWD = 40
-        /** Dashed circles for the strongest few alerts only: more would be a target, not a radar. */
-        const val CIRCLES = 2
         const val NAMED_CAMERAS = 2
         const val SAMPLE_MS = 50L
         const val FRAME_MS = 33L
