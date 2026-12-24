@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.launch
 import com.rfsentinel.app.RFSentinelApp
@@ -24,8 +26,16 @@ import com.rfsentinel.app.util.Prefs
 object CarAutoStart {
 
     private const val TAG = "CarAutoStart"
+    /** Wireless Android Auto drops now and then and is back within seconds: only a car gone this long is one you left. */
+    private const val LEFT_MS = 60_000L
+    private val main = Handler(Looper.getMainLooper())
+    private var leaving: Runnable? = null
 
     fun onCarConnected(context: Context, why: String) {
+        leaving?.let {
+            main.removeCallbacks(it); leaving = null
+            com.rfsentinel.app.util.HwLogs.phone.log("The car is back ($why): scanning went on")
+        }
         val scan = Prefs.carAutoStart(context)
         val record = Prefs.carAutoRecord(context)
         if (!scan && !record) return
@@ -53,6 +63,20 @@ object CarAutoStart {
     }
 
     fun onCarDisconnected(context: Context, why: String) {
+        if (!Prefs.startedByCar(context) && !Prefs.recordingByCar(context)) return
+        // Not running any more (stopped by hand, or Android started this process just for the broadcast): nothing to wait for.
+        if (!ScanForegroundService.isRunning) { left(context, why); return }
+        val app = context.applicationContext
+        leaving?.let(main::removeCallbacks)
+        leaving = Runnable {
+            leaving = null
+            // The car's Bluetooth went but Android Auto still runs: its own end stops the scan.
+            if (!com.rfsentinel.app.car.CarState.connected) left(app, why)
+        }.also { main.postDelayed(it, LEFT_MS) }
+        com.rfsentinel.app.util.HwLogs.phone.log("The car went ($why): scanning stops in ${LEFT_MS / 1000} s if it isn't back")
+    }
+
+    private fun left(context: Context, why: String) {
         if (Prefs.recordingByCar(context)) {
             Prefs.setRecordingByCar(context, false)
             // Detached at once, so the scan stopping next can't end it a second time; written in the app's scope.
