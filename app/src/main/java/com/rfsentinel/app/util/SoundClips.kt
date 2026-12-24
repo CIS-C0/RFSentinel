@@ -59,6 +59,26 @@ object SoundClips {
         return if (p.sound.play(id, gain(context), gain(context), 1, 0, 1f) != 0) clip.ms else 0
     }
 
+    private var alertPool: Pool? = null
+    private var alertStream = 0
+
+    /** [play] for an alert effect, kept so a more urgent alert or a mute can cut it. */
+    @Synchronized
+    fun playAlert(context: Context, attributes: AudioAttributes, clip: Clip): Int {
+        val p = pool(context, attributes)
+        val id = p.ids[clip] ?: return 0
+        if (id !in p.ready) return 0
+        alertPool = p
+        alertStream = p.sound.play(id, gain(context), gain(context), 1, 0, 1f)
+        return if (alertStream != 0) clip.ms else 0
+    }
+
+    @Synchronized
+    fun stopAlert() {
+        if (alertStream != 0) alertPool?.sound?.stop(alertStream)
+        alertStream = 0
+    }
+
     /** A Settings preview: stops the previous preview first so two never overlap. */
     @Synchronized
     fun playPreview(context: Context, attributes: AudioAttributes, clip: Clip): Boolean {
