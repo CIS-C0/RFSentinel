@@ -130,4 +130,22 @@ class StatusPanelTest {
         assertEquals(StatusPanel.State.WAIT, StatusPanel.stateOf(p25))
         assertEquals(StatusPanel.State.WAIT, StatusPanel.stateOf("RTL-SDR · pagers · nothing decoding here · looking again shortly"))
     }
+
+    @Test
+    fun oneDeviceNeedsNoTitleLineAndKeepsItsButtons() {
+        val p = StatusPanel(ctx).also { it.root.visibility = View.VISIBLE }
+        val one = listOf(live[0])
+        p.update(running = true, warning = null, hardware = one)
+        assertTrue("the dot's colour in words", shownTexts(p.root).contains("● OUI-SPY · waiting"))
+        button(p.root, "Show the hardware details")!!.performClick()
+        assertFalse(shownTexts(p.root).contains("External hardware"))
+        button(p.root, "Fold the hardware details")!!.performClick()
+        assertTrue(shownTexts(p.root).contains("● OUI-SPY · waiting"))
+        button(p.root, "Show the hardware details")!!.performClick()
+        // A second one arrives: the title line is back, with the buttons.
+        p.update(running = true, warning = null, hardware = live)
+        assertTrue(shownTexts(p.root).contains("External hardware"))
+        button(p.root, "Hide the hardware status until something changes")!!.performClick()
+        assertEquals(emptyList<String>(), shownTexts(p.root))
+    }
 }

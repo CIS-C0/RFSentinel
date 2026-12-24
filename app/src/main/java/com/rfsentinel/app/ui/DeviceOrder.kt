@@ -72,6 +72,12 @@ object DeviceOrder {
     }
     private const val UNKNOWN_MAKER = "Unknown maker"
     private val BANDS = listOf("Near", "Nearby", "Far")
+    /** A signal moves about this much (dB) on its own, standing still. */
+    private const val BAND_SLACK = 4
+
+    /** The band to sort [rssi] by: the one it was in ([was]) until the signal is clearly past its edge. */
+    fun steadyBand(was: String?, rssi: Int): String =
+        if (was != null && (ProximityUtil.band(rssi - BAND_SLACK) == was || ProximityUtil.band(rssi + BAND_SLACK) == was)) was else ProximityUtil.band(rssi)
 
     /**
      * Sorts and groups [items]. [alertsOrder] is the list's own order for Sort.ALERTS (the main screen's:

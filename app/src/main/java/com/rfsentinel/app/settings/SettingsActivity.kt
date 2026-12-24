@@ -1145,7 +1145,9 @@ class SettingsActivity : AppCompatActivity() {
                 "Dots without a direction: a phone can't tell which way a signal comes from, so most dots sit at a made-up " +
                 "angle. They can stay put on screen, or turn with north like the dots whose direction is known.\n\n" +
                 "Directions on the radar: alerts that broadcast their position or were pinpointed, and the device you " +
-                "locate once a turn with the phone on your chest has found its side."),
+                "locate once a turn with the phone on your chest has found its side. An alert whose side isn't known has a " +
+                "dashed circle through it: it can be anywhere on that circle.\n\n" +
+                "Shapes: Bluetooth is a dot, WiFi an open circle, radio a diamond, a camera a square with a cone the way it faces."),
         Section("navigation", binding.headerNav, binding.sectionNav,
             "Turn-by-turn directions: the search button on the map finds a place (or long-press the map), shows up to three " +
                 "routes with the time each takes, and guides you with a banner, lane arrows and spoken directions.\n\n" +

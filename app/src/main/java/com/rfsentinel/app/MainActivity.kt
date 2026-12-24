@@ -67,10 +67,6 @@ class MainActivity : AppCompatActivity() {
         private const val CAMERA_BLIP = "cam:"
         /** Cameras on the radar: out to this far (its edge). */
         private const val CAMERA_RADAR_M = 500.0
-        // The radar's source rings: Bluetooth, WiFi, SDR.
-        private const val RING_BT = 0xFF1E88E5.toInt()
-        private const val RING_WIFI = 0xFF43A047.toInt()
-        private const val RING_SDR = 0xFFE53935.toInt()
         /** Talkgroup rows: listed this long after their last call; NEAR while their radio was on the input this recently. */
         private const val TG_LIST_MS = 5 * 60_000L
         private const val TG_NEAR_MS = 2 * 60_000L
@@ -84,6 +80,8 @@ class MainActivity : AppCompatActivity() {
         /** Location off: Android gives the app no Bluetooth or WiFi results. Tapping the warning opens the setting. */
         private const val LOCATION_OFF = "Location is off, so no devices can be seen. Tap to turn it on"
         private const val REFRESH_MS = 1_000L
+        /** The GPS text's size next to the app's name. */
+        private const val GPS_SCALE = 0.65f
         private const val WEAK_COLOR = 0xFFB26A00.toInt()
         private const val WHITELIST_COLOR = 0xFF6B7B80.toInt()
     }
@@ -201,6 +199,7 @@ class MainActivity : AppCompatActivity() {
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
+        binding.recyclerView.setHasFixedSize(true) // its size is the pane's, whatever it lists
         attachRowSwipes()
         (binding.statusText.parent as android.view.ViewGroup).let { p ->
             p.addView(statusPanel.root, p.indexOfChild(binding.statusText) + 1)
@@ -213,11 +212,14 @@ class MainActivity : AppCompatActivity() {
             override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
                 if (!rv.canScrollVertically(-1)) showNewAlertPill(false)
             }
+            override fun onScrollStateChanged(rv: androidx.recyclerview.widget.RecyclerView, state: Int) {
+                rowHold.scrolling = state != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE
+            }
         })
         // A touch on the list means you've looked: flashing alerts settle to a steady colour.
         binding.recyclerView.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener() {
             override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
-                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) acknowledgeAlerts()
+                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { acknowledgeAlerts(); rowHold.touched = true }
                 return false
             }
         })
@@ -253,6 +255,9 @@ class MainActivity : AppCompatActivity() {
         panes = com.rfsentinel.app.ui.MainPanes(this, binding)
         if (mapRecovery != com.rfsentinel.app.ui.MapSafety.Recovery.NONE) binding.root.post { if (!isFinishing && !isDestroyed) com.rfsentinel.app.ui.MapSafetyUi.tell(this, mapRecovery) }
 
+        // Flat like its neighbours: its shadow showed through a see-through Stop as a grey box in a box.
+        binding.startStopButton.stateListAnimator = null
+        binding.startStopButton.elevation = 0f
         binding.startStopButton.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitStartButton() }
         binding.startStopButton.setOnClickListener {
             // A double tap would start then stop (the label changes a moment after the scan does): one tap counts.
@@ -331,6 +336,7 @@ class MainActivity : AppCompatActivity() {
         // Debug builds only: made-up devices for screenshots (see DemoData).
         if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) {
             demoMode = true
+            com.rfsentinel.app.ui.DemoData.crowd = intent.getBooleanExtra("crowd", false)
             // So the Android Auto screens show the demo as a running scan too.
             ScanForegroundService.isRunning = true
             intent.getStringExtra("view")?.split(',')?.toSet()?.let { Prefs.setViewPanes(this, it) }
@@ -572,14 +578,15 @@ class MainActivity : AppCompatActivity() {
         val running = ScanForegroundService.isRunning || demoMode
         if (shownRunning != running) {
             shownRunning = running
-            // Start: theme highlight with a play icon. Stop: a quiet tonal button, since red belongs to alerts
-            // and stopping is a routine action.
+            // Start: theme highlight with a play icon. Stop: outlined like the buttons beside it, since red belongs to
+            // alerts and stopping is a routine action.
             val (accent, onAccent) = com.rfsentinel.app.ui.ChipStyle.accent(this)
             val ink = com.rfsentinel.app.ui.ChipStyle.onSurface(this)
             binding.startStopButton.contentDescription = if (running) "Stop scanning" else "Start scanning"
             fitStartButton()
-            binding.startStopButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                if (running) (ink and 0x00FFFFFF) or 0x24000000 else accent)
+            binding.startStopButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (running) 0x00000000 else accent)
+            binding.startStopButton.strokeWidth = if (running) binding.toolsButton.strokeWidth else 0
+            binding.startStopButton.strokeColor = android.content.res.ColorStateList.valueOf(accent)
             val fg = if (running) ink else onAccent
             binding.startStopButton.setTextColor(fg)
             binding.startStopButton.iconTint = android.content.res.ColorStateList.valueOf(fg)
@@ -761,23 +768,33 @@ class MainActivity : AppCompatActivity() {
     private var hardwareOpen = false
 
     /**
-     * The GPS dot goes in the title bar, small, right of the app's name, so it takes no row of its own. A styled
-     * header hides that title: then it's returned, for the status. In the side rail's small toolbar, only the GPS.
+     * The GPS dot goes in the title bar, small, so it takes no row of its own: right of the app's name where the widest
+     * GPS text fits there, else under it. A styled header hides that title: then it's returned, for the status. In the
+     * side rail's small toolbar, only the GPS.
      */
     private fun gpsInTitleBar(line: CharSequence?): CharSequence? {
         val bar = supportActionBar
         val titled = bar != null && bar.displayOptions and androidx.appcompat.app.ActionBar.DISPLAY_SHOW_TITLE != 0
         if (bar != null) {
-            bar.subtitle = null
-            // [title] stays the app's name: only the bar's copy gets the GPS after it.
-            val shown: CharSequence = if (railMode && line == null) "" else if (titled && line != null) android.text.SpannableStringBuilder(
-                if (railMode) "" else "$title   ").also {
-                val start = it.length
-                it.append(line)
-                it.setSpan(android.text.style.RelativeSizeSpan(0.65f), start, it.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            } else title
-            // Every refresh, like the subtitle was: the dot's colour can change while the text stays the same.
-            bar.title = shown
+            // [title] stays the app's name: only the bar's copy gets the GPS.
+            val name = android.text.SpannableStringBuilder(if (railMode) "" else title)
+            val d = resources.displayMetrics
+            val paint = android.text.TextPaint().apply { textSize = 20 * d.scaledDensity; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+            // The bar's width without its three buttons, the menu and the margin.
+            val fit = com.rfsentinel.app.ui.BarFit.of((resources.configuration.screenWidthDp - 208) * d.density,
+                paint.measureText(name.toString()), paint.measureText("   ● GPS - no position") * GPS_SCALE)
+            if (name.isNotEmpty() && fit.nameScale < 1f)
+                name.setSpan(android.text.style.RelativeSizeSpan(fit.nameScale), 0, name.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val beside = titled && line != null && (railMode || fit.beside)
+            if (beside) {
+                if (!railMode) name.append("   ")
+                val start = name.length
+                name.append(line)
+                name.setSpan(android.text.style.RelativeSizeSpan(GPS_SCALE), start, name.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            // Every refresh: the dot's colour can change while the text stays the same.
+            bar.title = name
+            bar.subtitle = if (beside || !titled) null else line
         }
         return if (titled) null else line
     }
@@ -886,7 +903,20 @@ class MainActivity : AppCompatActivity() {
     private fun acknowledgeAlerts() {
         if (acknowledged.containsAll(flashingNow)) return
         acknowledged = acknowledged + flashingNow
-        submitRows(lastRows)
+        showRows(lastRows)
+    }
+
+    /** Rows wait while a finger is on the list or it scrolls: nothing moves away from under a tap. */
+    private val rowHold = com.rfsentinel.app.ui.RowHold<List<DeviceRow>>(::showRows)
+
+    private fun submitRows(all: List<DeviceRow>) = rowHold.submit(all)
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(ev)
+        // After the tap itself, which is posted. Here, as a swipe's end never reaches the list's own listener.
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+            binding.recyclerView.post { rowHold.touched = false }
+        return handled
     }
 
     /** Alerts (flagged rows) already shown, so a new one above the screen can be pointed out. */
@@ -897,7 +927,7 @@ class MainActivity : AppCompatActivity() {
      * view instead of just off screen. Scrolled down, the rows you are reading stay put, and a
      * "New alert" pill shows instead; tap it (or scroll up) to see it.
      */
-    private fun submitRows(all: List<DeviceRow>) {
+    private fun showRows(all: List<DeviceRow>) {
         lastRows = all
         // Seen alerts stop pulsing; one that leaves range and comes back pulses again.
         val urgent = all.filter { it.flashing }.mapTo(HashSet()) { it.mac }
@@ -1013,6 +1043,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Each listed device's distance band for sorting ([com.rfsentinel.app.ui.DeviceOrder.steadyBand]). */
+    private var bands: Map<String, String> = emptyMap()
+
     private fun render() {
         val now = System.currentTimeMillis()
         // Ordinary devices leave the list and radar soon after they're out of range (LiveWindow).
@@ -1064,6 +1097,8 @@ class MainActivity : AppCompatActivity() {
             // Only the filters with something in them (and All, Flagged, the one picked): no row of empty chips to scroll past.
             chip.visibility = if (n > 0 || f == com.rfsentinel.app.ui.DeviceFilter.ALL || f == com.rfsentinel.app.ui.DeviceFilter.FLAGGED || f == filter) View.VISIBLE else View.GONE
         }
+        // A device on the edge of a band keeps its place: rows would trade places at every reading.
+        bands = all.associate { it.mac to com.rfsentinel.app.ui.DeviceOrder.steadyBand(bands[it.mac], it.rssi) }
         // Sort by / Group by from the ⋮ menu (alerts stay on top); the default is alerts, then closest.
         val sections = com.rfsentinel.app.ui.DeviceOrder.arrange(
             all.zip(seen).filter { (s, e) -> filter.matches(e) && matchesQuery(s) }.map { (s, e) ->
@@ -1074,7 +1109,7 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.ui.DeviceOrder.sort(this), com.rfsentinel.app.ui.DeviceOrder.group(this),
             compareByDescending<com.rfsentinel.app.ui.DeviceOrder.Item<DeviceRegistry.Snapshot>> { it.value.following }
                 .thenByDescending { it.value.best?.confidence ?: 0 }
-                .thenBy { bandOrder(ProximityUtil.band(it.rssi)) }
+                .thenBy { bandOrder(bands[it.value.mac] ?: ProximityUtil.band(it.rssi)) }
                 .thenBy { it.firstSeen }
         )
         val visible = sections.flatMap { it.items }
@@ -1100,14 +1135,15 @@ class MainActivity : AppCompatActivity() {
                 val swept = if (at == null && tracked == null) com.rfsentinel.app.ui.LiveRead.sweptBearing(s.mac) else null
                 RadarView.Blip(
                     s.mac, s.rssi,
-                    if (alert) colorFor(s) else binding.radarView.ordinaryColor(),
+                    if (alert) colorFor(s) else 0,
                     alert,
                     if (alert) s.best?.label else null,
                     at?.let { com.rfsentinel.app.alpr.KnownCameras.bearingTo(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() }
                         ?: tracked?.bearing ?: swept,
                     at?.let { DeviceRegistry.metersBetween(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() } ?: tracked?.distanceM,
                     now - s.lastSeen,
-                    ring = if (com.rfsentinel.app.detect.Advert.Source.WIFI in s.sources) RING_WIFI else RING_BT
+                    source = if (Advert.Source.WIFI in s.sources) RadarView.Source.WIFI else RadarView.Source.BLUETOOTH,
+                    trend = if (alert) com.rfsentinel.app.ui.DeviceRows.trend(DeviceRegistry.history(s.mac)) else 0
                 )
             } + radio + cameraBlips(fix))
         }
@@ -1181,6 +1217,7 @@ class MainActivity : AppCompatActivity() {
             all.isEmpty() && !ScanForegroundService.isRunning ->
                 "Not listening yet.\nStart, and it tells you when police gear, a tracker or a camera is near. It only listens: it sends nothing to them."
             all.isEmpty() -> "Listening…\nWhat it hears shows here, usually within seconds. A long list is normal: neighbours' WiFi, phones, headphones."
+            query.isNotBlank() -> "Nothing matches \"${query.trim()}\".\nSearch looks at names, addresses, makers and types."
             filter == com.rfsentinel.app.ui.DeviceFilter.WAZE ->
                 "No Waze reports in range.\nTurn on Waze police reports in Settings and keep scanning."
             filter == com.rfsentinel.app.ui.DeviceFilter.RADIO ->
@@ -1557,7 +1594,12 @@ class MainActivity : AppCompatActivity() {
                 val alert = now - r.lastSeen <= RADIO_LIVE_MS && r.confidence >= threshold && !hidden(RADIO_ROW + r.freqHz, now)
                 // Signal above the noise as a stand-in RSSI: 40 dB lands in Near, 30 dB in Nearby (as the alert wording).
                 RadarView.Blip(RADIO_ROW + r.freqHz, (-115 + r.snrDb * 3 / 2).coerceIn(-100, -30), color, alert,
-                    if (alert) "${r.mhz} MHz" + (r.name?.let { " $it" } ?: "") else null, ageMs = now - r.lastSeen, ring = RING_SDR)
+                    if (alert) "${r.mhz} MHz" + (r.name?.let { " $it" } ?: "") else null, ageMs = now - r.lastSeen,
+                    source = RadarView.Source.RADIO, trend = when (r.trend) {
+                        com.rfsentinel.app.sdr.RadioLog.Trend.CLOSER -> 1
+                        com.rfsentinel.app.sdr.RadioLog.Trend.FARTHER -> -1
+                        else -> 0
+                    })
             }
     }
 
@@ -1576,7 +1618,7 @@ class MainActivity : AppCompatActivity() {
         }.take(30).map { (c, d) ->
             RadarView.Blip(CAMERA_BLIP + c.osmId, (-30 - d / CAMERA_RADAR_M * 70).toInt(), color, false, c.label,
                 kc.bearingTo(fix.latitude, fix.longitude, c.lat, c.lon).toFloat(), d.toFloat(),
-                camera = true, facing = com.rfsentinel.app.alpr.CameraDirections.of(this, c)?.toFloat())
+                source = RadarView.Source.CAMERA, facing = com.rfsentinel.app.alpr.CameraDirections.of(this, c)?.toFloat())
         }
     }
 
@@ -1832,21 +1874,22 @@ class MainActivity : AppCompatActivity() {
         val alias = com.rfsentinel.app.data.DeviceNames.of(s.mac)
         val lookalike = com.rfsentinel.app.data.DeviceNames.lookalike(s.mac, DeviceRegistry.fingerprintOf(s.mac))
         val ssid = com.rfsentinel.app.ui.DeviceRows.routerSsid(best != null, s.sources, s.name, s.deviceType)
+        val title = alias ?: best?.label ?: s.name ?: s.deviceType
         return DeviceRow(
             mac = s.mac,
-            title = alias ?: best?.label ?: s.name ?: s.deviceType,
+            title = title,
             subtitle = com.rfsentinel.app.ui.DeviceRows.subtitle(s.mac, ssid, s.vendor ?: s.addressType.label),
-            meta = (listOf(
-                // Under your own name, what it's heard as comes first.
-                if (alias != null) best?.label ?: s.name?.let { "\"$it\"" } ?: s.deviceType
+            // What the first glance needs comes first: how close, how long ago, what's special. A narrow screen cuts the end.
+            meta = (listOf(ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
+                age) + badges + listOf(
+                // Under your own name, what it's heard as; nothing the title already says.
+                (if (alias != null) best?.label ?: s.name?.let { "\"$it\"" } ?: s.deviceType
                 else if (ssid != null) null
-                else if (best != null && s.name != null) "\"${s.name}\"" else s.deviceType,
+                else if (best != null && s.name != null) "\"${s.name}\"" else s.deviceType)?.takeIf { it != title },
                 lookalike?.let { "like your \"$it\"" },
                 // Ordinary rows name the radio in their tag; flagged ones keep it here.
-                if (tag == radioTag(s)) null else s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" },
-                ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
-                age
-            ) + badges).filterNotNull().joinToString(" · "),
+                if (tag == radioTag(s)) null else s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }
+            )).filterNotNull().joinToString(" · "),
             tag = tag,
             tagColor = when {
                 whitelisted -> com.rfsentinel.app.ui.ThemeManager.ink(this, WHITELIST_COLOR)
@@ -1869,7 +1912,8 @@ class MainActivity : AppCompatActivity() {
             canMute = alert,
             muted = muted,
             badges = listOfNotNull(if (alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now))
-                com.rfsentinel.app.ui.DeviceRows.status(DeviceRegistry.history(s.mac)) else null)
+                com.rfsentinel.app.ui.DeviceRows.status(DeviceRegistry.history(s.mac)) else null),
+            stale = !com.rfsentinel.app.ui.LiveWindow.inRange(s, now)
         )
     }
 
@@ -1968,6 +2012,9 @@ class MainActivity : AppCompatActivity() {
         com.rfsentinel.app.ui.VisualMode.text(binding.bannerTitle, title)
         com.rfsentinel.app.ui.VisualMode.text(binding.bannerDetail, detail)
         binding.bannerDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+        // Nothing to act on: one line. A warning or an alert is read to its end.
+        val lines = if (calm && closable) 1 else 4
+        if (binding.bannerDetail.maxLines != lines) binding.bannerDetail.maxLines = lines
         val ink = com.rfsentinel.app.ui.ThemeManager.ink(this, color)
         banner.background.mutate().setTint(if (calm) com.rfsentinel.app.ui.VisualMode.tint(ink, 0x33) else ink)
         val text = if (calm) com.rfsentinel.app.ui.ChipStyle.onSurface(this) else android.graphics.Color.WHITE
