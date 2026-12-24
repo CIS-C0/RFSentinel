@@ -21,7 +21,8 @@ import kotlin.math.sqrt
  */
 class HackRfPathTest {
 
-    private enum class Kind { RTL, OLD, NEW }
+    /** [LOW]: the new path held at the old gain, to tell the gain from the rest. */
+    private enum class Kind { RTL, OLD, LOW, NEW }
 
     /** [deviation]: the transmitter's frequency offset in Hz at a time in seconds. */
     private class Radio(val kind: Kind, val dbm: Double, val carrierHz: Long, val deviation: (Double) -> Double) : SdrDevice {
@@ -36,19 +37,19 @@ class HackRfPathTest {
         @Volatile var samples = 0L
         /** The antenna level that reaches full scale; a change takes effect after what the HackRF has buffered. */
         private var fullScale = 0.0; private var nextScale = 0.0; private var changeAt = 0L; private var at = 0L
-        val rx = HackRfRx({}) { scale(10.0 - it.db); true }.apply { halved = true; rawRate = 4 * sampleRate }
+        val rx = HackRfRx({}, { if (kind == Kind.LOW) HackRfRx.Gains(16, 12) else null }) { scale(10.0 - it.db); true }.apply { halved = true; rawRate = 4 * sampleRate }
         private fun scale(dbm: Double) { nextScale = dbm; changeAt = at + (if (kind == Kind.RTL) 0 else 32_768) }
         override fun open() = true
         override fun close() {}
         override fun setSampleRate(rate: Int) {}
-        override fun tune(hz: Long): Boolean { tuned = hz; if (kind == Kind.NEW) rx.tuned(hz); return true }
+        override fun tune(hz: Long): Boolean { tuned = hz; if (kind == Kind.NEW || kind == Kind.LOW) rx.tuned(hz); return true }
         override fun setGain(tenthsDb: Int) = when (kind) {
             Kind.RTL -> scale(-60 + (297 - tenthsDb) / 10.0)
             Kind.OLD -> { // what HackRf.setGain did
                 val db = tenthsDb / 10; val lna = ((db - 10) / 8 * 8).coerceIn(0, 40); val vga = ((db - lna) / 2 * 2).coerceIn(0, 62)
                 scale(10.0 - lna - vga)
             }
-            Kind.NEW -> rx.request(tenthsDb)
+            Kind.LOW, Kind.NEW -> rx.request(tenthsDb)
         }
         override fun resetBuffer() {}
 
@@ -82,7 +83,7 @@ class HackRfPathTest {
             if (kind == Kind.RTL) { air(buf, len, -0.5); for (b in 0 until len) buf[b] = (buf[b].toInt() xor 0x80).toByte(); return len }
             if (wide.size < 2 * len) wide = ByteArray(2 * len)
             air(wide, 2 * len, 0.0)
-            if (kind == Kind.NEW) return rx.process(wide, 2 * len, buf)
+            if (kind != Kind.OLD) return rx.process(wide, 2 * len, buf)
             for (o in 0 until len step 2) for (c in 0..1) buf[o + c] = (((wide[2 * o + c] + wide[2 * o + c + 2]) shr 1) xor 0x80).toByte()
             return len
         }
@@ -122,7 +123,7 @@ class HackRfPathTest {
         println(table)
         val weakest = found.mapValues { it.value.minOrNull() ?: 0 }
         assertTrue(table, weakest.getValue(Kind.RTL) <= -105)
-        assertTrue(table, weakest.getValue(Kind.OLD) >= -80)
+        for (k in listOf(Kind.OLD, Kind.LOW)) assertTrue(table, weakest.getValue(k) in -80..-50) // it does hear strong ones
         assertTrue(table, weakest.getValue(Kind.NEW) <= weakest.getValue(Kind.RTL) + 5)
         assertEquals(table, (-40 downTo weakest.getValue(Kind.NEW) step 5).toList(), found[Kind.NEW]) // no hole, strong ones included
     }
