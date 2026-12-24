@@ -44,7 +44,9 @@ object RadarLayout {
         for (i in 0 until 4) {
             val side = (first + i) % 4
             val left = when (side) { 0 -> x + gap; 1 -> x - gap - w; else -> (x - w / 2).coerceIn(room.left, (room.right - w).coerceAtLeast(room.left)) }
-            val top = when (side) { 2 -> y + gap; 3 -> y - gap - h; else -> y - h / 2 }
+            // Clear of a label beside a dot at the same spot, half a label high.
+            val off = maxOf(gap, h / 2) + gap / 2
+            val top = when (side) { 2 -> y + off; 3 -> y - off - h; else -> y - h / 2 }
             into.set(left, top, left + w, top + h)
             if (room.contains(into) && (0 until used).none { RectF.intersects(placed[it], into) }) return side
         }
