@@ -91,7 +91,7 @@ internal class AlertCardController(
         b.alertFooter.visibility = if (footer.isBlank()) View.GONE else View.VISIBLE
         b.alertFooter.setCompoundDrawablesRelativeWithIntrinsicBounds(dot(color), null, null, null)
 
-        b.alertIcon.setImageResource(iconOf(c.category))
+        b.alertIcon.setImageResource(DeviceRows.icon(c.category))
         b.alertIcon.setColorFilter(color, PorterDuff.Mode.SRC_IN)
         b.alertIcon.background = GradientDrawable().apply { cornerRadius = 12 * d; setColor((color and 0x00FFFFFF) or 0x33000000) }
 
@@ -134,12 +134,6 @@ internal class AlertCardController(
         val tier = Tier.of(c.confidence).label.substringBefore(" -").replaceFirstChar { it.uppercase() } + " match"
         val others = DeviceRegistry.snapshot().count { LiveWindow.alerting(it) && !it.mac.equals(c.mac, ignoreCase = true) }
         return listOfNotNull(tier, others.takeIf { it > 0 }?.let { "$it more flagged nearby" }).joinToString(" · ")
-    }
-
-    private fun iconOf(cat: Category) = when (cat) {
-        Category.DRONE -> R.drawable.ic_car_drone
-        Category.CELL_ANOMALY, Category.GNSS -> R.drawable.ic_car_tower
-        else -> R.drawable.ic_car_warning
     }
 
     private fun dot(color: Int) = GradientDrawable().apply {

@@ -127,6 +127,34 @@ class ListSizeTest {
     }
 
     @Test
+    fun thePictureStandsForTheRadioInVisualStyleOnly() {
+        val r = quiet().copy(icon = R.drawable.ic_row_wifi)
+        val h = bind(DeviceAdapter({}, {}).apply { visual = true }, r)
+        assertEquals(View.VISIBLE, h.binding.kindIcon.visibility)
+        assertEquals("WIFI", h.binding.kindIcon.contentDescription)
+        assertTrue("WIFI" !in h.binding.factsText.text.toString())
+        val text = bind(DeviceAdapter({}, {}), r)
+        assertEquals(View.GONE, text.binding.kindIcon.visibility)
+        assertTrue(text.binding.factsText.text.toString().startsWith("WIFI"))
+    }
+
+    @Test
+    fun internalShowsOnlyWhenItTellsSomethingApart() {
+        val a = DeviceAdapter({}, {}).apply { phoneLabel = false }
+        assertFalse("INTERNAL" in bind(a, row()).binding.sourceText.text)
+        val b = DeviceAdapter({}, {}).apply { phoneLabel = false }
+        assertTrue("INTERNAL" in bind(b, row().copy(heardByEsp = true)).binding.sourceText.text)
+    }
+
+    @Test
+    fun aRowDoesNotRepeatItsTitle() {
+        assertTrue(DeviceRows.repeats("Axon body camera", "Axon Enterprise, Inc."))
+        assertTrue(DeviceRows.repeats("Flock Safety camera", "Flock Safety"))
+        assertFalse(DeviceRows.repeats("Mobile printer", "Zebra Technologies"))
+        assertFalse(DeviceRows.repeats("Axon body camera", null))
+    }
+
+    @Test
     fun aFoldedRowKeepsItsArrowInEverySize() {
         val fold = Lookalikes.fold(List(5) { quiet(mac = "00:25:DF:00:00:0$it") }, emptySet()) { true }.single()
         for (size in Prefs.ListSize.entries) {

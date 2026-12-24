@@ -951,6 +951,9 @@ class MainActivity : AppCompatActivity() {
         val alerts = rows.filter { it.highlight != null || it.flashing }.map { it.mac }.toSet()
         val fresh = alerts - seenAlerts
         seenAlerts = alerts
+        // Once something else has heard a device the labels stay, so a board coming and going doesn't make them blink.
+        labelPhone = labelPhone || rows.any { it.heardByEsp || it.heardByUsb || it.heardByUsbBt || it.heardByPeer != null }
+        adapter.phoneLabel = labelPhone
         adapter.submitList(rows) {
             if (atTop) {
                 rv.scrollToPosition(0)
@@ -1324,6 +1327,7 @@ class MainActivity : AppCompatActivity() {
                 val urgent = w.level != com.rfsentinel.app.online.WazePolice.Level.LOG &&
                     w.hit.confidence >= threshold && !off && !muted
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.POLICE_REPORT),
                     mac = WAZE_ROW + w.report.id,
                     title = w.hit.label,
                     // Where it is, then how long ago and how many reports, on the same line so they're seen at a glance.
@@ -1373,6 +1377,7 @@ class MainActivity : AppCompatActivity() {
                     else -> null
                 }
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
                     mac = RADIO_ROW + r.freqHz,
                     title = "Radio ${r.mhz} MHz" + (r.name?.let { " · $it" } ?: ""),
                     subtitle = listOfNotNull(r.digital?.replaceFirstChar { it.uppercase() },
@@ -1408,6 +1413,7 @@ class MainActivity : AppCompatActivity() {
                 if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
                 val ago = (now - t.lastSeen) / 1000
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
                     mac = TPMS_ROW + key,
                     title = title,
                     subtitle = listOfNotNull(
@@ -1440,6 +1446,7 @@ class MainActivity : AppCompatActivity() {
                 if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
                 val ago = (now - s.lastSeen) / 1000
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
                     mac = key,
                     title = title,
                     subtitle = listOfNotNull(
@@ -1475,6 +1482,7 @@ class MainActivity : AppCompatActivity() {
                 if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
                 val ago = (now - t.lastSeen) / 1000
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
                     mac = SUBGHZ_ROW + key,
                     title = title,
                     subtitle = listOfNotNull(
@@ -1546,6 +1554,7 @@ class MainActivity : AppCompatActivity() {
             val muted = com.rfsentinel.app.data.AlertMutes.isMuted(this, e.key, now)
             val fresh = now - e.time <= ALERT_ROW_FRESH_MS && !muted && !e.quiet
             DeviceRow(
+                icon = com.rfsentinel.app.ui.DeviceRows.icon(e.categoryEnum ?: Category.RADIO),
                 mac = e.key,
                 title = e.label,
                 subtitle = e.evidence.substringBefore(". ").take(140),
@@ -1581,6 +1590,7 @@ class MainActivity : AppCompatActivity() {
             val urgent = near && confidence >= threshold && !hidden(key, now)
             val ago = (now - r.lastAt) / 1000
             DeviceRow(
+                icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
                 mac = key,
                 title = title,
                 subtitle = listOfNotNull(r.lastSource?.let { "Radio $it keyed up" }, "${r.calls} call" + (if (r.calls == 1) "" else "s"),
@@ -1685,6 +1695,7 @@ class MainActivity : AppCompatActivity() {
                 val where = d?.let { m -> com.rfsentinel.app.util.Units.distance(m) +
                     me?.let { " " + air.compass(air.bearing(it.first, it.second, p.lat, p.lon)) }.orEmpty() }
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.AIRCRAFT),
                     mac = AIRCRAFT_ROW + p.hex,
                     title = "Aircraft " + air.name(p) + (hit?.let { " · ${it.label}" } ?: ""),
                     subtitle = listOfNotNull(where, air.altitude(p), p.speedKt?.let { String.format(java.util.Locale.US, "%.0f kt", it) })
@@ -1718,6 +1729,7 @@ class MainActivity : AppCompatActivity() {
             .mapIndexed { i, c ->
                 val area = if (c.rat == com.rfsentinel.app.detect.CellAnalyzer.Rat.LTE || c.rat == com.rfsentinel.app.detect.CellAnalyzer.Rat.NR) "TAC" else "LAC"
                 DeviceRow(
+                    icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.CELL_ANOMALY),
                     mac = CELL_ROW + i + ":" + c.key,
                     title = "Cell tower · ${c.rat.label}" + (c.operator?.let { " · $it" } ?: ""),
                     subtitle = listOfNotNull(
@@ -1899,6 +1911,8 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.ui.DeviceRows.matchTag(best.category.shortTag, best.confidence)
             else -> radioTag(s)
         }
+        val rows = com.rfsentinel.app.ui.DeviceRows
+        val trend = if (alert && com.rfsentinel.app.ui.LiveWindow.inRange(s, now)) rows.trend(DeviceRegistry.history(s.mac)) else 0
         val alias = com.rfsentinel.app.data.DeviceNames.of(s.mac)
         val lookalike = com.rfsentinel.app.data.DeviceNames.lookalike(s.mac, DeviceRegistry.fingerprintOf(s.mac))
         val ssid = com.rfsentinel.app.ui.DeviceRows.routerSsid(best != null, s.sources, s.name, s.deviceType)
@@ -1906,17 +1920,20 @@ class MainActivity : AppCompatActivity() {
         return DeviceRow(
             mac = s.mac,
             title = title,
-            subtitle = com.rfsentinel.app.ui.DeviceRows.subtitle(s.mac, ssid, s.vendor ?: s.addressType.label.substringBefore(" (")),
+            icon = if (best != null && !whitelisted) rows.icon(best.category) else rows.icon(s.sources),
+            // A flagged row names its radio here, an ordinary one in its tag; and nothing the title already says.
+            subtitle = listOfNotNull(rows.subtitle(s.mac, ssid, (s.vendor ?: s.addressType.label.substringBefore(" (")).takeUnless { best != null && rows.repeats(title, it) }),
+                s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.takeIf { tag != radioTag(s) }).joinToString(" · "),
             // What the first glance needs comes first: how close, how long ago, what's special. A narrow screen cuts the end.
             meta = (listOf(ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
-                age) + badges + listOf(
+                // Coming or going is what you act on; it's in range then, so its age says nothing more.
+                when (trend) { 1 -> "getting closer"; -1 -> "moving away"; else -> age }) + badges + listOf(
                 // Under your own name, what it's heard as; nothing the title already says.
                 (if (alias != null) best?.label ?: s.name?.let { "\"$it\"" } ?: s.deviceType
                 else if (ssid != null) null
-                else if (best != null && s.name != null) "\"${s.name}\"" else s.deviceType)?.takeIf { it != title },
-                lookalike?.let { "like your \"$it\"" },
-                // Ordinary rows name the radio in their tag; flagged ones keep it here.
-                if (tag == radioTag(s)) null else s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }
+                else if (best != null && s.name != null) "\"${s.name}\"" else s.deviceType)
+                    ?.takeIf { it != title && !(best != null && rows.repeats(title, it)) },
+                lookalike?.let { "like your \"$it\"" }
             )).filterNotNull().joinToString(" · "),
             tag = tag,
             tagColor = when {
@@ -1945,6 +1962,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var labelPhone = false
     private var bannerAlerts = emptySet<String>()
 
     /** The banner says the scan can't hear (location or Bluetooth off), so the status below doesn't repeat it. */

@@ -1,6 +1,7 @@
 package com.rfsentinel.app.ui
 
 import android.content.Context
+import com.rfsentinel.app.R
 import com.rfsentinel.app.data.DeviceNames
 import com.rfsentinel.app.data.Favorites
 import com.rfsentinel.app.data.TripDeviceEntity
@@ -46,6 +47,34 @@ object DeviceRows {
         if (before.isEmpty()) return 0
         val change = median(history.takeLast(3).map { it.rssi }) - median(before)
         return if (change >= 6) 1 else if (change <= -6) -1 else 0
+    }
+
+    /** What kind of thing it is, before any reading: the same picture on the list's rows and the map's alert card. */
+    fun icon(category: Category): Int = when (category) {
+        Category.BODY_CAM -> R.drawable.ic_row_videocam
+        Category.ALPR, Category.NETWORK_CAMERA, Category.OTHER_CAMERA -> R.drawable.ic_set_camera
+        Category.AUDIO_SENSOR -> R.drawable.ic_car_voice
+        Category.PUBLIC_SAFETY, Category.POLICE_REPORT -> R.drawable.ic_row_shield
+        Category.MOBILE_PRINTER -> R.drawable.ic_row_print
+        Category.DRONE, Category.AIRCRAFT -> R.drawable.ic_car_drone
+        Category.TRACKER -> R.drawable.ic_nav_place
+        Category.GLASSES -> R.drawable.ic_set_visibility
+        Category.CELL_ANOMALY -> R.drawable.ic_car_tower
+        Category.GNSS -> R.drawable.ic_my_location
+        Category.RADIO -> R.drawable.ic_set_antenna
+        Category.SKIMMER -> R.drawable.ic_row_card
+        Category.CUSTOM -> R.drawable.ic_nav_flag
+        Category.HACKER, Category.V2X -> R.drawable.ic_car_warning
+    }
+
+    /** An ordinary row's picture: the radio it was heard on. */
+    fun icon(sources: Set<Advert.Source>): Int =
+        if (Advert.Source.BLE in sources) R.drawable.ic_row_bluetooth else R.drawable.ic_row_wifi
+
+    /** [text] starts with the title's own first word ("Axon Enterprise, Inc." under "Axon body camera"): nothing new on the row. */
+    fun repeats(title: String, text: String?): Boolean {
+        fun first(s: String) = s.trim().split(' ', ',', '/').first().lowercase()
+        return text != null && first(title).length > 2 && first(title) == first(text)
     }
 
     /** A match's tag, the same on every kind of row: "BODY CAM · strong 90%". */
@@ -106,7 +135,8 @@ object DeviceRows {
         return DeviceRow(
             mac = d.mac,
             title = alias ?: label,
-            subtitle = subtitle(d.mac, ssid, d.vendor),
+            icon = if (category != null && !whitelisted) icon(category) else icon(sources),
+            subtitle = subtitle(d.mac, ssid, d.vendor?.takeUnless { category != null && repeats(alias ?: label, it) }),
             meta = (listOf(
                 ProximityUtil.signal(d.bestRssi),
                 timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))

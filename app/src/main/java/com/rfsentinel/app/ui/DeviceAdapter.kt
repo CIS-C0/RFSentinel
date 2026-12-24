@@ -53,7 +53,9 @@ data class DeviceRow(
     /** One of the alike rows under an open fold: set in, so where the group ends shows. */
     val inFold: Boolean = false,
     /** Out of range, still listed for a moment: its signal is the last one heard, drawn grey. */
-    val stale: Boolean = false
+    val stale: Boolean = false,
+    /** Visual style: what it is, at the start of the row ([DeviceRows.icon]); 0: none. */
+    val icon: Int = 0
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -114,6 +116,11 @@ class DeviceAdapter(
     var visual = false
         set(v) { if (field != v) { field = v; notifyDataSetChanged() } }
 
+    /** Label what the phone itself heard "INTERNAL": says something only once other hardware or a linked phone hears too. */
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
+    var phoneLabel = true
+        set(v) { if (field != v) { field = v; notifyDataSetChanged() } }
+
     /** Settings › Appearance › List size, for every row. */
     @android.annotation.SuppressLint("NotifyDataSetChanged")
     var size = com.rfsentinel.app.util.Prefs.ListSize.REGULAR
@@ -131,6 +138,18 @@ class DeviceAdapter(
         val titleColor = ChipStyle.onSurface(binding.root.context)
         val factsColor = VisualMode.tint(titleColor, 0xD0)
         val sourceColors: android.content.res.ColorStateList = binding.sourceText.textColors
+        private var shownIcon: Triple<Int, Int, Boolean>? = null
+
+        /** The round picture at the start: full colour on a match, a tint on the others. */
+        fun setIcon(icon: Int, color: Int, ink: Int, match: Boolean) {
+            val now = Triple(icon, color, match)
+            if (shownIcon == now) return // called for every row, every second
+            shownIcon = now
+            binding.kindIcon.setImageResource(icon)
+            binding.kindIcon.imageTintList = android.content.res.ColorStateList.valueOf(if (match) Color.WHITE else ink)
+            binding.kindIcon.backgroundTintList = android.content.res.ColorStateList.valueOf(if (match) color else VisualMode.tint(ink, 0x22))
+        }
+
         /** The size this row's views are set up for: changing it re-lays the row out, so only when it changes. */
         var shownSize: com.rfsentinel.app.util.Prefs.ListSize? = null
 
@@ -153,7 +172,9 @@ class DeviceAdapter(
             binding.titleText.size(com.rfsentinel.app.R.dimen.text_subtitle, 14f)
             binding.factsText.size(com.rfsentinel.app.R.dimen.text_body, 13f)
             binding.sourceText.size(com.rfsentinel.app.R.dimen.text_caption, 12f)
-            (binding.confidenceBar.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = ((if (small) 3 else 5) * dp).toInt()
+            (binding.tagLine.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = ((if (small) 3 else 4) * dp).toInt()
+            binding.kindIcon.layoutParams = binding.kindIcon.layoutParams.apply { width = ((if (small) 24 else 32) * dp).toInt(); height = width }
+            ((if (small) 5 else 7) * dp).toInt().let { binding.kindIcon.setPadding(it, it, it, it) }
             binding.signalBars.layoutParams = binding.signalBars.layoutParams.apply {
                 width = ((if (small) 22 else 28) * dp).toInt(); height = ((if (small) 17 else 22) * dp).toInt()
             }
@@ -238,6 +259,15 @@ class DeviceAdapter(
         val dense = rowSize == com.rfsentinel.app.util.Prefs.ListSize.DENSE
         holder.applySize(rowSize)
         val match = row.confidence != null
+        val icon = visual && row.icon != 0
+        // The picture is the label: "BLUETOOTH" on every row left no room for the rest.
+        val iconSaysIt = icon && (row.tag == "BLUETOOTH" || row.tag == "WIFI")
+        b.kindIcon.visibility = if (icon) View.VISIBLE else View.GONE
+        if (icon) {
+            holder.setIcon(row.icon, row.tagColor, ink(row.tagColor), match)
+            b.kindIcon.alpha = if (row.stale) 0.5f else 1f
+            b.kindIcon.contentDescription = row.tag.takeIf { iconSaysIt }
+        }
         // A match's tag is loud, on its own line (smaller rows: before the title). Any other tag is a quiet label in the facts.
         if (match && row.tag != null && !small) {
             b.tagText.visibility = View.VISIBLE
@@ -265,7 +295,7 @@ class DeviceAdapter(
         // How close and how long ago comes before an address; a report's or an aircraft's own first line says where it is.
         val closenessFirst = address || row.folded != null
         val facts = android.text.SpannableStringBuilder()
-        if (!match && row.tag != null) badge(facts, row.tag, row.tagColor, solid = false)
+        if (!match && row.tag != null && !iconSaysIt) badge(facts, row.tag, row.tagColor, solid = false)
         if (match) row.badges.forEach { (label, color) -> badge(facts, label, color, solid = true) }
         val source = android.text.SpannableStringBuilder()
         heardBy(row).forEach { (label, color) -> badge(source, label, color, solid = row.highlight != null) }
@@ -303,10 +333,12 @@ class DeviceAdapter(
             b.signalBars.set(row.rssi + row.barBoost, VisualMode.tint(holder.titleColor, 0x80).takeIf { row.stale })
             b.signalText.text = "${row.rssi}"
         }
+        b.tagLine.visibility = if (b.tagText.visibility == View.VISIBLE || b.confidenceBar.visibility == View.VISIBLE) View.VISIBLE else View.GONE
         val mute = onMute?.takeIf { row.canMute }
         b.muteButton.visibility = if (mute != null) View.VISIBLE else View.GONE
         if (mute != null) {
-            // Muted: in the highlight colour; tap again to unmute.
+            // Shows how it is now, like the speaker at the top. Muted: crossed out, in the highlight colour; tap again to unmute.
+            b.muteButton.setImageResource(if (row.muted) com.rfsentinel.app.R.drawable.ic_car_volume_off else com.rfsentinel.app.R.drawable.ic_car_volume)
             b.muteButton.imageTintList = android.content.res.ColorStateList.valueOf(
                 if (row.muted) ChipStyle.accent(b.root.context).first else ChipStyle.onSurface(b.root.context))
             b.muteButton.alpha = if (row.muted) 1f else 0.6f
@@ -324,11 +356,13 @@ class DeviceAdapter(
     /** Quiet labels' text colours by their colour: read for every row, every second. */
     private val inks = HashMap<Int, Int>()
 
+    private fun ink(color: Int) = inks.getOrPut(color) { DeviceRows.legible(context, color) }
+
     /** Adds a label to a line. [solid]: white on its colour, kept for matches; else tinted, in a shade readable on this theme. */
     private fun badge(to: android.text.SpannableStringBuilder, label: String, color: Int, solid: Boolean) {
         val start = to.length
         to.append(label)
-        val ink = inks.getOrPut(color) { DeviceRows.legible(context, color) }
+        val ink = ink(color)
         to.setSpan(BadgeSpan(if (solid) color else VisualMode.tint(ink, 0x22), if (solid) Color.WHITE else ink,
             context.resources.displayMetrics.density, maxBadge), start, to.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         to.append("  ")
@@ -342,7 +376,7 @@ class DeviceAdapter(
         ("ESP32" to ESP_BADGE).takeIf { row.heardByEsp },
         ("USB WIFI" to USB_BADGE).takeIf { row.heardByUsb },
         ("USB BT" to USB_BADGE).takeIf { row.heardByUsbBt },
-        ("INTERNAL" to PHONE_BADGE).takeIf { row.heardByPhone },
+        ("INTERNAL" to PHONE_BADGE).takeIf { row.heardByPhone && (phoneLabel || row.heardByEsp || row.heardByUsb || row.heardByUsbBt || row.heardByPeer != null) },
         row.heardByPeer?.let { "VIA " + it.uppercase() to PEER_BADGE })
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
