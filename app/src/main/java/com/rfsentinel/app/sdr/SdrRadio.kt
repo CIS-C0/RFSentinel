@@ -837,6 +837,7 @@ object SdrRadio {
                     if (net) status = "$deviceLabel: " + ((sdr as? RtlTcp)?.why?.let { "can't connect, $it" } ?: "connection lost") + ", retrying"
                     else if (unplugged) { status = UNPLUGGED; clearUnpluggedSoon() }
                     else wait = stuckAgain(name, worked = System.currentTimeMillis() - began >= WORKED_MS)
+                        .also { sdr.fault?.let { why -> status = "$deviceLabel: $why" } }
                     com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: " + if (net) "can't reach it" else if (unplugged) "unplugged" else "still plugged in but not answering (${stuck.second} in a row), next try in ${wait / 1000} s")
                     // Plugged back in (it gets a new name), only stuck, or the network server may be back: try again shortly.
                     appContext?.let { main.postDelayed({ if (receiver != null) connect(it) }, wait) }
