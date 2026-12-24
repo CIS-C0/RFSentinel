@@ -710,6 +710,11 @@ object SignatureEngine {
         if (a.randomBle || isLocallyAdministered(a.mac)) return null
         if (a.name?.trim()?.let { DJI_HANDHELD.containsMatchIn(it) } == true) return null
         val (prefix, vendor) = DRONE_PREFIXES.match(a.mac) ?: return null
+        // Parrot's drones are the network; what joins one is more often its car systems and speakers. A drone's controller
+        // looks for networks too, so it stays listed, below the alert threshold.
+        if (vendor == "Parrot" && a.wifi?.client == true)
+            return Hit(Category.DRONE, "Parrot device looking for WiFi (car system, speaker or drone controller)", 35,
+                "Address in Parrot's registered block ${fmtPrefix(prefix)}, but it asks for networks: Parrot's drones make their own", IEEE)
         return Hit(Category.DRONE, "$vendor equipment (drone or controller)", 60,
             "Address in $vendor's registered block ${fmtPrefix(prefix)}; no Remote ID decoded",
             "$IEEE; $ACAB")
