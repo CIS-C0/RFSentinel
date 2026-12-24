@@ -24,6 +24,7 @@ class P25HuntTest {
         override val settleReads = 1
         var tuned = 0L
         var p25On = true
+        var silent = false
         private var t = 0L
         private val rnd = java.util.Random(5)
         override fun open() = true
@@ -33,6 +34,7 @@ class P25HuntTest {
         override fun setGain(tenthsDb: Int) {}
         override fun resetBuffer() {}
         override fun read(buf: ByteArray, len: Int): Int {
+            if (silent) return -1
             val perSymbol = sampleRate / P25Demod.SYMBOL_RATE
             val heard = carriers.filter { abs(it.hz + ERROR_HZ - tuned) < 950_000 && (p25On || it !== carriers[0]) }
             var k = 0
@@ -80,6 +82,17 @@ class P25HuntTest {
         assertTrue(logs.any { it.startsWith("P25 try 2/2") && it.contains("control channel (1 NAC seen)") })
         assertTrue(logs.any { it.startsWith("P25 control channel quiet") && it.contains("Sitex") })
         assertTrue(logs.none { it.contains("771.") || it.contains("293") })
+    }
+
+    @Test
+    fun aReceiverWithoutSamplesIsNotBlamedOnTheAntenna() {
+        val dongle = FakeDongle(emptyList())
+        val hunt = P25Hunt(dongle)
+        assertEquals(null, hunt.hunt { false })
+        assertTrue(hunt.hint!!, hunt.hint!!.contains("no signal strong enough") && hunt.hint!!.contains("antenna"))
+        dongle.silent = true
+        assertEquals(null, hunt.hunt(listOf(851_100_000L)) { false })
+        assertTrue(hunt.hint!!, hunt.hint!!.startsWith("no samples from the receiver"))
     }
 
     @Test

@@ -35,6 +35,12 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
     private var api = 0
     private var tunes = 0; private var tuneFails = 0; private var shortReads = 0
     private var began = 0L; private var summaryAt = 0L
+    private val mode = HackRfMode({ setTransceiver(if (it) MODE_RECEIVE else MODE_OFF) }, ::m0State,
+        { try { Thread.sleep(it) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }, log)
+    private val pulse = HackRfPulse({ rx.rawRate }, { rx.queued })
+    /** When the sample clock was last set again because it ran too fast. */
+    private var clockFixedAt = 0L
+    @Volatile override var fault: String? = null; private set
 
     override fun open(): Boolean {
         val i = (0 until device.interfaceCount).map { device.getInterface(it) }.firstOrNull { f ->
@@ -50,13 +56,13 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
         val ver = ByteArray(64).let { b -> val n = ctlIn(VERSION_STRING_READ, 0, 0, b); if (n > 0) String(b, 0, n, Charsets.US_ASCII) else "?" }
         log("HackRF: board ${BOARDS[board] ?: "id $board"}, firmware $ver, USB API ${"%x.%02x".format(api shr 8, api and 0xff)}")
         if (board < 0) return false
-        setTransceiver(MODE_OFF)
+        mode.stop()
         ctlOut(AMP_ENABLE, 0, 0)       // RF amplifier off: protects the front end from strong signals nearby
         ctlOut(ANTENNA_ENABLE, 0, 0)   // no bias power on the antenna port
         setSampleRate(2_048_000)
         setGain(297)
         tune(100_000_000L)
-        setTransceiver(MODE_RECEIVE)
+        mode.start()
         began = System.nanoTime(); summaryAt = began + 5_000_000_000L
         if (ctlErrors + tunerWriteFails > 0) log("HackRF: $ctlErrors requests failed and $tunerWriteFails settings not taken while starting")
         return !lost
@@ -65,17 +71,21 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
     override fun close() {
         if (lost) return
         logSummary()
-        setTransceiver(MODE_OFF)
+        powerDown()
+        intf?.let { runCatching { conn.releaseInterface(it) } }
+    }
+
+    private fun powerDown() {
+        mode.stop()
         if (ampOn) ctlOut(AMP_ENABLE, 0, 0)
         if (biasTee) setBiasTee(false) // no power left on the antenna once the scan is over
-        intf?.let { runCatching { conn.releaseInterface(it) } }
     }
 
     /**
      * Sample rate in Hz, with the baseband filter set to the widest that fits it. The chip's floor is 2 MS/s and its
      * narrowest filter 1.75 MHz: under 8 MS/s it runs at twice the rate and [HackRfRx] filters and halves it.
      */
-    override fun setSampleRate(rate: Int) {
+    override fun setSampleRate(rate: Int) = mode.whileOff {
         val twice = rate < 8_000_000
         val raw = (if (twice) rate * 2 else rate).coerceIn(2_000_000, 20_000_000)
         val out = if (twice) raw / 2 else raw
@@ -85,7 +95,7 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
         val bw = FILTERS.lastOrNull { it <= out * 3L / 4 } ?: FILTERS.first()
         val filter = ctlOut(BASEBAND_FILTER_BANDWIDTH_SET, bw and 0xffff, bw ushr 16) >= 0
         if (sampleRate != out || !ok || !filter) log("HackRF: $out S/s from $raw${if (ok) "" else " - not taken"}, filter $bw Hz${if (filter) "" else " - not taken"}")
-        if (ok) { sampleRate = out; rx.halved = twice; rx.rawRate = raw * 2; rx.restart() }
+        if (ok) { sampleRate = out; rx.halved = twice; rx.rawRate = raw * 2; rx.restart(); pulse.restart() }
     }
 
     @Volatile override var ppm = 0.0
@@ -124,9 +134,26 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
     private var ampOn = false
 
     override fun resetBuffer() {
-        setTransceiver(MODE_OFF)
-        setTransceiver(MODE_RECEIVE)
-        rx.restart()
+        mode.stop()
+        mode.start()
+        rx.restart(); pulse.restart()
+    }
+
+    /** After every read, [n] its raw bytes. A silent stream is restarted, then opened again from scratch (it used to be waited on for minutes). */
+    private fun check(n: Int) {
+        if (lost) return
+        val now = System.nanoTime()
+        when (pulse.read(n, now)) {
+            HackRfPulse.Fault.SILENT -> { log("HackRF: no samples for 3 s - restarting its receiver"); resetBuffer() }
+            HackRfPulse.Fault.DEAD -> { log("HackRF: no samples for 10 s - starting over"); logSummary(); powerDown(); lost = true }
+            HackRfPulse.Fault.FAST -> {
+                val again = clockFixedAt != 0L && now - clockFixedAt < 10_000_000_000L
+                log("HackRF: samples come faster than the rate asked for, its sample clock is wrong - " + if (again) "giving up until it's opened again" else "setting it again")
+                if (again) { fault = "its sample clock is wrong · unplug it and plug it back in"; logSummary(); powerDown(); lost = true }
+                else { clockFixedAt = now; setSampleRate(sampleRate) }
+            }
+            null -> {}
+        }
     }
 
     override fun read(buf: ByteArray, len: Int): Int {
@@ -134,6 +161,7 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
         val want = if (rx.halved) len * 2 else len
         if (wide.size < want) wide = ByteArray(want)
         val n = b.read(wide, want)
+        check(n)
         if (n <= 0) { shortReads++; return n }
         summaryDue()
         return rx.process(wide, n, buf)
@@ -151,6 +179,7 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
                 var got = 0
                 repeat(if (rx.halved) 2 else 1) {
                     val n = s.read(raw)
+                    check(n)
                     if (n <= 0) { shortReads++; return if (n < 0) n else got }
                     got += rx.process(raw, n, buf, got)
                 }
@@ -171,16 +200,19 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
     /** One line that tells no signal, overload, lost samples and refused settings apart. */
     private fun logSummary() {
         log("HackRF after ${(System.nanoTime() - began) / 1_000_000_000L} s: $sampleRate S/s, ${rx.summary()}, $tunes retunes ($tuneFails failed), " +
-            "$shortReads reads without samples, $ctlErrors requests failed, $tunerWriteFails settings not taken, ${dropped()}")
+            "$shortReads reads without samples, ${pulse.percent()}% of the samples due lately, $ctlErrors requests failed, $tunerWriteFails settings not taken, ${dropped()}")
     }
 
     /** What the firmware says it dropped (hackrf_get_m0_state) since the stream last started. */
     private fun dropped(): String {
-        val b = ByteArray(40)
-        if (api < 0x0106 || conn.controlTransfer(IN, GET_M0_STATE, 0, 0, b, b.size, TIMEOUT) != b.size) return "this firmware doesn't count dropped samples"
-        fun u32(at: Int) = (0..3).sumOf { (b[at + it].toLong() and 0xff) shl (8 * it) }
-        return "${u32(16)} gaps in the samples, the longest ${u32(20)} bytes"
+        val b = m0() ?: return "this firmware doesn't count dropped samples"
+        return "${u32(b, 16)} gaps in the samples, the longest ${u32(b, 20)} bytes"
     }
+
+    /** The firmware's own view of the sample stream (hackrf_get_m0_state), read from its memory only: safe at any time. */
+    private fun m0(): ByteArray? = ByteArray(40).takeIf { api >= 0x0106 && conn.controlTransfer(IN, GET_M0_STATE, 0, 0, it, it.size, TIMEOUT) == it.size }
+    private fun m0State() = m0()?.let { HackRfMode.State(u32(it, 4), u32(it, 8)) }
+    private fun u32(b: ByteArray, at: Int) = (0..3).sumOf { (b[at + it].toLong() and 0xff) shl (8 * it) }
 
     private fun setTransceiver(mode: Int) { ctlOut(SET_TRANSCEIVER_MODE, mode, 0) }
 

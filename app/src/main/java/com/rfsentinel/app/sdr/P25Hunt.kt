@@ -101,7 +101,9 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
         weakSeen = weak > 0
         hint = when {
             weak > 0 -> "a control channel is here but too weak to decode · try a better antenna or spot"
-            all.isEmpty() -> "nothing on the air in the P25 bands · check the antenna" +
+            // Not the antenna's fault, and not a quiet band: the receiver gave nothing to look at.
+            scan.unlocked + scan.short >= plan.size -> "no samples from the receiver · unplug it and plug it back in"
+            all.isEmpty() -> "no signal strong enough in the P25 bands · check the antenna" +
                 (if (bands.any { it.range.first < 300_000_000L }) " (VHF needs a longer one than the stock antenna)" else "")
             voice > 0 -> "P25 radios heard, but no control channel (a conventional system)"
             else -> "no control channel heard here"

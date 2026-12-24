@@ -11,6 +11,8 @@ interface SdrDevice {
     val ctlErrors: Int
     /** The device stopped answering (unplugged). */
     val lost: Boolean
+    /** Why it gave up while still plugged in, for the status line; null: it just stopped answering. */
+    val fault: String? get() = null
     val tunerWriteFails: Int
     /** Reads to throw away after a retune, so no samples from the last frequency are measured. */
     val settleReads: Int
