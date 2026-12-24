@@ -76,11 +76,12 @@ internal class BadgeSpan(private val fill: Int, private val ink: Int, private va
     private val own = android.text.TextPaint()
     private val box = android.graphics.RectF()
 
+    // A plain copy: with this span still on it, measuring it would come back here for ever.
     private fun label(text: CharSequence, start: Int, end: Int, paint: android.graphics.Paint): CharSequence {
         own.set(paint)
         own.textSize = paint.textSize * 0.88f
         own.typeface = Typeface.DEFAULT_BOLD
-        return android.text.TextUtils.ellipsize(text.subSequence(start, end), own, maxWidth - 2 * PAD * dp, android.text.TextUtils.TruncateAt.END)
+        return android.text.TextUtils.ellipsize(text.substring(start, end), own, maxWidth - 2 * PAD * dp, android.text.TextUtils.TruncateAt.END)
     }
 
     override fun getSize(paint: android.graphics.Paint, text: CharSequence, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
