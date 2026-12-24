@@ -140,6 +140,19 @@ class V2xTest {
     }
 
     @Test
+    fun onlyEmergencyVehiclesAreListedOthersCounted() {
+        val log = V2xLog()
+        log.frame(frame(vectors.getValue("v2_ordinary_car").bytes, 2001, mac = 1), -80, 1_000)
+        assertEquals(0, log.drain().size)
+        log.frame(frame(vectors.getValue("v2_police_lights_siren").bytes, 2001, mac = 2), -61, 1_500)
+        val s = log.drain().single()
+        assertEquals("02:02:02:02:02:02", s.mac); assertEquals(-61, s.rssi); assertEquals(10.5, s.position!!.first, 1e-7)
+        assertEquals("2 stations in range · 1 emergency vehicle", log.summary(2_000))
+        assertEquals(0, log.drain().size)
+        assertEquals("0 stations in range", log.summary(400_000))
+    }
+
+    @Test
     fun theStreamIsSplitAndResyncs() {
         val payload = frame(vectors.getValue("v2_ordinary_car").bytes, 2001)
         fun record(p: ByteArray) = "ITS5".toByteArray() + ByteArray(8) + byteArrayOf(p.size.toByte(), (p.size shr 8).toByte()) + p

@@ -26,6 +26,7 @@ object SentinelBoard {
     private val log = HwLogs.meshRadio
     // Handler thread only.
     private var frames = MonitorFrames()
+    private var v2x = V2xLog()
     private var lastEmit = 0L
     private var lastStatusLog = 0L
     private var wifiFrames = 0L
@@ -54,6 +55,8 @@ object SentinelBoard {
     @Volatile var needsRegion = false; private set
 
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
+    /** Emergency vehicles heard at 5.9 GHz (ESP32-C5 relay). */
+    @Volatile var onV2x: ((List<EspSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
     @Volatile var onStatusChanged: (() -> Unit)? = null
     /** Set while a board is linked over USB ([EspReader]): asks it to apply the relay choices again. */
@@ -65,7 +68,7 @@ object SentinelBoard {
 
     /** What to ask the board for, from Settings. */
     fun config(context: Context): ByteArray =
-        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context))
+        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context), v2x = Prefs.boardRelayV2x(context))
 
     @Volatile private var flashWanted = false
 
@@ -141,6 +144,7 @@ object SentinelBoard {
         aloneState = BoardAlone.stateText(info)
         needsRegion = remember && BoardAlone.noRegion(info)
         if (aloneState.isNotEmpty()) log.log("Board on its own: $aloneState")
+        if (remember || info["v2x"] != null) Prefs.setBoardV2xCapable(context, info["v2x"] == "1")
         if (remember || boardAlone != null) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log.log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
@@ -177,7 +181,7 @@ object SentinelBoard {
 
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
-        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
+        frames = MonitorFrames(); v2x = V2xLog(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
         boardNet = null; linkedId = null
         setStatus("")
     }
@@ -185,7 +189,8 @@ object SentinelBoard {
     private fun take(b: ByteArray) {
         val now = System.currentTimeMillis()
         for (r in P.decode(b)) when (r) {
-            is P.Wifi -> { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }
+            is P.Wifi -> if (r.channel == P.V2X_CHANNEL) v2x.frame(r.b.copyOfRange(r.at, r.end), r.rssi, now)
+                else { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }
             is P.Ble -> { adverts++; onBle?.invoke(UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)")) }
             is P.Status -> status(r, now)
             is P.Note -> log.log("Board: ${r.text}")
@@ -195,6 +200,7 @@ object SentinelBoard {
             lastEmit = now
             val batch = frames.drain(now, FRESH_MS)
             if (batch.isNotEmpty()) onWifi?.invoke(batch)
+            v2x.drain().let { if (it.isNotEmpty()) onV2x?.invoke(it) }
         }
     }
 
@@ -207,8 +213,9 @@ object SentinelBoard {
         val bleRate = rate(s.bleHeard, prev?.bleHeard)
         lastStatus = s; lastStatusAt = now
         val parts = ArrayList<String>()
-        if (s.flags and P.ST_WIFI_ON != 0) parts += "WiFi ch ${s.channel}" + (wifiRate?.let { " · $it frames/s" } ?: "")
+        if (s.flags and P.ST_WIFI_ON != 0) parts += (if (s.channel == P.V2X_CHANNEL) "V2X 5.9 GHz" else "WiFi ch ${s.channel}") + (wifiRate?.let { " · $it frames/s" } ?: "")
         else if (s.flags and P.ST_WIFI_BLOCKED != 0) parts += "WiFi off: the board's WiFi or Paxcounter is on"
+        if (v2x.frames > 0) parts += v2x.summary(now)
         if (s.flags and P.ST_BLE_ON != 0) parts += "Bluetooth" + (bleRate?.let { " · $it adverts/s" } ?: "")
         val sent = s.wifiSent + s.bleSent
         val lost = if (sent + s.dropped > 0) s.dropped * 100 / (sent + s.dropped) else 0

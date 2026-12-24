@@ -15,8 +15,6 @@ import com.rfsentinel.app.link.MeshProto
  * A Meshtastic or MeshCore radio is asked for its node list and left listening ([probeMesh]). A board running
  * RFS-32 firmware is asked for its details and its relay ([BoardLink]), the same as over Bluetooth.
  */
-/** V2X frames carry no signal strength (the board sends the frame only); its position is what counts. */
-private const val V2X_NOMINAL_RSSI = -70
 
 class EspReader(
     private val port: SerialPort,
@@ -511,38 +509,9 @@ class EspReader(
      */
     private fun pollV2x(buf: ByteArray, first: ByteArray? = null) {
         val stream = V2x.Stream()
-        val stations = HashMap<String, Long>()
-        /** Stations known to be emergency vehicles, with their last match (status-only frames carry no role). */
-        val emergency = HashMap<String, Pair<Long, com.rfsentinel.app.detect.Hit>>()
-        val batch = LinkedHashMap<String, EspSighting>()
-        var frames = 0L
-        fun status() {
-            val now = System.currentTimeMillis()
-            stations.entries.removeAll { now - it.value > 60_000 }
-            emergency.entries.removeAll { now - it.value.first > 5 * 60_000 }
-            val live = emergency.count { now - it.value.first < 60_000 }
-            onStatus("V2X (ITS-G5) · live · ${stations.size} stations in range" +
-                (if (live > 0) " · $live emergency vehicle${if (live == 1) "" else "s"}" else "") + " · $frames frames")
-        }
-        fun handle(bytes: ByteArray, n: Int) {
-            val now = System.currentTimeMillis()
-            for (f in stream.feed(bytes, n)) {
-                frames++
-                com.rfsentinel.app.usb.PcapRecorder.frame(f, 0, f.size, V2x.CCH_MHZ, null, now)
-                val m = V2x.decode(f) ?: continue
-                stations[m.mac] = now
-                // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
-                val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: continue
-                emergency[m.mac] = now to hit
-                // No position in the message (a traffic light's state, an alert): placed where the phone is.
-                val at = m.lat?.let { la -> m.lon?.let { lo -> la to lo } }
-                batch[m.mac] = EspSighting(
-                    mac = m.mac, rssi = V2X_NOMINAL_RSSI, ble = false,
-                    name = V2x.name(m), frequencyMhz = V2x.CCH_MHZ,
-                    hits = listOf(hit), position = at
-                )
-            }
-        }
+        val log = V2xLog()
+        fun status() = onStatus("V2X (ITS-G5) · live · " + log.summary(System.currentTimeMillis()) + " · ${log.frames} frames")
+        fun handle(bytes: ByteArray, n: Int) = stream.feed(bytes, n).forEach { log.frame(it, null, System.currentTimeMillis()) }
         status()
         first?.let { handle(it, it.size) }
         var lastFlush = System.currentTimeMillis()
@@ -551,7 +520,7 @@ class EspReader(
             if (n > 0) handle(buf, n)
             val now = System.currentTimeMillis()
             if (now - lastFlush >= 1_000) {
-                if (batch.isNotEmpty()) { onSightings(batch.values.toList()); batch.clear() }
+                log.drain().let { if (it.isNotEmpty()) onSightings(it) }
                 status()
                 lastFlush = now
             }

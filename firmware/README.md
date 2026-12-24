@@ -21,6 +21,12 @@ the same service and records, listening on 2.4 and 5 GHz. It advertises as `RFS-
 and pairs in the app like a mesh radio (one or the other). The same firmware builds for any ESP32-S3 board (`esp32s3`, 2.4 GHz only),
 for S3 boards that have no Meshtastic build.
 
+**5.9 GHz vehicle radio** (ESP32-C5 relay, experimental, off unless chosen in the app): 2 s of every 8 s the board listens for ITS-G5
+(802.11p, 5900 MHz) and relays the frames whole, as channel 180. It receives only. The two radio calls and their use come from
+[V2X2MAP](https://github.com/pit711/V2X2MAP) (MIT), a fork of opentrafficmap/its-g5-receiver-firmware; they are not in ESP-IDF's
+documentation. One radio does it all, so less WiFi is heard meanwhile. The WiFi driver starts afresh after each turn; if WiFi
+stays silent all the same, the board restarts and leaves 5.9 GHz off until it is switched off and on in the app.
+
 **USB-C**: every board also relays over its USB port. The app sends `[0x94 0xC5 length u16 BE][command]` (Meshtastic's
 framing with a second byte of its own; `build.py` patches Meshtastic's StreamAPI to hand those frames to the module)
 and gets record batches back framed the same way, between Meshtastic's own frames. CMD_INFO (0x04) answers with an

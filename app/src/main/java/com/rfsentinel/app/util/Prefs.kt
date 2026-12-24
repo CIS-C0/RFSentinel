@@ -652,6 +652,12 @@ object Prefs {
     fun setBoardRelayBle(context: Context, value: Boolean) = setBool(context, "board_relay_ble", value)
     fun boardRelayClients(context: Context): Boolean = bool(context, "board_relay_clients", true)
     fun setBoardRelayClients(context: Context, value: Boolean) = setBool(context, "board_relay_clients", value)
+    /** The ESP32-C5 relay board spends part of its time on 5.9 GHz vehicle radio. Off by default: it hears less WiFi meanwhile. */
+    fun boardRelayV2x(context: Context): Boolean = bool(context, "board_relay_v2x", false)
+    fun setBoardRelayV2x(context: Context, value: Boolean) = setBool(context, "board_relay_v2x", value)
+    /** The board last linked can do that. */
+    fun boardV2xCapable(context: Context): Boolean = bool(context, "board_v2x_capable", false)
+    fun setBoardV2xCapable(context: Context, value: Boolean) = setBool(context, "board_v2x_capable", value)
     /** The RFS-32 Mesh board keeps watching once the phone leaves and sends matches to the Sentinel Link group ([com.rfsentinel.app.esp.BoardAlone]). */
     fun boardAlone(context: Context): Boolean = bool(context, "board_alone", false)
     fun setBoardAlone(context: Context, value: Boolean) = setBool(context, "board_alone", value)

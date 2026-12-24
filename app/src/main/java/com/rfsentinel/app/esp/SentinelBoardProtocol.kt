@@ -21,6 +21,8 @@ object SentinelBoardProtocol {
     private const val REC_NOTE = 0x04
     private const val REC_INFO = 0x05
     private const val STATUS_SIZE = 28
+    /** The channel a relay board gives for what it hears at 5.9 GHz ([V2x]). */
+    const val V2X_CHANNEL = 180
 
     const val ST_WIFI_ON = 0x01
     const val ST_BLE_ON = 0x02
@@ -70,11 +72,12 @@ object SentinelBoardProtocol {
 
     /**
      * Listen for WiFi and/or Bluetooth; [data] adds WiFi clients talking to their router; [channels] bit 0 = channel 1;
+     * [v2x] part of the time on 5.9 GHz instead of WiFi (ESP32-C5 relay, others ignore it);
      * [unixS] the phone's clock, for a board that has none (older firmware ignores it).
      */
     fun config(wifi: Boolean, ble: Boolean, data: Boolean = true, dwellMs: Int = 150, channels: Int = 0x1fff,
-               unixS: Long = System.currentTimeMillis() / 1000): ByteArray {
-        val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0)
+               unixS: Long = System.currentTimeMillis() / 1000, v2x: Boolean = false): ByteArray {
+        val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0) or (if (v2x) 8 else 0)
         return byteArrayOf(0x01, flags.toByte(), (dwellMs / 10).coerceIn(5, 100).toByte(),
             (channels and 0xff).toByte(), ((channels shr 8) and 0x1f).toByte(),
             unixS.toByte(), (unixS shr 8).toByte(), (unixS shr 16).toByte(), (unixS shr 24).toByte())
