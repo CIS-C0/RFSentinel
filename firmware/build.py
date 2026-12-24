@@ -30,7 +30,7 @@ EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_contro
 esp_bt_controller_deinit esp_bt_controller_get_status esp_vhci_host_register_callback esp_vhci_host_check_send_available
 esp_vhci_host_send_packet esp_ble_tx_power_set esp_ble_tx_power_get esp_wifi_init esp_wifi_set_storage esp_wifi_set_mode esp_wifi_start
 esp_wifi_stop esp_wifi_deinit esp_wifi_set_promiscuous esp_wifi_set_promiscuous_filter esp_wifi_set_promiscuous_rx_cb
-esp_wifi_set_channel i2cWrite i2cRead i2cWriteReadNonStop""".split()]
+esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
 PATCHES = [

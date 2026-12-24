@@ -4,6 +4,7 @@
 // - WiFi: a task at the WiFi driver's priority makes up frames of a busy street and calls the promiscuous callback.
 // Build: python3 bench.py emu-image. SPDX-License-Identifier: GPL-3.0-only
 #include <initializer_list>
+#include <driver/i2c.h>
 #include <driver/uart.h>
 #include <esp_bt.h>
 #include <esp_heap_caps.h>
@@ -190,15 +191,11 @@ static struct Watch {
     }
 } watch;
 
-// QEMU has no I2C chips, and the real driver waits out every address of the scan: "nobody there", at once.
-extern "C" esp_err_t __wrap_i2cWrite(uint8_t, uint16_t, const uint8_t *, size_t, uint32_t) { return ESP_FAIL; }
-extern "C" esp_err_t __wrap_i2cRead(uint8_t, uint16_t, uint8_t *, size_t, uint32_t, size_t *got)
-{
-    if (got) *got = 0;
-    return ESP_FAIL;
-}
-extern "C" esp_err_t __wrap_i2cWriteReadNonStop(uint8_t, uint16_t, const uint8_t *, size_t, uint8_t *, size_t, uint32_t, size_t *got)
-{
-    if (got) *got = 0;
-    return ESP_FAIL;
+// QEMU has no I2C chips, and the real driver waits a second for each address of the scan: "nobody there", at once.
+// ESP-IDF's own calls: Arduino's (i2cWrite) can't be replaced, link-time optimization joins them to Wire before --wrap.
+extern "C" {
+esp_err_t __wrap_i2c_master_cmd_begin(i2c_port_t, i2c_cmd_handle_t, TickType_t) { return ESP_FAIL; }
+esp_err_t __wrap_i2c_master_write_to_device(i2c_port_t, uint8_t, const uint8_t *, size_t, TickType_t) { return ESP_FAIL; }
+esp_err_t __wrap_i2c_master_read_from_device(i2c_port_t, uint8_t, uint8_t *, size_t, TickType_t) { return ESP_FAIL; }
+esp_err_t __wrap_i2c_master_write_read_device(i2c_port_t, uint8_t, const uint8_t *, size_t, uint8_t *, size_t, TickType_t) { return ESP_FAIL; }
 }
