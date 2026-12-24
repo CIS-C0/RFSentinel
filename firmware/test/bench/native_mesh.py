@@ -84,7 +84,7 @@ class Node:
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
         self.log = os.path.join(self.dir, "log")
-        self.phone = None
+        self.phone, self.id = None, b""  # id: its Sentinel Link id, from its details
 
     def start(self):
         env = dict(os.environ, RFS_AIR=str(self.air), RFS_FIRST=str(self.first))
@@ -147,11 +147,13 @@ class Air:
             except Exception:
                 pass
 
-    def ours(self, interface=None, versions=(1, 5)):
-        """Our packets as the app opens them: (time, origin, number, version, body)."""
+    def ours(self, node=None, versions=(1, 5), relayed=False):
+        """Our packets as the app opens them: (time, origin, number, version, body). [node]: the ones it made, or with
+        [relayed] the ones of other boards that it passed on, as every Meshtastic node does."""
         out = []
         for t, i, who, port, b in list(self.sent):
-            if port == portnums_pb2.PRIVATE_APP and b[:1] == b"R" and b[1] in versions and (interface is None or i is interface):
+            if port == portnums_pb2.PRIVATE_APP and b[:1] == b"R" and b[1] in versions and (
+                    node is None or i is node.phone and (b[6:14] != node.id) == relayed):
                 out.append((t, b[6:14], struct.unpack(">I", b[14:18])[0], b[1], AESGCM(b"k" * 32).decrypt(b[6:18], b[18:], b[:18])))
         return out
 
@@ -173,6 +175,8 @@ def main(ours, stock, work):
         a.phone.setup(SETUP)
         time.sleep(1)
         t = a.phone.info()
+        for n, said in ((a, t), (b, b.phone.info())):
+            n.id = bytes.fromhex(re.search("id=([0-9a-f]{16});", said).group(1))
         check("fresh board: setup taken, no region said", "state=noregion;" in t and "alone=0;" not in t, t)
         a.phone.command(b"\1\7\x0f\xff\x1f")
         time.sleep(3)
@@ -182,20 +186,20 @@ def main(ours, stock, work):
         b.phone.setup(SETUP)
         time.sleep(2)
         t0 = time.time()
-        while time.time() - t0 < 300 and not (air.ours(a.phone) and air.ours(b.phone)):
+        while time.time() - t0 < 300 and not (air.ours(a) and air.ours(b)):
             time.sleep(1)
-        check("region set by the phone's admin message: both boards start sending, the phone silent", air.ours(a.phone) and air.ours(b.phone),
+        check("region set by the phone's admin message: both boards start sending, the phone silent", air.ours(a) and air.ours(b),
               f"after {time.time() - t0:.0f} s (45 s of them the serial link's own)")
         time.sleep(240)
         for n in (a, b):
-            mine = [x for x in air.ours(n.phone) if x[1] == air.ours(n.phone)[0][1]]
+            mine, passed = air.ours(n), air.ours(n, relayed=True)
             names = set(re.findall(rb"(?:net|camera|tag)-\d+", b"".join(x[4] for x in mine)))
             gaps = [y[0] - x[0] for x, y in zip(mine, mine[1:])]
             check(f"board {n.n}: every packet opens, numbers go up, short packets used, never closer than 2 s",
                   all(y[2] > x[2] for x, y in zip(mine, mine[1:])) and any(x[3] == 5 for x in mine) and min(gaps) > 1.8,
                   f"{len(mine)} packets, {len(names)} of {n.air} devices named, shortest gap {min(gaps):.1f} s")
             check(f"board {n.n}: every device sent", len(names) >= n.air, len(names))
-            print(f"board {n.n} sent {[(round(x[0] - t0), x[2], x[3]) for x in mine]}")
+            print(f"board {n.n} sent {[(round(x[0] - t0), x[2], x[3]) for x in mine]}; passed on {[(round(x[0] - t0), x[2]) for x in passed]}")
             if len(names) < n.air:  # why did it go quiet? Its own words, asked last: asking counts as a phone
                 lines = [x for x in n.text().splitlines() if re.search(r"RFSentinel|util|TX|tx|queue|Queue|WARN|ERROR|disconnect|client", x)]
                 print("\n".join(lines[-150:]))
@@ -204,7 +208,7 @@ def main(ours, stock, work):
                 except Exception as e:
                     print("info failed:", e)
         # The very first packet may leave before any camera was heard; module_test.cpp has the strict order.
-        first = [x[4] for x in air.ours(a.phone) if x[1] == air.ours(a.phone)[0][1]][:2]
+        first = [x[4] for x in air.ours(a)][:2]
         check("watchlist matches go first", any(b"camera" in x and b"CAMERA" in x for x in first),
               [re.findall(rb"(?:net|camera|tag)-\d+", x) for x in first])
         c = Phone(a.port)
@@ -212,23 +216,22 @@ def main(ours, stock, work):
         c.close()
         check("the RFSentinel channel is in the first free slot, the primary untouched", ch[1] == (2, "RFSentinel") and ch[0][0] == 1, ch)
 
-        last = max(x[2] for x in air.ours(a.phone))
-        origin = air.ours(a.phone)[0][1]
+        last = max(x[2] for x in air.ours(a))
         n0 = len(air.ours())
         a.kill()
         time.sleep(1)
         a.start()
         t0 = time.time()
-        while time.time() - t0 < 120 and not [x for x in air.ours()[n0:] if x[1] == origin]:
+        while time.time() - t0 < 120 and not [x for x in air.ours()[n0:] if x[1] == a.id]:
             time.sleep(1)
-        new = [x for x in air.ours()[n0:] if x[1] == origin]
+        new = [x for x in air.ours()[n0:] if x[1] == a.id]
         check("power cut and cold start, no phone command: sends by itself with a new number", new and min(x[2] for x in new) > last, f"after {time.time() - t0:.0f} s")
         t = a.phone.info()
         check("starts counted, region kept", "boots=2;" in t and "noregion" not in t, t)
 
-        board, now, number = bytes.fromhex(re.search("id=([0-9a-f]{16});", t).group(1)), int(time.time()), [0]
+        now, number = int(time.time()), [0]
 
-        def order(command, seq, target=board):  # as the app: from the other node, on the group's channel
+        def order(command, seq, target=a.id):  # as the app: from the other node, on the group's channel
             number[0] += 1
             head = b"R\x06GRP1PHONE001" + struct.pack(">I", number[0])
             body = b"\0" + struct.pack(">II", int(time.time()), seq) + target + bytes([command])
@@ -236,8 +239,8 @@ def main(ours, stock, work):
 
         def answer(seq):
             for _ in range(60):
-                for x in air.ours(a.phone, (7,)):
-                    if x[1] == board and x[4][9] & 4 and x[4][5:9] == struct.pack(">I", seq):
+                for x in air.ours(a, (7,)):
+                    if x[4][9] & 4 and x[4][5:9] == struct.pack(">I", seq):
                         return x[4]
                 time.sleep(0.5)
         order(2, now)
