@@ -26,7 +26,7 @@ object Lookalikes {
                 near.tag, near.tagColor, null, false, false,
                 heardByEsp = g.any { it.heardByEsp }, heardByUsb = g.any { it.heardByUsb }, heardByUsbBt = g.any { it.heardByUsbBt },
                 heardByPhone = g.any { it.heardByPhone }, badges = listOfNotNull(via(g)?.let { it to PEER_BADGE }),
-                icon = near.icon, rssi = near.rssi, barBoost = near.barBoost, folded = folded, stale = near.stale)
+                icon = near.icon, fresh = near.fresh, rssi = near.rssi, barBoost = near.barBoost, folded = folded, stale = near.stale)
             if (folded) listOf(head) else listOf(head) + g.map { it.copy(inFold = true) }
         }
     }

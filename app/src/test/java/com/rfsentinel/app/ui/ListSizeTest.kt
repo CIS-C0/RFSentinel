@@ -139,6 +139,26 @@ class ListSizeTest {
     }
 
     @Test
+    fun theTimeSitsUnderTheSignalAndIsNeverLost() {
+        val r = quiet("12s ago").copy(ageSec = 12)
+        val h = bind(DeviceAdapter({}, {}).apply { visual = true }, r)
+        assertEquals("12s", h.binding.ageText.text.toString())
+        assertFalse("12s ago" in h.binding.factsText.text)
+        // Text style and Dense have no place for it there: it stays in the line.
+        assertTrue("12s ago" in bind(DeviceAdapter({}, {}), r).binding.factsText.text)
+        val dense = bind(DeviceAdapter({}, {}).apply { visual = true; size = Prefs.ListSize.DENSE }, r)
+        assertTrue("12s ago" in dense.binding.factsText.text)
+        assertEquals(View.GONE, dense.binding.ageText.visibility)
+    }
+
+    @Test
+    fun aRowFadesAsItGoesQuiet() {
+        assertEquals(1f, DeviceRows.freshness(0, false), 0f)
+        assertTrue(DeviceRows.freshness(15, false) < DeviceRows.freshness(15, true))
+        assertEquals("never gone", 0.35f, DeviceRows.freshness(600, false), 0f)
+    }
+
+    @Test
     fun internalShowsOnlyWhenItTellsSomethingApart() {
         val a = DeviceAdapter({}, {}).apply { phoneLabel = false }
         assertFalse("INTERNAL" in bind(a, row()).binding.sourceText.text)

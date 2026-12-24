@@ -1920,14 +1920,15 @@ class MainActivity : AppCompatActivity() {
         return DeviceRow(
             mac = s.mac,
             title = title,
+            ageSec = ageSec,
+            fresh = rows.freshness(ageSec, wifiOnly = Advert.Source.BLE !in s.sources),
             icon = if (best != null && !whitelisted) rows.icon(best.category) else rows.icon(s.sources),
             // A flagged row names its radio here, an ordinary one in its tag; and nothing the title already says.
             subtitle = listOfNotNull(rows.subtitle(s.mac, ssid, (s.vendor ?: s.addressType.label.substringBefore(" (")).takeUnless { best != null && rows.repeats(title, it) }),
                 s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.takeIf { tag != radioTag(s) }).joinToString(" · "),
             // What the first glance needs comes first: how close, how long ago, what's special. A narrow screen cuts the end.
             meta = (listOf(ProximityUtil.signal(s.rssi) + (s.distanceM.takeUnless { it.isNaN() }?.let { " " + DeviceIntel.formatDistance(it) }.orEmpty()),
-                // Coming or going is what you act on; it's in range then, so its age says nothing more.
-                when (trend) { 1 -> "getting closer"; -1 -> "moving away"; else -> age }) + badges + listOf(
+                age, when (trend) { 1 -> "getting closer"; -1 -> "moving away"; else -> null }) + badges + listOf(
                 // Under your own name, what it's heard as; nothing the title already says.
                 (if (alias != null) best?.label ?: s.name?.let { "\"$it\"" } ?: s.deviceType
                 else if (ssid != null) null

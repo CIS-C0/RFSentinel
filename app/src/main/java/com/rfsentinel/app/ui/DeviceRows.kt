@@ -95,6 +95,13 @@ object DeviceRows {
         else -> "${sec / 60} min ago"
     }
 
+    /** The same in a narrow column: "now", "12s", "3 min". */
+    fun agoShort(sec: Long) = ago(sec).removeSuffix(" ago")
+
+    /** How strongly a row's picture and bars show, 1 just heard down to 0.35: WiFi is only heard once per scan, so it fades slower. */
+    fun freshness(ageSec: Long, wifiOnly: Boolean): Float =
+        (1f - (ageSec - 3) / (if (wifiOnly) 57f else 27f) * 0.65f).coerceIn(0.35f, 1f)
+
     /** An ordinary (not flagged) row's tag: the radios it was heard on. */
     fun radioTag(sources: Set<Advert.Source>, lora: Boolean = false): String = when {
         lora -> "LORA"

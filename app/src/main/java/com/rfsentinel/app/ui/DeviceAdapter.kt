@@ -55,7 +55,11 @@ data class DeviceRow(
     /** Out of range, still listed for a moment: its signal is the last one heard, drawn grey. */
     val stale: Boolean = false,
     /** Visual style: what it is, at the start of the row ([DeviceRows.icon]); 0: none. */
-    val icon: Int = 0
+    val icon: Int = 0,
+    /** Seconds since it was heard; also in [meta], from where the visual style moves it under the signal. Null: not a live device. */
+    val ageSec: Long? = null,
+    /** Fades the picture and the bars as it goes quiet ([DeviceRows.freshness]). */
+    val fresh: Float = 1f
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -265,7 +269,7 @@ class DeviceAdapter(
         b.kindIcon.visibility = if (icon) View.VISIBLE else View.GONE
         if (icon) {
             holder.setIcon(row.icon, row.tagColor, ink(row.tagColor), match)
-            b.kindIcon.alpha = if (row.stale) 0.5f else 1f
+            b.kindIcon.alpha = row.fresh
             b.kindIcon.contentDescription = row.tag.takeIf { iconSaysIt }
         }
         // A match's tag is loud, on its own line (smaller rows: before the title). Any other tag is a quiet label in the facts.
@@ -285,7 +289,15 @@ class DeviceAdapter(
 
         // The number is under the bars: the line keeps the word ("Near"), not both.
         val numberShown = visual && row.rssi != null && !dense
+        // So is the time, always in the same place.
+        val ageShown = numberShown && row.ageSec != null
+        b.ageText.visibility = if (ageShown) View.VISIBLE else View.GONE
+        if (ageShown) {
+            b.ageText.text = DeviceRows.agoShort(row.ageSec!!)
+            b.ageText.contentDescription = "Heard " + DeviceRows.ago(row.ageSec)
+        }
         val meta = if (numberShown) row.meta.replace(com.rfsentinel.app.util.ProximityUtil.signal(row.rssi!!), com.rfsentinel.app.util.ProximityUtil.band(row.rssi))
+            .let { if (ageShown) it.replaceFirst(" · " + DeviceRows.ago(row.ageSec!!), "") else it }
             else row.meta
         // Only an address is monospaced: names and distances read as normal text.
         val address = row.subtitle.startsWith(row.mac)
@@ -320,7 +332,7 @@ class DeviceAdapter(
         val onAlert = row.highlight != null
         b.titleText.setTextColor(if (row.stale && !onAlert) holder.factsColor else holder.titleColor)
         b.factsText.setTextColor(if (onAlert) holder.titleColor else holder.factsColor)
-        for (v in listOf(b.sourceText, b.signalText)) if (onAlert) v.setTextColor(holder.titleColor) else v.setTextColor(holder.sourceColors)
+        for (v in listOf(b.sourceText, b.signalText, b.ageText)) if (onAlert) v.setTextColor(holder.titleColor) else v.setTextColor(holder.sourceColors)
         val inset = ((if (row.inFold) 28 else 12) * b.root.resources.displayMetrics.density).toInt()
         if (b.rowBox.paddingStart != inset) b.rowBox.setPaddingRelative(inset, b.rowBox.paddingTop, b.rowBox.paddingEnd, b.rowBox.paddingBottom)
         val conf = row.confidence
@@ -331,6 +343,7 @@ class DeviceAdapter(
         b.signalText.visibility = if (dense) View.GONE else View.VISIBLE
         if (visual && row.rssi != null) {
             b.signalBars.set(row.rssi + row.barBoost, VisualMode.tint(holder.titleColor, 0x80).takeIf { row.stale })
+            b.signalBars.alpha = row.fresh
             b.signalText.text = "${row.rssi}"
         }
         b.tagLine.visibility = if (b.tagText.visibility == View.VISIBLE || b.confidenceBar.visibility == View.VISIBLE) View.VISIBLE else View.GONE
