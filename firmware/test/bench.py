@@ -96,6 +96,11 @@ def qemu(a):
     return subprocess.run([sys.executable, os.path.join(HERE, "bench", "qemu_ble.py"), a.image, a.out, str(a.cycles)]).returncode
 
 
+# These two get as far as starting Espressif's Bluetooth controller, whose radio QEMU doesn't have (0.4.0 stops there too).
+# The relay's is an address fault in r_rw_rf_init. Any other stop is a failure.
+NO_RADIO = {"tbeam": "assert failed: esp_bt_controller_init bt.c", "esp32s3": "EXCVADDR: 0x3fc00100"}
+
+
 def images(a):
     """Each rfs32-*.factory.bin in a folder: sound, flashed over --old in two parts with nothing of the user's lost, boots."""
     import glob
@@ -149,6 +154,9 @@ def images(a):
                 return alive and resets == 1 and not b.crashes(), f"{resets} reset(s) in {a.seconds} s", b.text()
 
             said["boot"], boot, console = start("new", new)
+            stops = console.count("Rebooting...")
+            if stops and env in NO_RADIO and console.count(NO_RADIO[env]) == stops:
+                said["boot"], boot = True, "starts, up to the Bluetooth radio QEMU doesn't have"
             if not said["boot"]:
                 print(f"{env}, end of its console:\n{console[-5000:]}", flush=True)
                 for old in sorted(glob.glob(os.path.join(a.old, f"rfs32-{kind}-{env}-*.factory.bin"))) if a.old else []:
