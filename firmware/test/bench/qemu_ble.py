@@ -142,6 +142,19 @@ class Air(LocalLink):
                 asyncio.get_running_loop().call_soon(to.on_link_acl_data, own.self_address, transport, data)
 
 
+class Radio(Controller):
+    """The board's controller, as the ESP32's behaves where Bumble's differs."""
+
+    le_features = Controller.le_features & ~hci.LeFeatureMask.LE_EXTENDED_ADVERTISING  # or it reports adverts in a form never asked for
+    ACL = 251  # NimBLE's buffers hold 255 bytes with the header, it drops anything longer; a real controller cuts it up
+
+    def on_link_acl_data(self, sender_address, transport, data):
+        connection = self.le_connections.get(sender_address)
+        for at in range(0, len(data) if connection else 0, self.ACL):
+            part = data[at:at + self.ACL]
+            self.send_hci_packet(hci.HCI_AclDataPacket(connection.handle, 1 if at else 2, 0, len(part), part))
+
+
 class World:
     """The air: the board's controller, the phone's, and other devices' adverts."""
 
@@ -157,7 +170,7 @@ class World:
                 break
             except OSError:
                 await asyncio.sleep(0.05)
-        self.ctrl = Controller("board", host_source=self.transport.source, host_sink=self.transport.sink, link=self.link,
+        self.ctrl = Radio("board", host_source=self.transport.source, host_sink=self.transport.sink, link=self.link,
                                public_address="C0:DE:00:00:00:01")
 
     async def detach(self):
@@ -344,8 +357,6 @@ async def scenario(image, work, cycles):
             await world.connect(180)
         except Exception as e:
             print("no link:", world.at, type(e).__name__, e, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
-            print("last traffic:\n" + "\n".join(trace.lines))
-            print("board log:\n" + board.text()[-9000:])
             try:
                 print("busy with:\n" + board.where(image[:-4] + ".elf"))
             except Exception as x:
@@ -445,6 +456,10 @@ async def scenario(image, work, cycles):
                 check(f"stack of {name}: over 500 bytes never used", min(left) > 500, f"{min(left)} left")
         low = [int(x) for x in re.findall(r"EMU heap \d+ lowest (\d+)", board.text())]
         check("internal memory never under 15 KB", bool(low) and min(low) > 15000, f"lowest {min(low) if low else '?'}")
+    except Exception:
+        print("last traffic:\n" + "\n".join(trace.lines))
+        print("board log:\n" + board.text()[-9000:], flush=True)
+        raise
     finally:
         crowd.cancel()
         await off()

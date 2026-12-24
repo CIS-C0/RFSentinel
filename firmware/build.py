@@ -134,6 +134,7 @@ def build_relay(work, out, target):
     dst = os.path.join(out, f"rfs32-relay-{target}-{version()}.factory.bin")
     run([sys.executable, "-m", "esptool", "--chip", RELAYS[target], "merge-bin", "-o", dst,
          "--flash-mode", "dio", "--flash-size", "4MB"] + parts)
+    shutil.copy(meta["prog_path"], dst.replace(".factory.bin", ".elf"))  # to read a crash report with
     print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
 
@@ -154,7 +155,7 @@ def build(work, env_name, out, emu):
         return
     update = factory[0].replace(".factory.bin", ".bin")
     os.makedirs(out, exist_ok=True)
-    for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin")):
+    for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin"), (update[:-4] + ".elf", ".elf")):
         dst = os.path.join(out, f"rfs32-mesh-{env_name}-{version()}{suffix}")
         shutil.copy(src, dst)
         print("built", dst, os.path.getsize(dst), "bytes", flush=True)

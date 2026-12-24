@@ -119,7 +119,7 @@ def images(a):
                 "digest": img.stored_digest is not None and img.stored_digest == img.calc_digest,
                 "chip": int.from_bytes(new[0x1000C:0x1000E], "little") == chip_id,
                 "version": version.encode() in new and b"rfs=%u;fw=" in new}
-        size = 8 << 20 if kind == "mesh" and env != "tbeam" else 4 << 20
+        size = 1 << 20 << (new[0x10003] >> 4)  # the flash chip the image is made for: with a smaller one it can't start
         parts = firmware_site.parts(new)
         nvs = (len(parts[0][1]), parts[1][0])
         for old in sorted(glob.glob(os.path.join(a.old, f"rfs32-{kind}-{env}-*.factory.bin"))) if a.old else []:
@@ -136,17 +136,25 @@ def images(a):
             said["over " + re.search(r"-(\d+\.\d+\.\d+)\.", old).group(1)] = whole and kept
         boot = "not emulated (QEMU has no ESP32-C5)"
         if chip != "esp32c5":
-            flash = os.path.join(a.out, f"boot-{env}.bin")
-            with open(flash, "wb") as f:
-                f.write(new + b"\xff" * (size - len(new)))
-            b = Board(flash, 5572, chip)
-            b.start()
-            time.sleep(a.seconds)
-            alive = b.proc.poll() is None
-            b.cut()
-            resets = len(re.findall(r"^rst:", b.text(), re.M))
-            said["boot"] = alive and resets == 1 and not b.crashes()
-            boot = f"{resets} reset(s) in {a.seconds} s"
+            def start(name, image):
+                flash = os.path.join(a.out, f"boot-{env}-{name}.bin")
+                with open(flash, "wb") as f:
+                    f.write(image + b"\xff" * (size - len(image)))
+                b = Board(flash, 5572, chip)
+                b.start()
+                time.sleep(a.seconds)
+                alive = b.proc.poll() is None
+                b.cut()
+                resets = len(re.findall(r"^rst:", b.text(), re.M))
+                return alive and resets == 1 and not b.crashes(), f"{resets} reset(s) in {a.seconds} s", b.text()
+
+            said["boot"], boot, console = start("new", new)
+            if not said["boot"]:
+                print(f"{env}, end of its console:\n{console[-5000:]}", flush=True)
+                for old in sorted(glob.glob(os.path.join(a.old, f"rfs32-{kind}-{env}-*.factory.bin"))) if a.old else []:
+                    with open(old, "rb") as f:
+                        _, did, console = start("old", f.read())
+                    print(f"the older {os.path.basename(old)}: {did}, end of its console:\n{console[-2500:]}", flush=True)
         ok = all(said.values())
         bad += not ok
         print("PASS" if ok else "FAIL", os.path.basename(path), " ".join(f"{k}:{'ok' if v else 'BAD'}" for k, v in said.items()), "|", boot, flush=True)
