@@ -457,6 +457,7 @@ object UsbWifi {
                     when (intent.action) {
                         // Just plugged in: Android's "Open RF Sentinel?" prompt comes first; ask ourselves only if it didn't help.
                         UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                            deviceOf(intent)?.let { d -> UsbDrop.back(d)?.let { log(it) } }
                             connect(app, ask = false)
                             main.postDelayed({ if (receiver != null) connect(app) }, UsbAttachActivity.ATTACH_GRACE_MS)
                         }
@@ -466,7 +467,15 @@ object UsbWifi {
                             d?.deviceName?.let { probedPaths -= it; askedPaths -= it; probedUnsupported -= it; UsbDenied.paths -= it; failures -= it }
                             if (d != null && sessions.any { it.device == d.deviceName }) {
                                 log("%04x:%04x (%s): Android reports the adapter unplugged (off the USB bus)".format(d.vendorId, d.productId, chipOf(d)?.name))
+                                val before = UsbDrop.seen
+                                UsbDrop.left(d)
                                 stopAdapter(d.deviceName, "USB WiFi adapter unplugged")
+                                // A moment later: a hub going takes its devices off one by one.
+                                main.postDelayed({
+                                    val why = UsbDrop.cause(before, UsbDrop.count(app))
+                                    log("USB WiFi adapter gone: $why (${UsbDrop.phoneState(app)})")
+                                    synchronized(this@UsbWifi) { if (receiver != null && sessions.isEmpty() && idle == "USB WiFi adapter unplugged") idle = "USB WiFi adapter unplugged · $why" }
+                                }, DROP_SETTLE_MS)
                             }
                             else if (firmwareNeeded != null && d != null && chipOf(d) == firmwareNeeded) {
                                 firmwareNeeded = null; idle = ""; FirmwarePrompt.cancel(app)
@@ -525,6 +534,7 @@ object UsbWifi {
     private fun connect(context: Context, ask: Boolean = true) {
         val mgr = context.getSystemService(UsbManager::class.java) ?: return
         val all = runCatching { mgr.deviceList.values.toList() }.getOrDefault(emptyList())
+        if (all.isNotEmpty()) UsbDrop.seen = all.size
         val askedUnlisted = probeUnlisted(context.applicationContext, mgr, all, ask)
         val saved = com.rfsentinel.app.util.Prefs.usbPick(context, UsbPick.Kind.WIFI.key)
         val wanted = UsbPick.candidates(UsbPick.Kind.WIFI, all).filter { saved == null || UsbPick.id(it) == saved }
@@ -532,6 +542,12 @@ object UsbWifi {
             if (sessions.isNotEmpty()) return
             UsbPick.waitingFor(context, UsbPick.Kind.WIFI, all)?.let { idle = "USB WiFi: waiting for $it, picked in Settings"; return }
             if (askedUnlisted) return
+            if (all.any { d -> UsbDrop.storageMode(d.vendorId, (0 until d.interfaceCount).map { d.getInterface(it).interfaceClass }) }) {
+                val storage = "USB WiFi adapter is in storage mode (it shows up as a driver disk): this kind isn't supported"
+                if (storage != idle) log(storage)
+                idle = storage
+                return
+            }
             val known = all.firstOrNull { knownOnly(it) != null }
             val newStatus = known?.let { "USB WiFi adapter (${knownOnly(it)}) found - this chip isn't supported yet" }.orEmpty()
             if (known != null && newStatus != idle) log("%04x:%04x (%s) plugged in: not supported yet".format(known.vendorId, known.productId, knownOnly(known)))
@@ -635,7 +651,10 @@ object UsbWifi {
                 // Never leave the last "live" line behind when the adapter stopped answering on its own.
                 if (UsbCtl.gone && !s.stopped) {
                     log("${chip.name}: the adapter stopped answering (${UsbCtl.run} register accesses failed in a row)")
-                    last = "USB WiFi (${chip.name}): the adapter stopped answering - unplug it and plug it back in"
+                    val listed = runCatching { context.getSystemService(UsbManager::class.java).deviceList.containsKey(d.deviceName) }.getOrDefault(false)
+                    log("${chip.name}: " + (if (listed) "still on USB, so the chip or driver hung" else "no longer on USB: power, cable or hub") + " (${UsbDrop.phoneState(context)})")
+                    last = "USB WiFi (${chip.name}): the adapter stopped answering" +
+                        (if (listed) " but is still on USB (chip or driver)" else " and left USB (power, cable or hub)") + " - unplug it and plug it back in"
                 }
                 if (!s.stopped) retryWait(context, d, System.currentTimeMillis() - began)?.let { wait ->
                     log("${chip.name}: stopped by itself and still plugged in - starting it again in ${wait / 1000} s")
@@ -663,6 +682,7 @@ object UsbWifi {
     }
     /** A session that held for a minute starts the count over. */
     internal fun failuresNow(before: Int, ranMs: Long) = if (ranMs > 60_000) 1 else before + 1
+    private const val DROP_SETTLE_MS = 1_500L
     internal val RETRY_WAITS_MS = longArrayOf(3_000, 10_000, 30_000)
 
     /** Stops the adapter [device], or all of them (null); [newStatus] shows once none is left. */

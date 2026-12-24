@@ -35,6 +35,7 @@ object CarAutoStart {
                 ScanForegroundService.start(context)
                 Prefs.setStartedByCar(context, true)
                 Log.i(TAG, "Scanning started: $why")
+                com.rfsentinel.app.util.HwLogs.phone.log("Scanning started by the car: $why")
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not start scanning ($why)", e)
@@ -67,6 +68,7 @@ object CarAutoStart {
         if (ScanForegroundService.isRunning) {
             ScanForegroundService.stop(context)
             Log.i(TAG, "Scanning stopped: $why")
+            com.rfsentinel.app.util.HwLogs.phone.log("Scanning stopped by the car: $why (USB adapters stop with it)")
         }
     }
 
