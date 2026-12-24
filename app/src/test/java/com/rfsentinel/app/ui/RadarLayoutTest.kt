@@ -35,6 +35,21 @@ class RadarLayoutTest {
     }
 
     @Test
+    fun alikeAddressesFillTheCircleEvenly() {
+        for (n in listOf(8, 24, 70)) {
+            val taken = ArrayList<FloatArray>()
+            for (i in 0 until n) {
+                val r = RadarLayout.fraction(-55 - i * 7 % 40)
+                taken += floatArrayOf(RadarLayout.freeAngle(RadarLayout.startAngle("5A:00:00:00:00:$i"), r, taken), r)
+            }
+            for (quarter in 0 until 4) {
+                val share = taken.count { (it[0] / 90f).toInt() == quarter } * 4f / n
+                assertTrue("$n dots, quarter $quarter holds $share of its share", share in 0.7f..1.3f)
+            }
+        }
+    }
+
+    @Test
     fun aLoneDotStaysWhereItsAddressPutsIt() =
         assertEquals(123f, RadarLayout.freeAngle(123f, 0.5f, emptyList()), 0f)
 

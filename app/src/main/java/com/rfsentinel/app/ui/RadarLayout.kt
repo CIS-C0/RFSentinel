@@ -7,8 +7,6 @@ import kotlin.math.sin
 
 /** Where the radar puts what it draws: distances, made-up angles that keep dots apart, and labels that don't collide. */
 object RadarLayout {
-    /** Two dots closer than this (of the radius) read as one. */
-    private const val APART = 0.09f
     private const val STEP_DEG = 11f
 
     /** Maps RSSI (-30 strong ... -100 weak) to 0.08..0.96 of the radius. */
@@ -18,8 +16,9 @@ object RadarLayout {
     fun startAngle(mac: String): Float = ((mac.hashCode() and 0x7fffffff) % 3600) / 10f
 
     /**
-     * A made-up angle for a dot at [r] (of the radius): [start], or the first one turned from it that stays clear of
-     * [taken] (angle and radius each); in a full radar, the one with the most room.
+     * A made-up angle for a dot at [r] (of the radius): [start] when it's alone, else the one with the most room from
+     * [taken] (angle and radius each), so the dots fill the circle evenly. Addresses that look alike start from nearly
+     * the same angle: the first free spot from there bunched them all on one side.
      */
     fun freeAngle(start: Float, r: Float, taken: List<FloatArray>): Float {
         val xs = FloatArray(taken.size) { taken[it][1] * cos(Math.toRadians(taken[it][0].toDouble())).toFloat() }
@@ -30,7 +29,6 @@ object RadarLayout {
             val x = r * cos(Math.toRadians(a.toDouble())).toFloat(); val y = r * sin(Math.toRadians(a.toDouble())).toFloat()
             var gap = Float.MAX_VALUE
             for (j in xs.indices) gap = minOf(gap, hypot(xs[j] - x, ys[j] - y))
-            if (gap >= APART) return a
             if (gap > bestGap) { bestGap = gap; best = a }
         }
         return best
