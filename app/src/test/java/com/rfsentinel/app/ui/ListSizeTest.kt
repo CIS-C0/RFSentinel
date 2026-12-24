@@ -180,6 +180,7 @@ class ListSizeTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) // real fonts: the stand-in ones are never bold
     fun aReusedRowIsBoldOnlyWhenItsNewDeviceIs() {
         val h = bind(DeviceAdapter({}, {}), row().copy(bold = true))
         assertTrue(h.binding.titleText.typeface.isBold)
