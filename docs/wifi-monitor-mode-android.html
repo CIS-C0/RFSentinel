@@ -7,40 +7,58 @@
 <meta name="description" content="Use WiFi monitor mode on an Android phone with no root: RF Sentinel drives RTL8812AU, RTL8814AU, RTL8822BU, MT7612U, MT7921AU and other USB WiFi adapters over OTG for probe requests, client devices, hidden networks and .pcap capture.">
 <link rel="canonical" href="https://cis-c0.github.io/RFSentinel/wifi-monitor-mode-android.html">
 <meta name="robots" content="index, follow, max-image-preview:large">
-<meta name="theme-color" content="#050507">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111415" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="RF Sentinel">
 <meta property="og:title" content="WiFi Monitor Mode on Android Without Root (USB Adapter) | RF Sentinel">
 <meta property="og:description" content="Use WiFi monitor mode on an Android phone with no root: RF Sentinel drives RTL8812AU, RTL8814AU, RTL8822BU, MT7612U, MT7921AU and other USB WiFi adapters over OTG for probe requests, client devices, hidden networks and .pcap capture.">
 <meta property="og:url" content="https://cis-c0.github.io/RFSentinel/wifi-monitor-mode-android.html">
-<meta property="og:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<meta property="og:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png?v=3">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="RF Sentinel - BLE and WiFi police scanner for Android">
+<meta property="og:image:alt" content="RF Sentinel, police detector for Android: the live list and the map">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="WiFi Monitor Mode on Android Without Root (USB Adapter) | RF Sentinel">
 <meta name="twitter:description" content="Use WiFi monitor mode on an Android phone with no root: RF Sentinel drives RTL8812AU, RTL8814AU, RTL8822BU, MT7612U, MT7921AU and other USB WiFi adapters over OTG for probe requests, client devices, hidden networks and .pcap capture.">
-<meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png">
+<meta name="twitter:image" content="https://cis-c0.github.io/RFSentinel/assets/og.png?v=3">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=5e552030">
+<link rel="stylesheet" href="assets/style.css?v=50af6772">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "WiFi monitor mode on Android, no root", "description": "Use WiFi monitor mode on an Android phone with no root: RF Sentinel drives RTL8812AU, RTL8814AU, RTL8822BU, MT7612U, MT7921AU and other USB WiFi adapters over OTG for probe requests, client devices, hidden networks and .pcap capture.", "url": "https://cis-c0.github.io/RFSentinel/wifi-monitor-mode-android.html", "inLanguage": "en", "dateModified": "2026-12-14", "author": {"@type": "Organization", "name": "CIS-C0", "url": "https://github.com/CIS-C0"}, "about": {"@type": "SoftwareApplication", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/", "operatingSystem": "Android", "applicationCategory": "UtilitiesApplication"}, "isPartOf": {"@type": "WebSite", "name": "RF Sentinel", "url": "https://cis-c0.github.io/RFSentinel/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "RF Sentinel", "item": "https://cis-c0.github.io/RFSentinel/"}, {"@type": "ListItem", "position": 2, "name": "WiFi monitor mode on Android", "item": "https://cis-c0.github.io/RFSentinel/wifi-monitor-mode-android.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does WiFi monitor mode on Android need root?", "acceptedAnswer": {"@type": "Answer", "text": "Not with a USB adapter and RF Sentinel. The app drives the adapter itself over Android's USB host API, so the phone needs no root, no custom kernel and no Termux. The phone's built-in WiFi still can't do monitor mode without root."}}, {"@type": "Question", "name": "What's the best USB WiFi adapter for monitor mode on Android?", "acceptedAnswer": {"@type": "Answer", "text": "For RF Sentinel, the ALFA AWUS036AXML (MT7921AU: 2.4, 5 and 6 GHz plus long-range Bluetooth) and the AWUS036ACM (MT7612U) are the most tested. Cheaper adapters with the same chip work the same way. Every supported chip: USB WiFi adapters ."}}, {"@type": "Question", "name": "Can it inject packets or deauthenticate devices?", "acceptedAnswer": {"@type": "Answer", "text": "No. RF Sentinel only listens: it never transmits with the adapter, so it can't inject, deauthenticate or crack anything. It detects deauthentication floods and evil-twin access points that others send."}}, {"@type": "Question", "name": "Can I use two USB WiFi adapters on one phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. RF Sentinel runs several adapters side by side and splits the channels between them, so two visit each channel twice as often. They need a powered hub or a PD OTG cable."}}]}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">RF<span>_</span>SENTINEL</a>
-    <nav class="nav" aria-label="Main"><a href="./">Home</a><a href="how-it-works.html">How it works</a><a href="police-detector.html" aria-current="page">Guides</a><a href="install.html">Install</a><a href="android-auto.html">Android Auto</a><a href="hardware.html">Hardware</a><a href="qa.html">Q&amp;A</a></nav>
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">RF Sentinel</a>
+    <nav class="nav" aria-label="Main">
+      <details class="menu here"><summary><span class="on-desk">Guides</span><span class="on-phone">Menu</span></summary>
+        <div class="panel"><div class="wrap">
+          <div class="links">
+            <div class="on-phone main-links"><h2>RF Sentinel</h2><ul><li><a href="how-it-works.html">How it works</a></li><li><a href="hardware.html">Hardware</a></li><li><a href="android-auto.html">Android Auto</a></li><li><a href="install.html">Install</a></li><li><a href="qa.html">Q&amp;A</a></li><li><a href="https://discord.gg/NDTjn8HMGq" rel="noopener">Discord</a></li><li><a href="https://github.com/CIS-C0/RFSentinel" rel="noopener">GitHub</a></li></ul></div>
+<div><h2>Police and cameras</h2><ul><li><a href="police-detector.html">Detect police with Android</a></li><li><a href="flock-camera-detector.html">Flock &amp; plate-reader cameras</a></li><li><a href="speed-camera-alerts.html">Speed &amp; red-light cameras</a></li><li><a href="waze-police-alerts.html">Waze police alerts</a></li><li><a href="police-aircraft-tracker.html">Police aircraft</a></li><li><a href="imsi-catcher-detector.html">Stingray / IMSI catcher signs</a></li></ul></div>
+<div><h2>Your privacy</h2><ul><li><a href="tracker-detector.html">AirTags &amp; other trackers</a></li><li><a href="hidden-camera-detector.html">Hidden cameras</a></li><li><a href="doorbell-camera-detector.html">Doorbell &amp; home cameras</a></li><li><a href="smart-glasses-detector.html">Smart glasses</a></li><li><a href="drone-detector.html">Drones with Remote ID</a></li></ul></div>
+<div><h2>Attacks and fraud</h2><ul><li><a href="card-skimmer-detector.html">Card skimmers</a></li><li><a href="flipper-zero-detector.html">Flipper Zero &amp; WiFi attacks</a></li><li><a href="gps-jammer-detector.html">GPS jammers</a></li></ul></div>
+<div><h2>Radios and hardware</h2><ul><li><a href="sdr-guide.html">RTL-SDR on Android</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="wifi-monitor-mode-android.html" aria-current="page">WiFi monitor mode, no root</a></li><li><a href="esp32-firmware.html">RFS-32 board firmware &amp; web flasher</a></li><li><a href="hardware-technical.html">Hardware, technical details</a></li></ul></div>
+<div><h2>Setup and help</h2><ul><li><a href="car-setup.html">Car setup</a></li><li><a href="sentinel-link-setup.html">Sentinel Link setup</a></li><li><a href="sentinel-link-troubleshooting.html">Sentinel Link troubleshooting</a></li><li><a href="tuning-guide.html">Fewer false alerts</a></li></ul></div>
+<div><h2>About the app</h2><ul><li><a href="what-is-rf-sentinel.html">What is RF Sentinel?</a></li><li><a href="alternatives.html">Compared with other tools</a></li><li><a href="open-source-tools-android.html">rtl_433, dump1090 &amp; more on Android</a></li><li><a href="sophia-alternative.html">Free SØPHIA alternative</a></li><li><a href="tetra-hunter-alternative.html">Free Tetra Hunter alternative</a></li></ul></div>
+          </div>
+          <a class="nav-all" href="guides.html">All guides, with what each one covers</a>
+        </div></div>
+      </details>
+      <a href="how-it-works.html">How it works</a><a href="hardware.html">Hardware</a><a href="android-auto.html">Android Auto</a><a href="install.html">Install</a><a href="qa.html">Q&amp;A</a>
+    </nav>
     <div class="social">
       <a class="icon-btn discord" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span class="lbl">Discord</span></a>
       <a class="icon-btn github" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span class="lbl">GitHub</span></a>
+      <a class="btn primary" href="https://github.com/CIS-C0/RFSentinel/releases/latest" data-apk>Download</a>
     </div>
   </div>
 </header>
 <main id="main" class="wrap">
 <div class="page-head">
-  <p class="crumbs"><a href="./">rf_sentinel</a> / guides / wifi-monitor-mode-android</p>
+  <p class="crumbs"><a href="./">Home</a> / <a href="guides.html">Guides</a> / WiFi monitor mode on Android</p>
   <h1>WiFi monitor mode on Android, no root</h1>
   <p class="lead">A phone's own WiFi only shows access points, every 30 seconds at best. Plug a USB WiFi adapter into an Android phone and RF Sentinel drives it in monitor mode itself: every channel, every frame, the client devices and the network names they ask for. No root, no Termux, no NetHunter.</p>
   <div class="cta">
@@ -93,6 +111,7 @@
 <summary>Can I use two USB WiFi adapters on one phone?</summary>
 <div><p>Yes. RF Sentinel runs several adapters side by side and splits the channels between them, so two visit each channel twice as often. They need a powered hub or a PD OTG cable.</p></div>
 </details>
+<nav class="related" aria-labelledby="more"><h2 id="more">More in Radios and hardware</h2><div class="links"><ul><li><a href="sdr-guide.html">RTL-SDR on Android</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="esp32-firmware.html">RFS-32 board firmware &amp; web flasher</a></li><li><a href="hardware-technical.html">Hardware, technical details</a></li></ul></div></nav>
 <section class="community" aria-label="Community">
   <a class="dc" href="https://discord.gg/NDTjn8HMGq" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 2.9a19.7 19.7 0 0 0-4.9 1.5C.5 9-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-1.9-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3c-.6.4-1.2.7-1.9.9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.7zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span><strong>Join the Discord</strong>Help, ideas, new signatures, field captures and ESP32 builds.</span></a>
   <a class="gh" href="https://github.com/CIS-C0/RFSentinel" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg><span><strong>CIS-C0/RFSentinel on GitHub</strong>Source code, releases, issues. A star helps others find it.</span></a>
@@ -100,23 +119,17 @@
 </main>
 <footer>
   <div class="wrap">
-    <div class="cols">
+    <div class="links">
+<div><p class="foot-title">Police and cameras</p><ul><li><a href="police-detector.html">Detect police with Android</a></li><li><a href="flock-camera-detector.html">Flock &amp; plate-reader cameras</a></li><li><a href="speed-camera-alerts.html">Speed &amp; red-light cameras</a></li><li><a href="waze-police-alerts.html">Waze police alerts</a></li><li><a href="police-aircraft-tracker.html">Police aircraft</a></li><li><a href="imsi-catcher-detector.html">Stingray / IMSI catcher signs</a></li></ul></div>
+<div><p class="foot-title">Your privacy</p><ul><li><a href="tracker-detector.html">AirTags &amp; other trackers</a></li><li><a href="hidden-camera-detector.html">Hidden cameras</a></li><li><a href="doorbell-camera-detector.html">Doorbell &amp; home cameras</a></li><li><a href="smart-glasses-detector.html">Smart glasses</a></li><li><a href="drone-detector.html">Drones with Remote ID</a></li></ul></div>
+<div><p class="foot-title">Attacks and fraud</p><ul><li><a href="card-skimmer-detector.html">Card skimmers</a></li><li><a href="flipper-zero-detector.html">Flipper Zero &amp; WiFi attacks</a></li><li><a href="gps-jammer-detector.html">GPS jammers</a></li></ul></div>
+<div><p class="foot-title">Radios and hardware</p><ul><li><a href="sdr-guide.html">RTL-SDR on Android</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="wifi-monitor-mode-android.html" aria-current="page">WiFi monitor mode, no root</a></li><li><a href="esp32-firmware.html">RFS-32 board firmware &amp; web flasher</a></li><li><a href="hardware-technical.html">Hardware, technical details</a></li></ul></div>
+<div><p class="foot-title">Setup and help</p><ul><li><a href="car-setup.html">Car setup</a></li><li><a href="sentinel-link-setup.html">Sentinel Link setup</a></li><li><a href="sentinel-link-troubleshooting.html">Sentinel Link troubleshooting</a></li><li><a href="tuning-guide.html">Fewer false alerts</a></li></ul></div>
+<div><p class="foot-title">About the app</p><ul><li><a href="what-is-rf-sentinel.html">What is RF Sentinel?</a></li><li><a href="alternatives.html">Compared with other tools</a></li><li><a href="open-source-tools-android.html">rtl_433, dump1090 &amp; more on Android</a></li><li><a href="sophia-alternative.html">Free SØPHIA alternative</a></li><li><a href="tetra-hunter-alternative.html">Free Tetra Hunter alternative</a></li></ul></div>
       <div>
-        <p class="foot-title">RF Sentinel</p>
+        <p class="foot-title">Project</p>
         <ul>
           <li><a href="https://github.com/CIS-C0/RFSentinel/releases/latest">Download the APK</a></li>
-          <li><a href="install.html">Install &amp; update</a></li>
-          <li><a href="how-it-works.html">How detection works</a></li>
-          <li><a href="qa.html">Q&amp;A</a></li>
-        </ul>
-      </div>
-      <div>
-        <p class="foot-title">Guides</p>
-        <ul><li><a href="what-is-rf-sentinel.html">What is RF Sentinel?</a></li><li><a href="police-detector.html">Detect police with Android</a></li><li><a href="flock-camera-detector.html">Flock &amp; plate-reader cameras</a></li><li><a href="imsi-catcher-detector.html">Stingray / IMSI catcher signs</a></li><li><a href="tracker-detector.html">AirTag &amp; tracker detection</a></li><li><a href="drone-detector.html">Remote ID drone detector</a></li><li><a href="smart-glasses-detector.html">Smart glasses detector</a></li><li><a href="speed-camera-alerts.html">Speed &amp; red-light camera alerts</a></li><li><a href="waze-police-alerts.html">Waze police alerts</a></li><li><a href="police-aircraft-tracker.html">Police aircraft tracker</a></li><li><a href="hidden-camera-detector.html">Hidden camera detector</a></li><li><a href="doorbell-camera-detector.html">Doorbell &amp; home camera detector</a></li><li><a href="card-skimmer-detector.html">Card skimmer detector</a></li><li><a href="flipper-zero-detector.html">Flipper Zero &amp; WiFi attack detector</a></li><li><a href="gps-jammer-detector.html">GPS jammer detector</a></li><li><a href="p25-scanner.html">P25 scanner</a></li><li><a href="pager-decoder.html">Pager decoder</a></li><li><a href="sentinel-link-setup.html">Sentinel Link setup</a></li><li><a href="sentinel-link-troubleshooting.html">Sentinel Link troubleshooting</a></li><li><a href="sdr-guide.html">RTL-SDR guide</a></li><li><a href="car-setup.html">Car setup</a></li><li><a href="wifi-monitor-mode-android.html">WiFi monitor mode on Android</a></li><li><a href="esp32-firmware.html">RFS-32 ESP32 firmware &amp; web flasher</a></li><li><a href="tuning-guide.html">Fewer false alerts</a></li><li><a href="alternatives.html">Compared with other tools</a></li><li><a href="open-source-tools-android.html">rtl_433, dump1090 &amp; more on Android</a></li><li><a href="sophia-alternative.html">Free SØPHIA alternative</a></li><li><a href="tetra-hunter-alternative.html">Free Tetra Hunter alternative</a></li></ul>
-      </div>
-      <div>
-        <p class="foot-title">Community</p>
-        <ul>
           <li><a href="https://discord.gg/NDTjn8HMGq" rel="noopener">Discord server</a></li>
           <li><a href="https://github.com/CIS-C0/RFSentinel" rel="noopener">GitHub repository</a></li>
           <li><a href="https://github.com/CIS-C0/RFSentinel/issues" rel="noopener">Issues &amp; device reports</a></li>

@@ -23,3 +23,32 @@
       });
     }).catch(function () {});
 })();
+// Menu: closes on Escape, on a tap outside and when a link in it is followed.
+(function () {
+  var menu = document.querySelector(".menu");
+  if (!menu) return;
+  document.addEventListener("click", function (e) {
+    if (menu.open && (!menu.contains(e.target) || e.target.closest(".panel a"))) menu.open = false;
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+  });
+})();
+// Q&A: shows only the questions whose text holds every word typed.
+(function () {
+  var box = document.getElementById("find");
+  if (!box) return;
+  box.hidden = false;
+  var input = box.querySelector("input"), said = box.querySelector("p");
+  var all = [].map.call(document.querySelectorAll("details.faq"), function (d) { return { el: d, text: d.textContent.toLowerCase() }; });
+  var rest = document.querySelectorAll(".faq-group > h2, .faq-toc");
+  input.addEventListener("input", function () {
+    var words = input.value.toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    all.forEach(function (q) {
+      var on = words.every(function (w) { return q.text.indexOf(w) >= 0; });
+      q.el.hidden = !on; if (on) n++;
+    });
+    rest.forEach(function (el) { el.hidden = words.length > 0; });
+    said.textContent = !words.length ? "" : n ? n + (n === 1 ? " answer" : " answers") : "No answer with these words. Try fewer, or ask on Discord.";
+  });
+})();

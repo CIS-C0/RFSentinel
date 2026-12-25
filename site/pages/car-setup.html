@@ -10,14 +10,14 @@
 </div>
 
 <h2 id="pick">1. Pick what to add</h2>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Add</th><th>What it brings</th></tr>
 <tr><td><b>Nothing</b></td><td>The phone's own Bluetooth, WiFi and cell scanning. Things show up when they're closer.</td></tr>
 <tr><td><b>USB WiFi adapter</b> with external antennas</td><td>Further range, every channel instead of Android's 30-second WiFi scans, and the network names nearby devices ask for (probe requests). Supported chips: <a href="hardware.html#usb-wifi">USB WiFi adapters</a>.</td></tr>
 <tr><td><b>USB Bluetooth dongle</b></td><td>A second Bluetooth receiver, with long-range (LE Coded) scanning when the dongle has it. <a href="hardware.html#usb-bluetooth">USB Bluetooth</a>.</td></tr>
 <tr><td><b>OUI-SPY board over Bluetooth</b></td><td>Its own scanning, with no cable to the phone: it only needs power from any car USB port. <a href="qa.html#oui-spy-pair">Pairing</a>.</td></tr>
 <tr><td><b>RTL-SDR</b></td><td>Radio: police aircraft without internet, two-way radio bursts, TETRA, P25, pagers, tire sensors. <a href="sdr-guide.html">RTL-SDR guide</a>.</td></tr>
-</table>
+</table></div>
 <p>With a WiFi + Bluetooth combo adapter (such as the ALFA AWUS036AXML) <b>and</b> a separate Bluetooth dongle, RF Sentinel uses the dongle for Bluetooth by default, which leaves the combo adapter's radio to WiFi. Several USB WiFi adapters can run at once: they share the channels, so two visit each channel twice as often. To choose which adapter does what: Settings → External hardware.</p>
 
 <h2 id="power">2. Power: one port, several adapters</h2>

@@ -13,10 +13,10 @@ The RF Sentinel website is served by **GitHub Pages** from the `docs/` folder of
 | `site/pages/*.html` | Page sources: a metadata comment + the page body (no `<head>`, header or footer) |
 | `tools/build_site.py` | Build script: shared template (head, nav, header, community tiles, footer, scripts), structured data, sitemap, link checker |
 | `docs/*.html` | Built pages (output, committed) |
-| `docs/assets/site.js` | Shared Q&A deep links and latest-release download links |
+| `docs/assets/site.js` | Menu closing, Q&A search and deep links, latest-release download links |
 | `docs/assets/style.css` | The only stylesheet (hand-written, edit directly) |
-| `docs/assets/fonts/` | Share Tech Mono, self-hosted (SIL OFL 1.1, `OFL.txt` must stay next to it) |
-| `docs/assets/og.png` | 1280×640 social preview image (link cards) |
+| `docs/assets/fonts/` | Share Tech Mono (SIL OFL 1.1), no longer used by the pages |
+| `docs/assets/og.png` | 1280×640 preview picture for shared links, drawn by `tools/og_image.py`. After a change, raise `og.png?v=` in `tools/build_site.py` and `docs/fr`, `es`, `de`; GitHub needs it uploaded by hand (Settings, Social preview) |
 | `docs/favicon.svg` | Site icon (the app icon) |
 | `docs/robots.txt` | Allows all crawlers (search engines and AI), points to the sitemap |
 | `docs/llms.txt` | Plain-text summary for AI crawlers / LLMs (hand-written, edit directly) |
@@ -27,6 +27,12 @@ The RF Sentinel website is served by **GitHub Pages** from the `docs/` folder of
 
 `docs/` also holds README assets (`SIGNATURES.md`, the banner SVGs). They are
 served by Pages too; leave them.
+
+## Menus
+
+A guide is listed once, in `GROUPS` in `tools/build_site.py`. The Guides menu, `guides.html`, the footer, the
+breadcrumbs and "More in ..." under each guide all come from it. The look is plain on purpose: system fonts, one
+accent colour, light and dark following the system, no decoration that isn't information.
 
 ## Build
 

@@ -27,13 +27,13 @@
 
 <h2 id="choose">2. Choose what it does</h2>
 <p>Settings → <b>RTL-SDR radio</b> → <b>Scan with the SDR</b>. Tick any mix:</p>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Scan</th><th>What it does</th><th>Also needs</th></tr>
 <tr><td>Radio activity sweep</td><td>Sweeps the two-way radio bands and reports strong transmissions near you, by signal strength. With Play voice transmissions on, it also plays them.</td><td>What to detect → Two-way radio</td></tr>
 <tr><td>ADS-B aircraft receiver</td><td>Hears aircraft on 1090 MHz and checks them against the police and government aircraft list, with no internet.</td><td>What to detect → Police / government aircraft</td></tr>
 <tr><td>P25 control channel (experimental)</td><td>Finds a P25 trunked system's control channel (700 / 800 MHz, United States and Canada) and shows which talkgroups get a call, and when.</td><td>What to detect → Two-way radio</td></tr>
 <tr><td>Pager messages (experimental)</td><td>Finds paging channels and decodes POCSAG and FLEX pages.</td><td>What to detect → Two-way radio</td></tr>
-</table>
+</table></div>
 <p><b>One SDR hears one thing at a time.</b> With more than one ticked, it takes turns (60 s each by default, 30 to 300 s, set per scan under each one's "Time for" slider), and each scan hears nothing while another has its turn. Tick only one to give it all the time. "idle: no scan ticked" in the status means nothing is ticked.</p>
 <p>Receiving radio signalling, pages or calls is legal in many places but not all, and some places forbid it in a vehicle or forbid passing on what you hear. Check the law where you are.</p>
 
@@ -101,7 +101,7 @@
 </ul>
 
 <h2 id="status">What the status line means</h2>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Status</th><th>What to do</th></tr>
 <tr><td>… found - allow USB access on the prompt</td><td>Allow it on Android's prompt. No prompt? Unplug and plug it back in.</td></tr>
 <tr><td>couldn't open it</td><td>Another app may hold the dongle: close it, then replug.</td></tr>
@@ -110,7 +110,7 @@
 <tr><td>can't reach it (Network SDR)</td><td>Check rtl_tcp runs with <code>-a 0.0.0.0</code> and that the phone is on the same WiFi. It retries every 10 s.</td></tr>
 <tr><td>waterfall … radio watch paused</td><td>Normal while Tools → Radio waterfall is open.</td></tr>
 <tr><td>no samples from the SDR · restarting it</td><td>The dongle stalled; the app restarts it. Often it's weak USB power: try a powered hub or a shorter cable.</td></tr>
-</table>
+</table></div>
 
 <h2 id="log">Something not working? Send the log</h2>
 <p>Settings → External hardware → <b>Export a hardware log</b> → RTL-SDR / HackRF saves what the SDR did: start-up, turns, errors and restarts. Each piece of hardware (USB WiFi, USB Bluetooth, ESP32, mesh radio, OUI-SPY) and each Sentinel Link path has its own log; <b>Export all hardware logs</b> puts them in one file. It holds no nearby device's address or network name. Attach it to a <a href="https://github.com/CIS-C0/RFSentinel/issues">GitHub issue</a> with your dongle's model and what you expected.</p>
