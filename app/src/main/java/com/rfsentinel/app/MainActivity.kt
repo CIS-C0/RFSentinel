@@ -1369,7 +1369,7 @@ class MainActivity : AppCompatActivity() {
                 val live = now - r.lastSeen <= RADIO_LIVE_MS
                 // Muted or dismissed (swiped left): listed, but quiet.
                 val muted = com.rfsentinel.app.data.AlertMutes.isMuted(this, RADIO_ROW + r.freqHz, now)
-                val urgent = live && r.confidence >= threshold && !muted && r.freqHz != com.rfsentinel.app.sdr.RadioLog.HOPPER_HZ // listed only
+                val urgent = live && r.confidence >= threshold && !muted && r.freqHz !in com.rfsentinel.app.sdr.RadioLog.LISTED_ONLY
                 val ago = (now - r.lastSeen) / 1000
                 val trend = when (r.trend) {
                     com.rfsentinel.app.sdr.RadioLog.Trend.CLOSER -> "getting closer ↑"

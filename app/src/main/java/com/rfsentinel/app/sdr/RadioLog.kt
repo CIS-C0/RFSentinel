@@ -69,11 +69,18 @@ object RadioLog {
         entries[freqHz]?.let { entries[freqHz] = it.copy(digital = note) }
     }
 
-    /** The row (and alert key "radio:<hz>") of a raw-signal shape: 100 kHz steps, one row for a hopper. */
-    fun rawHz(f: RawSignatures.Found) = if (f.kind == RawSignatures.Kind.HOPPER) HOPPER_HZ else f.centerHz / 100_000 * 100_000
+    /** The row (and alert key "radio:<hz>") of a raw-signal shape: 100 kHz steps, one row for each sort of hopper. */
+    fun rawHz(f: RawSignatures.Found) = when (f.kind) {
+        RawSignatures.Kind.HOPPER -> HOPPER_HZ
+        RawSignatures.Kind.UNKNOWN -> UNKNOWN_HZ
+        else -> f.centerHz / 100_000 * 100_000
+    }
 
     /** Hops across 2.4 GHz: one row at the band's start, so muting it holds as it moves. */
     const val HOPPER_HZ = 2_400_000_000L
+    const val UNKNOWN_HZ = 2_400_100_000L
+    /** Rows that never alert. */
+    val LISTED_ONLY = setOf(HOPPER_HZ, UNKNOWN_HZ)
 
     /**
      * A raw-signal shape ([RawSignatures]), listed like a transmission heard: its kind as the band, what heard it as the

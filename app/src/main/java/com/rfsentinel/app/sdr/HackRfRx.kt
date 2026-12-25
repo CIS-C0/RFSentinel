@@ -14,12 +14,14 @@ import kotlin.math.sqrt
  * The app's gains are an RTL-SDR's: 29.7 dB there comes on top of a fixed 16 dB and lifts the band's noise to about one ADC
  * step. The same number on a HackRF leaves everything under some -65 dBm inside one step of its 8-bit ADC: nothing to decode. So
  * the gain is steered by what the ADC sees: up until the noise covers a few steps, down when the band is near full
- * scale or clips. In between nothing moves, so it settles. Each [BAND_HZ] keeps its own gain.
+ * scale or clips. In between nothing moves, so it settles. Each [BAND_HZ] keeps its own gain: when a strong channel set it for
+ * 25 MHz around, the quiet stretch after it was heard 7 dB worse (beside one 55 dB over the noise), on every scan.
  *
  * The RF amplifier is never turned on here: it takes the antenna's full power before any filter, so a strong transmitter
  * nearby overloads it, and one next to the antenna can destroy it, faster than samples could show it. [manual] only.
  */
-internal class HackRfRx(private val log: (String) -> Unit, private val manual: () -> Gains? = { null }, private val set: (Gains) -> Boolean) {
+internal class HackRfRx(private val log: (String) -> Unit, private val manual: () -> Gains? = { null }, private val now: () -> Long = System::nanoTime,
+                        private val set: (Gains) -> Boolean) {
 
     /** [lna] 0-40 dB in steps of 8, [vga] 0-62 dB in steps of 2, [amp] the RF amplifier (about 11 dB). */
     data class Gains(val lna: Int, val vga: Int, val amp: Boolean = false) {
@@ -27,8 +29,9 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
         override fun toString() = "LNA $lna, VGA $vga, RF amp ${if (amp) "on" else "off"}"
     }
 
-    /** [base]: LNA + VGA at the app's usual gain request. After clipping it stays at or under [ceiling] for [ceilingLeft] more bytes. */
-    private class Band(val name: String) { var base = START_DB; var ceiling = Int.MAX_VALUE; var ceilingLeft = 0L }
+    /** [base]: LNA + VGA at the app's usual gain request. After clipping it stays at or under [ceiling] for [ceilingLeft] more bytes, or until
+     *  [ceilingEnd]: a scan measures so little of each band that the bytes alone took the better part of an hour. */
+    private class Band(val name: String) { var base = START_DB; var ceiling = Int.MAX_VALUE; var ceilingLeft = 0L; var ceilingEnd = 0L }
 
     /** The radio runs at twice the wanted rate. */
     @Volatile var halved = false
@@ -39,7 +42,7 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
     /** The gain in the radio; null before the first, or when it wasn't taken. */
     var gains: Gains? = null; private set
 
-    private val bands = HashMap<Long, Band>()
+    private val bands = java.util.TreeMap<Long, Band>()
     private var band = Band("no band")
     /** The caller's wish against the usual gain, in dB: less when it saw clipping, more for faint signals. */
     private var wish = 0
@@ -58,7 +61,12 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
     }
 
     @Synchronized fun tuned(hz: Long) {
-        band = bands.getOrPut(hz / BAND_HZ) { Band("${hz / 100_000_000}xx MHz") }
+        val key = hz / BAND_HZ
+        band = bands.getOrPut(key) {
+            // New: from the nearest known gain, a scan's start as good as any.
+            val near = listOfNotNull(bands.floorEntry(key), bands.ceilingEntry(key)).minByOrNull { abs(it.key - key) }?.takeIf { abs(it.key - key) <= NEAR }
+            Band("${hz / 100_000_000}xx MHz").apply { if (near != null) base = near.value.base }
+        }
         apply(quiet = true) // a sweep changes bands all the time
         restart()
     }
@@ -106,13 +114,13 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
         val rms = sqrt(((squares.toDouble() / count - dcI * dcI - dcQ * dcQ) / 2).coerceAtLeast(0.0))
         val clipped = clips / (2.0 * count)
         level = "level %.1f of 128, peak %d, %.2f%% clipped, DC %.0f/%.0f".format(java.util.Locale.US, rms, top, clipped * 100, dcI, dcQ)
-        if (band.ceilingLeft > 0) band.ceilingLeft -= count * 2 else band.ceiling = Int.MAX_VALUE
+        if (band.ceilingLeft > 0 && now() < band.ceilingEnd) band.ceilingLeft -= count * 2 else band.ceiling = Int.MAX_VALUE
         clear()
         val k = 10.0.pow(wish / 20.0)
         val high = minOf(HIGH, HIGH * k)
         val change = when {
-            rms > high -> -ceil(20 * log10(rms / (high / 2))).toInt()
-            clipped > CLIP_LIMIT -> { band.ceiling = band.base - CLIP_STEP_DB; band.ceilingLeft = (rawRate * CEILING_S).toLong(); -CLIP_STEP_DB }
+            rms > high -> -ceil(20 * log10(rms / (high * DOWN_TO))).toInt()
+            clipped > CLIP_LIMIT -> { band.ceiling = band.base - CLIP_STEP_DB; band.ceilingLeft = (rawRate * CEILING_S).toLong(); band.ceilingEnd = now() + CEILING_NS; -CLIP_STEP_DB }
             rms < LOW * k -> minOf(MAX_UP_DB, ceil(20 * log10(AIM * k / rms.coerceAtLeast(ADC_DEAD))).toInt().coerceAtLeast(0))
             else -> 0
         }
@@ -155,13 +163,17 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
     companion object {
         /** The gain the app asks for by default ([P25Hunt.DEFAULT_GAIN]), in tenths of a dB. */
         private const val USUAL_TENTHS = P25Hunt.DEFAULT_GAIN
-        private const val BAND_HZ = 25_000_000L
+        private const val BAND_HZ = 500_000L
+        /** 25 MHz, in bands. */
+        private const val NEAR = 50L
         private const val START_DB = 56
         const val MAX_DB = 102
-        /** RMS of I and of Q, in ADC steps: under [LOW] the gain goes up to [AIM], over [HIGH] it comes down to half of it. */
+        /** RMS of I and of Q, in ADC steps: under [LOW] the gain goes up to [AIM], over [HIGH] it comes down to [DOWN_TO] of it. */
         private const val LOW = 2.0
         private const val AIM = 4.0
-        private const val HIGH = 24.0
+        private const val HIGH = 32.0
+        /** No further than needed: beside a strong signal, each dB of gain is one less of the ADC's own noise. */
+        private const val DOWN_TO = 0.7
         /** An RMS under this is mostly the ADC's own steps, not a level to work from. */
         private const val ADC_DEAD = 0.3
         private const val MAX_UP_DB = 20
@@ -169,7 +181,9 @@ internal class HackRfRx(private val log: (String) -> Unit, private val manual: (
         private const val CLIP_STEP_DB = 6
         /** After clipping, the gain isn't raised again for this many seconds of samples. */
         private const val CEILING_S = 3.0
-        private const val WINDOW_S = 0.1
+        private const val CEILING_NS = 30_000_000_000L
+        /** Longer than a 2.4 GHz look, so its gain stays put. */
+        private const val WINDOW_S = 0.15
         /** Raw bytes the HackRF itself still holds after a change (its two 32 KB buffers). */
         private const val SETTLE = 65_536L
         private const val MAX_LOGGED = 60
