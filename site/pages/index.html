@@ -1,8 +1,8 @@
-<!--META {"title": "RF Sentinel: Free Police Detector App for Android, No Root", "description": "RF Sentinel is a free police detector for Android: body cams, patrol cars, Flock cameras, trackers, drones, fake cell towers, speed cameras, RTL-SDR and Android Auto. No root.", "nav": "index"} -->
+<!--META {"title": "RF Sentinel: Free Police Detector App for Android, No Root", "description": "RF Sentinel is a free police detector for Android: body cams, patrol-car routers, e-ticket printers, Flock cameras, police radios, traffic light preemption, trackers and drones. No root.", "nav": "index"} -->
 <section class="hero">
   <div>
     <h1>RF Sentinel: police detector for Android</h1>
-    <p class="lead"><b>RF Sentinel</b> is a free, open-source <b>police detector for Android</b>. It listens to the Bluetooth and WiFi signals around you and tells you when they come from body cameras, plate readers, patrol cars, trackers, drones or camera glasses. It also watches for signs of fake cell towers.</p>
+    <p class="lead"><b>RF Sentinel</b> is a free, open-source <b>police detector for Android</b>. It listens to the Bluetooth and WiFi signals around you and tells you when they come from police equipment: body cameras, the router and e-ticket printer in a patrol car, and plate readers. It also finds trackers following you, drones, police aircraft and signs of fake cell towers. With a small radio plugged in, it picks up police radios transmitting nearby and traffic lights giving way to emergency vehicles.</p>
     <p><span class="small">Receive-only · No root · no Termux · no account · no analytics · GPL-3.0 · Android 7.0+ (ARM, 64 and 32-bit)</span></p>
     <div class="cta">
       <a class="btn primary" href="{{RELEASES}}" data-apk>{{DOWNLOAD_SVG}}Download APK <span data-version></span></a>
@@ -12,9 +12,20 @@
     <p class="small">Signed APK from GitHub Releases. Not on Google Play. <a href="install.html">Install guide</a> · <a href="qa.html">Q&amp;A</a></p>
   </div>
   <div class="shots">
-    <img src="screenshots/main.webp" width="540" height="1202" alt="RF Sentinel list view with flagged body camera, patrol vehicle and Flock camera detections (demo data)">
-    <img src="screenshots/split-map.webp" width="540" height="1202" alt="RF Sentinel map above the live list (demo data)">
+    <img src="screenshots/main.webp" width="540" height="1200" alt="RF Sentinel list view with flagged body camera, patrol vehicle and Flock camera detections (demo data)">
+    <img src="screenshots/split-map.webp" width="540" height="1200" alt="RF Sentinel map above the live list (demo data)">
   </div>
+</section>
+
+<section id="apart" aria-labelledby="apart-h">
+<h2 id="apart-h">What sets it apart</h2>
+<div class="rows">
+  <div><h3>Patrol cars, by what's inside</h3><p>In-car routers (Cradlepoint, Sierra Wireless, Peplink), e-ticket printers (Zebra, Brother), police radios and body cameras. When several of them move together, RF Sentinel says it may be a patrol car.</p></div>
+  <div><h3>Traffic light preemption</h3><p>Hears an emergency vehicle asking a light for green, and the light giving way. Needs an ESP32-C5 board and version 2.55 or later, and works where vehicles and lights use DSRC or ITS-G5 radio, not the newer C-V2X. <a href="hardware.html">Hardware</a></p></div>
+  <div><h3>Police radios transmitting nearby</h3><p>With an RTL-SDR or HackRF: notices a two-way radio keying up close to you, even when the voice is encrypted. It doesn't need to understand the call. <a href="sdr-guide.html">Radio guide</a></p></div>
+  <div><h3>Police aircraft overhead</h3><p>Matched against about 1,400 law-enforcement aircraft, from the internet or straight from the aircraft with an RTL-SDR. <a href="police-aircraft-tracker.html">Aircraft</a></p></div>
+  <div><h3>Phones that warn each other</h3><p>Sentinel Link shares alerts between cars, also without internet over Meshtastic radios. <a href="sentinel-link-setup.html">Sentinel Link</a></p></div>
+</div>
 </section>
 
 <h2 id="detects">Police equipment it detects</h2>

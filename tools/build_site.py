@@ -149,14 +149,14 @@ TEMPLATE = """<!doctype html>
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{description}">
 <meta property="og:url" content="{url}">
-<meta property="og:image" content="{base}assets/og.png?v=2">
+<meta property="og:image" content="{base}assets/og.png?v=3">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="RF Sentinel, police detector for Android: the live list and the map">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{description}">
-<meta name="twitter:image" content="{base}assets/og.png?v=2">
+<meta name="twitter:image" content="{base}assets/og.png?v=3">
 <link rel="icon" href="{rel}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{rel}assets/style.css">
 {jsonld}
@@ -332,7 +332,7 @@ def build():
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "codeRepository": REPO,
                 "programmingLanguage": "Kotlin",
-                "image": BASE + "assets/og.png?v=2",
+                "image": BASE + "assets/og.png?v=3",
                 "screenshot": BASE + "screenshots/main.jpg",
                 "softwareVersion": app_version(),
                 "dateModified": last_changed(os.path.join(ROOT, "app", "build.gradle.kts"), today),

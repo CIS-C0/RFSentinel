@@ -8,15 +8,37 @@
 # RF Sentinel: Free Police Detector App for Android, No Root
 URL: https://cis-c0.github.io/RFSentinel/
 
-RF Sentinel is a free police detector for Android: body cams, patrol cars, Flock cameras, trackers, drones, fake cell towers, speed cameras, RTL-SDR and Android Auto. No root.
+RF Sentinel is a free police detector for Android: body cams, patrol-car routers, e-ticket printers, Flock cameras, police radios, traffic light preemption, trackers and drones. No root.
 
 ## RF Sentinel: police detector for Android
 
-RF Sentinel is a free, open-source police detector for Android. It listens to the Bluetooth and WiFi signals around you and tells you when they come from body cameras, plate readers, patrol cars, trackers, drones or camera glasses. It also watches for signs of fake cell towers.
+RF Sentinel is a free, open-source police detector for Android. It listens to the Bluetooth and WiFi signals around you and tells you when they come from police equipment: body cameras, the router and e-ticket printer in a patrol car, and plate readers. It also finds trackers following you, drones, police aircraft and signs of fake cell towers. With a small radio plugged in, it picks up police radios transmitting nearby and traffic lights giving way to emergency vehicles.
 
 Receive-only · No root · no Termux · no account · no analytics · GPL-3.0 · Android 7.0+ (ARM, 64 and 32-bit)
 
 Signed APK from GitHub Releases. Not on Google Play. Install guide · Q&A
+
+### What sets it apart
+
+#### Patrol cars, by what's inside
+
+In-car routers (Cradlepoint, Sierra Wireless, Peplink), e-ticket printers (Zebra, Brother), police radios and body cameras. When several of them move together, RF Sentinel says it may be a patrol car.
+
+#### Traffic light preemption
+
+Hears an emergency vehicle asking a light for green, and the light giving way. Needs an ESP32-C5 board and version 2.55 or later, and works where vehicles and lights use DSRC or ITS-G5 radio, not the newer C-V2X. Hardware
+
+#### Police radios transmitting nearby
+
+With an RTL-SDR or HackRF: notices a two-way radio keying up close to you, even when the voice is encrypted. It doesn't need to understand the call. Radio guide
+
+#### Police aircraft overhead
+
+Matched against about 1,400 law-enforcement aircraft, from the internet or straight from the aircraft with an RTL-SDR. Aircraft
+
+#### Phones that warn each other
+
+Sentinel Link shares alerts between cars, also without internet over Meshtastic radios. Sentinel Link
 
 ### Police equipment it detects
 

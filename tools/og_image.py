@@ -18,12 +18,13 @@ def text(x, y, s, size, color, bold=False):
     d.text((x * K, y * K), s, font=font(size, bold), fill=color)
 
 
-text(72, 92, "RF Sentinel", 40, "#5ccfc1", True)
-text(69, 164, "Police detector", 74, "#f3f6f6", True)
-text(69, 250, "for Android", 74, "#f3f6f6", True)
-for i, line in enumerate(("Body cameras, plate readers, patrol cars,", "trackers, drones and camera glasses near you.")):
-    text(72, 372 + i * 42, line, 28, "#cdd5d6")
-text(72, 490, "Free, open source, no root", 28, "#f3f6f6", True)
+text(72, 72, "RF Sentinel", 38, "#5ccfc1", True)
+text(69, 138, "Police detector", 74, "#f3f6f6", True)
+text(69, 224, "for Android", 74, "#f3f6f6", True)
+for i, line in enumerate(("Body cameras, patrol-car routers, e-ticket", "printers, plate readers, trackers and drones.")):
+    text(72, 346 + i * 42, line, 28, "#cdd5d6")
+for i, line in enumerate(("With a small radio: police radios and", "traffic light preemption.")):
+    text(72, 470 + i * 42, line, 28, "#5ccfc1")
 for x, name in ((730, "main.webp"), (1000, "split-map.webp")):
     w = 246 * K
     shot = Image.open(os.path.join(DOCS, "screenshots", name)).convert("RGB")
