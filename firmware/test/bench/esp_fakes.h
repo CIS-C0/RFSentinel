@@ -106,12 +106,13 @@ inline BaseType_t xTimerChangePeriod(TimerHandle_t t, TickType_t p, TickType_t) 
 #define MALLOC_CAP_8BIT 2
 #define MALLOC_CAP_INTERNAL 4
 inline bool emuNoMemory;
-inline void *heap_caps_calloc_prefer(size_t n, size_t s, size_t, ...) { return emuNoMemory ? nullptr : calloc(n, s); }
+inline size_t emuTables, emuWifiTakes, emuWifiHolds; // of emuFreeHeap: RfsAlone's tables, what WiFi takes while it is on
+inline void *heap_caps_calloc_prefer(size_t n, size_t s, size_t, ...) { emuTables = n * s; return emuNoMemory ? nullptr : calloc(n, s); }
 inline void esp_fill_random(void *p, size_t n) { for (size_t i = 0; i < n; i++) ((uint8_t *)p)[i] = rand(); }
 inline size_t heap_caps_get_minimum_free_size(uint32_t) { return 60 * 1024; }
 inline uint32_t esp_get_free_heap_size() { return 150 * 1024; }
 inline size_t emuFreeHeap = 150000;
-inline size_t heap_caps_get_free_size(uint32_t) { return emuFreeHeap; }
+inline size_t heap_caps_get_free_size(uint32_t caps) { size_t used = emuTables + emuWifiHolds; return caps == MALLOC_CAP_SPIRAM || used > emuFreeHeap ? 0 : emuFreeHeap - used; } // a board without PSRAM
 inline size_t heap_caps_get_largest_free_block(uint32_t) { return emuFreeHeap / 2; }
 inline int64_t emuSteady() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 inline int64_t (*emuMicros)() = emuSteady;
@@ -124,6 +125,7 @@ inline esp_reset_reason_t esp_reset_reason() { return emuReset; }
 // ---- WiFi: listening only. setChannelAfterStop counts what a real driver may hang or crash on.
 typedef int esp_err_t;
 #define ESP_OK 0
+#define ESP_ERR_NO_MEM 0x101
 inline const char *esp_err_to_name(int e) { return e ? "ESP_FAIL" : "ESP_OK"; }
 typedef struct { int nvs_enable; } wifi_init_config_t;
 #define WIFI_INIT_CONFIG_DEFAULT() {1}
@@ -152,13 +154,14 @@ inline int esp_wifi_init(const wifi_init_config_t *)
     emuWifi.owner = std::this_thread::get_id();
     emuWifi.inits++;
     emuWifi.init = true;
+    emuWifiHolds = emuWifiTakes;
     return 0;
 }
 inline int esp_wifi_set_storage(int) { EMU_WIFI_NEEDS(init); return 0; }
 inline int esp_wifi_set_mode(int) { EMU_WIFI_NEEDS(init); return 0; }
 inline int esp_wifi_start() { EMU_WIFI_NEEDS(init); emuWifi.started = true; return 0; }
 inline int esp_wifi_stop() { EMU_WIFI_NEEDS(init); emuWifi.started = emuWifi.joined = false; return 0; }
-inline int esp_wifi_deinit() { EMU_WIFI_NEEDS(init); emuWifi.init = emuWifi.promiscuous = false; return 0; }
+inline int esp_wifi_deinit() { EMU_WIFI_NEEDS(init); emuWifi.init = emuWifi.promiscuous = false; emuWifiHolds = 0; return 0; }
 inline int esp_wifi_set_promiscuous(bool on) { EMU_WIFI_NEEDS(init); emuWifi.promiscuous = on; return 0; }
 inline int esp_wifi_set_promiscuous_filter(const wifi_promiscuous_filter_t *) { EMU_WIFI_NEEDS(init); return 0; }
 inline int esp_wifi_set_promiscuous_rx_cb(wifi_promiscuous_cb_t cb) { EMU_WIFI_NEEDS(init); emuWifi.cb = cb; return 0; }

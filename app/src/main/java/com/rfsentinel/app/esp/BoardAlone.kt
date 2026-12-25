@@ -149,6 +149,8 @@ object BoardAlone {
             "noclock" -> "waiting for the time"
             "busy" -> "waiting: the LoRa channel is busy or its hourly limit is near"
             "nomemory" -> "can't watch: not enough memory"
+            "waiting" -> "starts when the phone leaves: not enough memory for both"
+            "nowifi" -> "watching by Bluetooth only: not enough memory for WiFi"
             "stopped" -> "stopped from a phone"
             else -> state
         }

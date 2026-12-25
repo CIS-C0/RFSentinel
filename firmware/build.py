@@ -21,7 +21,7 @@ import sys
 MESHTASTIC_REPO = "https://github.com/meshtastic/firmware.git"
 MESHTASTIC_TAG = "v2.7.26.54e0d8d"  # latest Meshtastic beta; move together with a test on a real board
 HERE = os.path.dirname(os.path.abspath(__file__))
-PATCHED = ["src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
+PATCHED = ["src/main.cpp", "src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
 # More Bluetooth buffers so the relay and Meshtastic's own link do not starve each other (about 3 KB RAM).
 EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24"
 JOBS = []
@@ -30,10 +30,13 @@ EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_contro
 esp_bt_controller_deinit esp_bt_controller_get_status esp_vhci_host_register_callback esp_vhci_host_check_send_available
 esp_vhci_host_send_packet esp_ble_tx_power_set esp_ble_tx_power_get esp_wifi_init esp_wifi_set_storage esp_wifi_set_mode esp_wifi_start
 esp_wifi_stop esp_wifi_deinit esp_wifi_set_promiscuous esp_wifi_set_promiscuous_filter esp_wifi_set_promiscuous_rx_cb
-esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device""".split()]
+esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device
+adc1_get_raw""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
 PATCHES = [
+    # A LoRa chip that doesn't answer: its object is deleted, but the main loop goes on using it and the board restarts for ever.
+    ("src/main.cpp", "\n    auto rIf = initLoRa();\n", "    if (!rIf)\n        RadioLibInterface::instance = nullptr;\n"),
     ("src/nimble/NimbleBluetooth.cpp", '#include "NimbleBluetooth.h"\n',
      '#include "modules/esp32/RFSentinelModule.h"\n'),
     ("src/nimble/NimbleBluetooth.cpp", "    batteryService->start();\n",
@@ -133,6 +136,7 @@ def build_relay(work, out, target):
     dst = os.path.join(out, f"rfs32-relay-{target}-{version()}.factory.bin")
     run([sys.executable, "-m", "esptool", "--chip", RELAYS[target], "merge-bin", "-o", dst,
          "--flash-mode", "dio", "--flash-size", "4MB"] + parts)
+    shutil.copy(meta["prog_path"], dst.replace(".factory.bin", ".elf"))  # to read a crash report with
     print("built", dst, os.path.getsize(dst), "bytes", flush=True)
 
 
@@ -149,10 +153,11 @@ def build(work, env_name, out, emu):
     if emu:
         os.makedirs(out, exist_ok=True)
         shutil.copy(factory[0], os.path.join(out, f"emu-{env_name}.bin"))  # never named like a release image
+        shutil.copy(factory[0].replace(".factory.bin", ".elf"), os.path.join(out, f"emu-{env_name}.elf"))  # to name where it hangs
         return
     update = factory[0].replace(".factory.bin", ".bin")
     os.makedirs(out, exist_ok=True)
-    for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin")):
+    for src, suffix in ((factory[0], ".factory.bin"), (update, ".bin"), (update[:-4] + ".elf", ".elf")):
         dst = os.path.join(out, f"rfs32-mesh-{env_name}-{version()}{suffix}")
         shutil.copy(src, dst)
         print("built", dst, os.path.getsize(dst), "bytes", flush=True)
