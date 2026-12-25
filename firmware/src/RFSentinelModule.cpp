@@ -31,10 +31,13 @@ namespace
 {
 
 constexpr size_t RING_BYTES = 16 * 1024; // about two seconds of a busy street
+constexpr size_t RING_SMALL = 8 * 1024;  // on a board without PSRAM, where WiFi leaves about 20 KB for everything
+constexpr size_t WIFI_ROOM = 8 * 1024;   // must be free once WiFi listens, or Meshtastic runs short
 constexpr uint16_t WIFI_CAP = 500;       // longest 802.11 frame kept; longer ones are cut and flagged
 constexpr uint16_t DATA_CAP = 32;        // data frames: the addresses are all the app needs
 constexpr int MIN_FREE_MBUFS = 7;        // leave room for Meshtastic's own Bluetooth traffic
 constexpr uint16_t NO_CONN = 0xffff;
+constexpr uint32_t WIFI_RETRY_MS = 15000;
 constexpr size_t INFO_MAX = 240;              // under the smallest record a link carries (244)
 constexpr uint16_t MAX_FRAME = 512;           // largest record batch in one notification or USB frame
 constexpr uint32_t SERIAL_KEEP_MS = 45000;   // the app repeats its config every 15 s over USB
@@ -183,12 +186,16 @@ void stopWifi()
     wifiOn = false;
 }
 
+bool alone(bool linked);
+
 bool startWifi()
 {
     lastWifiTryMs = millis();
     auto fail = [](const char *step, esp_err_t e) {
         note("WiFi could not start at step %s: %s", step, esp_err_to_name(e));
         stopWifi();
+        if (e == ESP_ERR_NO_MEM && alone(linkedBefore) && !rfsalone::wifiFits(false))
+            lastWifiTryMs -= WIFI_RETRY_MS; // the setup takes less now: again at once
         return false;
     };
     uint8_t first = 1;
@@ -215,6 +222,12 @@ bool startWifi()
         return fail("listen", e);
     if ((e = esp_wifi_set_channel(first, WIFI_SECOND_CHAN_NONE)) != ESP_OK)
         return fail("channel", e);
+    if (alone(linkedBefore)) {
+        bool fits = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= WIFI_ROOM || heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (!fits)
+            return fail("memory", ESP_ERR_NO_MEM);
+        rfsalone::wifiFits(true);
+    }
     hopMs = millis();
     note("WiFi listening: %d channels, %d ms each", __builtin_popcount(mask()), dwell10ms * 10);
     wifiOn = true;
@@ -520,7 +533,7 @@ RFSentinelModule::RFSentinelModule() : concurrency::OSThread("RFSentinel") {}
 
 int32_t RFSentinelModule::runOnce()
 {
-    if (!ring && !(ring = xRingbufferCreate(RING_BYTES, RINGBUF_TYPE_NOSPLIT))) {
+    if (!ring && !(ring = xRingbufferCreate(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) ? RING_BYTES : RING_SMALL, RINGBUF_TYPE_NOSPLIT))) {
         LOG_ERROR("RFSentinel: no memory for the relay buffer, relay off");
         return disable();
     }
@@ -579,7 +592,7 @@ int32_t RFSentinelModule::runOnce()
         apply(linked);
     hop();
     bool listen = (alone(linked) && !restingNow) || (linked && wantActive);
-    if (listen && !wifiOn && !wifiBlocked && !rfsnet::busy() && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > 15000)
+    if (listen && !wifiOn && !wifiBlocked && !rfsnet::busy() && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > WIFI_RETRY_MS)
         startWifi();
     if (alone(linked)) {
         if (!restingNow && !bleOn && millis() - lastBleTryMs > 5000)

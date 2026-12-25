@@ -79,6 +79,7 @@ constexpr int MAX_CATS = 32;
 constexpr int MAX_SEEN = 48;
 constexpr int MAX_OTHERS = 160;             // devices no rule matched: a street holds 70 to 100
 constexpr int MIN_OTHERS = 32;              // what a board short of memory keeps
+constexpr size_t TABLE_ROOM = 16 * 1024;    // left for Meshtastic beside the tables, on a board without PSRAM
 constexpr uint8_t EXT_LIVE = 0x01;          // the app reads short packets and packets without a time
 constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
 constexpr size_t HEADER = 18, TAG = 16, MAX_BODY = 233 - HEADER - TAG - 3; // as the app's MeshCodec
@@ -104,7 +105,7 @@ struct Seen {
     uint16_t id;            // [rfsplan::shortId]
     rfsplan::Times at;
     uint32_t netMs;         // last sent over WiFi (RfsNet), 0: never
-    uint16_t rule[2];
+    uint16_t rule[2]; // where in [blob]: [ruleAt]
     uint8_t rules, nameLen;
     char name[24];
 };
@@ -120,8 +121,9 @@ const char *name, *cats[MAX_CATS];
 uint8_t nameLen, catLen[MAX_CATS], ncat;
 bool live;    // the app reads short packets ([EXT_LIVE])
 uint8_t hops; // how many times other nodes pass a packet on, 0: the board's own setting
-Rule *rules;
+size_t rulesAt; // the first one in [blob]; read where they are, a copy would take as much again
 uint16_t nrules;
+std::atomic<bool> noWifi; // no memory for WiFi beside the setup: it watches by Bluetooth only
 std::atomic<uint32_t> hash; // atomic, as the counts below: the Bluetooth task reads them for the board's details
 
 // Chunks being received (any task) and the finished setup waiting for the main loop.
@@ -144,6 +146,19 @@ std::atomic<uint32_t> wishes; // commands over the phone's own link, one byte ea
 uint32_t lastSeq, refusedMs, netJobMs;
 enum Answer : uint8_t { NONE, STATE, ACCEPTED } answer; // a state packet to send
 bool saidHello;
+
+Rule ruleAt(size_t p)
+{
+    Rule r;
+    r.kind = blob[p];
+    r.conf = blob[p + 1];
+    r.cat = blob[p + 2];
+    r.patLen = blob[p + 3];
+    r.pat = (const char *)blob + p + 4;
+    r.labelLen = blob[p + 4 + r.patLen];
+    r.label = r.pat + r.patLen + 1;
+    return r;
+}
 
 // Reads and checks a setup; on success the globals point into [b], which the caller keeps.
 bool parse(uint8_t *b, size_t n)
@@ -186,33 +201,19 @@ bool parse(uint8_t *b, size_t n)
     p += 2;
     if (nr > MAX_RULES)
         return false;
-    Rule *rs = nr ? (Rule *)malloc(nr * sizeof(Rule)) : nullptr;
-    if (nr && !rs)
-        return false;
+    size_t first = p;
     for (int i = 0; i < nr; i++) {
-        Rule &r = rs[i];
-        if (!need(4)) {
-            free(rs);
+        if (!need(4))
             return false;
-        }
-        r.kind = b[p];
-        r.conf = b[p + 1];
-        r.cat = b[p + 2];
-        r.patLen = b[p + 3];
+        uint8_t kind = b[p], cat = b[p + 2], patLen = b[p + 3];
         p += 4;
-        if (!need(r.patLen + 1) || (!(r.kind & IGNORE) && r.cat >= nc) || !r.patLen) {
-            free(rs);
+        if (!need(patLen + 1) || (!(kind & IGNORE) && cat >= nc) || !patLen)
             return false;
-        }
-        r.pat = (const char *)b + p;
-        p += r.patLen;
-        r.labelLen = b[p++];
-        if (!need(r.labelLen) || r.labelLen > 32) {
-            free(rs);
+        p += patLen;
+        uint8_t labelLen = b[p++];
+        if (!need(labelLen) || labelLen > 32)
             return false;
-        }
-        r.label = (const char *)b + p;
-        p += r.labelLen;
+        p += labelLen;
     }
     // From app 2.56 on, after the rules (older firmware stops before it): [length][flags][hops].
     uint8_t flags = 0, hp = 0;
@@ -222,8 +223,7 @@ bool parse(uint8_t *b, size_t n)
         if (b[p] >= 2 && b[p + 2] <= 7)
             hp = b[p + 2];
     }
-    free(rules);
-    rules = rs;
+    rulesAt = first;
     live = flags & EXT_LIVE;
     hops = hp;
     nrules = nr;
@@ -311,10 +311,17 @@ bool containsNoCase(const char *s, size_t n, const char *t, size_t m, bool start
     return false;
 }
 
-// The tables, in PSRAM when the board has some. False: no memory, the board can't watch.
-bool makeTables()
+bool psram()
 {
-    for (int n = MAX_OTHERS; !seen && n >= MIN_OTHERS; n /= 2) {
+    return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+}
+
+// The tables, in PSRAM when the board has some. False: no memory, the board can't watch.
+bool makeTables(int most = MAX_OTHERS)
+{
+    for (int n = most; !seen && n >= MIN_OTHERS; n /= 2) {
+        if (!psram() && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (MAX_SEEN + n) * sizeof(Seen) + TABLE_ROOM)
+            continue;
         nothers = n;
         seen = (Seen *)heap_caps_calloc_prefer(MAX_SEEN + n, sizeof(Seen), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_8BIT);
     }
@@ -364,14 +371,19 @@ void check(const uint8_t *mac, bool wifi, int8_t rssi, const char *nm, size_t nm
         }
         return false;
     };
-    for (uint16_t i = 0; i < nrules; i++) // your whitelist first: a trusted device is never sent
-        if ((rules[i].kind & IGNORE) && matches(rules[i]))
-            return;
     uint16_t hit[2];
     uint8_t hits = 0;
-    for (uint16_t i = 0; i < nrules && hits < 2; i++)
-        if (!(rules[i].kind & IGNORE) && matches(rules[i]))
-            hit[hits++] = i;
+    size_t p = rulesAt;
+    for (uint16_t i = 0; i < nrules; i++) {
+        Rule r = ruleAt(p);
+        bool trusted = r.kind & IGNORE;
+        if ((trusted || hits < 2) && matches(r)) {
+            if (trusted) // your whitelist: never sent
+                return;
+            hit[hits++] = p;
+        }
+        p += 4 + r.patLen + 1 + r.labelLen;
+    }
     uint32_t now = millis();
     Seen *s = hits ? slot(seen, MAX_SEEN, mac, now) : slot(seen + MAX_SEEN, nothers, mac, now);
     if (hits && !s->at.lastMs) // newly seen: flash like the app's alert would
@@ -509,7 +521,7 @@ size_t deviceSize(const Seen &s)
 {
     size_t n = 9 + (s.nameLen ? 1 + s.nameLen : 0);
     for (int k = 0; k < s.rules; k++) {
-        const Rule &r = rules[s.rule[k]];
+        Rule r = ruleAt(s.rule[k]);
         n += 1 + catLen[r.cat] + 1 + 1 + r.labelLen;
     }
     return n;
@@ -527,7 +539,7 @@ void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
     if (s.nameLen)
         text(body, n, s.name, s.nameLen, 24);
     for (int k = 0; k < s.rules; k++) {
-        const Rule &r = rules[s.rule[k]];
+        Rule r = ruleAt(s.rule[k]);
         text(body, n, cats[r.cat], catLen[r.cat], 20);
         body[n++] = r.conf > 100 ? 100 : r.conf;
         text(body, n, r.label, r.labelLen, 32);
@@ -721,7 +733,9 @@ const char *stateWord()
 {
     if (enabled && stopped)
         return "stopped";
-    return enabled && config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET ? "noregion" : why.load();
+    if (enabled && config.lora.region == meshtastic_Config_LoRaConfig_RegionCode_UNSET)
+        return "noregion";
+    return enabled && noWifi ? "nowifi" : why.load();
 }
 
 uint8_t controlBits()
@@ -837,7 +851,7 @@ void use(uint8_t *b, size_t n)
     }
     blob = b;
     blobLen = n;
-    starved = false;
+    starved = noWifi = false;
     hash = enabled ? fnv(b, n) : 0;
     free(old);
     if (seen && !enabled) {
@@ -849,7 +863,7 @@ void use(uint8_t *b, size_t n)
         enabled = false;
         starved = true;
         starvedMs = millis();
-        why = "nomemory";
+        why = "waiting";
         return;
     }
     why = enabled ? "ready" : "off";
@@ -876,9 +890,7 @@ void load()
 void unload()
 {
     free(blob);
-    free(rules);
     blob = nullptr;
-    rules = nullptr;
     blobLen = nrules = 0;
 }
 
@@ -938,6 +950,28 @@ void chunk(const uint8_t *b, size_t n)
     }
     free(drop);
     free(drop2);
+}
+
+bool wifiFits(bool fits)
+{
+    noWifi = false;
+    if (fits || !seen || psram())
+        return true;
+    int n = nothers / 2;
+    if (n < MIN_OTHERS) {
+        noWifi = true;
+        return true;
+    }
+    free(seen);
+    seen = nullptr;
+    if (!makeTables(n)) {
+        enabled = false;
+        starved = true;
+        starvedMs = millis();
+        why = "nomemory";
+        unload();
+    }
+    return false;
 }
 
 bool on()
@@ -1049,8 +1083,10 @@ bool loop(bool linked)
     if (starved && !linked && now - starvedMs >= 10000) { // the radios stopped with the phone's link: there is more room now
         starvedMs = now;
         load();
-        if (starved)
+        if (starved) {
+            why = "nomemory";
             unload();
+        }
     }
     if (enabled && !linked && !channelTried) { // commands come in on it, so it can't wait for the first packet
         channelTried = true;

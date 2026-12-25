@@ -27,6 +27,7 @@ constexpr uint8_t MAX_COMMAND = 4;
 void begin();                              // main loop, once: loads the saved setup
 void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the command byte), from any task
 bool on();                                 // a setup is loaded and the board may watch
+bool wifiFits(bool fits);                  // main loop: whether WiFi left room beside the setup; false: less is kept now, try again
 bool wish(uint8_t command);                // a command over Bluetooth or USB, from any task; false: unknown
 bool resting();                            // power saving: the radios are off for now
 size_t state(char *text, size_t cap);      // "state=..;sent=..;boots=..;id=..;ctl=..;": what it does or waits for, packets sent, starts since erased, its id, control bits

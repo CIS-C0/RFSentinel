@@ -82,7 +82,7 @@ class Board:
 
     def where(self, elf):
         """What both processor cores are doing, a few times over: names the function a silent board hangs in."""
-        pcs = []
+        pcs, levels = [], []
         with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
             s.settimeout(1)
             for _ in range(6):
@@ -93,12 +93,14 @@ class Board:
                         said += s.recv(65536)
                 except OSError:
                     pass
+                levels.append(re.findall(rb"\bPS=([0-9a-f]{8})", said))
                 pcs += re.findall(rb"\bPC=([0-9a-f]{8})", said) + re.findall(rb"\bA0?0=([0-9a-f]{8})", said)
                 time.sleep(0.3)
         tool = glob.glob(os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp*/bin/xtensa-esp32s3-elf-addr2line"))
         # A return address holds the call size in its two highest bits: code is at 0x4.......
         code = [f"0x{(int(x, 16) & 0x3FFFFFFF) | 0x40000000:x}" for x in pcs]
-        return subprocess.run([tool[0], "-pfCe", elf] + code, capture_output=True, text=True).stdout if tool else " ".join(code)
+        said = f"PS of both cores, six times: {levels}\n" + (said.decode("utf-8", "replace")[:1500] if not pcs else "")
+        return said + (subprocess.run([tool[0], "-pfCe", elf] + code, capture_output=True, text=True).stdout if tool else " ".join(code))
 
     def text(self):
         said = b""
@@ -324,6 +326,49 @@ async def until(what, seconds, step=0.2):
     return False
 
 
+def busy(board, image):
+    try:
+        print("busy with:\n" + board.where(image[:-4] + ".elf"), flush=True)
+    except Exception as x:
+        print("no answer from the emulator:", x, flush=True)
+
+
+async def driver(image, work):
+    """Does the board stop with ESP-IDF's serial driver, and where? The scenario runs without it."""
+    for i in range(3):
+        flash = os.path.join(work, "qemu-driver.bin")
+        shutil.copy(image, flash)
+        with open(flash, "r+b") as f:
+            f.seek(0x7FF0)
+            f.write(b"D")
+            f.seek(0, 2)
+            f.write(b"\xff" * (8 * 1024 * 1024 - f.tell()))
+        board = Board(flash, 5581)
+        world = World(board)
+        world.make_phone()
+        await world.phone.power_on()
+        crowd = asyncio.create_task(world.crowd())
+        board.start()
+        await world.attach()
+        t = time.time()
+        try:
+            await world.connect(180)
+            await world.subscribe()
+            await world.command(CONFIG)
+            t = time.time()
+            while time.time() < t + 60:
+                await world.setup(big_setup())
+                await world.info()
+            print(f"      serial driver, start {i}: 60 s without a stop", flush=True)
+        except Exception as e:
+            print(f"      serial driver, start {i}: stopped {time.time() - t:.0f} s after the relay began, {type(e).__name__} {e}", flush=True)
+            print("      end of its console: " + board.text()[-300:].replace("\n", " | "))
+            busy(board, image)
+        crowd.cancel()
+        await world.detach()
+        board.cut()
+
+
 async def scenario(image, work, cycles):
     results = []
 
@@ -357,10 +402,6 @@ async def scenario(image, work, cycles):
             await world.connect(180)
         except Exception as e:
             print("no link:", world.at, type(e).__name__, e, "advertising sets:", list(getattr(world.ctrl, "advertising_sets", [])))
-            try:
-                print("busy with:\n" + board.where(image[:-4] + ".elf"))
-            except Exception as x:
-                print("no answer from the emulator:", x)
             raise
         check("erased board: starts, advertises, pairs with its PIN", world.keys.asked == 1)
         t = await world.info()
@@ -377,7 +418,7 @@ async def scenario(image, work, cycles):
         await asyncio.sleep(3)
         t = await world.info()
         # A board without PSRAM may have no room for it beside the relay: then it waits on flash until the phone leaves.
-        check("10.8 KB watch setup kept while relaying", f"alone={fnv(blob)};" in t and ("state=noregion;" in t or "state=nomemory;" in t), t)
+        check("10.8 KB watch setup kept while relaying", f"alone={fnv(blob)};" in t and ("state=noregion;" in t or "state=waiting;" in t), t)
         cfg = await world.mesh_config()
         me = next(m.my_info.my_node_num for m in cfg if m.HasField("my_info"))
         lora = next(m.config.lora for m in cfg if m.HasField("config") and m.config.HasField("lora"))
@@ -397,7 +438,7 @@ async def scenario(image, work, cycles):
         await world.connect(180)
         check("bond kept: no new pairing", world.keys.asked == 1, f"PIN asked {world.keys.asked} times")
         t = await world.info()
-        check("setup and region kept, reset reason is a restart asked for", f"alone={fnv(blob)};" in t and "noregion" not in t and "nomemory" not in t and "reset=3;" in t, t)
+        check("setup and region kept, reset reason is a restart asked for", f"alone={fnv(blob)};" in t and "noregion" not in t and "nomemory" not in t and "waiting" not in t and "reset=3;" in t, t)
         check("no crash so far", not board.crashes(), board.crashes()[:3])
 
         starts, slow = board.starts(), 0
@@ -460,6 +501,7 @@ async def scenario(image, work, cycles):
     except Exception:
         print("last traffic:\n" + "\n".join(trace.lines))
         print("board log:\n" + board.text()[-9000:], flush=True)
+        busy(board, image)
         raise
     finally:
         crowd.cancel()
@@ -469,4 +511,5 @@ async def scenario(image, work, cycles):
 
 if __name__ == "__main__":
     random.seed(1)
+    asyncio.run(driver(sys.argv[1], sys.argv[2]))
     sys.exit(1 if asyncio.run(scenario(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 40)) else 0)

@@ -415,6 +415,22 @@ static bool sixtyDays()
         for (size_t i = 1; i < emuSent.size(); i++) CHECK(emuSent[i].at - emuSent[i - 1].at >= rfsplan::MIN_GAP_MS);
     });
 }
+static bool littleMemory()
+{
+    return power([] { // what an ESP32-S3 without PSRAM has beside a 10.8 KB setup
+        emuWifiTakes = 50000; emuFreeHeap = 66000;
+        boot(); connect(); giveSetup(setup(RULES)); run(500);
+        CHECK(emuWifi.promiscuous && has(info(), "state=waiting;")); // waits on flash: the relay goes on
+        leave(); run(30000);
+        CHECK(emuWifi.promiscuous && rfsalone::on() && !has(info(), "state=waiting;") && !has(info(), "state=nowifi;")); // smaller tables, WiFi kept
+        air(mgmt(0x80, 1, "camera")); run(20000);
+        CHECK(!emuSent.empty());
+        connect(); run(500); emuFreeHeap = 60000; leave(); run(30000);
+        CHECK(!emuWifi.promiscuous && rfsalone::on() && has(info(), "state=nowifi;")); // and it says so when nothing is left to give
+        emuFreeHeap = 66000; run(20000);
+        CHECK(emuWifi.promiscuous && !has(info(), "state=nowifi;"));
+    });
+}
 static bool limits()
 {
     return power([] {
@@ -429,13 +445,13 @@ static bool limits()
         connect(); giveSetup(Bytes("\1\0", 2)); run(500);
         CHECK(has(info(), "alone=0;") && has(info(), "state=off;"));
         emuNoMemory = true; giveSetup(setup(RULES)); run(500);
-        CHECK(has(info(), "state=nomemory;"));
+        CHECK(has(info(), "state=waiting;"));
         leave(); run(15000);
         CHECK(has(info(), "state=nomemory;") && !rfsalone::on());
         emuNoMemory = false; run(11000); // it starts by itself once there is room
         CHECK(!has(info(), "state=nomemory;") && !has(info(), "alone=0;") && rfsalone::on());
         connect(); emuNoMemory = true; giveSetup(Bytes("\1\0", 2)); run(500); giveSetup(setup(RULES)); run(500);
-        CHECK(has(info(), "state=nomemory;"));
+        CHECK(has(info(), "state=waiting;"));
         giveSetup(Bytes("\1\1broken", 8)); run(500); // refused: the one that waits stays
     }) && power([] { // kept on flash: a restart is enough too
         boot(); connect(); run(500);
@@ -587,6 +603,7 @@ static const Test TESTS[] = {
     {"alone: no packet number used twice over 12 power cuts", nonces},
     {"alone: 60 days, clock wrap included", sixtyDays},
     {"alone: busy channel, duty cycle, switched off, out of memory", limits},
+    {"alone: little memory: smaller tables rather than no WiFi, or it says so", littleMemory},
     {"control: only new commands of the group to this board count, kept over restarts and power cuts", commands},
     {"control: the answer is the spec's, byte for byte", goldenControl},
     {"power saving: a quarter of the time alone, all of it with a phone", powerSaving},
