@@ -2708,6 +2708,20 @@ It flags radios that expose Bluetooth or WiFi: Motorola Solutions company ID 0x0
 
 A phone alone has no receiver for the radio bands themselves (VHF, UHF, 700/800 MHz). With an RTL-SDR or HackRF plugged in, RF Sentinel also notices radios transmitting nearby and TETRA handsets by their bursts, follows a P25 control channel and can play clear (unencrypted) calls, experimental and off by default. Encrypted calls are never decoded.
 
+Q: Why is there no alert in front of a police station?
+A:
+
+RF Sentinel only hears what is transmitting and within reach. Gear in parked cars or stored indoors may well be switched off, and a phone's Bluetooth and WiFi radios often hear only tens of metres, less through walls and car bodies.
+
+An external WiFi adapter or ESP32 board hears more, and an RTL-SDR can notice a radio transmitting nearby. None of them promises a detection: silence does not mean nobody is there.
+
+Q: What works in Europe, where police use TETRA radios?
+A:
+
+TETRA voice is encrypted, and RF Sentinel never decodes or breaks it. With an RTL-SDR plugged in it only notices the presence of the signal: the rhythm of a handset or car radio transmitting nearby on 380-385 MHz. A phone alone cannot receive that band. Details: TETRA detection.
+
+The rest works without it: Bluetooth and WiFi signatures, known cameras, drones and trackers.
+
 Q: Is RF Sentinel a radar detector? Does it detect police radar guns?
 A:
 
@@ -3082,6 +3096,24 @@ Q: How far away can it detect devices?
 A:
 
 RF Sentinel's range depends on the transmitter's power, walls, bodies and your phone's antenna. Bluetooth LE from a body camera is typically heard at tens of metres in the open and much less through a vehicle or building; WiFi access points carry further. Phones with LE Coded PHY hear Bluetooth 5 long-range adverts further. An external ESP32 board with a better antenna extends range. Phone radios are weaker than dedicated hardware, so expect fewer catches than purpose-built scanners.
+
+Q: How do I get more range?
+A:
+
+In this order with RF Sentinel:
+
+1. Position: keep the phone or adapter high, near a window, away from the body and from metal.
+2. An external WiFi adapter or an ESP32 board (hardware).
+3. An RTL-SDR for radio transmissions, which the phone cannot receive at all.
+
+Q: Which WiFi antennas and adapters work?
+A:
+
+The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU / 8812CU / 8822CU are not supported.
+
+Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.
+
+Adapters sold as AC1300 depend on the chip inside: those with an RTL8812BU / 8822BU, like the TP-Link Archer T3U, are supported; the same speed rating alone says nothing about the chip.
 
 Q: Can it tell the distance or direction of a device?
 A:
