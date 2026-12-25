@@ -70,7 +70,8 @@ object BoardPicker {
             val node = LinkStore.meshOn(activity) && r.address.equals(LinkStore.meshNode(activity), ignoreCase = true)
             return buildSpannedString {
                 bold { append(r.name) }
-                append("\n" + detail(words(on, s?.status, s?.live == true, NodePairing.words(r.address)), r.rssi, node, r.address))
+                append("\n" + detail(if (node && !on) "used by Sentinel Link only" else words(on, s?.status, s?.live == true, NodePairing.words(r.address)),
+                    r.rssi, node, r.address))
             }
         }
         val adapter = object : ArrayAdapter<Row>(activity, android.R.layout.simple_list_item_multiple_choice, rows) {

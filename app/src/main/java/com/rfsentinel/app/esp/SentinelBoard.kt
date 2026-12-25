@@ -228,7 +228,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     /** One notification from the board. */
     fun feed(value: ByteArray) {
         val copy = value.copyOf()
-        SentinelBoard.handler.post { if (!closed) take(copy) }
+        SentinelBoard.handler.post { take(copy) }
     }
 
     @Volatile private var closed = false
@@ -236,7 +236,8 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     /** The link dropped: nothing it said holds any more. */
     fun close() { closed = true; SentinelBoard.closed(this) }
 
-    private fun take(b: ByteArray) {
+    internal fun take(b: ByteArray) {
+        if (closed) return
         val now = System.currentTimeMillis()
         for (r in P.decode(b)) when (r) {
             is P.Wifi -> { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }

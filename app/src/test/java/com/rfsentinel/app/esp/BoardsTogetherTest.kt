@@ -48,14 +48,13 @@ class BoardsTogetherTest {
         val got = ArrayList<Int>()
         SentinelBoard.onBle = { got += it.rssi }
         val one = SentinelBoard.open(a) {}
-        fun idle() = shadowOf(SentinelBoard.handler.looper).idle()
-        one.feed(advert(-70, 2, 1, 6)); one.feed(advert(-72, 2, 1, 6)); idle()
+        one.take(advert(-70, 2, 1, 6)); one.take(advert(-72, 2, 1, 6))
         assertEquals(listOf(-70, -72), got) // alone, a board's reports pass as they are
         val two = SentinelBoard.open(b) {}
         got.clear()
-        one.feed(advert(-70, 2, 1, 6)); two.feed(advert(-80, 2, 1, 6)); idle()
+        one.take(advert(-70, 2, 1, 6)); two.take(advert(-80, 2, 1, 6))
         assertEquals(listOf(-70), got)
-        two.close(); two.feed(advert(-50, 2, 1, 6)); idle()
+        two.close(); two.take(advert(-50, 2, 1, 6))
         assertEquals(listOf(-70), got) // nothing from a link that ended
     }
 

@@ -425,6 +425,7 @@ internal class RadioLink(private val ctx: Context, val address: String, val rela
                     relayInfo = rs.getCharacteristic(SentinelBoardProtocol.INFO)
                     relayControl = rs.getCharacteristic(SentinelBoardProtocol.CONTROL)
                     relayFrames = rs.getCharacteristic(SentinelBoardProtocol.FRAMES)
+                    relay?.close()
                     relay = SentinelBoard.open(address, board) { applyRelay() }
                     if (relayInfo == null || relayControl == null || relayFrames == null) {
                         relay?.failed("the board's relay service is incomplete: update its firmware")
