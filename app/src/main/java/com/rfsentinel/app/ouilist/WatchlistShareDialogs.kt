@@ -53,6 +53,16 @@ object WatchlistShareDialogs {
         val sealed = WatchlistShare.seal(secret, OuiWatchlist.entriesJson(entries), System.currentTimeMillis())
         if (WatchlistShare.fitsInLink(sealed)) { showCode(a, secret, sealed, n); return }
         if (sealed.size > WatchlistShare.MAX_BYTES) { toast(a, "Too many entries to share by code: use Export as JSON"); return }
+        // Too big for the link: it goes through public servers, so say so first.
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Share online?")
+            .setMessage("Too many entries to fit in the link: the encrypted list is left on free public servers, which see your IP address.")
+            .setPositiveButton("Share") { _, _ -> upload(a, secret, sealed, n) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun upload(a: AppCompatActivity, secret: ByteArray, sealed: ByteArray, n: Int) {
         val wait = busy(a, "Encrypting and sharing $n entries…")
         Thread {
             val kept = WatchlistShare.upload(secret, sealed)
@@ -126,7 +136,8 @@ object WatchlistShareDialogs {
         val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
         MaterialAlertDialogBuilder(a)
             .setTitle("Import from code")
-            .setMessage("The code or link someone shared from RF Sentinel.")
+            .setMessage("The code or link someone shared from RF Sentinel. A typed code or a short link fetches the list " +
+                "from free public servers, which see your IP address.")
             .setView(frame)
             .setPositiveButton("Get entries") { _, _ -> onCode(input.text.toString()) }
             .setNegativeButton("Cancel", null)

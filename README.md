@@ -1373,6 +1373,16 @@ MediaTek mt7662, mt7610u and MT7961, open ath9k_htc) is the unmodified linux-fir
 their licences in `assets/usbwifi/`; see `usb/NOTICE.md`. The map's anchored point layer follows
 Wardrive Go's approach - thank you.
 
+More, from recent releases: the RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
+BSD-3-Clause), its transmit paths left out. More spy-camera hotspot, dashcam and wardriving-board signatures follow
+SquachWatch (GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)
+(GPL-3.0). The DMR code tables were checked against [MMDVMHost](https://github.com/g4klx/MMDVMHost) (GPL-2.0).
+The app also reads [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0) and
+[NoModem](https://github.com/jonathanmuller/NoModem) (AGPL-3.0) boards; their firmware is not included. The map's
+look is modified from [OSM Liberty](https://github.com/maputnik/osm-liberty) as published by
+[OpenFreeMap](https://github.com/hyperknot/openfreemap-styles) (MIT, Zsolt Ero); it derives from OSM Bright (BSD,
+Mapbox; see `app/src/main/assets/licenses/`). Thank you.
+
 Part of the MAC-prefix data was cross-checked with, and extended from, the lists
 in [Flock You](https://github.com/colonelpanichacks/flock-you) and
 [OUI-Spy](https://github.com/colonelpanichacks/oui-spy-unified-blue) (with

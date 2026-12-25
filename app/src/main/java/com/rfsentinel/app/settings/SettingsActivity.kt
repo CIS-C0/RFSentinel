@@ -4173,7 +4173,7 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(excamText, box.indexOfChild(excamButton) + 1)
         info(excamButton, "ExCam is an open camera-database format (.xz or plain JSON lines). Its speed, red-light, " +
             "average-speed and plate cameras warn like the OpenStreetMap ones, also offline. A link file is followed: its newest " +
-            "database is fetched now and weekly on Wi-Fi. Delete downloaded cameras leaves imported ones; tap this again to remove them.")
+            "database is fetched now and weekly on Wi-Fi, and its server sees your IP address. Delete downloaded cameras leaves imported ones; tap this again to remove them.")
         excamButton.setOnClickListener {
             val pick = { excamPicker.launch(arrayOf("*/*")) }
             if (com.rfsentinel.app.alpr.ExcamImport.describe(this) == null) pick()
