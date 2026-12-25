@@ -13,12 +13,12 @@
 <p>Settings → What to detect → <b>Network / home security camera</b>. It's off by default: in a town, home cameras are everywhere and would alert constantly. To list them without alerts, open its ▾ and set <b>Alert from</b> to <b>Strong only</b>: maker-address matches (60-65) are then listed quietly (<a href="tuning-guide.html">tuning guide</a>).</p>
 
 <h2 id="how">How it recognises them</h2>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Sign</th><th>Score</th><th>Examples</th></tr>
 <tr><td>WiFi network of an Arlo base station (<code>ARLO_VMB_</code>, <code>NTGR_VMB_</code>)</td><td>88</td><td>Arlo hubs</td></tr>
 <tr><td>WiFi address in a camera maker's registered block, hand-checked</td><td>65</td><td>Ring (Amazon), Blink (Amazon), Arlo, Wyze, Ezviz, Uniview, Amcrest</td></tr>
 <tr><td>WiFi address in any other block the IEEE lists for a camera or security maker</td><td>60</td><td>Hikvision, Dahua, Lorex, Swann, Reolink, Eufy (Anker), TP-Link Tapo, SimpliSafe, Vivint, SkyBell, Verkada, Axis, Hanwha, Bosch</td></tr>
-</table>
+</table></div>
 <p>Addresses that change by themselves (randomized, locally administered) are never matched to a maker. The full list: <a href="{{REPO}}/blob/main/docs/SIGNATURES.md" rel="noopener">signature reference</a>.</p>
 
 <h2 id="adapter">Phone alone, or with a USB WiFi adapter</h2>

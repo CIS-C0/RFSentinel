@@ -37,45 +37,74 @@ DISCORD_SVG = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A1
 DOWNLOAD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>'
 
 NAV = [
-    ("index", "", "Home"),
     ("how-it-works", "how-it-works.html", "How it works"),
-    ("guides", "police-detector.html", "Guides"),
-    ("install", "install.html", "Install"),
-    ("android-auto", "android-auto.html", "Android Auto"),
     ("hardware", "hardware.html", "Hardware"),
+    ("android-auto", "android-auto.html", "Android Auto"),
+    ("install", "install.html", "Install"),
     ("qa", "qa.html", "Q&amp;A"),
 ]
 
-GUIDES = [
-    ("what-is-rf-sentinel.html", "What is RF Sentinel?"),
-    ("police-detector.html", "Detect police with Android"),
-    ("flock-camera-detector.html", "Flock & plate-reader cameras"),
-    ("imsi-catcher-detector.html", "Stingray / IMSI catcher signs"),
-    ("tracker-detector.html", "AirTag & tracker detection"),
-    ("drone-detector.html", "Remote ID drone detector"),
-    ("smart-glasses-detector.html", "Smart glasses detector"),
-    ("speed-camera-alerts.html", "Speed & red-light camera alerts"),
-    ("waze-police-alerts.html", "Waze police alerts"),
-    ("police-aircraft-tracker.html", "Police aircraft tracker"),
-    ("hidden-camera-detector.html", "Hidden camera detector"),
-    ("doorbell-camera-detector.html", "Doorbell & home camera detector"),
-    ("card-skimmer-detector.html", "Card skimmer detector"),
-    ("flipper-zero-detector.html", "Flipper Zero & WiFi attack detector"),
-    ("gps-jammer-detector.html", "GPS jammer detector"),
-    ("p25-scanner.html", "P25 scanner"),
-    ("pager-decoder.html", "Pager decoder"),
-    ("sentinel-link-setup.html", "Sentinel Link setup"),
-    ("sentinel-link-troubleshooting.html", "Sentinel Link troubleshooting"),
-    ("sdr-guide.html", "RTL-SDR guide"),
-    ("car-setup.html", "Car setup"),
-    ("wifi-monitor-mode-android.html", "WiFi monitor mode on Android"),
-    ("esp32-firmware.html", "RFS-32 ESP32 firmware & web flasher"),
-    ("tuning-guide.html", "Fewer false alerts"),
-    ("alternatives.html", "Compared with other tools"),
-    ("open-source-tools-android.html", "rtl_433, dump1090 & more on Android"),
-    ("sophia-alternative.html", "Free SØPHIA alternative"),
-    ("tetra-hunter-alternative.html", "Free Tetra Hunter alternative"),
+# Every guide, by what the visitor is after: the menu, guides.html, the footer and "More in ..." all come from here.
+GROUPS = [
+    ('Police and cameras', [
+        ('police-detector.html', 'Detect police with Android', 'Body cams, radios, patrol-vehicle kits, e-ticket printers.'),
+        ('flock-camera-detector.html', 'Flock & plate-reader cameras', 'Radio signatures plus the OpenStreetMap / DeFlock camera map.'),
+        ('speed-camera-alerts.html', 'Speed & red-light cameras', 'Offline speed, red-light and plate-reader warnings, and routes around them.'),
+        ('waze-police-alerts.html', 'Waze police alerts', 'Police reported by Waze drivers, as sound and voice alerts.'),
+        ('police-aircraft-tracker.html', 'Police aircraft', 'Police helicopters and planes overhead from ADS-B.'),
+        ('imsi-catcher-detector.html', 'Stingray / IMSI catcher signs', "What a non-rooted phone can and can't see."),
+    ]),
+    ('Your privacy', [
+        ('tracker-detector.html', 'AirTags & other trackers', 'Find My, Find Hub, SmartTag, Tile and Chipolo on Android.'),
+        ('hidden-camera-detector.html', 'Hidden cameras', 'WiFi spy cams, action cams, and Watch this place for a hotel room.'),
+        ('doorbell-camera-detector.html', 'Doorbell & home cameras', 'Ring, Blink, Arlo, Wyze, Eufy and more around you.'),
+        ('smart-glasses-detector.html', 'Smart glasses', 'Ray-Ban Meta, Spectacles, Vuzix nearby.'),
+        ('drone-detector.html', 'Drones with Remote ID', 'Drone and operator position from the broadcast.'),
+    ]),
+    ('Attacks and fraud', [
+        ('card-skimmer-detector.html', 'Card skimmers', 'Bluetooth skimmers in gas pumps and ATMs.'),
+        ('flipper-zero-detector.html', 'Flipper Zero & WiFi attacks', 'Flipper, Pwnagotchi, Pineapple, evil twins, deauth floods.'),
+        ('gps-jammer-detector.html', 'GPS jammers', "Jamming and spoofing signs from the phone's own satellite receiver."),
+    ]),
+    ('Radios and hardware', [
+        ('sdr-guide.html', 'RTL-SDR on Android', 'Radio sweep, waterfall, ADS-B without internet, tire sensors.'),
+        ('p25-scanner.html', 'P25 scanner', 'Talkgroups and clear P25, DMR and NXDN voice on the phone.'),
+        ('pager-decoder.html', 'Pager decoder', 'POCSAG and FLEX pager messages with a USB radio.'),
+        ('wifi-monitor-mode-android.html', 'WiFi monitor mode, no root', 'USB adapters on Android: probe requests, client devices, .pcap capture.'),
+        ('esp32-firmware.html', 'RFS-32 board firmware & web flasher', 'Our own board firmware: Meshtastic that also relays the WiFi and Bluetooth it hears, or a 2.4 + 5 GHz ESP32-C5 relay. Flash it from the browser in a minute.'),
+        ('hardware-technical.html', 'Hardware, technical details', 'Chips, modes and limits of each supported adapter and radio.'),
+    ]),
+    ('Setup and help', [
+        ('car-setup.html', 'Car setup', 'Power USB adapters from one port, place the antennas, keep Android Auto.'),
+        ('sentinel-link-setup.html', 'Sentinel Link setup', 'Share detections between phones over Bluetooth, Meshtastic or your own MQTT broker.'),
+        ('sentinel-link-troubleshooting.html', 'Sentinel Link troubleshooting', 'Bluetooth, Meshtastic and internet relay: every status line and what to do.'),
+        ('tuning-guide.html', 'Fewer false alerts', 'Whitelist your own devices and set what should alert.'),
+    ]),
+    ('About the app', [
+        ('what-is-rf-sentinel.html', 'What is RF Sentinel?', "What it does, what it can't do, and who it is for."),
+        ('alternatives.html', 'Compared with other tools', 'Flock You, OUI-Spy, Wardrive Go, Fieldwatch, AirGuard and more, and which ones work together.'),
+        ('open-source-tools-android.html', 'rtl_433, dump1090 & more on Android', 'The open-source projects RF Sentinel builds on, credited, and what each one becomes on a phone.'),
+        ('sophia-alternative.html', 'Free SØPHIA alternative', 'How RF Sentinel compares with SØPHIA.'),
+        ('tetra-hunter-alternative.html', 'Free Tetra Hunter alternative', 'How RF Sentinel compares with Tetra Hunter.'),
+    ]),
 ]
+COMPARISONS = ("sophia-alternative.html", "tetra-hunter-alternative.html")
+
+
+def guide_links(rel, name, tag, about=False):
+    """All guides as grouped lists of links; [about]: with what each one holds. The home page keeps competitor comparisons out."""
+    out = []
+    for group, items in GROUPS:
+        rows = ""
+        for h, t, d in items:
+            if name == "index.html" and h in COMPARISONS:
+                continue
+            cur = ' aria-current="page"' if h == name else ""
+            rows += (f'<a href="{rel}{h}"><h3>{html.escape(t)}</h3><p>{html.escape(d)}</p></a>' if about
+                     else f'<li><a href="{rel}{h}"{cur}>{html.escape(t)}</a></li>')
+        out.append(f'<h2>{group}</h2>\n<div class="rows">{rows}</div>' if about else f'<div><{tag}>{group}</{tag}><ul>{rows}</ul></div>')
+    return "\n".join(out)
+
 
 # What the app does, for the SoftwareApplication structured data (search engines and AI assistants).
 FEATURES = [
@@ -112,7 +141,9 @@ TEMPLATE = """<!doctype html>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{url}">
 {alternates}<meta name="robots" content="{robots}">
-<meta name="theme-color" content="#050507">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111415" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="{og_type}">
 <meta property="og:site_name" content="RF Sentinel">
 <meta property="og:title" content="{title}">
@@ -127,7 +158,6 @@ TEMPLATE = """<!doctype html>
 <meta name="twitter:description" content="{description}">
 <meta name="twitter:image" content="{base}assets/og.png">
 <link rel="icon" href="{rel}favicon.svg" type="image/svg+xml">
-<link rel="preload" href="{rel}assets/fonts/share-tech-mono.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="{rel}assets/style.css">
 {jsonld}
 </head>
@@ -135,40 +165,41 @@ TEMPLATE = """<!doctype html>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="{rel}./"><img src="{rel}favicon.svg" alt="" width="28" height="28">RF<span>_</span>SENTINEL</a>
-    <nav class="nav" aria-label="Main">{nav}</nav>
+    <a class="brand" href="{rel}./"><img src="{rel}favicon.svg" alt="" width="28" height="28">RF Sentinel</a>
+    <nav class="nav" aria-label="Main">
+      <details class="menu{here}"><summary><span class="on-desk">Guides</span><span class="on-phone">Menu</span></summary>
+        <div class="panel"><div class="wrap">
+          <div class="links">
+            <div class="on-phone main-links"><h2>RF Sentinel</h2><ul>{nav_list}<li><a href="{discord}" rel="noopener">Discord</a></li><li><a href="{repo}" rel="noopener">GitHub</a></li></ul></div>
+{menu}
+          </div>
+          <a class="nav-all" href="{rel}guides.html">All guides, with what each one covers</a>
+        </div></div>
+      </details>
+      {nav}
+    </nav>
     <div class="social">
       <a class="icon-btn discord" href="{discord}" rel="noopener">{discord_svg}<span class="lbl">Discord</span></a>
       <a class="icon-btn github" href="{repo}" rel="noopener">{github_svg}<span class="lbl">GitHub</span></a>
+      <a class="btn primary" href="{releases}" data-apk>Download</a>
     </div>
   </div>
 </header>
 <main id="main" class="wrap">
 {body}
-<section class="community" aria-label="Community">
+{related}<section class="community" aria-label="Community">
   <a class="dc" href="{discord}" rel="noopener">{discord_svg}<span><strong>Join the Discord</strong>Help, ideas, new signatures, field captures and ESP32 builds.</span></a>
   <a class="gh" href="{repo}" rel="noopener">{github_svg}<span><strong>CIS-C0/RFSentinel on GitHub</strong>Source code, releases, issues. A star helps others find it.</span></a>
 </section>
 </main>
 <footer>
   <div class="wrap">
-    <div class="cols">
+    <div class="links">
+{footer}
       <div>
-        <p class="foot-title">RF Sentinel</p>
+        <p class="foot-title">Project</p>
         <ul>
           <li><a href="{releases}">Download the APK</a></li>
-          <li><a href="{rel}install.html">Install &amp; update</a></li>
-          <li><a href="{rel}how-it-works.html">How detection works</a></li>
-          <li><a href="{rel}qa.html">Q&amp;A</a></li>
-        </ul>
-      </div>
-      <div>
-        <p class="foot-title">Guides</p>
-        <ul>{guides}</ul>
-      </div>
-      <div>
-        <p class="foot-title">Community</p>
-        <ul>
           <li><a href="{discord}" rel="noopener">Discord server</a></li>
           <li><a href="{repo}" rel="noopener">GitHub repository</a></li>
           <li><a href="{repo}/issues" rel="noopener">Issues &amp; device reports</a></li>
@@ -273,9 +304,14 @@ def build():
         for key, href, label in NAV:
             cur = ' aria-current="page"' if meta.get("nav") == key else ""
             nav.append(f'<a href="{rel}{href or "./"}"{cur}>{label}</a>')
-        # The home page keeps competitor comparisons out of its footer.
-        guides = "".join(f'<li><a href="{rel}{h}">{html.escape(t)}</a></li>' for h, t in GUIDES
-                         if not (slug == "index" and h in ("sophia-alternative.html", "tetra-hunter-alternative.html")))
+        group = next((g for g in GROUPS if any(h == name for h, _, _ in g[1])), None)
+        crumbs = [f'<a href="{rel}./">Home</a>'] + ([f'<a href="{rel}guides.html">Guides</a>'] if group else [])
+        body = re.sub(r'<p class="crumbs">.*?</p>', '<p class="crumbs">' + " / ".join(crumbs + [html.escape(html.unescape(meta.get("crumb", meta["title"])))]) + "</p>", body, count=1, flags=re.S)
+        body = body.replace("{{GUIDES}}", guide_links(rel, name, "h3")).replace("{{GUIDES_ABOUT}}", guide_links(rel, name, "h3", about=True))
+        related = ""
+        if group:
+            related = (f'<nav class="related" aria-labelledby="more"><h2 id="more">More in {group[0]}</h2><div class="links"><ul>'
+                       + "".join(f'<li><a href="{rel}{h}">{html.escape(t)}</a></li>' for h, t, _ in group[1] if h != name) + "</ul></div></nav>\n")
 
         # Structured data
         graph = []
@@ -363,7 +399,9 @@ def build():
             title=html.escape(meta["title"]), description=html.escape(meta["description"]),
             url=url, base=BASE, rel=rel, robots="noindex" if noindex else "index, follow, max-image-preview:large",
             og_type="website" if slug == "index" else "article",
-            jsonld=jsonld, nav="".join(nav), guides=guides, body=body.strip(),
+            jsonld=jsonld, nav="".join(nav), nav_list="".join(f"<li>{a}</li>" for a in nav),
+            menu=guide_links(rel, name, "h2"), footer=guide_links(rel, name, "p").replace("<p>", '<p class="foot-title">'), related=related,
+            here=" here" if group or name == "guides.html" else "", body=body.strip(),
             discord=DISCORD, repo=REPO, releases=RELEASES,
             discord_svg=DISCORD_SVG, github_svg=GITHUB_SVG,
             alternates="".join(f'<link rel="alternate" hreflang="{c}" href="{BASE}{p}">\n'

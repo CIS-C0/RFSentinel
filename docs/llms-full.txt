@@ -10,17 +10,86 @@ URL: https://cis-c0.github.io/RFSentinel/
 
 RF Sentinel is a free police detector for Android: body cams, patrol cars, Flock cameras, trackers, drones, fake cell towers, speed cameras, RTL-SDR and Android Auto. No root.
 
-marcus@ctOS-2.0:~$ ./rf_sentinel --passive
+## RF Sentinel: police detector for Android
 
-## RF_SENTINELRF Sentinel - police detector for Android
+RF Sentinel is a free, open-source police detector for Android. It listens to the Bluetooth and WiFi signals around you and tells you when they come from body cameras, plate readers, patrol cars, trackers, drones or camera glasses. It also watches for signs of fake cell towers.
 
-RF Sentinel is a free, open-source police detector for Android. It listens to the Bluetooth LE advertisements and WiFi beacons around you and flags police and surveillance equipment: body cameras, Flock and other plate-reader cameras, patrol-vehicle gear, trackers following you, Remote ID drones and camera glasses. It also watches the cell network for fake-tower (IMSI catcher) signs.
-
-RX ONLYNo root · no Termux · no account · no analytics · GPL-3.0 · Android 7.0+ (ARM, 64 and 32-bit)
+Receive-only · No root · no Termux · no account · no analytics · GPL-3.0 · Android 7.0+ (ARM, 64 and 32-bit)
 
 Signed APK from GitHub Releases. Not on Google Play. Install guide · Q&A
 
 ### Police equipment it detects
+
+#### Body cameras
+
+Axon (TASER), Motorola / WatchGuard, Digital Ally, Zepcam, Vievu, Utility, Getac, in-car video
+
+#### License-plate readers (ALPR)
+
+Flock Safety, Genetec, Perceptics, Quercus, Tattile
+
+#### Speed & red-light cameras
+
+Fixed cameras mapped in OpenStreetMap
+
+#### Audio sensors
+
+Flock Raven gunshot detectors
+
+#### Patrol vehicles
+
+Two or more kinds of police-type gear moving together
+
+#### Public-safety gear
+
+P25 / TETRA radio makers, in-car cellular routers (Sierra Wireless, Cradlepoint, Peplink, Inseego), in-car printers (Zebra, Brother), police radar makers, vehicle upfit, breath / drug screening devices
+
+#### Trackers
+
+AirTag & Find My, Google Find Hub, Samsung SmartTag, Tile, Chipolo
+
+#### Drones
+
+Any ASTM F3411 / FAA Remote ID broadcaster (DJI, Skydio, Autel, Parrot...)
+
+#### Camera glasses
+
+Ray-Ban / Oakley Meta, Snap Spectacles, Vuzix, HeyCyan-based glasses such as Nilox Smart AI Glasses
+
+#### Fake cell towers
+
+IMSI catchers / cell-site simulators
+
+#### Card skimmers
+
+Bluetooth modules inside gas-pump and ATM skimmers
+
+#### Hacking tools (optional)
+
+Flipper Zero, Pwnagotchi, WiFi Pineapple, deauthers, evil twin WiFi, Bluetooth spam floods, WiFi deauth attacks
+
+#### Emergency vehicles (V2X, Europe)
+
+Police, fire, ambulance and safety cars broadcasting European car-to-car radio (ITS-G5)
+
+#### Action & hidden cameras (optional)
+
+GoPro, Insta360, DJI Osmo, YI, SJCAM, AKASO and other action cams; WiFi spy cameras in setup mode (V380, LookCam Pro...)
+
+#### Two-way radios (RTL-SDR or HackRF)
+
+Police, fire and EMS radios transmitting nearby: the North American public-safety bands, and TETRA handsets on 380-385 MHz (Europe and beyond)
+
+#### Police aircraft (optional)
+
+Police, sheriff, state patrol, federal and RCMP / provincial police aircraft; unlisted aircraft circling low overhead
+
+#### Waze reports (online, optional)
+
+Police reported by Waze users, and any other kind you tick (accidents, hazards, road closures, traffic jams), inside an alert range you choose
+
+Q: How each one is recognised
+A:
 
 | Category | Examples | How |
 
@@ -172,93 +241,9 @@ Crowd-reported apps and RF Sentinel work well together: one knows what other dri
 
 ### Guides
 
-#### Detect police with Android
+{{GUIDES}}
 
-Body cams, radios, patrol-vehicle kits, e-ticket printers.
-
-#### Flock & ALPR cameras
-
-Radio signatures plus the OpenStreetMap / DeFlock camera map.
-
-#### Stingray / IMSI catcher
-
-What a non-rooted phone can and can't see.
-
-#### AirTag & tracker detection
-
-Find My, Find Hub, SmartTag, Tile and Chipolo on Android.
-
-#### Remote ID drone detector
-
-Drone and operator position from the broadcast.
-
-#### Smart glasses detector
-
-Ray-Ban Meta, Spectacles, Vuzix nearby.
-
-#### Speed camera alerts
-
-Offline speed, red-light and plate-reader warnings, and routes around them.
-
-#### Police aircraft tracker
-
-Police helicopters and planes overhead from ADS-B.
-
-#### Hidden camera detector
-
-WiFi spy cams, action cams, and Watch this place for a hotel room.
-
-#### Doorbell & home cameras
-
-Ring, Blink, Arlo, Wyze, Eufy and more around you.
-
-#### Card skimmer detector
-
-Bluetooth skimmers in gas pumps and ATMs.
-
-#### Flipper Zero & WiFi attacks
-
-Flipper, Pwnagotchi, Pineapple, evil twins, deauth floods.
-
-#### GPS jammer detector
-
-Jamming and spoofing signs from the phone's own satellite receiver.
-
-#### Car setup
-
-Power USB adapters from one port, place the antennas, keep Android Auto.
-
-#### WiFi monitor mode, no root
-
-USB adapters on Android: probe requests, client devices, .pcap capture.
-
-#### RFS-32 ESP32 firmware
-
-Our own board firmware: Meshtastic that also relays the WiFi and Bluetooth it hears, or a 2.4 + 5 GHz ESP32-C5 relay. Flash it from the browser in a minute.
-
-#### RTL-SDR on Android
-
-Radio sweep, waterfall, ADS-B without internet, tire sensors.
-
-#### P25 scanner
-
-Talkgroups and clear P25, DMR and NXDN voice on the phone.
-
-#### Sentinel Link setup
-
-Share detections between phones over Bluetooth, Meshtastic or your own MQTT broker.
-
-#### Sentinel Link troubleshooting
-
-Bluetooth, Meshtastic and internet relay: every status line and what to do.
-
-#### Compared with other tools
-
-Flock You, OUI-Spy, Wardrive Go, Fieldwatch, AirGuard and more, and which ones work together.
-
-#### rtl_433, dump1090 & more on Android
-
-The open-source projects RF Sentinel builds on, credited, and what each one becomes on a phone.
+All guides, with what each one covers
 
 ### Privacy
 
@@ -1075,6 +1060,19 @@ Q: Can my phone detect GPS spoofing?
 A:
 
 RF Sentinel watches for the signs: only GPS left while GLONASS, Galileo and BeiDou vanish right after being heard (cheap spoofers fake GPS only), a position jumping faster than an aircraft could fly, and the GPS clock drifting 60 s or more from the network clock. Each is a sign, not proof.
+
+---
+
+# RF Sentinel guides: every detector, radio and setup page
+URL: https://cis-c0.github.io/RFSentinel/guides.html
+
+All RF Sentinel guides in one place: police and cameras, trackers and privacy, attacks, radios and hardware, car setup, Sentinel Link and fewer false alerts.
+
+## Guides
+
+Everything RF Sentinel can detect and use, one page each.
+
+{{GUIDES_ABOUT}}
 
 ---
 
@@ -2496,6 +2494,8 @@ rf_sentinel / q&a
 ## Q&A
 
 Straight answers about what a phone can and can't pick up, and how RF Sentinel does it. Every link to a code file points at the public source.
+
+Search the answers
 
 - Can my Android phone do it? RTL-SDR, monitor mode, ADS-B, P25...
 

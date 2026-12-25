@@ -19,14 +19,14 @@
 
 <h2 id="long-press">Long-press a device</h2>
 <p>Long-press any row on the list for these. Each one shows an Undo right away.</p>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Choice</th><th>Use it for</th></tr>
 <tr><td><b>Whitelist (trust &amp; ignore)</b></td><td>Your own devices and fixed things you know. Trusted devices are never logged, flashed or alerted on. The dialog asks how wide: only this device, every device by the same maker, every address starting the same way, every name starting with or containing a text (handy for a whole network's access points), the same Bluetooth advert pattern, or the same probe fingerprint.</td></tr>
 <tr><td><b>Ignore all like this</b></td><td>Every device matched as the same thing (for example every "Zebra printer"), even ones you haven't met yet. It warns you when the match is police or emergency equipment.</td></tr>
 <tr><td><b>Ignore this tracker…</b></td><td>Your own AirTag or tag. Its address changes about once a day, so it can't be whitelisted: choose "It's mine" (the app follows it across address changes, best effort), "today only", or pause all tracker follow warnings for 24 h. Only ignore a tag you know: a hidden tracker would stay silent too.</td></tr>
 <tr><td><b>False alert…</b></td><td>A match that's wrong. Its alerts are muted, and it's saved under History → False alerts with an optional note on what it really is, so you can export it and help fix the signature.</td></tr>
 <tr><td><b>Add to favorites ★</b></td><td>Devices you want to keep an eye on: they stay on the list longer.</td></tr>
-</table>
+</table></div>
 <p>A whitelisted device still shows on the list by default. To leave them off the list and radar too: Settings → Scanning → <b>Hide trusted devices</b> (they stay in the history).</p>
 
 <h2 id="undo">Changing your mind</h2>
@@ -42,13 +42,13 @@
 
 <h2 id="list-time">How long devices stay on the list</h2>
 <p>Settings → <b>Scanning</b> has one slider per source: how long a device stays on the list and radar after it was last heard.</p>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Slider</th><th>Default</th><th>Notes</th></tr>
 <tr><td>Bluetooth</td><td>30 s</td><td>Down to 5 s.</td></tr>
 <tr><td>WiFi</td><td>60 s</td><td>Below 30 s only with "Wi-Fi scan throttling" off in Android's Developer options.</td></tr>
 <tr><td>External hardware</td><td>60 s</td><td>Devices heard only by an ESP32 board or a USB WiFi adapter.</td></tr>
 <tr><td>Other Sentinels</td><td>16 min</td><td>Devices another phone sent over Meshtastic or the internet relay. The sender repeats each one about every 15 minutes, so a shorter time empties the list between repeats. A device this phone hears itself follows its own slider.</td></tr>
-</table>
+</table></div>
 <p>Favourite and following devices stay 3 minutes. A flagged device stays as long as it's in range and alerting.</p>
 
 <h2 id="sound">Quieter alerts, same detection</h2>
