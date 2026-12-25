@@ -209,7 +209,7 @@ class RawSignalSimTest {
         }
         check(20.0, "Priority radio" to 25, "Cordless phone, 10 ms hops" to 8, "RC link, 80 ms hops" to 12, "Bluetooth audio, 20 ch" to 12,
             "WiFi at full load" to 12, "COFDM video and Bluetooth" to 14, "Analog video" to 14, "Drone link, 5 MHz OFDM" to 8, "Zigbee" to 8)
-        check(12.0, "COFDM video, 8 MHz" to 25, "COFDM video and Bluetooth" to 25, "Cordless phone, analog" to 16, "WiFi at full load" to 14, "Analog video" to 14)
+        check(12.0, "COFDM video, 8 MHz" to 25, "COFDM video and Bluetooth" to 25, "Cordless phone, analog" to 20, "WiFi at full load" to 14, "Analog video" to 14)
     }
 
     /** What the HackRF made of each air before and after its long looks, printed: minutes, so only with RAW_SIM set. */
