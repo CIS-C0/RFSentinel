@@ -202,17 +202,19 @@ class RawSignalSimTest {
     }
 
     @Test fun hackRfTellsHoppersApart() {
-        val air = hackRfAirs(20.0)
-        for ((name, s) in listOf("Priority radio" to 25, "Cordless phone, 10 ms hops" to 8, "RC link, 80 ms hops" to 12, "Bluetooth audio, 20 ch" to 12,
-            "WiFi at full load" to 12, "COFDM video and Bluetooth" to 14, "Analog video" to 14, "Drone link, 5 MHz OFDM" to 8, "Zigbee" to 8)) {
-            val (truth, a) = air.getValue(name)
+        fun check(level: Double, vararg airs: Pair<String, Int>) = airs.forEach { (name, s) ->
+            val (truth, a) = hackRfAirs(level).getValue(name)
             val said = run(Src.HACKRF_VIEW, a, 30_000 + s * 1_000.0).map { it.second.kind }.toSet()
-            org.junit.Assert.assertEquals(name, setOfNotNull(truth), said)
+            org.junit.Assert.assertEquals("$name at $level dB", setOfNotNull(truth), said)
         }
+        check(20.0, "Priority radio" to 25, "Cordless phone, 10 ms hops" to 8, "RC link, 80 ms hops" to 12, "Bluetooth audio, 20 ch" to 12,
+            "WiFi at full load" to 12, "COFDM video and Bluetooth" to 14, "Analog video" to 14, "Drone link, 5 MHz OFDM" to 8, "Zigbee" to 8)
+        check(12.0, "COFDM video, 8 MHz" to 25, "COFDM video and Bluetooth" to 25, "Cordless phone, analog" to 16, "WiFi at full load" to 14, "Analog video" to 14)
     }
 
     /** What the HackRF made of each air before and after its long looks, printed: minutes, so only with RAW_SIM set. */
     @Test fun hackRfBeforeAndAfter() {
+        org.junit.Assume.assumeTrue(System.getenv("RAW_SIM") != null)
         val until = System.nanoTime() + 540_000_000_000L
         for ((src, level) in listOf(Src.OLD_VIEW to 20.0, Src.HACKRF_VIEW to 20.0, Src.OLD_VIEW to 12.0, Src.HACKRF_VIEW to 12.0, Src.OLD_BACK to 20.0, Src.HACKRF_BACK to 20.0))
             for ((name, v) in hackRfAirs(level)) {

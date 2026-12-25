@@ -60,9 +60,12 @@ class HackRfTest {
 
     /** Feeds windows of the ADC's view at the gain in use until it settles; the totals it went through. */
     private fun settle(r: HackRfRx, windows: Int = 40, view: (Double) -> ByteArray): List<Int> = List(windows) {
-        val g = r.gains!!.db
-        val b = view(10.0.pow20(g))
-        repeat(12) { r.process(b, b.size, ByteArray(b.size)) }
+        var g = r.gains!!.db
+        var b = view(10.0.pow20(g))
+        repeat(12) {
+            if (r.gains!!.db != g) { g = r.gains!!.db; b = view(10.0.pow20(g)) } // the samples follow the gain
+            r.process(b, b.size, ByteArray(b.size))
+        }
         r.gains!!.db
     }
     private fun Double.pow20(db: Int) = Math.pow(this, db / 20.0)

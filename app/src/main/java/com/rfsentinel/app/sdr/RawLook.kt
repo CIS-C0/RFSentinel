@@ -12,6 +12,7 @@ import kotlin.math.log10
  */
 internal class RawLook(private val centerHz: Long) {
     private val top = DoubleArray(N)
+    private val total = DoubleArray(N); private val cellTotal = DoubleArray(CELLS)
     private val low = DoubleArray(N) { Double.MAX_VALUE }
     /** Per cell, the quietest read's mean and the quietest single FFT. */
     private val readLow = DoubleArray(CELLS) { Double.MAX_VALUE }
@@ -38,8 +39,8 @@ internal class RawLook(private val centerHz: Long) {
             }
             for (c in 0 until CELLS) { all[c] += cell[c]; quiet[c] = minOf(quiet[c], cell[c] * FRAMES) }
         }
-        for (k in 0 until N) { top[k] = maxOf(top[k], sum[k]); low[k] = minOf(low[k], sum[k]) }
-        for (c in 0 until CELLS) { readLow[c] = minOf(readLow[c], all[c]); frameLow[c] = minOf(frameLow[c], quiet[c]) }
+        for (k in 0 until N) { total[k] += sum[k]; top[k] = maxOf(top[k], sum[k]); low[k] = minOf(low[k], sum[k]) }
+        for (c in 0 until CELLS) { cellTotal[c] += all[c]; readLow[c] = minOf(readLow[c], all[c]); frameLow[c] = minOf(frameLow[c], quiet[c]) }
         // The noise is that of the 16 MHz in use: the filter's edges are quieter.
         val inside = (0 until CELLS).filter { used(it) }.map { quiet[it] }.sorted()
         val noise = inside[inside.size / 5]
@@ -49,7 +50,15 @@ internal class RawLook(private val centerHz: Long) {
     private fun used(cell: Int) = abs((cell + 0.5) * CELL - N / 2) * RATE / N <= HALF_HZ
 
     fun peak(): FloatArray = FloatArray(N) { db(top[it]) }
-    fun steady(): FloatArray = FloatArray(N) { k -> val c = minOf(k / CELL, CELLS - 1); db(low[k] * frameLow[c] / (readLow[c] + 1e-20)) }
+    /**
+     * The mean, lowered in each cell by how far its quietest FFT fell under its mean: to the noise for anything that paused. The mean is
+     * smooth where a minimum is ragged, which broke a video block 12 dB over the noise to pieces. The minimum still caps it, for a
+     * passing signal much narrower than its cell.
+     */
+    fun steady(): FloatArray = FloatArray(N) { k ->
+        val c = minOf(k / CELL, CELLS - 1)
+        db(minOf(total[k] / (cellTotal[c] + 1e-20), LOW_LIFT * low[k] / (readLow[c] + 1e-20)) * frameLow[c])
+    }
 
     /** (Hz, ms) each narrow signal held its channel in this look of [ms], as [RawSignatures.Watch.feed] takes them. */
     fun bursts(ms: Long): List<Pair<Long, Int>> = Mt7921Iq.bursts(levels, look(), ms, RATE, ON_DB)
@@ -73,5 +82,7 @@ internal class RawLook(private val centerHz: Long) {
         private const val CELLS = N / CELL
         private const val ON_DB = 8f
         private const val OUTSIDE = -99f
+        /** A bin's quietest read of noise is some 6 dB further under its mean than a whole cell's; and 4 dB of margin. */
+        private const val LOW_LIFT = 10
     }
 }
