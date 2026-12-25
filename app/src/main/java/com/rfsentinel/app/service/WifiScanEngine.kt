@@ -33,27 +33,31 @@ class WifiScanEngine(
         private set
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context?, intent: Intent?) {
-            // Even when OUR request was throttled (EXTRA_RESULTS_UPDATED = false) the
-            // cached results may come from another app's fresh scan, so use them - but
-            // only entries actually heard recently. The cache also holds access points
-            // from minutes ago; replaying those as "seen now" would place them at your
-            // current position and could fake a device following you.
-            try {
-                val nowUs = SystemClock.elapsedRealtime() * 1000
-                // Every band, always: the WiFi bands setting is for external adapters only.
-                // And only once each: a broadcast without a new scan carries the same results again.
-                val fresh = wifiManager.scanResults.filter { nowUs - it.timestamp <= MAX_RESULT_AGE_US && it.timestamp > newestUs }
-                if (fresh.isNotEmpty()) { newestUs = fresh.maxOf { it.timestamp }; onResults(fresh) }
-            } catch (e: SecurityException) {
-                // Missing location permission - caller should have requested it already.
-            }
+        override fun onReceive(ctx: Context?, intent: Intent?) = read(MAX_RESULT_AGE_US)
+    }
+
+    private fun read(maxAgeUs: Long) {
+        // Even when OUR request was throttled (EXTRA_RESULTS_UPDATED = false) the
+        // cached results may come from another app's fresh scan, so use them - but
+        // only entries actually heard recently. The cache also holds access points
+        // from minutes ago; replaying those as "seen now" would place them at your
+        // current position and could fake a device following you.
+        try {
+            val nowUs = SystemClock.elapsedRealtime() * 1000
+            // Every band, always: the WiFi bands setting is for external adapters only.
+            // And only once each: a broadcast without a new scan carries the same results again.
+            val fresh = wifiManager.scanResults.filter { nowUs - it.timestamp <= maxAgeUs && it.timestamp > newestUs }
+            if (fresh.isNotEmpty()) { newestUs = fresh.maxOf { it.timestamp }; onResults(fresh) }
+        } catch (e: SecurityException) {
+            // Missing location permission - caller should have requested it already.
         }
     }
 
     companion object {
         /** Cached scan results older than this are ignored (ScanResult.timestamp is µs since boot). */
         const val MAX_RESULT_AGE_US = 30_000_000L
+        /** What Android heard just before the scan started: no older than an advert's time can say ([AdvertFactory.heardAt]). */
+        private const val START_AGE_US = 10_000_000L
 
         /**
          * Android allows an app 4 scans in 2 minutes unless its throttle is off (Developer options): asked every 5 s, all 4
@@ -69,6 +73,8 @@ class WifiScanEngine(
         // Protected system broadcasts still reach NOT_EXPORTED receivers.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         registered = true
+        // The first scan takes Android about 4 s: until then, what it has just heard anyway.
+        read(START_AGE_US)
     }
 
     fun stop() {
