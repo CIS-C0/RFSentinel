@@ -217,8 +217,11 @@ object AlertPlayer {
     private val toneGate = SoundGate()
     private val vibeGate = SoundGate()
 
-    /** Loads the recorded sounds so the first alert can use them. */
-    fun preload(context: Context) = SoundClips.preload(context, toneAttributes(context))
+    /** Loads the recorded sounds and starts the speech engine (when alerts are spoken), so the first alert waits for neither. */
+    fun preload(context: Context) {
+        SoundClips.preload(context, toneAttributes(context))
+        if (Prefs.voiceEnabled(context) || (CarState.connected && Prefs.carVoice(context))) Voice.warmUp(context)
+    }
 
     /**
      * One Locate tick (the device screen's proximity beeps): a pulse in the radar-detector sound style, else a
