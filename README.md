@@ -657,7 +657,7 @@ merges into the list with a blue **ESP32** badge.
 | [GhostESP](https://github.com/GhostESP-Revival/GhostESP) | USB | The WiFi networks it scans, about every 10 s |
 | [FREE-WiLi 2](https://freewili.com) | USB | The WiFi networks its ESP32-C5 scans from its console's WiFi menu (2.4 + 5 GHz) |
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | USB, or through a Flipper Zero | WiFi networks and client devices from its passive beacon and probe sniffers, batched every 2 s; on ESP32-C5 boards (Marauder v8, BFFB v2, LilyGo T-Dongle C5, C5 DevKit) both 2.4 and 5 GHz |
-| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio) | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental, untested on hardware |
+| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio), up to 3 boards at once | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental, untested on hardware |
 
 <details>
 <summary><b>Supported boards, Marauder, Flipper Zero and OUI-SPY setup</b></summary>
