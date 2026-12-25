@@ -812,7 +812,7 @@ Over Bluetooth:
 
 - Start scanning. A Board relay button appears under the mesh radio once the board answered.
 
-- An ESP32-C5 relay shows up as RFS-Relay-xxxx in the same list, with PIN 123456. It takes the mesh radio's place: one or the other.
+- An ESP32-C5 relay shows up as RFS-Relay-xxxx in the same list, with PIN 123456. It works next to a mesh radio, up to 3 boards in all (app 2.58.0 and older: one or the other).
 
 - Same board for Sentinel Link: an RFS-32 Mesh board can be your Sentinel Link node and relay at the same time. Pick it in both places; while Sentinel Link uses its Meshtastic side, RF Sentinel still takes the board's relay.
 
