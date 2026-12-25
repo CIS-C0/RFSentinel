@@ -58,7 +58,7 @@ class AverageSpeed {
             // An end right after the start is the other carriageway's, not this section's.
             if (passed != null && passed.osmId != z.camId && passed.section != KnownCamera.Section.START && z.meters >= MIN_SECTION_M) {
                 val s = (now - z.startedAt) / 1000.0
-                out += Event.Ended(Math.round(z.meters / s.coerceAtLeast(1.0) * 3.6).toInt(), z.limit)
+                out += Event.Ended(Math.round(z.meters / s.coerceAtLeast(1.0) * 3.6).toInt(), z.limit ?: passed.maxspeed)
                 zone = null
                 lastEnd = Triple(passed.lat, passed.lon, now)
                 if (passed.section == KnownCamera.Section.MIDDLE) start(passed, lat, lon, now, out)

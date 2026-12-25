@@ -1,5 +1,6 @@
 package com.rfsentinel.app.online
 
+import com.rfsentinel.app.nav.RoadLimit
 import android.content.Context
 import android.location.Location
 import android.os.SystemClock
@@ -258,7 +259,8 @@ class WazeWatch(
 
         val shown = ArrayList<WazePolice.Shown>(known.size)
         for (r in known.values) {
-            val hit = WazePolice.hit(r, me.latitude, me.longitude, now, via, alertM, viewM)?.first ?: continue
+            var hit = WazePolice.hit(r, me.latitude, me.longitude, now, via, alertM, viewM)?.first ?: continue
+            hit = hit.copy(label = RoadLimit.labelled(hit.label, RoadLimit.waze(r, me)))
             val w = WazePolice.where(me, r.lat, r.lon)
             trend.update(r.id, w.distanceM, now)
             shown += WazePolice.Shown(r, hit, w, trend.trend(r.id), levels.getValue(r.type))
@@ -312,7 +314,7 @@ class WazeWatch(
                 calledBand.putIfAbsent(id, bandFor(s.distanceM))
                 onAlert(OnlineWatch.Alert(
                     s.hit, s.report.lat, s.report.lon, "waze:$id",
-                    Spoken.waze(context, s.report.type, s.distanceM, s.where.side), s.level, log = first
+                    RoadLimit.said(Spoken.waze(context, s.report.type, s.distanceM, s.where.side), RoadLimit.waze(s.report, me)), s.level, log = first
                 ))
             } else if (approachOn && s.level == WazePolice.Level.LOUD && eligible &&
                 s.trend == WazeTrend.Trend.CLOSING && s.where.side != WazePolice.Side.BEHIND
@@ -320,7 +322,7 @@ class WazeWatch(
                 val band = bandFor(s.distanceM)
                 if (band < (calledBand[id] ?: Int.MAX_VALUE)) {
                     calledBand[id] = band
-                    onCallout(Spoken.wazePhrase(s.report.type, s.distanceM, s.where.side, short = true))
+                    onCallout(RoadLimit.said(Spoken.wazePhrase(s.report.type, s.distanceM, s.where.side, short = true), RoadLimit.waze(s.report, me)))
                 }
             }
         }

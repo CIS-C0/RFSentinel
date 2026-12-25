@@ -1775,7 +1775,8 @@ class ScanForegroundService : Service() {
         val nearIds = near.map { it.first.osmId }.toSet()
         alprLastDistance.keys.retainAll(nearIds)
         alprLastAlert.entries.removeAll { now - it.value >= KNOWN_ALPR_REPEAT_MS } // a long drive passes many cameras
-        for ((cam, d) in near) {
+        for ((found, d) in near) {
+            val cam = com.rfsentinel.app.nav.RoadLimit.fill(found, loc)
             val prev = alprLastDistance.put(cam.osmId, d)
             // Only once a second fix shows you getting closer: a camera you just passed
             // (or one near where the scan started) mustn't warn.
@@ -1822,7 +1823,7 @@ class ScanForegroundService : Service() {
                 Log.i(TAG, "Average-speed section ended")
                 val within = e.limit == null || e.averageKmh <= e.limit
                 AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.of(if (within) 50 else 80),
-                    "Section ended, average ${v(e.averageKmh)}", off = alertsOff(Category.ALPR))
+                    "Section ended, average ${v(e.averageKmh)}" + (e.limit?.let { ", limit ${com.rfsentinel.app.util.Units.limitNumber(it)}" } ?: ""), off = alertsOff(Category.ALPR))
             }
             is com.rfsentinel.app.alpr.AverageSpeed.Event.Started -> Log.i(TAG, "Average-speed section started")
             com.rfsentinel.app.alpr.AverageSpeed.Event.Lost -> Log.i(TAG, "Average-speed section dropped: no end camera")

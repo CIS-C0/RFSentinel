@@ -1654,7 +1654,7 @@ class MainActivity : AppCompatActivity() {
             (if (c.type == com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR) Prefs.knownAlprAlerts(this) else Prefs.speedCameraAlerts(this)) &&
                 !com.rfsentinel.app.alpr.IgnoredCameras.contains(this, c.osmId)
         }.take(30).map { (c, d) ->
-            RadarView.Blip(CAMERA_BLIP + c.osmId, (-30 - d / CAMERA_RADAR_M * 70).toInt(), color, false, c.label,
+            RadarView.Blip(CAMERA_BLIP + c.osmId, (-30 - d / CAMERA_RADAR_M * 70).toInt(), color, false, com.rfsentinel.app.nav.RoadLimit.fill(c, fix).label,
                 kc.bearingTo(fix.latitude, fix.longitude, c.lat, c.lon).toFloat(), d.toFloat(),
                 source = RadarView.Source.CAMERA, facing = com.rfsentinel.app.alpr.CameraDirections.of(this, c)?.toFloat())
         }

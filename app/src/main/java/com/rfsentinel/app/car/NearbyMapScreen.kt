@@ -43,7 +43,10 @@ class NearbyMapScreen(
         val me = CarUi.currentLocation(carContext)
         if (me != null) autoDownloadAround(me)
         val limit = CarUi.listLimit(carContext).coerceAtMost(6)
-        val items = if (me == null) emptyList() else nearby(me.latitude, me.longitude, limit)
+        val items = if (me == null) emptyList() else nearby(me.latitude, me.longitude, limit).map { i ->
+            val cam = i.camera?.let { com.rfsentinel.app.nav.RoadLimit.fill(it, me) }
+            if (cam === i.camera) i else i.copy(title = cam!!.label, camera = cam)
+        }
 
         val noItems = when {
             me == null -> "Waiting for your location..."
