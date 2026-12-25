@@ -154,9 +154,12 @@ class MainActivity : AppCompatActivity() {
         if (railMode) sideRail()
         binding.root.applySystemBarInsets()
         if (tucked) supportActionBar?.apply {
-            // A soft dark fade keeps the title and icons readable over the art.
+            // A soft fade keeps the title and icons readable over the art: dark behind light icons, the page colour behind dark ones (Paper).
+            val icons = com.google.android.material.color.MaterialColors.getColor(themedContext, androidx.appcompat.R.attr.colorControlNormal, android.graphics.Color.WHITE)
+            val fade = if (androidx.core.graphics.ColorUtils.calculateLuminance(icons) >= 0.5) android.graphics.Color.BLACK
+                else com.google.android.material.color.MaterialColors.getColor(themedContext, android.R.attr.colorBackground, android.graphics.Color.WHITE)
             setBackgroundDrawable(android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xD9000000.toInt(), 0x80000000.toInt(), 0x00000000)))
+                intArrayOf(0xD9, 0x80, 0x00).map { androidx.core.graphics.ColorUtils.setAlphaComponent(fade, it) }.toIntArray()))
             elevation = 0f
         }
         if (tucked) {

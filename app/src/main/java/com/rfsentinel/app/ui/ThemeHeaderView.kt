@@ -62,7 +62,7 @@ class ThemeHeaderView @JvmOverloads constructor(
     private val dim get() = attr(android.R.attr.textColorSecondary, 0xFF888888.toInt())
     private val bg get() = attr(android.R.attr.colorBackground, 0xFF000000.toInt())
 
-    private val title = Paint(Paint.ANTI_ALIAS_FLAG)
+    internal val title = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sub = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -114,11 +114,15 @@ class ThemeHeaderView @JvmOverloads constructor(
             return lp.topMargin < 0 && box.getChildAt(0).let { it === this || it.visibility != VISIBLE }
         }
 
-    /** Shrinks the title so [text] fits in [maxWidth]. */
-    private fun fit(text: String, maxWidth: Float, base: Float) {
+    /** Free width at the top: under the title bar its four 48 dp buttons take the right side. */
+    internal val topWidth: Float get() = width - if (underBar) 192 * d else 0f
+
+    /** Shrinks the title so [text], drawn from [left] unless it stands [below] the bar's buttons, fits in [maxWidth] and clears them. */
+    private fun fit(text: String, maxWidth: Float, base: Float, left: Float = 16 * d, below: Boolean = false) {
         title.textSize = base
+        val max = if (below) maxWidth else min(maxWidth, topWidth - left)
         val w = title.measureText(text)
-        if (w > maxWidth && w > 0) title.textSize = base * maxWidth / w
+        if (w > max && w > 0) title.textSize = base * max / w
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -392,7 +396,7 @@ class ThemeHeaderView @JvmOverloads constructor(
         val text = "RF SENTINEL"
         // Under the title bar the name starts below the bar's icons.
         val below = underBar
-        fit(text, w - 40 * d, (if (below) 22 else 26) * d)
+        fit(text, w - 40 * d, (if (below) 22 else 26) * d, below = below)
         title.color = c
         title.setShadowLayer(6 * d, 0f, 0f, c)
         title.textAlign = Paint.Align.CENTER
@@ -632,10 +636,10 @@ class ThemeHeaderView @JvmOverloads constructor(
         line.strokeWidth = 2.5f * d; canvas.drawLine(0f, 2 * d, w, 2 * d, line)
         line.strokeWidth = 0.8f * d; canvas.drawLine(0f, 6 * d, w, 6 * d, line)
         val text = "The RF Sentinel"
-        fit(text, w - 12 * d, 34 * d)
+        fit(text, w - 12 * d, 34 * d, left = 6 * d)
         title.color = ink
         val base = 10 * d + title.textSize
-        canvas.drawText(text, w / 2, base, title)
+        canvas.drawText(text, topWidth / 2, base, title)
         // Dateline between thin-thick rules.
         val ruleY = base + 8 * d
         line.strokeWidth = 0.8f * d; canvas.drawLine(0f, ruleY, w, ruleY, line)
