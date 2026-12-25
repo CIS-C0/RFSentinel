@@ -16,51 +16,73 @@
         android:paddingTop="10dp"
         android:paddingBottom="10dp">
 
+        <!-- Visual style: what it is -->
+        <ImageView
+            android:id="@+id/kindIcon"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/row_icon_bg"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tagText"
-                android:layout_width="wrap_content"
+            <!-- A match: its tag, then (visual style) its confidence as a bar -->
+            <LinearLayout
+                android:id="@+id/tagLine"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
-                android:background="@drawable/tag_bg"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:paddingTop="1dp"
-                android:paddingBottom="1dp"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/text_caption"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
 
-            <!-- Visual style: the match's confidence -->
-            <com.rfsentinel.app.ui.LevelBarView
-                android:id="@+id/confidenceBar"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginBottom="5dp"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/tagText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/tag_bg"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/text_caption"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <com.rfsentinel.app.ui.LevelBarView
+                    android:id="@+id/confidenceBar"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/titleText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textSize="@dimen/text_subtitle" />
 
             <TextView
-                android:id="@+id/macText"
+                android:id="@+id/factsText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textSize="@dimen/text_body" />
 
             <TextView
-                android:id="@+id/metaText"
+                android:id="@+id/sourceText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_caption" />
         </LinearLayout>
@@ -72,6 +94,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:gravity="center_horizontal"
+            android:minWidth="40dp"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -87,6 +110,16 @@
                 android:layout_marginTop="2dp"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_caption" />
+
+            <!-- When it was last heard -->
+            <TextView
+                android:id="@+id/ageText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/text_caption"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Flagged rows: mute this device's alerts (tap 30 min, hold until unmuted) -->
@@ -98,7 +131,7 @@
             android:layout_marginEnd="-8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Mute this device's alerts"
-            android:src="@drawable/ic_car_volume_off"
+            android:src="@drawable/ic_car_volume"
             android:visibility="gone" />
     </LinearLayout>
 

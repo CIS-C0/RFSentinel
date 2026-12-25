@@ -160,12 +160,12 @@ class Rtl8821auMonitor {
     }
 
     private class RxState {
-        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var lastEmit = 0L; var hopIdx = 0; var round = 0
+        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var hopIdx = 0; var round = 0
         /** Good frames received, and how many there were at the light's last change. */
         var frames = 0L; var ledFrames = 0L; var ledAt = 0L; var ledOn = lightEnabled
         /** Times the chip was brought up again because nothing arrived ([revive]); 0 again once data flows. */
         var revivals = 0
-        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; lastEmit = t; ledAt = t }
+        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; ledAt = t }
     }
 
     private fun rxTick(conn: UsbDeviceConnection, now: Long, st: RxState,
@@ -175,7 +175,7 @@ class Rtl8821auMonitor {
             UsbWifi.log("RTL8821AU: RX ${st.bufs} bufs / ${st.total} B ch ${HOP[st.hopIdx]} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)")
             st.lastLog = now
         }
-        if (now - st.lastEmit > 2000) { frames.emit(FRESH_MS, onFrame); st.lastEmit = now }
+        frames.report(FRESH_MS, now, onFrame)
         // Blinks while frames come in; steady on when the air is quiet (still running); dark when switched off.
         if (now - st.ledAt >= BLINK_MS) {
             val want = nextLight(lightEnabled, st.frames != st.ledFrames, st.ledOn)

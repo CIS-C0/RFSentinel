@@ -83,7 +83,8 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         } else {
             row("Not scanning", "Tap Start to listen for nearby equipment", icon = R.drawable.ic_tile_scan)
         }
-        m.camera?.let { (cam, d) ->
+        m.camera?.let { (found, d) ->
+            val cam = com.rfsentinel.app.nav.RoadLimit.fill(found, CarUi.currentLocation(carContext))
             rows += row("${cam.label} ahead", NearbyMapScreen.distanceText(d) + (cam.operator?.let { " · $it" } ?: ""),
                 icon = R.drawable.ic_car_warning, color = NearbyMapScreen.cameraColor(cam.type), browsable = true) {
                 screenManager.push(PlaceFocusScreen.forCamera(carContext, cam))

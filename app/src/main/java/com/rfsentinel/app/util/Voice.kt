@@ -33,7 +33,9 @@ object Voice {
     private var ready = false
     private var app: Context? = null
     private val queue = VoiceQueue()
-    private var speaking: VoiceQueue.Item? = null
+    @Volatile private var speaking: VoiceQueue.Item? = null
+    /** The priority of what is being said now, 0 when quiet: beeps and ticks don't play over it. */
+    val busyPriority: Int get() = speaking?.priority ?: 0
     private var speakingAttrs: AudioAttributes? = null
     private var focus: AudioFocusRequestCompat? = null
     /** Attributes for queued items (the latest caller's: car or phone). */
@@ -315,6 +317,7 @@ object Voice {
 
     /** Stops what's being said and drops what's queued (alerts muted); the engine stays ready. */
     fun silence() = main.post {
+        AlertPlayer.hush()
         queue.clear()
         pending = null
         tts?.stop()

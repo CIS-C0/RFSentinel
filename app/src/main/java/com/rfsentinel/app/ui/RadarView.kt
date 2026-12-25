@@ -20,27 +20,35 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Radar-style view of nearby devices. Distance from the centre = signal
- * strength (a stronger signal plots closer). The ANGLE is a stable position
- * derived from the address so blips don't jump around - a single phone
- * antenna cannot measure direction, and the view says so. An alert whose
- * position is known ([Blip.bearing]) plots in its real direction instead,
- * with a line from you and its distance. Heading-up from the phone's compass
- * (set right by the GPS course while driving, [HeadingFusion]), else north-up.
+ * Radar-style view of nearby devices, for a glance: is something flagged, how close, which way it's going.
+ * Distance from the centre = signal strength (a stronger signal plots closer), in three bands. A single phone antenna
+ * can't measure direction: an ordinary dot sits at a made-up angle, kept clear of the others and then kept, and an alert
+ * without a known side looks the same, with a line under the radar saying so. An alert whose position is known
+ * ([Blip.bearing]) plots in its real direction instead, with a line from you and its distance. Heading-up from the phone's
+ * compass (set right by the GPS course while driving, [HeadingFusion]), else north-up.
  */
 class RadarView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    /** [bearing]: compass degrees from you to the device and [distanceM] how far, when its position is known.
-     *  [ageMs]: since it was last heard (the blip fades). */
+    /** What heard it: a colour, the list's own, and a shape, with its name under the radar. */
+    enum class Source(val label: String, val color: Int) {
+        BLUETOOTH("Bluetooth", DeviceRows.BLUETOOTH_TAG_COLOR),
+        WIFI("WiFi", DeviceRows.WIFI_TAG_COLOR),
+        RADIO("Radio", com.rfsentinel.app.detect.Category.RADIO.colorArgb),
+        CAMERA("Camera", com.rfsentinel.app.detect.Category.ALPR.colorArgb)
+    }
+
     /**
-     * [ring]: the source's colour around the dot (Bluetooth, WiFi, SDR), null for none. [camera]: a known camera,
-     * drawn as a small square with a cone the way it faces ([facing], compass degrees; null when not mapped).
+     * [color]: an alert's own; an ordinary dot takes its [source]'s. [bearing]: compass degrees from you to the device and
+     * [distanceM] how far, when its position is known. [ageMs]: since it was last heard (the blip fades). [facing]: the way
+     * a camera faces, compass degrees; null when not mapped. [trend]: 1 getting closer, -1 moving away ([DeviceRows.trend]).
      */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
                     val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L,
-                    val ring: Int? = null, val camera: Boolean = false, val facing: Float? = null)
+                    val source: Source = Source.BLUETOOTH, val facing: Float? = null, val trend: Int = 0) {
+        val camera get() = source == Source.CAMERA
+    }
 
     var onBlipClick: ((Blip) -> Unit)? = null
     /** Pinpoint is off in Settings: located alerts can't show, and the footer says how to turn it on. */
@@ -55,11 +63,22 @@ class RadarView @JvmOverloads constructor(
     /** Drawing order (ordinary first, flagged on top) with each blip's label lines, built once per [setBlips]. */
     private class Item(val b: Blip, val title: String?, val detail: String?)
     private var items: List<Item> = emptyList()
-    /** Flagged ones with a label, strongest first: the closest keeps its label when two would overlap. */
-    private var labelled: List<Item> = emptyList()
+    /** What gets a name, in order: alerts, strongest first, then the nearest cameras. The first ones keep theirs when room runs out. */
+    private var labelled: List<IndexedValue<Item>> = emptyList()
+    /** The made-up angles, degrees, kept while a device is on the radar. */
+    private val angles = HashMap<String, Float>()
+    private var legend: List<Source> = emptyList()
+    /** Android's "Remove animations": no turning line, no pulses. */
+    private var still = false
+    private var moving = false
     private var xs = FloatArray(0)
     private var ys = FloatArray(0)
+    /** The alerts' dots, then the labels, this frame; [owners]: whose label each is (null: a dot). */
     private val placed = ArrayList<RectF>()
+    private val owners = ArrayList<Item?>()
+    /** The side each label took, so it stays there. */
+    private val sides = HashMap<String, Int>()
+    private val room = RectF()
     private var directional = false
     private var unplaced = false
 
@@ -97,9 +116,13 @@ class RadarView @JvmOverloads constructor(
     private var heading: Float? = null
 
     private val density = resources.displayMetrics.density
+    /** Text follows the phone's text size, up to half as big again: past that the names cover the radar. */
+    private val sp = resources.displayMetrics.scaledDensity.coerceAtMost(density * 1.5f)
     private val scope = MaterialColors.getColor(context, R.attr.rfScopeColor, 0xFF0B5C63.toInt())
     private val scopeText = MaterialColors.getColor(context, R.attr.rfScopeTextColor, 0xAA0B5C63.toInt())
     private val you = MaterialColors.getColor(context, R.attr.rfTraceColor, 0xFFE0622D.toInt())
+    private val ink = ChipStyle.onSurface(context)
+    private val sourceColors = Source.entries.map { DeviceRows.legible(context, it.color, 0.2f) }
     private fun alpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -107,17 +130,20 @@ class RadarView @JvmOverloads constructor(
         strokeWidth = 1.2f * density
         color = alpha(scope, 0x55)
     }
+    private val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = alpha(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurface, 0xFF202020.toInt()), 0xD9)
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 11f * density
+        textSize = 11f * sp
         color = scopeText
     }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 11f * density
+    private val labelPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 12f * sp
         isFakeBoldText = true
     }
-    private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f * density }
+    private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * sp }
     private val northPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 12f * density
+        textSize = 12f * sp
         isFakeBoldText = true
         textAlign = Paint.Align.CENTER
         color = scopeText
@@ -127,10 +153,10 @@ class RadarView @JvmOverloads constructor(
     private val conePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cone = android.graphics.Path()
     private val coneBox = RectF()
+    private val arrow = android.graphics.Path()
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val youPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = you }
-    private val ordinaryColor = scope
     private val sweepColor = alpha(scope, 0x55)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -149,33 +175,59 @@ class RadarView @JvmOverloads constructor(
         if (isVisible) { compass.start(); Motion.start(context); post(sampler) } else { compass.stop(); Motion.stop() }
     }
 
+    private val frame = Runnable { invalidate() }
+
     override fun onDetachedFromWindow() {
         compass.stop()
         removeCallbacks(sampler)
+        removeCallbacks(frame)
         if (tracking) { tracking = false; Motion.stop() }
         super.onDetachedFromWindow()
     }
-
-    fun ordinaryColor() = ordinaryColor
 
     fun setBlips(list: List<Blip>) {
         northUp = com.rfsentinel.app.util.Prefs.radarNorthUp(context)
         spinDots = com.rfsentinel.app.util.Prefs.radarSpinDots(context)
         names = com.rfsentinel.app.util.Prefs.radarNames(context)
         sweepLine = com.rfsentinel.app.util.Prefs.radarSweepLine(context)
+        still = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
         items = list.sortedBy { it.flagged }.map { b ->
-            val title = b.label?.take(22)
-            Item(b, title, if (b.flagged && b.distanceM != null && b.bearing != null)
-                DeviceIntel.formatDistance(b.distanceM.toDouble()) + " " + Sweep.compassPoint(b.bearing) else null)
+            // How close, its side when known, and which way it's going: what a driver acts on.
+            val detail = listOfNotNull(
+                listOfNotNull(b.distanceM?.let { DeviceIntel.formatDistance(it.toDouble()) } ?: com.rfsentinel.app.util.ProximityUtil.band(b.rssi),
+                    b.bearing?.let { Sweep.compassPoint(it) }).joinToString(" "),
+                when { b.trend > 0 -> "getting closer"; b.trend < 0 -> "moving away"; else -> null }).joinToString(" · ")
+            Item(b, b.label, detail.takeIf { b.flagged || b.camera })
         }
-        labelled = items.filter { it.b.flagged && it.title != null }.sortedByDescending { it.b.rssi }
+        moving = !still && (sweepLine || items.any { it.b.flagged })
+        val named = items.withIndex().filter { it.value.title != null }.sortedByDescending { it.value.b.rssi }
+        val alerts = named.filter { it.value.b.flagged }
+        labelled = alerts + named.filter { it.value.b.camera && !it.value.b.flagged }.take(NAMED_CAMERAS)
+        legend = Source.entries.filter { s -> items.any { it.b.source == s } }
+        sides.keys.retainAll(labelled.mapTo(HashSet()) { it.value.b.mac })
+        spread()
         if (xs.size < items.size) { xs = FloatArray(items.size); ys = FloatArray(items.size) }
-        directional = list.any { it.bearing != null }
-        unplaced = list.any { it.flagged && it.bearing == null }
-        val alerts = list.count { it.flagged }
-        contentDescription = "Radar: ${list.size} devices, $alerts alerts" + labelled.filter { it.detail != null }
-            .joinToString("") { ", ${it.title} ${it.detail}" }
+        directional = list.any { it.bearing != null && !it.camera }
+        // Turning finds a Bluetooth or WiFi alert's side, not an SDR's.
+        unplaced = list.any { it.flagged && it.bearing == null && it.source != Source.RADIO }
+        contentDescription = "Radar: ${list.size} devices, ${list.count { it.flagged }} alerts" +
+            alerts.joinToString("") { ", ${it.value.title} ${it.value.detail}" }
         invalidate()
+    }
+
+    /** Gives each new dot without a direction its angle, alerts first, clear of the ones already there. */
+    private fun spread() {
+        val loose = items.filter { it.b.bearing == null }
+        angles.keys.retainAll(loose.mapTo(HashSet()) { it.b.mac })
+        val (known, new) = loose.partition { it.b.mac in angles }
+        if (new.isEmpty()) return
+        val taken = known.mapTo(ArrayList()) { floatArrayOf(angles.getValue(it.b.mac), RadarLayout.fraction(it.b.rssi)) }
+        for (it in new.asReversed()) {
+            val r = RadarLayout.fraction(it.b.rssi)
+            val a = RadarLayout.freeAngle(RadarLayout.startAngle(it.b.mac), r, taken)
+            angles[it.b.mac] = a
+            taken += floatArrayOf(a, r)
+        }
     }
 
     /** The latest GPS fix: the course while driving and true north for the compass. */
@@ -188,21 +240,14 @@ class RadarView @JvmOverloads constructor(
         fusion.fix(System.currentTimeMillis(), course, if (fix.hasSpeed()) fix.speed else 0f)
     }
 
-    // The circle fills the box down to just above the footer hint (its text tops out ~18 dp from the bottom).
+    // The circle fills the box down to the two lines under it: the sources, and the hint.
+    private fun footerHeight() = textPaint.textSize + 10 * density
+    private fun legendHeight() = if (height < 200 * density) 0f else textPaint.textSize + 6 * density
     private fun roomTop() = 3 * density
-    private fun roomHeight() = height - 21 * density - roomTop()
+    private fun roomHeight() = height - footerHeight() - legendHeight() - roomTop()
     private fun cx() = width / 2f
     private fun cy() = roomTop() + roomHeight() / 2f
     private fun radius() = (min(width - 16 * density, roomHeight()) / 2f).coerceAtLeast(1f)
-
-    /** Maps RSSI (-30 strong ... -100 weak) to 0.08..0.96 of the radius. */
-    private fun rssiToFraction(rssi: Int): Float =
-        (0.08f + (((-30 - rssi).coerceIn(0, 70)) / 70f) * 0.88f)
-
-    private fun angleOf(mac: String): Double {
-        val h = mac.hashCode()
-        return ((h and 0x7fffffff) % 3600) / 3600.0 * 2 * Math.PI
-    }
 
     /** Screen angle (0 = right, clockwise) of a compass bearing, with up = [heading] or north. */
     private fun screenAngle(bearing: Float) = Math.toRadians((bearing - (heading ?: 0f) - 90f).toDouble())
@@ -211,10 +256,10 @@ class RadarView @JvmOverloads constructor(
     private fun place() {
         val cx = cx(); val cy = cy(); val rad = radius()
         for ((i, it) in items.withIndex()) {
-            val r = rad * rssiToFraction(it.b.rssi)
+            val r = rad * RadarLayout.fraction(it.b.rssi)
             // A made-up angle: still on screen, or turned with north as if it were a bearing (same place facing north).
             val a = it.b.bearing?.let { screenAngle(it) }
-                ?: if (spinDots) screenAngle(Math.toDegrees(angleOf(it.b.mac)).toFloat() + 90f) else angleOf(it.b.mac)
+                ?: angles.getValue(it.b.mac).let { m -> if (spinDots) screenAngle(m + 90f) else Math.toRadians(m.toDouble()) }
             xs[i] = cx + (r * cos(a)).toFloat()
             ys[i] = cy + (r * sin(a)).toFloat()
         }
@@ -233,21 +278,20 @@ class RadarView @JvmOverloads constructor(
         if (rad <= 0) return
         val now = System.currentTimeMillis()
         fusion.compass(compass.degrees)
-        heading = if (northUp) null else fusion.heading(now)
+        val facing = fusion.heading(now)
+        heading = if (northUp) null else facing
 
         // Signal bands: Near (>= -60), Nearby (>= -80), Far.
-        val near = rad * rssiToFraction(-60)
-        val nearby = rad * rssiToFraction(-80)
+        val near = rad * RadarLayout.fraction(-60)
+        val nearby = rad * RadarLayout.fraction(-80)
         canvas.drawCircle(cx, cy, near, ringPaint)
         canvas.drawCircle(cx, cy, nearby, ringPaint)
         canvas.drawCircle(cx, cy, rad, ringPaint)
-        canvas.drawLine(cx - rad, cy, cx + rad, cy, ringPaint)
-        canvas.drawLine(cx, cy - rad, cx, cy + rad, ringPaint)
-        canvas.drawText("Near", cx + 8 * density, cy - near + 12 * density, textPaint)
-        canvas.drawText("Nearby", cx + 8 * density, cy - nearby + 12 * density, textPaint)
-        canvas.drawText("Far", cx + 8 * density, cy - rad + 12 * density, textPaint)
+        canvas.drawText("Near", cx + 8 * density, cy - near + textPaint.textSize + 2 * density, textPaint)
+        canvas.drawText("Nearby", cx + 8 * density, cy - nearby + textPaint.textSize + 2 * density, textPaint)
+        canvas.drawText("Far", cx + 8 * density, cy - rad + textPaint.textSize + 2 * density, textPaint)
 
-        if (sweepLine) {
+        if (sweepLine && !still) {
             canvas.save()
             canvas.rotate(LiveWindow.sweepAngle(now), cx, cy)
             canvas.drawCircle(cx, cy, rad, sweepPaint)
@@ -258,38 +302,91 @@ class RadarView @JvmOverloads constructor(
         val n = screenAngle(0f)
         canvas.drawText("N", cx + ((rad - 12 * density) * cos(n)).toFloat(),
             cy + ((rad - 12 * density) * sin(n)).toFloat() + 4 * density, northPaint)
-        canvas.drawText(if (heading != null) "Heading up" else "North up", 8 * density, 14 * density, textPaint)
+        canvas.drawText(if (heading != null) "Heading up" else "North up", 8 * density, textPaint.textSize + 3 * density, textPaint)
 
-        val t = (now % 1000L) / 1000f
+        // One beat for every alert; held still without animations.
+        val t = if (still) 0.4f else (now % 1000L) / 1000f
         place()
+        // A crowd steps back so an alert in it still stands out.
+        val crowd = items.size > CROWD
         // Ordinary devices first so flagged ones draw on top.
         for ((i, it) in items.withIndex()) {
             val b = it.b
             val x = xs[i]; val y = ys[i]
-            val color = fade(b.color, b.ageMs)
-            blipPaint.color = color
+            val own = sourceColors[b.source.ordinal]
+            val color = fade(if (b.flagged || b.camera) b.color else if (crowd) alpha(own, 0xB0) else own, b.ageMs)
             if (b.camera) { drawCamera(canvas, b, x, y, color); continue }
+            if (!b.flagged) {
+                // Very close: a steady halo. Only alerts pulse.
+                if (b.rssi >= CLOSE_RSSI) { blipPaint.color = alpha(color, 0x33); canvas.drawCircle(x, y, 10 * density, blipPaint) }
+                drawDot(canvas, b.source, x, y, (if (crowd) 3 else 4) * density, color)
+                continue
+            }
             if (b.bearing != null) {
                 pulsePaint.color = fade(alpha(b.color, 0x99), b.ageMs)
                 canvas.drawLine(cx, cy, x, y, pulsePaint)
             }
-            val dot = (if (b.flagged) 7 else 4) * density
-            // Alerts pulse, and so does anything very close.
-            if (b.flagged || b.rssi >= CLOSE_RSSI) {
-                pulsePaint.color = alpha(color, ((1f - t) * 200 * (color ushr 24) / 255).toInt())
-                canvas.drawCircle(x, y, dot + 14 * t * density, pulsePaint)
-            }
+            val dot = 7 * density
+            pulsePaint.color = alpha(color, ((1f - t) * 200 * (color ushr 24) / 255).toInt())
+            canvas.drawCircle(x, y, dot + 14 * t * density, pulsePaint)
+            blipPaint.color = color
             canvas.drawCircle(x, y, dot, blipPaint)
-            b.ring?.let { sourcePaint.color = fade(it, b.ageMs); canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint) }
+            sourcePaint.color = fade(own, b.ageMs)
+            canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint)
         }
-        canvas.drawCircle(cx, cy, 5 * density, youPaint)
+        drawYou(canvas, cx, cy, if (heading != null) 0f else facing)
+        placeDots()
         if (names) drawLabels(canvas)
+        if (legendHeight() > 0) drawLegend(canvas, height - footerHeight() - 3 * density)
 
-        val footer = footer(width - 16 * density, now)
-        canvas.drawText(footer, 8 * density, height - 8 * density, textPaint)
+        val room = width - 16 * density
+        val footer = footer(room, now)
+        canvas.drawText(footer, 0, textPaint.breakText(footer, true, room, null), 8 * density, height - 7 * density, textPaint)
 
-        // About 30 frames a second: the sweep looks the same, and a 120 Hz screen draws a quarter as often.
-        if (isShown) postInvalidateDelayed(FRAME_MS)
+        // About 30 frames a second: the sweep looks the same, and a 120 Hz screen draws a quarter as often. Nothing moving
+        // by itself: just enough to follow a turn of the phone.
+        // One pending frame at a time: every new list redraws too, and each used to start a chain of its own.
+        removeCallbacks(frame)
+        if (isShown) postDelayed(frame, if (moving) FRAME_MS else 3 * FRAME_MS)
+    }
+
+    /** The source's shape: Bluetooth and WiFi a dot, told apart by colour, radio a diamond, a camera a square. */
+    private fun drawDot(canvas: Canvas, source: Source, x: Float, y: Float, r: Float, color: Int) {
+        blipPaint.color = color
+        when (source) {
+            Source.BLUETOOTH, Source.WIFI -> canvas.drawCircle(x, y, r, blipPaint)
+            Source.CAMERA -> canvas.drawRect(x - r, y - r, x + r, y + r, blipPaint)
+            Source.RADIO -> {
+                canvas.save(); canvas.rotate(45f, x, y)
+                canvas.drawRect(x - r, y - r, x + r, y + r, blipPaint)
+                canvas.restore()
+            }
+        }
+    }
+
+    /** You: an arrow the way you face ([facing] on screen, 0 = up), a dot when that isn't known. */
+    private fun drawYou(canvas: Canvas, x: Float, y: Float, facing: Float?) {
+        if (facing == null) { canvas.drawCircle(x, y, 5 * density, youPaint); return }
+        arrow.reset()
+        arrow.moveTo(x, y - 9 * density); arrow.lineTo(x + 6 * density, y + 6 * density)
+        arrow.lineTo(x, y + 3 * density); arrow.lineTo(x - 6 * density, y + 6 * density); arrow.close()
+        canvas.save(); canvas.rotate(facing, x, y); canvas.drawPath(arrow, youPaint); canvas.restore()
+    }
+
+    /** What the shapes and colours are, on one line, only those on screen now; smaller when large text wouldn't fit. */
+    private fun drawLegend(canvas: Canvas, y: Float) {
+        val size = textPaint.textSize
+        val gap = 14 * density; val dot = 12 * density
+        val words = legend.fold(0f) { w, s -> w + textPaint.measureText(s.label) }
+        val fixed = legend.size * dot + (legend.size - 1) * gap
+        textPaint.textSize = size * ((width - 16 * density - fixed) / words.coerceAtLeast(1f)).coerceIn(0.5f, 1f)
+        var x = (width - fixed - legend.fold(0f) { w, s -> w + textPaint.measureText(s.label) }) / 2
+        for (s in legend) {
+            drawDot(canvas, s, x + 4 * density, y - size * 0.35f, 3.5f * density, sourceColors[s.ordinal])
+            canvas.drawText(s.label, x + dot, y, textPaint)
+            x += dot + textPaint.measureText(s.label) + gap
+        }
+        textPaint.textSize = size
     }
 
     /** A known camera: a small square, with a 60° cone the way it faces when that's mapped. */
@@ -310,30 +407,41 @@ class RadarView @JvmOverloads constructor(
         canvas.drawCircle(x, y, 1.8f * density, sourcePaint)
     }
 
-    /** Alert names (and distance + direction when located) beside their blip, flipped left near the right edge;
-     *  one that would overlap a label already drawn is left out (tap the blip for it). */
+    private var used = 0
+
+    /** The next free box of [placed], for [owner]'s label or a dot (null). */
+    private fun box(owner: Item?): RectF {
+        if (used == placed.size) { placed += RectF(); owners += null }
+        owners[used] = owner
+        return placed[used++]
+    }
+
+    /** You and the alerts' dots: no label covers them. */
+    private fun placeDots() {
+        used = 0
+        val r = 9 * density
+        box(null).set(cx() - r, cy() - r, cx() + r, cy() + r)
+        for ((i, it) in items.withIndex()) if (it.b.flagged) box(null).set(xs[i] - r, ys[i] - r, xs[i] + r, ys[i] + r)
+    }
+
+    /** Names beside their dots on a plate, with how close under them; one with no free side is left out (tap the dot for it). */
     private fun drawLabels(canvas: Canvas) {
-        var used = 0
-        val edge = 4 * density
-        for (it in labelled) {
-            val i = items.indexOf(it)
-            val x = xs[i]; val y = ys[i]
-            val title = it.title ?: continue
-            val w = maxOf(labelPaint.measureText(title), it.detail?.let { d -> detailPaint.measureText(d) } ?: 0f)
-            val gap = 10 * density
-            var lx = if (x + gap + w > width - edge) x - gap - w else x + gap
-            lx = lx.coerceIn(edge, (width - edge - w).coerceAtLeast(edge))
-            if (used == placed.size) placed += RectF()
-            val box = placed[used]
-            box.set(lx, y - 9 * density, lx + w, y + (if (it.detail != null) 15 else 4) * density)
-            if ((0 until used).any { j -> RectF.intersects(placed[j], box) }) continue
-            used++
-            val color = fade(it.b.color, it.b.ageMs)
-            labelPaint.color = color
-            canvas.drawText(title, lx, y + 4 * density, labelPaint)
+        val pad = 4 * density
+        room.set(pad, pad, width - pad, height - footerHeight() - legendHeight())
+        for ((i, it) in labelled) {
+            val title = android.text.TextUtils.ellipsize(it.title ?: continue, labelPaint, width * 0.45f, android.text.TextUtils.TruncateAt.END)
+            val w = maxOf(labelPaint.measureText(title, 0, title.length), it.detail?.let { d -> detailPaint.measureText(d) } ?: 0f) + 2 * pad
+            val h = labelPaint.textSize + (if (it.detail != null) detailPaint.textSize + 2 * density else 0f) + 2 * pad
+            val at = box(it)
+            val side = RadarLayout.label(xs[i], ys[i], w, h, 11 * density, sides[it.b.mac] ?: 0, room, placed, used - 1, at)
+            if (side < 0) { used--; continue }
+            sides[it.b.mac] = side
+            canvas.drawRoundRect(at, 6 * density, 6 * density, platePaint)
+            labelPaint.color = fade(ink, it.b.ageMs)
+            canvas.drawText(title, 0, title.length, at.left + pad, at.top + pad + labelPaint.textSize * 0.9f, labelPaint)
             it.detail?.let { d ->
-                detailPaint.color = color
-                canvas.drawText(d, lx, y + 15 * density, detailPaint)
+                detailPaint.color = labelPaint.color
+                canvas.drawText(d, at.left + pad, at.bottom - pad - detailPaint.textSize * 0.1f, detailPaint)
             }
         }
     }
@@ -345,7 +453,8 @@ class RadarView @JvmOverloads constructor(
             directional && heading != null && compass.unreliable && !fusion.gpsSet(now) ->
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
             pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Data & privacy shows where alerts are", "Pinpoint off: Settings › Data & privacy")
-            unplaced && compass.degrees != null -> pick("Turn around slowly, phone in front of you, to place alerts", "Turn around slowly to place alerts")
+            unplaced && compass.degrees != null -> pick("Alert side unknown: turn around slowly to find it", "Turn slowly to find its side")
+            items.any { it.b.flagged && it.b.bearing == null } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")
             else -> pick("Closer to centre = stronger signal · angle is not direction", "Closer = stronger · angle isn't direction")
         }
@@ -355,6 +464,9 @@ class RadarView @JvmOverloads constructor(
         if (event.action == MotionEvent.ACTION_DOWN) return true
         if (event.action == MotionEvent.ACTION_UP) {
             place()
+            // A name opens its device.
+            val named = (0 until used).firstOrNull { owners[it] != null && placed[it].contains(event.x, event.y) }?.let { owners[it] }
+            if (named != null && names) { performClick(); onBlipClick?.invoke(named.b); return true }
             // Within reach, an alert beats an ordinary device next to it; then the nearest.
             val reach = 28 * density
             var hit = -1; var hitD = 0f
@@ -377,8 +489,11 @@ class RadarView @JvmOverloads constructor(
     override fun performClick(): Boolean = super.performClick()
 
     private companion object {
-        /** At or above this, a dot is very close: it pulses like an alert. */
-        private const val CLOSE_RSSI = -45
+        /** At or above this, a dot is very close: it has a halo. */
+        const val CLOSE_RSSI = -45
+        /** Past this many dots the ordinary ones shrink and pale. */
+        const val CROWD = 40
+        const val NAMED_CAMERAS = 2
         const val SAMPLE_MS = 50L
         const val FRAME_MS = 33L
         /** Faster than a brisk walk (m/s): driving. */

@@ -1,0 +1,7 @@
+- Clearer list: an icon per device, when it was last heard, getting closer or moving away
+- Pull down to clear the list and scan again
+- Radar: dots spread evenly, readable names
+- Alert sounds: urgent first, never over the voice
+- Fewer false GPS and drone alerts
+- HackRF: automatic gain, silent receiver restarted
+- Android Auto drops no longer end the scan

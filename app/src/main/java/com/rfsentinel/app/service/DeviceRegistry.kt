@@ -551,7 +551,7 @@ object DeviceRegistry {
 
     fun clear() = tracks.clear()
 
-    private fun snap(t: Track, full: Boolean, routers: List<Track>) = Snapshot(
+    private fun snap(t: Track, full: Boolean, routers: Lazy<Map<String, List<Track>>>) = Snapshot(
         mac = t.mac,
         source = t.advert?.source ?: Advert.Source.BLE,
         sources = t.sources.toSet(),
@@ -586,16 +586,24 @@ object DeviceRegistry {
      * A hidden network broadcast by the same access point as a router is that router's: it takes the router's
      * type ("Home router - Sagemcom (hidden network)"), so it sorts, groups and filters with it. Null otherwise.
      */
-    private fun hiddenRouterType(t: Track, routers: List<Track>): String? {
+    private fun hiddenRouterType(t: Track, routers: Lazy<Map<String, List<Track>>>): String? {
         if (Advert.Source.WIFI !in t.sources || !t.name.isNullOrEmpty() || t.advert?.wifi?.client == true) return null
         if (DeviceIntel.isRouter(t.identity.type) || t.identity.type.contains(" (WiFi)")) return null
-        return routers.firstOrNull { o -> o !== t && WifiFingerprint.sameAccessPoint(t.mac, o.mac) }
+        return routers.value[middle(t.mac)]?.firstOrNull { o -> o !== t && WifiFingerprint.sameAccessPoint(t.mac, o.mac) }
             ?.let { DeviceIntel.hiddenOnType(it.identity.type) }
     }
 
-    /** The routers with a visible name, listed once per snapshot. Read without their locks: also called under another track's. */
-    private fun namedRouters(): List<Track> =
+    /**
+     * The routers with a visible name, by the part of the address one access point's networks share ([middle]); listed once
+     * per snapshot, when a hidden network asks. Read without their locks: also called under another track's.
+     */
+    private fun namedRouters() = lazy(LazyThreadSafetyMode.NONE) {
         tracks.values.filter { !it.name.isNullOrEmpty() && it.advert?.isWifi == true && DeviceIntel.isRouter(it.identity.type) }
+            .groupBy { middle(it.mac) }
+    }
+
+    /** Octets 2-5: the same for all networks of one access point ([WifiFingerprint.sameAccessPoint]). */
+    private fun middle(mac: String) = if (mac.length == 17) mac.substring(3, 14).uppercase() else ""
 
     /**
      * What a USB adapter in monitor mode heard: how long the router's WiFi had been on, which network a

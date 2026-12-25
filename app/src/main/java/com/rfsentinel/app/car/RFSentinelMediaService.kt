@@ -177,7 +177,8 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             return listOf(playable(INFO_NO_CAMERAS, "No known cameras within ${com.rfsentinel.app.util.Units.distance(CAMERA_RADIUS_M)}", null, dot(CarUi.CLEAR_COLOR)))
         }
         val ordered = near.sortedByDescending { it.first.osmId == ahead?.osmId }
-        return ordered.map { (cam, d) ->
+        return ordered.map { (found, d) ->
+            val cam = com.rfsentinel.app.nav.RoadLimit.fill(found, me)
             playable(CAMERA + cam.osmId, cam.label,
                 (if (cam.osmId == ahead?.osmId) "Ahead · " else "") + NearbyMapScreen.distanceText(d) +
                     (cam.maxspeed?.let { " · ${com.rfsentinel.app.util.Units.limit(it)}" } ?: "") + (cam.operator?.let { " · $it" } ?: ""),
@@ -346,8 +347,9 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             Card(id, CarUi.title(s), CarUi.tagLine(s), CarUi.signalLine(s, now), CarUi.colorFor(s),
                 s.best?.category?.shortTag ?: "DEVICE", com.rfsentinel.app.detect.DeviceIntel.formatDistance(s.distanceM))
         }
-        id.startsWith(CAMERA) -> AlprStore.cameras.firstOrNull { it.osmId == id.removePrefix(CAMERA) }?.let { cam ->
+        id.startsWith(CAMERA) -> AlprStore.cameras.firstOrNull { it.osmId == id.removePrefix(CAMERA) }?.let { found ->
             val me = CarUi.currentLocation(this)
+            val cam = com.rfsentinel.app.nav.RoadLimit.fill(found, me)
             val d = me?.let { DeviceRegistry.metersBetween(it.latitude, it.longitude, cam.lat, cam.lon) }
             Card(id, cam.label, listOfNotNull(d?.let { NearbyMapScreen.distanceText(it) + " away" }, cam.operator).joinToString(" · "),
                 cam.maxspeed?.let { "Limit ${com.rfsentinel.app.util.Units.limit(it)}" }, NearbyMapScreen.cameraColor(cam.type),

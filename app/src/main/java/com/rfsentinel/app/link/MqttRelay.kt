@@ -2,6 +2,7 @@ package com.rfsentinel.app.link
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -12,6 +13,8 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -114,7 +117,16 @@ object MqttRelay {
         return sent
     }
 
-    /** Called every few seconds: a ping when nothing went out for a while, so the broker keeps the session. */
+    /** Ends the wait before the next try; released by [networkBack]. */
+    private val wake = Semaphore(0)
+
+    /** Android has a network again: try now instead of waiting up to [RETRY_MAX_MS]. */
+    fun networkBack() { if (!ready) wake.release() }
+
+    /** The network went: its connection is dead, don't wait for the read to time out. */
+    fun networkLost() = closeSocket(socket)
+
+    /** Called every few seconds ([now] on elapsedRealtime): a ping when nothing went out for a while, so the broker keeps the session. */
     fun keepAlive(now: Long) {
         if (ready && now - lastWrite >= PING_MS) write(MqttCodec.PINGREQ)
     }
@@ -123,7 +135,7 @@ object MqttRelay {
     // never touches the new connection.
     private fun write(bytes: ByteArray): Boolean = synchronized(this) {
         val o = out ?: return false
-        try { o.write(bytes); o.flush(); lastWrite = System.currentTimeMillis(); true }
+        try { o.write(bytes); o.flush(); lastWrite = SystemClock.elapsedRealtime(); true }
         catch (e: IOException) { closeSocket(socket); false } // the reader sees it and reconnects
     }
 
@@ -141,6 +153,7 @@ object MqttRelay {
         while (current(c) && !Thread.currentThread().isInterrupted) {
             var s: Socket? = null
             try {
+                wake.drainPermits() // a network that returns during this try still cuts the next wait short
                 setStatus("Connecting to ${c.broker.host}…")
                 s = open(c.broker, c.checkCert)
                 s.soTimeout = DEAD_MS.toInt()
@@ -157,16 +170,16 @@ object MqttRelay {
                     else -> throw Refused("The broker refused the connection (code $code)")
                 }
                 o.write(MqttCodec.subscribe(1, c.topic)); o.flush()
-                val since = System.currentTimeMillis()
+                val since = SystemClock.elapsedRealtime()
                 synchronized(this) {
                     if (!current(c)) throw IOException("stopped")
-                    socket = s; out = o; lastWrite = System.currentTimeMillis(); ready = true
+                    socket = s; out = o; lastWrite = SystemClock.elapsedRealtime(); ready = true
                 }
                 setStatus("Connected to ${c.broker.host}")
                 while (current(c)) {
                     val p = MqttCodec.read(input)
                     // Only a connection that lasts resets the wait: a broker that drops it at once isn't tried every 5 s for ever.
-                    if (System.currentTimeMillis() - since > RETRY_MAX_MS) retry = RETRY_MIN_MS
+                    if (SystemClock.elapsedRealtime() - since > RETRY_MAX_MS) retry = RETRY_MIN_MS
                     if (MqttCodec.refused(p)) throw Refused("The broker won't let this login read the group's topic: check its access rules")
                     if (p.type == MqttCodec.PUBLISH) MqttCodec.payload(p)?.let { (topic, data) -> if (topic == c.topic) packets(data) }
                 }
@@ -181,8 +194,8 @@ object MqttRelay {
             } finally {
                 closeSocket(s)
             }
-            try { Thread.sleep(retry) } catch (e: InterruptedException) { break }
-            retry = (retry * 2).coerceAtMost(RETRY_MAX_MS)
+            val woken = try { wake.tryAcquire(retry, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { break }
+            retry = if (woken) RETRY_MIN_MS else (retry * 2).coerceAtMost(RETRY_MAX_MS)
         }
     }
 

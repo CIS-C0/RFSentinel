@@ -1,5 +1,4 @@
 <resources>
-    <color name="brand_primary">#0B5C63</color>
     <color name="brand_primary_dark">#073F44</color>
     <color name="brand_accent">#E0622D</color>
     <!-- Selected chips / toggles: dark teal on light backgrounds, light teal on dark ones. -->

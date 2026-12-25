@@ -63,9 +63,9 @@ object BoardControl {
     /** Sends [command]; null, or why it can't. */
     fun send(c: Context, id: Long, command: Int): String? {
         problem.remove(id)
-        if (com.rfsentinel.app.esp.SentinelBoard.linkedId == id) {
+        com.rfsentinel.app.esp.SentinelBoard.linked(id)?.let { board ->
             waiting.remove(id)
-            com.rfsentinel.app.esp.SentinelBoard.control(command)
+            board.control(command)
             return null
         }
         return overMesh(c.applicationContext, id, command, 1)

@@ -43,6 +43,17 @@ class GnssAnalyzerTest {
     }
 
     @Test
+    fun aMiddlingNoiseRiseIsListedWithoutAnAlertAndDoesNotHideAStrongOne() {
+        // 13 dB: the phone carried indoors and put down next to a computer.
+        val a = GnssAnalyzer()
+        feed(a, 0, 60, sky(), 30.0)
+        val weak = feed(a, 60_000, 10, sky(shift = -24f), 17.0).single()
+        assertEquals("jamweak", weak.key)
+        assertTrue(weak.confidence < 50)
+        assertEquals("jam", feed(a, 70_000, 10, sky(shift = -24f), 10.0).single().key)
+    }
+
+    @Test
     fun aTunnelIsNotJamming() {
         val a = GnssAnalyzer()
         feed(a, 0, 60, sky(), 30.0)

@@ -685,16 +685,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.ouiSpyText.text = if (board == null) "OUI-SPY over Bluetooth: not paired"
         else com.rfsentinel.app.esp.OuiSpyBle.status.ifBlank { "OUI-SPY $board: connects while scanning" }
         binding.ouiSpyButton.text = if (board == null) "Pair OUI-SPY board" else "Change or forget OUI-SPY board"
-        val radio = Prefs.meshRadio(this)
-        binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" } +
-            com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
-            com.rfsentinel.app.esp.SentinelBoard.aloneState.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty()
-        binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
+        val radios = Prefs.boards(this)
+        binding.meshRadioText.text = if (radios.isEmpty()) "Mesh radio over Bluetooth: not paired"
+        else radios.withIndex().joinToString("\n\n") { (i, b) ->
+            val relay = com.rfsentinel.app.esp.SentinelBoard.of(b.address)
+            (if (radios.size == 1) com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" }
+            else b.name.ifEmpty { "Board ${i + 1}" } + ": " + com.rfsentinel.app.ui.BoardPicker.words(b)) +
+                relay?.status?.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
+                relay?.aloneState?.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty() +
+                relay?.netState?.takeIf { it.isNotEmpty() && com.rfsentinel.app.link.LinkStore.boardNetOn(this) }?.let { "\nOver your WiFi: $it" }.orEmpty()
+        }
+        binding.meshRadioButton.text = if (radios.isEmpty()) "Pair mesh radio" else "Add or remove boards"
         boardRelayButton?.let { b ->
-            val fw = Prefs.boardFirmware(this)
-            val usb = com.rfsentinel.app.esp.SentinelBoard.usbControl != null
-            (b.parent as? View ?: b).visibility = if ((radio != null && fw != null) || usb) View.VISIBLE else View.GONE
+            val usb = com.rfsentinel.app.esp.SentinelBoard.links.any { it.address == null }
+            (b.parent as? View ?: b).visibility = if (radios.any { it.firmware != null } || usb) View.VISIBLE else View.GONE
             val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
             b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
         }
@@ -826,50 +830,14 @@ class SettingsActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted -> if (granted) pairMeshRadio() }
 
-    /** Picks the Meshtastic or MeshCore radio whose heard nodes go on the map. */
+    /** Picks the RFS-32 boards and the Meshtastic or MeshCore radios to use. */
     private fun pairMeshRadio() {
         if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
             meshConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
         }
-        val looking = MaterialAlertDialogBuilder(this)
-            .setTitle("Looking for mesh radios…")
-            .setMessage("Keep the radio or relay board powered and close by. One connected to another app doesn't show up.")
-            .setNegativeButton("Cancel", null)
-            .show()
-        com.rfsentinel.app.esp.MeshBle.find(this) { found ->
-            if (!looking.isShowing || isFinishing || isDestroyed) return@find
-            looking.dismiss()
-            val current = Prefs.meshRadio(this)
-            val labels = found.map { "${it.name ?: "Mesh radio"}  (${it.address}, ${it.rssi} dBm)" }.toMutableList()
-            if (current != null) labels += "Forget the paired radio"
-            if (labels.isEmpty()) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and no other phone or app (Meshtastic, MeshCore) is connected to it: it hides " +
-                        "while one is.\n\nOnly boards running Meshtastic, MeshCore or our RFS-32 firmware show up here. A new ESP32-S3 has to be " +
-                        "flashed first; an OUI-SPY board has its own button. A board plugged into the phone by USB needs no pairing.")
-                    .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
-                    .setNegativeButton("OK", null)
-                    .show()
-                return@find
-            }
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Which mesh radio?")
-                .setItems(labels.toTypedArray()) { _, i ->
-                    if (i < found.size) {
-                        if (!found[i].address.equals(current, ignoreCase = true)) Prefs.setBoardFirmware(this, null)
-                        Prefs.setMeshRadio(this, found[i].address)
-                        com.rfsentinel.app.link.MeshNode.pair(this, found[i].address)
-                    } else {
-                        Prefs.setMeshRadio(this, null)
-                        Prefs.setBoardFirmware(this, null)
-                        com.rfsentinel.app.esp.MeshBle.stop()
-                    }
-                    updateEspStatus()
-                    if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+        com.rfsentinel.app.ui.BoardPicker.show(this) {
+            updateEspStatus()
+            com.rfsentinel.app.service.ScanForegroundService.refreshLink(this)
         }
     }
 
@@ -1145,7 +1113,9 @@ class SettingsActivity : AppCompatActivity() {
                 "Dots without a direction: a phone can't tell which way a signal comes from, so most dots sit at a made-up " +
                 "angle. They can stay put on screen, or turn with north like the dots whose direction is known.\n\n" +
                 "Directions on the radar: alerts that broadcast their position or were pinpointed, and the device you " +
-                "locate once a turn with the phone on your chest has found its side."),
+                "locate once a turn with the phone on your chest has found its side. An alert with a known side has a " +
+                "line from you to it. Without the line, only how close it is counts, not its side.\n\n" +
+                "Shapes: Bluetooth and WiFi are dots, blue and teal, radio is a diamond, a camera a square with a cone the way it faces."),
         Section("navigation", binding.headerNav, binding.sectionNav,
             "Turn-by-turn directions: the search button on the map finds a place (or long-press the map), shows up to three " +
                 "routes with the time each takes, and guides you with a banner, lane arrows and spoken directions.\n\n" +
@@ -1389,7 +1359,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage("radio", "RTL-SDR radio", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.SdrRadio.status) }
         addPage(SECTION_BOARDS, "ESP32 and mesh boards", R.drawable.ic_set_antenna) {
-            device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.meshRadio(this) != null)
+            device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.boards(this).isNotEmpty())
         }
         addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
         addPage(SECTION_V1, "Valentine One", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.ValentineOne.status, Prefs.valentineOne(this) != null) }
@@ -1409,7 +1379,7 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_USB_WIFI -> com.rfsentinel.app.usb.UsbWifi.status.isNotBlank()
         SECTION_USB_BT -> com.rfsentinel.app.usb.UsbBluetooth.status.isNotBlank()
         "radio" -> com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
-        SECTION_BOARDS -> Prefs.meshRadio(this) != null || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
+        SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
         SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
         SECTION_V1 -> Prefs.valentineOne(this) != null
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
@@ -1834,7 +1804,7 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
         withUnit(binding.intervalInput, "s")
         info(binding.batteryButton, "Opens Android's battery settings: set RF Sentinel to Unrestricted so scanning keeps going with the screen off.")
-        info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops when you leave.")
+        info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops a minute after you leave, so a short drop of wireless Android Auto changes nothing.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
             "from RF Sentinel, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
             "sound, the spoken alert and the app's own car screens still work, and nothing goes to the phone's notifications either.")
@@ -2299,9 +2269,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupRadioSection() {
         val section = binding.sectionRadio
         var box = section // the open group's body: everything below goes in it
-        fun slider(from: Int, to: Int, value: Int, text: (Int) -> String, save: (Int) -> Unit) {
+        fun slider(from: Int, to: Int, value: Int, text: (Int) -> String, step: Int = 1, save: (Int) -> Unit) {
             val l = box.label(text(value))
-            box.addView(this@SettingsActivity.slider(from, to, value, description = text(value)) {
+            box.addView(this@SettingsActivity.slider(from, to, value, step, description = text(value)) {
                 save(it)
                 l.text = text(it)
             })
@@ -2784,6 +2754,26 @@ class SettingsActivity : AppCompatActivity() {
             "antenna that shorts the cable to ground can damage the SDR. The power goes off when scanning stops.") {
             Prefs.setSdrBiasTee(this, it); com.rfsentinel.app.sdr.SdrRadio.deviceSettingsChanged()
         }
+        val hackRfRows = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        box.toggle("Automatic HackRF gain", Prefs.hackRfAuto(this),
+            "Measures what the HackRF's converter receives and settles on the gain that lifts faint signals without overload, for " +
+            "each band. It never uses the RF amplifier. Turn it off to set the gain by hand. RTL-SDR dongles aren't affected.") {
+            Prefs.setHackRfAuto(this, it); hackRfRows.shownIf(!it)
+        }
+        box.addView(hackRfRows)
+        hackRfRows.shownIf(!Prefs.hackRfAuto(this))
+        val connectionBox = box
+        box = hackRfRows
+        val hackRfNow = Prefs.hackRfManual(this)
+        slider(0, 40, hackRfNow.lna, { "HackRF LNA gain: $it dB" }, 8) { Prefs.setHackRfLna(this, it) }
+        slider(0, 62, hackRfNow.vga, { "HackRF VGA gain: $it dB" }, 2) { Prefs.setHackRfVga(this, it) }
+        box.toggle("HackRF RF amplifier", hackRfNow.amp,
+            "Adds about 11 dB right at the antenna, for faint signals far from any transmitter. It takes in everything the antenna " +
+            "hears before any filter, so a radio, phone or broadcast tower nearby overloads it and hides what you want to hear. A " +
+            "strong transmitter close to the antenna can destroy it for good: that is why the automatic gain never turns it on. Off when scanning stops.") {
+            Prefs.setHackRfAmp(this, it)
+        }
+        box = connectionBox
         box.toggle("Correct the frequency automatically", Prefs.sdrPpmAuto(this),
             "Learns how far off the SDR's crystal is from a P25 control channel, which broadcasts its own exact frequency, and " +
             "corrects every frequency after that. Cheap dongles can be 20 to 50 ppm off, more than a whole radio channel at " +
@@ -4150,7 +4140,7 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(excamText, box.indexOfChild(excamButton) + 1)
         info(excamButton, "ExCam is an open camera-database format (.xz or plain JSON lines). Its speed, red-light, " +
             "average-speed and plate cameras warn like the OpenStreetMap ones, also offline. A link file is followed: its newest " +
-            "database is fetched now and weekly on Wi-Fi. Delete downloaded cameras leaves imported ones; tap this again to remove them.")
+            "database is fetched now and weekly on Wi-Fi, and its server sees your IP address. Delete downloaded cameras leaves imported ones; tap this again to remove them.")
         excamButton.setOnClickListener {
             val pick = { excamPicker.launch(arrayOf("*/*")) }
             if (com.rfsentinel.app.alpr.ExcamImport.describe(this) == null) pick()

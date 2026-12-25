@@ -63,19 +63,26 @@ object Online {
 
     @Volatile private var asking = false
 
+    private const val UPDATE_ROW = "Check for updates\nAsks GitHub for a newer version when the app opens: it sees your IP address. " +
+        "If you installed from F-Droid, it already brings updates."
+
     /** Every service with a tick box, all unticked the first time; [then] after the answer. */
     fun askAll(activity: AppCompatActivity, then: () -> Unit = {}) {
         if (asking || activity.isFinishing || activity.isDestroyed) return
         asking = true
         val all = Service.entries
-        val ticked = BooleanArray(all.size) { allowed(all[it]) }
+        // The update check's own question is the same kind of yes: one step, not two dialogs in a row. Unticked too.
+        val updates = !Prefs.updateCheckAsked(activity) && !Prefs.autoUpdateCheck(activity)
+        val rows = all.map { "${it.label}\n${it.notice}" } + if (updates) listOf(UPDATE_ROW) else emptyList()
+        val ticked = BooleanArray(rows.size) { it < all.size && allowed(all[it]) }
         fun save(on: (Int) -> Boolean) {
             all.forEachIndexed { i, s -> set(activity, s, on(i)) }
+            if (updates) { Prefs.setAutoUpdateCheck(activity, on(all.size)); Prefs.setUpdateCheckAsked(activity, true) }
             Prefs.setOnlineAsked(activity, true); then()
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("Online services")
-            .setMultiChoiceItems(all.map { "${it.label}\n${it.notice}" }.toTypedArray(), ticked) { _, i, v -> ticked[i] = v }
+            .setMultiChoiceItems(rows.toTypedArray(), ticked) { _, i, v -> ticked[i] = v }
             .setPositiveButton("Save") { _, _ -> save { ticked[it] } }
             .setNegativeButton("Allow none") { _, _ -> save { false } }
             .setNeutralButton("Allow all") { _, _ -> save { true } }

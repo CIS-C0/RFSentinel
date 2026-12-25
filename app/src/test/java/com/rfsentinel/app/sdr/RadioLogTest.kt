@@ -40,6 +40,9 @@ class RadioLogTest {
         RadioLog.raw(RawSignatures.Found(RawSignatures.Kind.HOPPER, 2_412_000_000L, 1_000_000L, 0), 3_000L)
         RadioLog.raw(RawSignatures.Found(RawSignatures.Kind.HOPPER, 2_470_000_000L, 1_000_000L, 0), 4_000L)
         assertEquals(1, RadioLog.current(4_000L).count { it.freqHz == RadioLog.HOPPER_HZ })
+        // One that can't be told keeps its own, and neither ever alerts.
+        RadioLog.raw(RawSignatures.Found(RawSignatures.Kind.UNKNOWN, 2_440_000_000L, 1_000_000L, 0), 5_000L)
+        assertEquals(RadioLog.LISTED_ONLY, RadioLog.current(5_000L).map { it.freqHz }.toSet() - 4_942_500_000L)
         RadioLog.clear()
     }
 }

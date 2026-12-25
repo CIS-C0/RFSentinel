@@ -364,7 +364,8 @@ A threat banner, the live list of everything in range, and the radar and map vie
 - **Live list:** every device in range (each leaves 30 s after it was last heard on Bluetooth, 60 s on WiFi, adjustable), with vendor, type,
   radio, signal, rough distance, and NEW / ★ / FOLLOWING badges. A green
   **INTERNAL** badge means the phone heard it; a blue **ESP32** badge means a
-  connected board reported it. Flagged devices sort first and flash in their
+  connected board reported it. Alike ordinary devices share one row, which says when a linked
+  phone heard them. Flagged devices sort first and flash in their
   category colour.
 - **List / Radar / Map:** turn on one view to fill the screen, or two or all
   three to see them together (stacked, side by side in landscape), with a handle
@@ -376,6 +377,7 @@ A threat banner, the live list of everything in range, and the radar and map vie
   once. Two turns in different places cross into a position, which then stays
   put as you walk (steps, compass and GPS). **Settings → Radar**: heading-up or
   north-up, what dots without a direction do, names beside alerts, the sweep line.
+  An alert with a known side has a line from you to it; without the line, only how close it is counts.
 - **Swipe a flagged row:** right mutes or unmutes it, left dismisses its flag (it
   stays listed as an ordinary device; Waze reports and aircraft are hidden), with
   Undo. Choose what each way does in Settings → Alerts. Hidden rows come back when
@@ -655,7 +657,7 @@ merges into the list with a blue **ESP32** badge.
 | [GhostESP](https://github.com/GhostESP-Revival/GhostESP) | USB | The WiFi networks it scans, about every 10 s |
 | [FREE-WiLi 2](https://freewili.com) | USB | The WiFi networks its ESP32-C5 scans from its console's WiFi menu (2.4 + 5 GHz) |
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | USB, or through a Flipper Zero | WiFi networks and client devices from its passive beacon and probe sniffers, batched every 2 s; on ESP32-C5 boards (Marauder v8, BFFB v2, LilyGo T-Dongle C5, C5 DevKit) both 2.4 and 5 GHz |
-| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio) | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental, untested on hardware |
+| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio), up to 3 boards at once | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental, untested on hardware |
 
 <details>
 <summary><b>Supported boards, Marauder, Flipper Zero and OUI-SPY setup</b></summary>
@@ -775,8 +777,10 @@ as high as it goes without drowning out nearby aircraft. A 1090 MHz antenna help
 
 Plug an RTL-SDR dongle (R820T / R820T2 / R860 tuner, e.g. RTL-SDR Blog V3, or the
 RTL-SDR Blog V4 or V4L) or a **HackRF One** into the phone with an OTG cable while scanning.
-The HackRF is only ever used to receive: its transmitter and RF amplifier stay off, and so
-does its antenna-port power unless you turn on *Bias-tee power*. RF Sentinel
+The HackRF is only ever used to receive: its transmitter stays off, and so do its RF amplifier
+and its antenna-port power unless you turn them on (*HackRF RF amplifier*, *Bias-tee power*).
+Its gain sets itself for each band, or is set by hand with *Automatic HackRF gain* off. A
+PortaPack has to be put in HackRF mode on its own screen first. RF Sentinel
 sweeps the North American public-safety radio bands - the 700 and 800 MHz bands
 where police, fire and EMS radios (not towers) transmit, and the shared VHF / UHF
 land-mobile bands - and measures only **how much energy each 12.5 kHz channel
@@ -1368,6 +1372,16 @@ BSD-3-Clause-Clear): the firmware patch is applied in memory at each start, neve
 MediaTek mt7662, mt7610u and MT7961, open ath9k_htc) is the unmodified linux-firmware images, with
 their licences in `assets/usbwifi/`; see `usb/NOTICE.md`. The map's anchored point layer follows
 Wardrive Go's approach - thank you.
+
+More, from recent releases: the RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
+BSD-3-Clause), its transmit paths left out. More spy-camera hotspot, dashcam and wardriving-board signatures follow
+SquachWatch (GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)
+(GPL-3.0). The DMR code tables were checked against [MMDVMHost](https://github.com/g4klx/MMDVMHost) (GPL-2.0).
+The app also reads [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0) and
+[NoModem](https://github.com/jonathanmuller/NoModem) (AGPL-3.0) boards; their firmware is not included. The map's
+look is modified from [OSM Liberty](https://github.com/maputnik/osm-liberty) as published by
+[OpenFreeMap](https://github.com/hyperknot/openfreemap-styles) (MIT, Zsolt Ero); it derives from OSM Bright (BSD,
+Mapbox; see `app/src/main/assets/licenses/`). Thank you.
 
 Part of the MAC-prefix data was cross-checked with, and extended from, the lists
 in [Flock You](https://github.com/colonelpanichacks/flock-you) and

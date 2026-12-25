@@ -4,9 +4,10 @@
          Light / Dark / System all use this theme; ThemeManager forces the night mode. -->
     <style name="Theme.RFSentinel" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
         <item name="textAppearanceButton">@style/TextAppearance.RFSentinel.Button</item>
-        <item name="colorPrimary">@color/brand_primary</item>
+        <!-- Lighter at night: the dark teal was nearly unreadable as button text on a dark screen. -->
+        <item name="colorPrimary">@color/brand_highlight</item>
         <item name="colorPrimaryVariant">@color/brand_primary_dark</item>
-        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorOnPrimary">@color/brand_on_highlight</item>
         <item name="colorSecondary">@color/brand_accent</item>
         <item name="colorOnSecondary">@android:color/white</item>
         <item name="rfScopeColor">@color/scope</item>

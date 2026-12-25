@@ -52,6 +52,6 @@ object AmbientThreats {
             wanted && !IgnoredCameras.contains(context, c.osmId)
         } ?: return null
         val score = KnownCameras.proximityScore(d)
-        return Threat(score, "${cam.label} ${com.rfsentinel.app.util.Units.distance(d)} away", Category.ALPR)
+        return Threat(score, "${com.rfsentinel.app.nav.RoadLimit.fill(cam, loc).label} ${com.rfsentinel.app.util.Units.distance(d)} away", Category.ALPR)
     }
 }

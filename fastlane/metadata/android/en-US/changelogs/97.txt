@@ -1,0 +1,7 @@
+- Up to 3 ESP32 boards and mesh radios at once, picked from a list
+- Faster alerts: the sound starts first, and new devices from USB adapters and boards show sooner
+- No more alert delays in crowds with hundreds of devices
+- First WiFi results sooner after Start
+- HackRF 2.4 GHz view: longer looks, unknown hopping radios named as such
+- Speed cameras show the road's limit when theirs is missing
+- More notices before your IP address is shown

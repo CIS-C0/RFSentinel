@@ -1,6 +1,7 @@
 package com.rfsentinel.app.ui
 
 import android.content.Context
+import com.rfsentinel.app.R
 import com.rfsentinel.app.data.DeviceNames
 import com.rfsentinel.app.data.Favorites
 import com.rfsentinel.app.data.TripDeviceEntity
@@ -48,6 +49,34 @@ object DeviceRows {
         return if (change >= 6) 1 else if (change <= -6) -1 else 0
     }
 
+    /** What kind of thing it is, before any reading: the same picture on the list's rows and the map's alert card. */
+    fun icon(category: Category): Int = when (category) {
+        Category.BODY_CAM -> R.drawable.ic_row_videocam
+        Category.ALPR, Category.NETWORK_CAMERA, Category.OTHER_CAMERA -> R.drawable.ic_set_camera
+        Category.AUDIO_SENSOR -> R.drawable.ic_car_voice
+        Category.PUBLIC_SAFETY, Category.POLICE_REPORT -> R.drawable.ic_row_shield
+        Category.MOBILE_PRINTER -> R.drawable.ic_row_print
+        Category.DRONE, Category.AIRCRAFT -> R.drawable.ic_car_drone
+        Category.TRACKER -> R.drawable.ic_nav_place
+        Category.GLASSES -> R.drawable.ic_set_visibility
+        Category.CELL_ANOMALY -> R.drawable.ic_car_tower
+        Category.GNSS -> R.drawable.ic_my_location
+        Category.RADIO -> R.drawable.ic_set_antenna
+        Category.SKIMMER -> R.drawable.ic_row_card
+        Category.CUSTOM -> R.drawable.ic_nav_flag
+        Category.HACKER, Category.V2X -> R.drawable.ic_car_warning
+    }
+
+    /** An ordinary row's picture: the radio it was heard on. */
+    fun icon(sources: Set<Advert.Source>): Int =
+        if (Advert.Source.BLE in sources) R.drawable.ic_row_bluetooth else R.drawable.ic_row_wifi
+
+    /** [text] starts with the title's own first word ("Axon Enterprise, Inc." under "Axon body camera"): nothing new on the row. */
+    fun repeats(title: String, text: String?): Boolean {
+        fun first(s: String) = s.trim().split(' ', ',', '/').first().lowercase()
+        return text != null && first(title).length > 2 && first(title) == first(text)
+    }
+
     /** A match's tag, the same on every kind of row: "BODY CAM · strong 90%". */
     fun matchTag(name: String, confidence: Int) = "$name · ${Tier.of(confidence).label} $confidence%"
 
@@ -66,6 +95,13 @@ object DeviceRows {
         else -> "${sec / 60} min ago"
     }
 
+    /** The same in a narrow column: "now", "12s", "3 min". */
+    fun agoShort(sec: Long) = ago(sec).removeSuffix(" ago")
+
+    /** How strongly a row's picture and bars show, 1 just heard down to 0.35: WiFi is only heard once per scan, so it fades slower. */
+    fun freshness(ageSec: Long, wifiOnly: Boolean): Float =
+        (1f - (ageSec - 3) / (if (wifiOnly) 57f else 27f) * 0.65f).coerceIn(0.35f, 1f)
+
     /** An ordinary (not flagged) row's tag: the radios it was heard on. */
     fun radioTag(sources: Set<Advert.Source>, lora: Boolean = false): String = when {
         lora -> "LORA"
@@ -79,6 +115,10 @@ object DeviceRows {
     /** A match's colour: weak matches amber, others their category's. */
     fun matchColor(context: Context, category: Category, tier: Tier): Int =
         ThemeManager.ink(context, if (tier == Tier.WEAK) WEAK_COLOR else category.colorArgb)
+
+    /** [color] as text or a small dot on this theme's background, light or dark: leaned [by] towards the text colour. */
+    fun legible(context: Context, color: Int, by: Float = 0.45f): Int =
+        androidx.core.graphics.ColorUtils.blendARGB(ThemeManager.ink(context, color), ChipStyle.onSurface(context) or 0xFF000000.toInt(), by)
 
     private val timeFmt = DateFormat.getTimeInstance(DateFormat.SHORT)
 
@@ -102,15 +142,17 @@ object DeviceRows {
         return DeviceRow(
             mac = d.mac,
             title = alias ?: label,
-            subtitle = subtitle(d.mac, ssid, d.vendor),
-            meta = (listOfNotNull(
+            icon = if (category != null && !whitelisted) icon(category) else icon(sources),
+            subtitle = subtitle(d.mac, ssid, d.vendor?.takeUnless { category != null && repeats(alias ?: label, it) }),
+            meta = (listOf(
+                ProximityUtil.signal(d.bestRssi),
+                timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))
+            ) + badges + listOfNotNull(
                 if (alias != null) label
                 else if (ssid != null) null
                 else if (category != null && d.name != null && d.name != label) "\"${d.name}\"" else type?.takeIf { it != label },
-                if (category != null) sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.ifEmpty { null } else null,
-                ProximityUtil.signal(d.bestRssi),
-                timeFmt.format(Date(d.firstSeen)) + "–" + timeFmt.format(Date(d.lastSeen))
-            ) + badges).joinToString(" · "),
+                if (category != null) sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.ifEmpty { null } else null
+            )).joinToString(" · "),
             tag = tag,
             tagColor = when {
                 whitelisted -> ThemeManager.ink(context, WHITELIST_COLOR)

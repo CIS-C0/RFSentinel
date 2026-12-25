@@ -80,6 +80,9 @@ object Navigator {
         return rl.at(s.alongM)
     }
 
+    /** The limit already fetched at [alongM] along this route; never asks. */
+    fun knownLimitKmh(alongM: Double): Int? = limits?.takeIf { it.route === route }?.known(alongM)
+
     /**
      * How fast you are really going compared with the route's plan (1 = as planned, 1.2 = a fifth slower),
      * learned from the drive so far: stops at lights, a slow road. It scales the time left, which is the

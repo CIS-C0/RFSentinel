@@ -11,6 +11,8 @@ interface SdrDevice {
     val ctlErrors: Int
     /** The device stopped answering (unplugged). */
     val lost: Boolean
+    /** Why it gave up while still plugged in, for the status line; null: it just stopped answering. */
+    val fault: String? get() = null
     val tunerWriteFails: Int
     /** Reads to throw away after a retune, so no samples from the last frequency are measured. */
     val settleReads: Int
@@ -25,6 +27,8 @@ interface SdrDevice {
     fun tune(hz: Long): Boolean
     /** Fixed gain in tenths of a dB: a steady scale for comparing channels over time. */
     fun setGain(tenthsDb: Int)
+    /** The gain in use, in dB, after [setGain] asked for [tenthsDb]: a HackRF settles on its own ([HackRfRx]). */
+    fun gainDb(tenthsDb: Int): Double = tenthsDb / 10.0
     /** Restarts the sample stream after it stalled. */
     fun resetBuffer()
     /** Reads unsigned 8-bit I/Q into [buf]; bytes read, or a negative value on error. */

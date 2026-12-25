@@ -97,6 +97,10 @@ object SpeedLimits {
             return limits[i].takeIf { it > 0 }
         }
 
+        /** [at] from what has already arrived: never asks. */
+        fun known(alongM: Double): Int? =
+            if (route.size < 2) null else synchronized(this) { limits[indexAt(alongM)] }.takeIf { it > 0 }
+
         private fun indexAt(alongM: Double): Int {
             var lo = 0; var hi = route.size - 1
             while (lo < hi) { val mid = (lo + hi + 1) ushr 1; if (route.along[mid] <= alongM) lo = mid else hi = mid - 1 }
@@ -142,6 +146,7 @@ object SpeedLimits {
         @Volatile private var limitAt = 0L
         @Volatile private var limitLat = 0.0
         @Volatile private var limitLon = 0.0
+        @Volatile private var limitBearing = 0.0
         @Volatile private var busy = false
 
         /** A fix from the screen's GPS (main thread); drives the asking. */
@@ -160,14 +165,17 @@ object SpeedLimits {
                     val got = fetch(pts)
                     limit = got.lastOrNull() ?: 0; limitAt = System.currentTimeMillis()
                     limitLat = pts.last().first; limitLon = pts.last().second
+                    val (a, b) = pts[pts.size - 2] to pts.last()
+                    limitBearing = com.rfsentinel.app.alpr.KnownCameras.bearingTo(a.first, a.second, b.first, b.second)
                 } catch (e: Exception) {
                     failedAt = System.currentTimeMillis()
                 } finally { busy = false }
             }
         }
 
-        /** The limit (km/h) now, or null when unknown or out of date. */
-        fun now(lat: Double, lon: Double, now: Long = System.currentTimeMillis()): Int? {
+        /** The limit (km/h) now, or null when unknown or out of date; with [bearing], also when you have turned since. */
+        fun now(lat: Double, lon: Double, now: Long = System.currentTimeMillis(), bearing: Double? = null): Int? {
+            if (bearing != null && RouteProgress.angleDiff(bearing, limitBearing) > 30.0) return null
             if (limit <= 0 || now - limitAt > FRESH_MS) return null
             if (DeviceRegistry.metersBetween(limitLat, limitLon, lat, lon) > 250.0) return null
             return limit

@@ -57,4 +57,47 @@ class HiddenNetworkTest {
         assertEquals("Axon12-5g", byMac.getValue(ap).ssid)
         assertEquals(ap, byMac.getValue(laptop).bssid)
     }
+
+    /** A new device reaches the app within about 400 ms, not up to 2 s, and every 2 s the app still gets all of them. */
+    @Test
+    fun whatIsNewIsReportedAtOnce() {
+        val t = MonitorFrames(); val old = MonitorFrames()
+        val r = java.util.Random(4)
+        val heardAt = HashMap<String, Long>(); val toldAt = HashMap<String, Long>(); val oldAt = HashMap<String, Long>()
+        val last = HashMap<String, MonitorSighting>(); val oldLast = HashMap<String, MonitorSighting>()
+        var next = 1_000L; var batches = 0; var oldEmit = 1_000L
+        for (now in 1_000L..55_000L step 50) {
+            while (next <= now) {
+                val m = "00:30:44:%02x:%02x:%02x".format(r.nextInt(2), r.nextInt(2), r.nextInt(256))
+                val f = mgmt(if (r.nextBoolean()) 0x80 else 0x50, laptop, m, m, 12, if (r.nextInt(3) == 0) "" else "Net-$m".take(20))
+                for (x in listOf(t, old)) x.frame(f, 0, f.size, 36, -60, now)
+                heardAt.putIfAbsent(m, now)
+                next += r.nextInt(120)
+            }
+            t.report(5_000, now) { l -> batches++; l.forEach { toldAt.putIfAbsent(it.mac, now); last[it.mac] = it } }
+            if (now - oldEmit > 2_000) { oldEmit = now; old.drain(now, 5_000).forEach { oldAt.putIfAbsent(it.mac, now); oldLast[it.mac] = it } }
+        }
+        val waits = toldAt.map { (m, at) -> at - heardAt.getValue(m) }
+        val oldWaits = oldAt.map { (m, at) -> at - heardAt.getValue(m) }
+        println("USB WiFi, first frame to app: ${waits.average().toInt()} ms (max ${waits.max()}), was ${oldWaits.average().toInt()} ms (max ${oldWaits.max()}); $batches batches")
+        assertTrue("$waits", waits.max() <= 400)
+        assertTrue(toldAt.keys.containsAll(oldAt.keys))
+        for ((m, s) in oldLast) assertEquals(m, s.ssid ?: last.getValue(m).ssid, last.getValue(m).ssid)
+    }
+
+    /** A hidden network's name, learned later, doesn't wait either; nothing new, nothing sent. */
+    @Test
+    fun aNameLearnedLaterIsReportedAtOnce() {
+        val t = MonitorFrames()
+        val got = ArrayList<Pair<Long, List<MonitorSighting>>>()
+        val beacon = mgmt(0x80, "ff:ff:ff:ff:ff:ff", ap, ap, 12, "")
+        val resp = mgmt(0x50, laptop, ap, ap, 12, "PD-UNIT12-5g")
+        for (now in 1_000L..2_900L step 100) {
+            t.frame(beacon, 0, beacon.size, 36, -60, now)
+            if (now == 2_000L) t.frame(resp, 0, resp.size, 36, -60, now)
+            t.report(5_000, now) { got += now to it }
+        }
+        assertEquals(listOf(1_300L, 2_300L), got.map { it.first })
+        assertEquals(listOf(null, "PD-UNIT12-5g"), got.map { it.second.single().ssid })
+    }
 }

@@ -69,6 +69,9 @@ object CarState {
             // The next drive starts a fresh alert conversation.
             com.rfsentinel.app.util.CarMessages.clear(app)
         }
+        val fresh = now && !connected
         connected = now
+        // Its speakers have their own sounds to load, and the voice may be on in the car only.
+        if (fresh && com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.util.AlertPlayer.preload(app)
     }
 }

@@ -78,7 +78,7 @@ class Rtl8822buMonitor {
     }
 
     private class RxState(val label: String) {
-        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var lastEmit = 0L; var digAt = 0L
+        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var digAt = 0L
         var cycle = 0; var hopIdx = 0; var plan = UsbWifi.hops(hopCycle(0))
         /** Register accesses that failed in a row; the adapter is gone or wedged past a limit. */
         var ioFailures = 0
@@ -89,7 +89,7 @@ class Rtl8822buMonitor {
         var dig = true
         val revival = Revival(label)
         val channel get() = if (parked > 0) parked else plan[hopIdx]
-        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; lastEmit = t; digAt = t }
+        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; digAt = t }
     }
 
     private fun rxTick(chip: Chip, now: Long, st: RxState,
@@ -104,7 +104,7 @@ class Rtl8822buMonitor {
             UsbWifi.log("${st.label}: RX ${st.bufs} bufs / ${st.total} B ch ${st.channel} IGI 0x%02x FA ${chip.lastFa} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)".format(chip.igi))
             st.lastLog = now
         }
-        if (now - st.lastEmit > 2000) { frames.emit(freshMs(st.plan.size), onFrame); st.lastEmit = now }
+        frames.report(freshMs(st.plan.size), now, onFrame)
         if (!pathSense.decided && chip.rf2t2r) pathSense.verdict()?.let { path ->
             pathSense.decided = true
             val name = if (path == 1) "B" else "A"

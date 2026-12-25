@@ -469,8 +469,8 @@ class SentinelLinkActivity : AppCompatActivity() {
     private fun chooseNode() = withPermission {
         val names = ArrayList<String>()
         val addresses = ArrayList<String>()
-        // The board this phone already uses stops showing up in searches while it's connected.
-        com.rfsentinel.app.util.Prefs.meshRadio(this)?.takeIf { com.rfsentinel.app.esp.MeshBle.meshtasticLive }?.let { board ->
+        // The boards this phone already uses stop showing up in searches while they're connected.
+        com.rfsentinel.app.esp.MeshBle.states.filter { it.meshtastic }.map { it.address }.forEach { board ->
             addresses += board
             names += (runCatching { getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.getRemoteDevice(board).name }.getOrNull() ?: "RFS-32 board") + "  ·  connected"
         }
@@ -675,7 +675,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "and goes back to listening: at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile.\n\n" +
                 "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
                 "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
-                "could read them. A guest network is a good choice.\n\nNot yet tested on a real board.")
+                "could read them. A guest network is a good choice, but not one with a sign-in page (hotel, café, airport): the board " +
+                "can't get past it.\n\nNot yet tested on a real board." +
+                com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }?.takeIf { LinkStore.boardNetOn(this) }?.let { "\n\nBoard: $it" }.orEmpty())
             .setView(box)
             .setPositiveButton("Turn on", null)
             .setNegativeButton("Cancel", null)
@@ -700,7 +702,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                         name.error = "The broker's name, username or password is too long for the board"; return@setOnClickListener
                     }
                     save(true); shown.dismiss()
-                    if (com.rfsentinel.app.esp.SentinelBoard.linkedId == null)
+                    if (com.rfsentinel.app.esp.SentinelBoard.links.none { it.linkedId != null })
                         Toast.makeText(this, "The board gets it when this phone next connects to it", Toast.LENGTH_LONG).show()
                 }
             }

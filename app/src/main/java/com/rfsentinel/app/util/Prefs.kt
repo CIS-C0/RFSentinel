@@ -606,11 +606,18 @@ object Prefs {
     fun trackerFollowPausedUntil(context: Context): Long = sp(context).getLong("tracker_follow_paused_until", 0L)
     fun setTrackerFollowPausedUntil(context: Context, value: Long) = sp(context).edit { putLong("tracker_follow_paused_until", value) }
     /** Bluetooth address of the OUI-SPY board to connect to while scanning (null = none). */
-    /** The Meshtastic or MeshCore radio paired over Bluetooth for logging its nodes. */
-    fun meshRadio(context: Context): String? = sp(context).getString("mesh_radio", null)
+    /** The RFS-32 boards and the Meshtastic or MeshCore radios used over Bluetooth ([com.rfsentinel.app.esp.BoardList]). */
+    fun boards(context: Context): List<com.rfsentinel.app.esp.SavedBoard> = sp(context).let {
+        com.rfsentinel.app.esp.BoardList.read(it.getString("mesh_radios", null), it.getString("mesh_radio", null), it.getString("board_firmware", null))
+    }
+    /** The first is also kept where versions with a single radio look for it. */
+    fun setBoards(context: Context, list: List<com.rfsentinel.app.esp.SavedBoard>) = sp(context).edit {
+        putString("mesh_radios", com.rfsentinel.app.esp.BoardList.write(list))
+        putString("mesh_radio", list.firstOrNull()?.address)
+        putString("board_firmware", list.firstOrNull()?.firmware)
+    }
     fun valentineOne(context: Context): String? = sp(context).getString("valentine_one", null)
     fun setValentineOne(context: Context, address: String?) = sp(context).edit { putString("valentine_one", address) }
-    fun setMeshRadio(context: Context, address: String?) = sp(context).edit { putString("mesh_radio", address) }
 
     fun ouiSpyBoard(context: Context): String? = sp(context).getString("ouispy_board", null)
     fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {
@@ -658,10 +665,11 @@ object Prefs {
     /** The paired board's firmware can watch without the phone (RFS-32 0.2.0 and later on a Meshtastic board). */
     fun boardAloneCapable(context: Context): Boolean = bool(context, "board_alone_capable", false)
     fun setBoardAloneCapable(context: Context, value: Boolean) = setBool(context, "board_alone_capable", value)
-    /** RFS-32 firmware version last seen on the paired mesh radio (null = not seen: plain Meshtastic or MeshCore). */
-    fun boardFirmware(context: Context): String? = sp(context).getString("board_firmware", null)
-    fun setBoardFirmware(context: Context, version: String?) = sp(context).edit {
-        if (version == null) remove("board_firmware") else putString("board_firmware", version)
+    /** The board at [address] runs RFS-32 [version]. */
+    fun setBoardFirmware(context: Context, address: String, version: String) {
+        val now = boards(context)
+        val next = com.rfsentinel.app.esp.BoardList.update(now, address) { it.copy(firmware = version) }
+        if (next != now) setBoards(context, next)
     }
     /** The OUI-SPY detection engines to switch on (all by default; Flock off where there are no Flock cameras). */
     fun ouiSpyEngines(context: Context): List<Int> {
@@ -984,6 +992,15 @@ object Prefs {
     /** Power up the SDR's antenna cable (bias-tee), for an active antenna or amplifier. */
     fun sdrBiasTee(context: Context): Boolean = bool(context, "sdr_bias_tee", false)
     fun setSdrBiasTee(context: Context, v: Boolean) = setBool(context, "sdr_bias_tee", v)
+    /** The HackRF's gain set by hand; null while it is automatic (the default). */
+    internal fun hackRfGain(context: Context): com.rfsentinel.app.sdr.HackRfRx.Gains? = if (hackRfAuto(context)) null else hackRfManual(context)
+    fun hackRfAuto(context: Context): Boolean = bool(context, "hackrf_gain_auto", true)
+    fun setHackRfAuto(context: Context, v: Boolean) = setBool(context, "hackrf_gain_auto", v)
+    internal fun hackRfManual(context: Context) = com.rfsentinel.app.sdr.HackRfRx.Gains(
+        sp(context).getInt("hackrf_lna", 32).coerceIn(0, 40) / 8 * 8, sp(context).getInt("hackrf_vga", 30).coerceIn(0, 62) / 2 * 2, bool(context, "hackrf_amp", false))
+    fun setHackRfLna(context: Context, db: Int) = sp(context).edit { putInt("hackrf_lna", db) }
+    fun setHackRfVga(context: Context, db: Int) = sp(context).edit { putInt("hackrf_vga", db) }
+    fun setHackRfAmp(context: Context, v: Boolean) = setBool(context, "hackrf_amp", v)
     /** Learn the SDR's frequency error from P25 control channels. */
     fun sdrPpmAuto(context: Context): Boolean = bool(context, "sdr_ppm_auto", true)
     fun setSdrPpmAuto(context: Context, v: Boolean) = setBool(context, "sdr_ppm_auto", v)

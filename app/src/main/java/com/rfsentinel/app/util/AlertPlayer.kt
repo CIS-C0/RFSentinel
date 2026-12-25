@@ -61,6 +61,12 @@ object AlertPlayer {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
+    /** How long an alert waits at most for a phrase being said: a strong one or something following you sounds soon anyway. */
+    private const val VOICE_WAIT_MS = 6_000L
+    private const val URGENT_WAIT_MS = 2_000L
+    /** Music stays dipped this long after the beeps: the words take over the dip within it. */
+    private const val DUCK_TAIL_MS = 600L
+
     private val main = Handler(Looper.getMainLooper())
     private var focusRequest: AudioFocusRequestCompat? = null
 
@@ -70,31 +76,11 @@ object AlertPlayer {
      */
     fun play(context: Context, tier: Tier, spoken: String?, following: Boolean = false, off: Set<AlertKind> = emptySet(),
              voiceKey: String? = null) {
-        val inCar = CarState.connected
-        val muted = Prefs.alertsSilenced(context)
-        val willSpeak = !muted && spoken != null && AlertKind.VOICE !in off && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))
-        var beepMs = 0
-        if (!muted && AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
-            // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.
-            val detector = Prefs.detectorSound(context)
-            duckOthers(context, if (detector) 4_500L else 2_500L)
-            // Our own beeps (1 weak, 2 probable, 3 strong, long-short-long following) at
-            // media volume, like Locate: the notification chime was too soft and too quiet.
-            val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
-            val attrs = toneAttributes(context, inCar)
-            beepMs = if (detector) {
-                val chosen = Prefs.detectorEffect(context)
-                val clip = SoundClips.Clip.effect(when {
-                    chosen != 0 -> chosen
-                    following -> 4
-                    beeps == 3 -> 1
-                    beeps == 2 -> 2
-                    else -> 3
-                })
-                SoundClips.play(context, attrs, clip).takeIf { it > 0 }
-                    ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps), gain(context))
-            } else Beeper.play(attrs, Beeper.pattern(beeps, following), gain(context))
-            alertSoundUntil = System.currentTimeMillis() + beepMs
+        val rank = when {
+            following -> VoiceQueue.FOLLOWING
+            tier == Tier.STRONG -> VoiceQueue.STRONG
+            tier == Tier.MEDIUM -> VoiceQueue.PROBABLE
+            else -> VoiceQueue.WEAK
         }
         if (AlertKind.VIBRATE !in off && Prefs.vibrateEnabled(context)) {
             val pattern = when {
@@ -103,21 +89,73 @@ object AlertPlayer {
                 tier == Tier.MEDIUM -> longArrayOf(0, 250, 150, 250)
                 else -> longArrayOf(0, 300)
             }
-            vibrate(context, pattern)
+            // A new vibration cancels the one running: a weak one mustn't cut a stronger one short.
+            val now = System.currentTimeMillis()
+            if (vibeGate.foldedFor(rank, now) == 0L) {
+                vibeGate.sounds(rank, now, pattern.sum().toInt())
+                vibrate(context, pattern)
+            }
+        }
+        sound(context.applicationContext, rank, tier, spoken, following, off, voiceKey,
+            System.currentTimeMillis() + if (rank >= VoiceQueue.STRONG) URGENT_WAIT_MS else VOICE_WAIT_MS)
+    }
+
+    /** The beeps, then the words. Waits (to [deadline] at most) for a phrase at least as urgent to finish. */
+    private fun sound(context: Context, rank: Int, tier: Tier, spoken: String?, following: Boolean, off: Set<AlertKind>,
+                      voiceKey: String?, deadline: Long) {
+        if (Prefs.alertsSilenced(context)) return
+        val now = System.currentTimeMillis()
+        if (Voice.busyPriority >= rank && now < deadline) {
+            main.postDelayed({ sound(context, rank, tier, spoken, following, off, voiceKey, deadline) }, 300L)
+            return
+        }
+        val inCar = CarState.connected
+        val willSpeak = spoken != null && AlertKind.VOICE !in off && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))
+        val beeping = AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))
+        // An alert matters more than the scan intro.
+        if (beeping || willSpeak) SoundClips.stopIntro()
+        // One as urgent or more is still sounding: that tone stands for this one too, instead of two on top of each other.
+        if (beeping && toneGate.foldedFor(rank, now) == 0L) {
+            SoundClips.stopAlert()
+            // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.
+            duckOthers(context)
+            // Our own beeps (1 weak, 2 probable, 3 strong, long-short-long following) at
+            // media volume, like Locate: the notification chime was too soft and too quiet.
+            val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
+            val attrs = toneAttributes(context, inCar)
+            val beepMs = if (Prefs.detectorSound(context)) {
+                val chosen = Prefs.detectorEffect(context)
+                val clip = SoundClips.Clip.effect(when {
+                    chosen != 0 -> chosen
+                    following -> 4
+                    beeps == 3 -> 1
+                    beeps == 2 -> 2
+                    else -> 3
+                })
+                SoundClips.playAlert(context, attrs, clip).takeIf { it > 0 }
+                    ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps), gain(context))
+            } else Beeper.play(attrs, Beeper.pattern(beeps, following), gain(context))
+            toneGate.sounds(rank, now, beepMs)
+            releaseDuckAfter(context, beepMs + DUCK_TAIL_MS)
         }
         if (willSpeak) {
-            val app = context.applicationContext
             val attrs = alertSpeech(context)
-            val priority = when {
-                following -> VoiceQueue.FOLLOWING
-                tier == Tier.STRONG -> VoiceQueue.STRONG
-                tier == Tier.MEDIUM -> VoiceQueue.PROBABLE
-                else -> VoiceQueue.WEAK
-            }
             // Speak after the beeps, not over them.
-            if (beepMs > 0) main.postDelayed({ Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken) }, beepMs + 150L)
-            else Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken)
+            fun speak() {
+                val left = toneGate.left(System.currentTimeMillis())
+                if (left > 0) main.postDelayed({ speak() }, left + 150L)
+                // Muted or snoozed while the beeps played: nothing more is said.
+                else if (!Prefs.alertsSilenced(context)) Voice.say(context, spoken!!, rank, attrs, voiceKey ?: spoken)
+            }
+            speak()
         }
+    }
+
+    /** Muted or snoozed: cuts the alert sound and the intro that are playing. */
+    fun hush() {
+        SoundClips.stopAlert()
+        SoundClips.stopIntro()
+        toneGate.clear()
     }
 
     /**
@@ -128,8 +166,8 @@ object AlertPlayer {
     fun tick(context: Context) {
         val inCar = CarState.connected
         if (Prefs.alertsSilenced(context) || !Prefs.soundEnabled(context) || !(inCar || ringerAllowsSound(context))) return
-        // Never over an alert sound that is still playing.
-        if (System.currentTimeMillis() < alertSoundUntil) return
+        // Never over an alert sound that is still playing, or over words being said.
+        if (toneGate.left(System.currentTimeMillis()) > 0 || Voice.busyPriority > 0) return
         val attrs = toneAttributes(context, inCar)
         if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(70 to 0), gain(context))
     }
@@ -176,11 +214,14 @@ object AlertPlayer {
         return true
     }
 
-    /** Until when an alert sound plays (radar ticks wait for it). */
-    @Volatile private var alertSoundUntil = 0L
+    private val toneGate = SoundGate()
+    private val vibeGate = SoundGate()
 
-    /** Loads the recorded sounds so the first alert can use them. */
-    fun preload(context: Context) = SoundClips.preload(context, toneAttributes(context))
+    /** Loads the recorded sounds and starts the speech engine (when alerts are spoken), so the first alert waits for neither. */
+    fun preload(context: Context) {
+        SoundClips.preload(context, toneAttributes(context))
+        if (Prefs.voiceEnabled(context) || (CarState.connected && Prefs.carVoice(context))) Voice.warmUp(context)
+    }
 
     /**
      * One Locate tick (the device screen's proximity beeps): a pulse in the radar-detector sound style, else a
@@ -229,7 +270,7 @@ object AlertPlayer {
     /** A spoken navigation instruction (no beep, no vibration); silent when alerts are muted. */
     fun announce(context: Context, text: String) {
         if (Prefs.alertsSilenced(context)) return
-        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context))
+        Voice.say(context.applicationContext, text, VoiceQueue.WEAK, alertSpeech(context))
     }
 
     /**
@@ -246,10 +287,10 @@ object AlertPlayer {
      * A spoken call-out only, no beep or vibration (Waze reports getting closer). It follows the voice
      * settings: spoken when voice alerts are on or Android Auto is connected, and never when muted or snoozed.
      */
-    fun callout(context: Context, text: String) {
+    fun callout(context: Context, text: String, priority: Int = VoiceQueue.STRONG) {
         val inCar = CarState.connected
         if (Prefs.alertsSilenced(context) || !(Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))) return
-        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context))
+        Voice.say(context.applicationContext, text, priority, alertSpeech(context))
     }
 
     /** The Settings "Test voice" button: speaks right away with the chosen voice and speed. */
@@ -270,25 +311,35 @@ object AlertPlayer {
             filter == android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN
     }
 
-    /** Short "may duck" focus so music dips under the alert, then comes back. */
+    /** "May duck" focus so music dips under the alert; one request spans alerts that follow each other. */
     @Synchronized
-    private fun duckOthers(context: Context, forMs: Long) {
+    private fun duckOthers(context: Context) {
+        main.removeCallbacks(releaseDuck)
+        if (focusRequest != null) return
         val am = context.getSystemService(AudioManager::class.java) ?: return
-        focusRequest?.let { androidx.media.AudioManagerCompat.abandonAudioFocusRequest(am, it) }
         val req = AudioFocusRequestCompat.Builder(androidx.media.AudioManagerCompat.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(androidx.media.AudioAttributesCompat.wrap(speechAttributes)!!)
             .setOnAudioFocusChangeListener { }
             .build()
         focusRequest = req
         androidx.media.AudioManagerCompat.requestAudioFocus(am, req)
-        main.postDelayed({
+    }
+
+    private var releaseDuck = Runnable { }
+
+    /** Gives the music back [ms] from now: just after the sound, not a fixed few seconds later. */
+    @Synchronized
+    private fun releaseDuckAfter(context: Context, ms: Long) {
+        main.removeCallbacks(releaseDuck)
+        releaseDuck = Runnable {
             synchronized(this) {
-                if (focusRequest === req) {
-                    androidx.media.AudioManagerCompat.abandonAudioFocusRequest(am, req)
-                    focusRequest = null
-                }
+                val req = focusRequest ?: return@Runnable
+                focusRequest = null
+                context.getSystemService(AudioManager::class.java)
+                    ?.let { androidx.media.AudioManagerCompat.abandonAudioFocusRequest(it, req) }
             }
-        }, forMs)
+        }
+        main.postDelayed(releaseDuck, ms)
     }
 
     fun vibrate(context: Context, pattern: LongArray) {

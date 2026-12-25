@@ -140,6 +140,7 @@ object UsbBluetooth {
                     when (intent.action) {
                         UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                             retriesLeft = RETRIES
+                            deviceOf(intent)?.let { d -> UsbDrop.back(d)?.let { com.rfsentinel.app.util.HwLogs.usbBt.log("BT: $it") } }
                             connect(app, ask = false)
                             main.postDelayed({ if (receiver != null) connect(app) }, UsbAttachActivity.ATTACH_GRACE_MS)
                         }
@@ -149,7 +150,20 @@ object UsbBluetooth {
                             val d = deviceOf(intent)
                             d?.deviceName?.let { UsbDenied.paths -= it }
                             // Android can report the plug-in before the unplug: the plug-in was skipped then, so look again.
-                            if (d != null && d.deviceName == runningDevice) { stopAdapter(""); connect(app, ask = false) }
+                            if (d != null && d.deviceName == runningDevice) {
+                                val before = UsbDrop.seen
+                                UsbDrop.left(d)
+                                stopAdapter("")
+                                connect(app, ask = false)
+                                // Said on the card: it used to just vanish. A moment later, as a hub goes one device at a time.
+                                main.postDelayed({
+                                    if (receiver != null && runningDevice == null) {
+                                        val why = UsbDrop.cause(before, UsbDrop.count(app))
+                                        com.rfsentinel.app.util.HwLogs.usbBt.log("BT: adapter gone: $why (${UsbDrop.phoneState(app)})")
+                                        status = "USB Bluetooth adapter unplugged · $why"
+                                    }
+                                }, 1_500L)
+                            }
                             else if (d != null && firmwareNeeded != null && btInterface(d) != null) { firmwareNeeded = null; status = "" }
                             else if (d != null && noBt.remove(d.deviceName) && runningDevice == null) status = ""
                         }
@@ -202,6 +216,7 @@ object UsbBluetooth {
         if (!com.rfsentinel.app.util.Prefs.usbBluetooth(context)) { status = ""; return }
         val mgr = context.getSystemService(UsbManager::class.java) ?: return
         val all = runCatching { mgr.deviceList.values.toList() }.getOrDefault(emptyList())
+        if (all.isNotEmpty()) UsbDrop.seen = all.size
         // Not RTL-SDR / HackRF sticks, which have no Bluetooth interface anyway.
         val d = UsbPick.pick(context, UsbPick.Kind.BT, all) ?: run {
             status = UsbPick.waitingFor(context, UsbPick.Kind.BT, all)?.let { "USB Bluetooth: waiting for $it, picked in Settings" }
@@ -235,7 +250,9 @@ object UsbBluetooth {
             } catch (e: Exception) {
                 com.rfsentinel.app.util.HwLogs.usbBt.log("BT: stopped - ${com.rfsentinel.app.util.HwLog.describe(e)}")
                 if (!mine.get()) {
-                    status = "USB Bluetooth: error · ${e.message}"
+                    val listed = runCatching { mgr.deviceList.containsKey(d.deviceName) }.getOrDefault(false)
+                    com.rfsentinel.app.util.HwLogs.usbBt.log("BT: " + (if (listed) "still on USB, so the chip or driver stopped" else "no longer on USB: power, cable or hub") + " (${UsbDrop.phoneState(context)})")
+                    status = "USB Bluetooth: error · ${e.message}" + if (listed) " (still on USB: chip or driver)" else " (left USB: power, cable or hub)"
                     // Still plugged in and not stopped: try again shortly instead of staying dead until the next plug-in.
                     if (retriesLeft > 0) {
                         retriesLeft--

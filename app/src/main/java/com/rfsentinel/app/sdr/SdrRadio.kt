@@ -30,14 +30,19 @@ object SdrRadio {
     private const val SAMPLE_RATE = 2_048_000
     private const val GAIN_TENTHS_DB = 297
     /** The 2.4 GHz view: 16 MHz used of each 20 MHz hop (the edges roll off), 2400 to 2496 MHz. */
-    private const val WIFI_RATE = 20_000_000
-    private const val WIFI_HALF_HZ = 8_000_000.0
+    private const val WIFI_RATE = RawLook.RATE
     private val WIFI_CENTERS = (0 until 6).map { 2_408_000_000L + it * 16_000_000L }
     /** 4940-4988 MHz public-safety band, checked in the same sweep (not drawn). */
     private val PS49_CENTERS = listOf(4_948_000_000L, 4_964_000_000L, 4_980_000_000L)
-    private const val WIFI_READS = 6
+    private const val PS49_READS = 6
+    /** Longer than a slow hopper's test ([RawSignatures.HELD_MS]). */
+    private const val LOOK_MS = 120L
+    /** The parts of 2.4 GHz whose turn it isn't: long enough that Wi-Fi at full load has paused. */
+    private const val GLANCE_MS = 20L
     /** HackRF background raw-signal checks: one 2.4 + 4.9 GHz pass at most this often, between radio sweeps. */
     private const val RAW_EVERY_MS = 5_000L
+    private const val RAW_FOLLOW_MS = 1_500L
+    private const val PORTAPACK = "PortaPack found: choose HackRF mode on its screen to use it as an SDR"
     private const val NET = "net:"             // runningDevice of a network SDR
     private const val NET_RETRY_MS = 10_000L
     private const val ERROR_RETRY_MS = 30_000L
@@ -422,7 +427,7 @@ object SdrRadio {
     @Volatile var wifiBand = false
 
     /** The HackRF's raw-signal history: the 2.4 GHz view and the background checks between sweeps share it. */
-    private val hackRaw = RawSignatures.Watch("HackRF")
+    private val hackRaw = RawSignatures.Watch("HackRF", longLooks = true)
     private var lastRawMs = 0L
     /**
      * The strongest FM station and weather channel, and how far each stands above the noise; [ok] false when the tuner
@@ -502,6 +507,7 @@ object SdrRadio {
                                 com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel dropped off USB (unplugged, or it reset itself)")
                                 droppedOff(); halt(UNPLUGGED); clearUnpluggedSoon()
                             }
+                            else if (d != null && status == PORTAPACK) status = ""
                             // Between two tries on a silent one: its status said "trying again".
                             else if (d != null && d.deviceName == stuck.first && runningDevice == null) { stuck = "" to 0; droppedOff(); status = UNPLUGGED; clearUnpluggedSoon() }
                             else if (d != null && extras.remove(d.deviceName) != null) com.rfsentinel.app.util.HwLogs.sdr.log("TETRA watch: an extra SDR was unplugged")
@@ -588,6 +594,10 @@ object SdrRadio {
         if (d == null) {
             val net = RtlTcp.parse(com.rfsentinel.app.util.Prefs.networkSdr(context))
             if (net != null) connectNet(net.first, net.second)
+            else if (all.any { HackRf.isPortaPackMenu(it.vendorId, it.productId) }) {
+                if (status != PORTAPACK) com.rfsentinel.app.util.HwLogs.sdr.log("PortaPack plugged in but in its own menu (1d50:6018): it is an SDR only in HackRF mode")
+                status = PORTAPACK
+            }
             else com.rfsentinel.app.usb.UsbPick.waitingFor(context, com.rfsentinel.app.usb.UsbPick.Kind.SDR, all)?.let {
                 status = "SDR: waiting for $it, picked in Settings"
             }
@@ -628,7 +638,9 @@ object SdrRadio {
     }
 
     private fun device(conn: android.hardware.usb.UsbDeviceConnection, d: UsbDevice): SdrDevice =
-        if (HackRf.isHackRf(d.vendorId, d.productId)) HackRf(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log) else RtlSdr(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log)
+        if (HackRf.isHackRf(d.vendorId, d.productId)) HackRf(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log) {
+            appContext?.let { com.rfsentinel.app.util.Prefs.hackRfGain(it) }
+        } else RtlSdr(conn, d, com.rfsentinel.app.util.HwLogs.sdr::log)
 
     /**
      * The SDRs plugged in besides [first] watch the TETRA band nonstop ([TetraWatch]) while Detect TETRA radios is on. Two RTL-SDR
@@ -829,6 +841,7 @@ object SdrRadio {
                     if (net) status = "$deviceLabel: " + ((sdr as? RtlTcp)?.why?.let { "can't connect, $it" } ?: "connection lost") + ", retrying"
                     else if (unplugged) { status = UNPLUGGED; clearUnpluggedSoon() }
                     else wait = stuckAgain(name, worked = System.currentTimeMillis() - began >= WORKED_MS)
+                        .also { sdr.fault?.let { why -> status = "$deviceLabel: $why" } }
                     com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: " + if (net) "can't reach it" else if (unplugged) "unplugged" else "still plugged in but not answering (${stuck.second} in a row), next try in ${wait / 1000} s")
                     // Plugged back in (it gets a new name), only stuck, or the network server may be back: try again shortly.
                     appContext?.let { main.postDelayed({ if (receiver != null) connect(it) }, wait) }
@@ -1102,6 +1115,9 @@ object SdrRadio {
                 failedChunks = 0
                 val bursts = if (slotted) RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate) else null
                 val psd = bursts?.psd ?: RadioWatch.powerSpectrum(iq, got / 2)
+                // A HackRF's gain moves on its own: taken out, or the cellular check would see the band itself rise and fall.
+                val extra = (sdr.gainDb(GAIN_TENTHS_DB) - GAIN_TENTHS_DB / 10.0).toFloat()
+                if (extra != 0f) for (a in listOf(psd) + bursts?.groups.orEmpty()) for (k in a.indices) a[k] -= extra
                 cfg.bands.firstOrNull { RadioWatch.covers(it, center) }?.let { b ->
                     val med = RadioWatch.noiseDb(psd).toDouble()
                     noise.merge(b.startHz, med to 1) { a, c -> (a.first + c.first) to (a.second + c.second) }
@@ -1161,15 +1177,16 @@ object SdrRadio {
             }
             if (!keeps(Mode.SWEEP)) break // cut short: not a whole sweep
             watch.sweepDone()
-            // HackRF: the 2.4 / 4.9 GHz raw-signal checks between sweeps too (~0.4 s every RAW_EVERY_MS; plugged in = charging).
-            if (sdr is HackRf && System.currentTimeMillis() - lastRawMs >= RAW_EVERY_MS) {
+            // HackRF: the 2.4 / 4.9 GHz raw-signal checks between sweeps too (~0.7 s every RAW_EVERY_MS, ~1.1 s and sooner after a signal
+            // that stayed on its channel; plugged in = charging).
+            if (sdr is HackRf && System.currentTimeMillis().let { it - lastRawMs >= if (hackRaw.follow(it)) RAW_FOLLOW_MS else RAW_EVERY_MS }) {
                 sdr.setSampleRate(WIFI_RATE)
-                val (peaks, steadies, _) = rawSweep(sdr)
+                val r = rawSweep(sdr, whole = hackRaw.follow(System.currentTimeMillis()))
                 val at = System.currentTimeMillis()
-                rawMatched += rawFeed(peaks, steadies, at)
+                rawMatched += rawFeed(r, at)
                 if (rawPasses++ == 0) com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 / 4.9 GHz raw-signal checks on between sweeps")
                 // Kept for later review; not drawn, the open waterfall shows the sweep's own layout.
-                if (!SdrWaterfall.listening) SignalLog.add(SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = at))
+                if (!SdrWaterfall.listening) SignalLog.add(SdrWaterfall.Row(r.peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = at))
                 sdr.setSampleRate(SAMPLE_RATE); sdr.setGain(GAIN_TENTHS_DB); sdr.resetBuffer()
             }
             if (logAll) logHeard("sweep ${watch.sweeps}: ${P25Hunt.heard(heard)}")
@@ -1813,7 +1830,7 @@ object SdrRadio {
                 }
             }
             bursts[band] += demod.bursts; peak[band] = maxOf(peak[band], demod.peakDb)
-            if (!stop()) jamCheck(band, demod.floorDb - gain / 10.0, usual, lastFloor, over)
+            if (!stop()) jamCheck(band, demod.floorDb - sdr.gainDb(gain), usual, lastFloor, over)
             // Every sensor heard shows here: alerts only come for one that follows you, so this is how to see it works.
             if (!halted) status = "$deviceLabel · tire sensors · " + when {
                 tpmsSensors.isNotEmpty() || remotes.isNotEmpty() -> "${tpmsSensors.size} tire sensors, ${remotes.size} remotes / sensors heard since start"
@@ -1907,35 +1924,78 @@ object SdrRadio {
             (if (hits > 0) ", strongest $best dB" else ""))
     }
 
-    /** A power spectrum of each of [reads] USB reads (~4 ms each) with the SDR tuned to [center]; null when the tuner failed. */
-    private fun spectra(sdr: SdrDevice, center: Long, reads: Int): List<FloatArray>? {
-        if (!sdr.tune(center)) return null
+    /** Tunes to [center] and throws away what was sampled before; false when the tuner failed. */
+    private fun settle(sdr: SdrDevice, center: Long): Boolean {
+        if (!sdr.tune(center)) return false
         sdr.resetBuffer()
         val buf = ByteArray(XFER)
         repeat(sdr.settleReads) { sdr.read(buf) }
+        return true
+    }
+
+    /** A power spectrum of each of [reads] USB reads (~4 ms each) with the SDR tuned to [center]; null when the tuner failed. */
+    private fun spectra(sdr: SdrDevice, center: Long, reads: Int): List<FloatArray>? {
+        if (!settle(sdr, center)) return null
+        val buf = ByteArray(XFER)
         return (0 until reads).mapNotNull { sdr.read(buf).takeIf { it >= 2 * 1024 }?.let { n -> RadioWatch.powerSpectrum(buf, n / 2) } }
     }
 
-    /** One pass over 2.4 GHz and 4.9 GHz at [WIFI_RATE] (already set): peak-hold rows, min-hold rows, hops without samples. */
-    private fun rawSweep(sdr: SdrDevice): Triple<List<SdrWaterfall.Segment>, List<SdrWaterfall.Segment>, Int> {
+    /** A pass over 2.4 and 4.9 GHz: [peaks], [steadies] and [empty] looks without samples; what [RawLook] timed at 2.4 GHz. */
+    private class RawSweep {
         val peaks = ArrayList<SdrWaterfall.Segment>(); val steadies = ArrayList<SdrWaterfall.Segment>(); var empty = 0
-        for (c in WIFI_CENTERS + PS49_CENTERS) {
-            val band = if (c > 4_000_000_000L) "4.9 GHz" else "2.4 GHz"
-            val reads = spectra(sdr, c, WIFI_READS)
-            if (reads.isNullOrEmpty()) { empty++; peaks += SdrWaterfall.blank(c, sdr.sampleRate, WIFI_HALF_HZ, band); continue }
-            // Peak hold over the reads: a Bluetooth hop or a Wi-Fi beacon is shorter than one read. Min hold: what stayed on.
-            val peak = reads[0].copyOf(); val low = reads[0].copyOf()
-            for (k in 1 until reads.size) for (i in peak.indices) { if (reads[k][i] > peak[i]) peak[i] = reads[k][i]; if (reads[k][i] < low[i]) low[i] = reads[k][i] }
-            peaks += SdrWaterfall.segment(c, peak, sdr.sampleRate, WIFI_HALF_HZ, band)
-            steadies += SdrWaterfall.segment(c, low, sdr.sampleRate, WIFI_HALF_HZ, band)
+        val bursts = ArrayList<Pair<Long, Int>>(); val wide = ArrayList<Long>()
+        /** The fewest and the most reads a 2.4 GHz look brought. */
+        var fewest = Int.MAX_VALUE; var most = 0
+    }
+    private var rawTurn = 0
+
+    /**
+     * One pass at [WIFI_RATE] (already set). 2.4 GHz: [LOOK_MS] on each part of the band when [whole], enough to tell how long a
+     * signal holds its channel; else on two of them in turn and [GLANCE_MS] on the others. 4.9 GHz: a few reads.
+     */
+    private fun rawSweep(sdr: SdrDevice, whole: Boolean): RawSweep {
+        val out = RawSweep()
+        for ((i, c) in WIFI_CENTERS.withIndex()) {
+            val long = whole || (i - rawTurn).mod(WIFI_CENTERS.size) < 2
+            val look = rawLook(sdr, c, if (long) LOOK_MS else GLANCE_MS, out)
+            if (look == null) { out.empty++; out.peaks += SdrWaterfall.blank(c, sdr.sampleRate, RawLook.HALF_HZ, "2.4 GHz"); continue }
+            out.fewest = minOf(out.fewest, look.reads); out.most = maxOf(out.most, look.reads)
+            // Peak hold: a Bluetooth hop or a Wi-Fi beacon is shorter than one read. Steady: what stayed on.
+            out.peaks += SdrWaterfall.segment(c, look.peak(), sdr.sampleRate, RawLook.HALF_HZ, "2.4 GHz")
+            out.steadies += SdrWaterfall.segment(c, look.steady(), sdr.sampleRate, RawLook.HALF_HZ, "2.4 GHz")
+        }
+        rawTurn += 2
+        for (c in PS49_CENTERS) {
+            val reads = spectra(sdr, c, PS49_READS)
+            if (reads.isNullOrEmpty()) { out.empty++; out.peaks += SdrWaterfall.blank(c, sdr.sampleRate, RawLook.HALF_HZ, "4.9 GHz"); continue }
+            fun hold(pick: (Float, Float) -> Float) = SdrWaterfall.segment(c, reads.reduce { a, b -> FloatArray(a.size) { pick(a[it], b[it]) } }, sdr.sampleRate, RawLook.HALF_HZ, "4.9 GHz")
+            out.peaks += hold { a, b -> maxOf(a, b) }
+            out.steadies += hold { a, b -> minOf(a, b) }
         }
         lastRawMs = System.currentTimeMillis()
-        return Triple(peaks, steadies, empty)
+        return out
+    }
+
+    /** [ms] at [center], its timed signals into [out]; null when the tuner or the samples failed. */
+    private fun rawLook(sdr: SdrDevice, center: Long, ms: Long, out: RawSweep): RawLook? {
+        if (!settle(sdr, center)) return null
+        val buf = ByteArray(XFER); val look = RawLook(center)
+        val t0 = System.nanoTime()
+        var now = t0
+        while (now - t0 < ms * 1_000_000) {
+            val n = sdr.read(buf)
+            if (n <= 0) break
+            look.add(buf, n / 2)
+            now = System.nanoTime()
+        }
+        if (look.reads == 0) return null
+        out.bursts += look.bursts((now - t0) / 1_000_000); out.wide += look.wide()
+        return look
     }
 
     /** A raw sweep into the HackRF's checks; how many signal shapes it matched. */
-    private fun rawFeed(peaks: List<SdrWaterfall.Segment>, steadies: List<SdrWaterfall.Segment>, now: Long): Int =
-        hackRaw.feed(peaks, steadies.takeIf { it.size == peaks.size }, now).onEach { RawSignatures.onFound?.invoke(it) }.size
+    private fun rawFeed(r: RawSweep, now: Long): Int =
+        hackRaw.feed(r.peaks, r.steadies.takeIf { it.size == r.peaks.size }, now, r.bursts, r.wide).onEach { RawSignatures.onFound?.invoke(it) }.size
 
     /** The 2.4 GHz view ([wifiBand]): HackRF only; the SDR's other scans wait until it's turned off or the screen closes. */
     private fun runWifiBand(sdr: SdrDevice, name: String) {
@@ -1945,17 +2005,19 @@ object SdrRadio {
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view on, ${sdr.sampleRate / 1_000_000} MS/s")
         status = "$deviceLabel · 2.4 GHz view · Wi-Fi, Bluetooth, drones, video senders"
         var lastCheck = System.currentTimeMillis(); var sweeps = 0; var empty = 0; var found = 0
+        val began = lastCheck; var fewest = Int.MAX_VALUE; var most = 0
         while (!halted && !sdr.lost && !reapplyNow && wifiBand && tuneHz == null && finder == null && antennaCheck == null) {
             if (System.currentTimeMillis() - lastCheck >= 2_000L) { lastCheck = System.currentTimeMillis(); if (gone(name)) break }
             val line = ++sweepLines
-            val (peaks, steadies, missed) = rawSweep(sdr)
-            empty += missed; sweeps++
+            val r = rawSweep(sdr, whole = true)
+            empty += r.empty; sweeps++; if (r.most > 0) { fewest = minOf(fewest, r.fewest); most = maxOf(most, r.most) }
             val now = System.currentTimeMillis()
-            found += rawFeed(peaks, steadies, now)
-            SdrWaterfall.background(SdrWaterfall.Row(peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = line))
+            found += rawFeed(r, now)
+            SdrWaterfall.background(SdrWaterfall.Row(r.peaks.filter { it.band == "2.4 GHz" }, tuned = false, at = now, sweep = line))
         }
         // Counts only: no frequencies of anyone's devices.
-        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps, $found raw-signal matches" + (if (empty > 0) ", $empty hops without samples" else ""))
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: 2.4 GHz view off after $sweeps sweeps of ${(System.currentTimeMillis() - began) / maxOf(1, sweeps)} ms, $found raw-signal matches" +
+            (if (most > 0) ", $fewest to $most reads a look" else "") + (if (empty > 0) ", $empty hops without samples" else ""))
     }
 
     /**

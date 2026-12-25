@@ -186,14 +186,14 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
         }
     }
 
-    /** Once a second from the main screen: the frames take the colour of the strongest alert in range. */
+    /** Once a second from the main screen: the map's frame takes the colour of the strongest alert in range. */
     fun update(alertColor: Int?) = frame(alertColor)
 
-    /** A hairline around the panes, so that colour there only ever means an alert. The radar alone fills the screen, unframed. */
+    /** A hairline around the panes. The map's turns to the alert's colour; the radar's never does, its dots and names say it already. */
     private fun frame(alertColor: Int?) {
         val width = if (alertColor != null) (3 * density).toInt() else density.toInt().coerceAtLeast(1)
-        val color = alertColor ?: ((ChipStyle.onSurface(activity) and 0x00FFFFFF) or 0x2E000000)
-        mapBorder.setStroke(width, color)
-        radarBorder.setStroke(if (panes.size > 1) width else 0, color)
+        val quiet = (ChipStyle.onSurface(activity) and 0x00FFFFFF) or 0x2E000000
+        mapBorder.setStroke(width, alertColor ?: quiet)
+        radarBorder.setStroke(if (panes.size > 1) density.toInt().coerceAtLeast(1) else 0, quiet)
     }
 }

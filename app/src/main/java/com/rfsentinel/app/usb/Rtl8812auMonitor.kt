@@ -196,11 +196,11 @@ class Rtl8812auMonitor {
     }
 
     private class RxState {
-        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var lastEmit = 0L; var hopIdx = 0; var round = 0
+        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var hopIdx = 0; var round = 0
         var frames = 0L
         /** Times the chip was brought up again because nothing arrived ([revive]); 0 again once data flows. */
         var revivals = 0
-        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; lastEmit = t }
+        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t }
     }
 
     private fun rxTick(conn: UsbDeviceConnection, now: Long, st: RxState,
@@ -210,7 +210,7 @@ class Rtl8812auMonitor {
             UsbWifi.log("RTL8812AU: RX ${st.bufs} bufs / ${st.total} B ch ${HOP[st.hopIdx]} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)")
             st.lastLog = now
         }
-        if (now - st.lastEmit > 2000) { frames.emit(FRESH_MS, onFrame); st.lastEmit = now }
+        frames.report(FRESH_MS, now, onFrame)
         val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
         if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
         if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {

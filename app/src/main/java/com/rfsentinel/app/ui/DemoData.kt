@@ -93,6 +93,20 @@ object DemoData {
         Triple(wifi("E4:5F:01:2B:3C:4D", "Cafe_Guest", 2437), -86, false)
     )
 
+    /** Debug, `--ez crowd true`: alike cameras, most of them from a linked phone, and a crowd of dots, for the folded row and a full radar. */
+    @Volatile var crowd = false
+
+    private fun hearCrowd(t: Long) {
+        val peer = com.rfsentinel.app.esp.HeardBy.peer
+        val made = List(13) { wifi("7C:78:B2:00:00:%02X".format(it), null)(-54 - it * 3, t) } +
+            List(60) { ble("5A:00:00:00:01:%02X".format(it), "Demo ${it + 1}", type = AddressType.RESOLVABLE_PRIVATE)(-48 - it * 7 % 50, t) }
+        made.forEachIndexed { i, a ->
+            if (i < 9) peer.mark(a.mac, "Pixel 7 · internet", t) else com.rfsentinel.app.esp.HeardBy.phone.mark(a.mac, t)
+            val vendor = VendorDb.macVendor(a.mac)
+            DeviceRegistry.report(a, EvidenceFusion.fuse(emptyList()), DeviceIntel.identify(a, vendor), vendor, null, null, t)
+        }
+    }
+
     /**
      * @param anchor your phone's current position, if known: the demo drone's
      * Remote ID position is placed relative to it at runtime, so no coordinates
@@ -156,6 +170,7 @@ object DemoData {
 
     /** One sighting of every demo device at time [t]; [s]: seconds before the demo's start. */
     private fun hear(anchor: Pair<Double, Double>?, s: Int, t: Long) {
+        if (crowd) hearCrowd(t)
         devices.forEachIndexed { i, (make, base, group) ->
             // The group rises and falls together; everything else moves out of step with it.
             val wobble = if (group) 7 * sin(s / 4.0) else -6 * sin(s / 4.0 + i * 0.3)
