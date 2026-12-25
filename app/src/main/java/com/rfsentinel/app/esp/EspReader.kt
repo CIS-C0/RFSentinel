@@ -95,13 +95,13 @@ class EspReader(
         private var askedAt = 0L
         private var asks = 0
         private var configAt = 0L
-        private var started = false
+        private var relay: BoardRelay? = null
         @Volatile private var changed = false
 
         /** One frame of records, on this reader's thread. */
         fun frame(p: ByteArray) {
             if (info == null) P.decode(p).firstNotNullOfOrNull { it as? P.Info }?.let { info = P.info(it.text) }
-            if (started) SentinelBoard.feed(p)
+            relay?.feed(p)
         }
 
         /** Asks again until the board answers, then keeps its relay going; call often. */
@@ -112,23 +112,18 @@ class EspReader(
                 if (asks < 6 && now - askedAt >= 5_000) { askedAt = now; asks++; port.write(P.serial(P.INFO_REQUEST)) }
                 return
             }
-            if (!started) {
-                started = true
-                SentinelBoard.usbControl = { changed = true }
-                SentinelBoard.found(ctx, info!!, remember = false)
+            val r = relay ?: SentinelBoard.open(null) { changed = true }.also {
+                relay = it
+                it.found(ctx, info!!)
                 com.rfsentinel.app.util.HwLogs.esp.log("RFS-32 firmware over USB")
             }
-            if (changed || configAt == 0L) { changed = false; configAt = now; SentinelBoard.commands(ctx).forEach { port.write(P.serial(it)) } }
-            else if (now - configAt >= 15_000) { configAt = now; SentinelBoard.repeat(ctx).forEach { port.write(P.serial(it)) } }
+            if (changed || configAt == 0L) { changed = false; configAt = now; r.commands(ctx).forEach { port.write(P.serial(it)) } }
+            else if (now - configAt >= 15_000) { configAt = now; r.repeat(ctx).forEach { port.write(P.serial(it)) } }
         }
 
-        fun status() = if (started) " · " + SentinelBoard.status.ifEmpty { "board relay starting…" } else ""
+        fun status() = relay?.let { r -> " · " + r.status.ifEmpty { "board relay starting…" } }.orEmpty()
 
-        fun close() {
-            if (!started) return
-            SentinelBoard.usbControl = null
-            SentinelBoard.reset()
-        }
+        fun close() { relay?.close(); relay = null }
     }
 
     /** Details from a mesh board that answered [probeRelay]: [probeMesh] takes the board over. */

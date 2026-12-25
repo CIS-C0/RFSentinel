@@ -99,6 +99,8 @@ object MeshNode {
     private var fromRadio: BluetoothGattCharacteristic? = null
     private var connectStarted = 0L
     private var discovering = false
+    /** A connection attempt is under way: the other boards wait for it ([com.rfsentinel.app.esp.MeshBle]). */
+    @Volatile var linking = false; private set
     /** elapsedRealtime until which the node is restarting after its region was set (0: it isn't). */
     private var restartUntil = 0L
     private val stages = com.rfsentinel.app.util.Stages("Meshtastic node") { com.rfsentinel.app.util.HwLogs.meshNode.log(it) }
@@ -275,6 +277,7 @@ object MeshNode {
 
     private fun connect() {
         if (!running || gatt != null) return
+        if (com.rfsentinel.app.esp.MeshBle.linking) { scheduleRetry(1_000L); return } // one connection attempt at a time
         val c = ctx ?: return
         val addr = address ?: return
         if (!PhoneLink.canUse(c)) { setStatus("Meshtastic node: allow \"Nearby devices\""); scheduleRetry(); return }
@@ -305,14 +308,15 @@ object MeshNode {
         if (SystemClock.elapsedRealtime() < restartUntil) setStatus(RESTARTING)
         else if (!NodePairing.forgotten(addr)) { stages.enter("connecting"); setStatus("Meshtastic node: connecting…") }
         connectStarted = SystemClock.elapsedRealtime()
+        linking = true
         gatt = runCatching { device.connectGatt(c, false, callback, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
-        if (gatt == null) { setStatus("Meshtastic node: can't connect"); scheduleRetry() }
+        if (gatt == null) { linking = false; setStatus("Meshtastic node: can't connect"); scheduleRetry() }
     }
 
     private fun teardown() {
         gatt?.let { g -> runCatching { g.disconnect() }; runCatching { g.close() } }
         gatt = null
-        discovering = false
+        discovering = false; linking = false
         toRadio = null; fromRadio = null
         val unsent = ops.count { it is Op.Write } + if (inFlight is Op.Write) 1 else 0
         if (ready && unsent > 0) com.rfsentinel.app.util.HwLogs.meshNode.log("Meshtastic node: $unsent messages lost with the link")
@@ -405,6 +409,7 @@ object MeshNode {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             h.post {
                 if (gatt !== g) { runCatching { g.close() }; return@post }
+                linking = false
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> if (!g.requestMtu(MTU)) discover(g) else h.postDelayed({ if (gatt === g) discover(g) }, MTU_WAIT_MS)
                     BluetoothProfile.STATE_DISCONNECTED -> {

@@ -97,12 +97,15 @@ class BoardAloneTest {
     }
 
     @Test fun offersAConnectedBoardWithoutARegion() {
-        val no = BoardAlone.noRegion(mapOf("state" to "noregion"))
-        assertTrue(BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", null))                 // no node chosen
-        assertTrue(BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02"))  // another node, out of reach
-        assertEquals(false, BoardAlone.offerAsNode(no, "AA:BB:CC:00:00:01", "aa:bb:cc:00:00:01")) // its own card asks
-        assertEquals(false, BoardAlone.offerAsNode(no, null, null))
-        assertEquals(false, BoardAlone.offerAsNode(BoardAlone.noRegion(mapOf("state" to "sending")), "AA:BB:CC:00:00:01", null))
+        assertTrue(BoardAlone.noRegion(mapOf("state" to "noregion")))
+        assertEquals(false, BoardAlone.noRegion(mapOf("state" to "sending")))
+        val a = "AA:BB:CC:00:00:01"; val b = "AA:BB:CC:00:00:02"
+        assertEquals(a, BoardAlone.offerAsNode(listOf(a), listOf(a), null))              // no node chosen
+        assertEquals(a, BoardAlone.offerAsNode(listOf(a), listOf(a), b))                 // another node, out of reach
+        assertEquals(null, BoardAlone.offerAsNode(listOf(a), listOf(a), a.lowercase()))  // its own card asks
+        assertEquals(null, BoardAlone.offerAsNode(emptyList(), listOf(a), null))
+        assertEquals(b, BoardAlone.offerAsNode(listOf(b), listOf(a, b), null))
+        assertEquals(null, BoardAlone.offerAsNode(listOf(b), listOf(a, b), a))           // one of them sends already
     }
 
     @Test fun saysWhatTheBoardDidAlone() {

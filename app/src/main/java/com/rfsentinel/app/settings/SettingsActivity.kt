@@ -685,17 +685,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.ouiSpyText.text = if (board == null) "OUI-SPY over Bluetooth: not paired"
         else com.rfsentinel.app.esp.OuiSpyBle.status.ifBlank { "OUI-SPY $board: connects while scanning" }
         binding.ouiSpyButton.text = if (board == null) "Pair OUI-SPY board" else "Change or forget OUI-SPY board"
-        val radio = Prefs.meshRadio(this)
-        binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" } +
-            com.rfsentinel.app.esp.SentinelBoard.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
-            com.rfsentinel.app.esp.SentinelBoard.aloneState.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty() +
-            com.rfsentinel.app.esp.SentinelBoard.netState.takeIf { it.isNotEmpty() && com.rfsentinel.app.link.LinkStore.boardNetOn(this) }?.let { "\nOver your WiFi: $it" }.orEmpty()
-        binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
+        val radios = Prefs.boards(this)
+        binding.meshRadioText.text = if (radios.isEmpty()) "Mesh radio over Bluetooth: not paired"
+        else radios.withIndex().joinToString("\n\n") { (i, b) ->
+            val relay = com.rfsentinel.app.esp.SentinelBoard.of(b.address)
+            (if (radios.size == 1) com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" }
+            else b.name.ifEmpty { "Board ${i + 1}" } + ": " + com.rfsentinel.app.ui.BoardPicker.words(b)) +
+                relay?.status?.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty() +
+                relay?.aloneState?.takeIf { it.isNotEmpty() && Prefs.boardAlone(this) }?.let { "\nOn its own, before this link: $it" }.orEmpty() +
+                relay?.netState?.takeIf { it.isNotEmpty() && com.rfsentinel.app.link.LinkStore.boardNetOn(this) }?.let { "\nOver your WiFi: $it" }.orEmpty()
+        }
+        binding.meshRadioButton.text = if (radios.isEmpty()) "Pair mesh radio" else "Add or remove boards"
         boardRelayButton?.let { b ->
-            val fw = Prefs.boardFirmware(this)
-            val usb = com.rfsentinel.app.esp.SentinelBoard.usbControl != null
-            (b.parent as? View ?: b).visibility = if ((radio != null && fw != null) || usb) View.VISIBLE else View.GONE
+            val usb = com.rfsentinel.app.esp.SentinelBoard.links.any { it.address == null }
+            (b.parent as? View ?: b).visibility = if (radios.any { it.firmware != null } || usb) View.VISIBLE else View.GONE
             val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
             b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
         }
@@ -827,50 +830,14 @@ class SettingsActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted -> if (granted) pairMeshRadio() }
 
-    /** Picks the Meshtastic or MeshCore radio whose heard nodes go on the map. */
+    /** Picks the RFS-32 boards and the Meshtastic or MeshCore radios to use. */
     private fun pairMeshRadio() {
         if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
             meshConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
         }
-        val looking = MaterialAlertDialogBuilder(this)
-            .setTitle("Looking for mesh radios…")
-            .setMessage("Keep the radio or relay board powered and close by. One connected to another app doesn't show up.")
-            .setNegativeButton("Cancel", null)
-            .show()
-        com.rfsentinel.app.esp.MeshBle.find(this) { found ->
-            if (!looking.isShowing || isFinishing || isDestroyed) return@find
-            looking.dismiss()
-            val current = Prefs.meshRadio(this)
-            val labels = found.map { "${it.name ?: "Mesh radio"}  (${it.address}, ${it.rssi} dBm)" }.toMutableList()
-            if (current != null) labels += "Forget the paired radio"
-            if (labels.isEmpty()) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and no other phone or app (Meshtastic, MeshCore) is connected to it: it hides " +
-                        "while one is.\n\nOnly boards running Meshtastic, MeshCore or our RFS-32 firmware show up here. A new ESP32-S3 has to be " +
-                        "flashed first; an OUI-SPY board has its own button. A board plugged into the phone by USB needs no pairing.")
-                    .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
-                    .setNegativeButton("OK", null)
-                    .show()
-                return@find
-            }
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Which mesh radio?")
-                .setItems(labels.toTypedArray()) { _, i ->
-                    if (i < found.size) {
-                        if (!found[i].address.equals(current, ignoreCase = true)) Prefs.setBoardFirmware(this, null)
-                        Prefs.setMeshRadio(this, found[i].address)
-                        com.rfsentinel.app.link.MeshNode.pair(this, found[i].address)
-                    } else {
-                        Prefs.setMeshRadio(this, null)
-                        Prefs.setBoardFirmware(this, null)
-                        com.rfsentinel.app.esp.MeshBle.stop()
-                    }
-                    updateEspStatus()
-                    if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+        com.rfsentinel.app.ui.BoardPicker.show(this) {
+            updateEspStatus()
+            com.rfsentinel.app.service.ScanForegroundService.refreshLink(this)
         }
     }
 
@@ -1392,7 +1359,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage("radio", "RTL-SDR radio", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.SdrRadio.status) }
         addPage(SECTION_BOARDS, "ESP32 and mesh boards", R.drawable.ic_set_antenna) {
-            device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.meshRadio(this) != null)
+            device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.boards(this).isNotEmpty())
         }
         addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
         addPage(SECTION_V1, "Valentine One", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.ValentineOne.status, Prefs.valentineOne(this) != null) }
@@ -1412,7 +1379,7 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_USB_WIFI -> com.rfsentinel.app.usb.UsbWifi.status.isNotBlank()
         SECTION_USB_BT -> com.rfsentinel.app.usb.UsbBluetooth.status.isNotBlank()
         "radio" -> com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
-        SECTION_BOARDS -> Prefs.meshRadio(this) != null || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
+        SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
         SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
         SECTION_V1 -> Prefs.valentineOne(this) != null
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)

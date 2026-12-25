@@ -25,7 +25,7 @@ class OuiSpyForgetTest {
     @Test
     fun forgettingAnOfflineBoardStopsItsReconnectsAndKeepsOtherRadios() {
         Prefs.setOuiSpyBoard(app, board)
-        Prefs.setMeshRadio(app, "AA:BB:CC:DD:EE:02")
+        Prefs.setBoards(app, listOf(SavedBoard("AA:BB:CC:DD:EE:02")))
         // Bluetooth is off here, so the board can't be reached: it waits to retry.
         OuiSpyBle.start(app, board, relayEverything = true) {}
         shadowOf(Looper.getMainLooper()).idle()
@@ -35,7 +35,7 @@ class OuiSpyForgetTest {
         OuiSpyBle.forget(app)
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(Prefs.ouiSpyBoard(app))
-        assertEquals("AA:BB:CC:DD:EE:02", Prefs.meshRadio(app))
+        assertEquals("AA:BB:CC:DD:EE:02", Prefs.boards(app).single().address)
         assertFalse(OuiSpyBle.connected)
         assertEquals("", OuiSpyBle.status)
 

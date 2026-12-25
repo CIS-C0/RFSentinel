@@ -733,16 +733,16 @@ class MainActivity : AppCompatActivity() {
     /** The paired board hears devices but can't send them, while Sentinel Link looks for another node or none. "" otherwise. */
     private fun boardStatus(): String {
         val link = com.rfsentinel.app.link.LinkStore
-        val offer = com.rfsentinel.app.esp.BoardAlone.offerAsNode(com.rfsentinel.app.esp.SentinelBoard.needsRegion,
-            com.rfsentinel.app.util.Prefs.meshRadio(this), link.meshNode(this).takeIf { link.meshOn(this) })
-        return if (offer) "RFS-32 board: connected, but it can't send to your group yet" else ""
+        val offer = com.rfsentinel.app.esp.BoardAlone.offerAsNode(com.rfsentinel.app.esp.SentinelBoard.noRegion(),
+            com.rfsentinel.app.util.Prefs.boards(this).map { it.address }, link.meshNode(this).takeIf { link.meshOn(this) })
+        return if (offer != null) "RFS-32 board: connected, but it can't send to your group yet" else ""
     }
 
     /** Makes the connected board Sentinel Link's node; its card then asks for the LoRa region ([pairMeshNode]). */
     @android.annotation.SuppressLint("MissingPermission")
     private fun useBoardAsNode() {
         val link = com.rfsentinel.app.link.LinkStore
-        val addr = com.rfsentinel.app.util.Prefs.meshRadio(this) ?: return
+        val addr = com.rfsentinel.app.esp.SentinelBoard.noRegion().firstOrNull() ?: return
         val name = runCatching { getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.getRemoteDevice(addr).name }.getOrNull() ?: "RFS-32 board"
         val other = link.meshNodeName(this).takeIf { link.meshOn(this) && link.meshNode(this) != null }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)

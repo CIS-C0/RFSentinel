@@ -1449,16 +1449,14 @@ class ScanForegroundService : Service() {
     }
 
     /**
-     * A Meshtastic or MeshCore radio paired over Bluetooth. If Sentinel Link holds it ([updateMesh]), only its RFS-32
+     * The boards and mesh radios paired over Bluetooth. If Sentinel Link holds one ([updateMesh]), only its RFS-32
      * relay is used, so what the board hears still reaches the list. Runs on every Sentinel Link change too: turning
      * the node on mid-scan must switch this to the relay only, or both would read the same Meshtastic service.
      */
     private fun updateMeshRadio() {
         val link = com.rfsentinel.app.link.LinkStore
-        Prefs.meshRadio(this)?.let { addr ->
-            val held = link.meshOn(this) && link.groupKey(this) != null && addr.equals(link.meshNode(this), ignoreCase = true)
-            com.rfsentinel.app.esp.MeshBle.start(this, addr, relayOnly = held) { list -> pipeline.post { list.forEach(::processEsp) } }
-        } ?: com.rfsentinel.app.esp.MeshBle.stop()
+        val held = link.meshNode(this).takeIf { link.meshOn(this) && link.groupKey(this) != null }
+        com.rfsentinel.app.esp.MeshBle.start(this, Prefs.boards(this).map { it.address }, held) { list -> pipeline.post { list.forEach(::processEsp) } }
     }
 
     private fun stopMesh() {
