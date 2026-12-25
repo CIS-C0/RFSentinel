@@ -44,12 +44,17 @@ uint32_t fnv(const uint8_t *p, size_t n)
 bool writeFile(const char *path, const uint8_t *b, size_t n)
 {
     concurrency::LockGuard g(spiLock);
-    auto f = FSCom.open(path, FILE_O_WRITE);
+    char fresh[40]; // written beside it, then renamed over it: opening a file to write empties it on flash at once
+    snprintf(fresh, sizeof fresh, "%s.new", path);
+    auto f = FSCom.open(fresh, FILE_O_WRITE);
     if (!f)
         return false;
     bool ok = f.write(b, n) == n;
     f.close();
-    return ok;
+    if (ok && FSCom.rename(fresh, path))
+        return true;
+    FSCom.remove(fresh);
+    return false;
 }
 
 bool removeFile(const char *path)

@@ -31,7 +31,7 @@ struct Stream {
     size_t write(const uint8_t *p, size_t n) { out.append((const char *)p, n); return n; }
 };
 
-// Flash as LittleFS behaves: new content counts only once the file is closed. [emuFlashCut]: the power goes after so many bytes.
+// Flash as LittleFS on ESP-IDF behaves: opened to write, a file is empty at once; its new content counts once it is closed. [emuFlashCut]: the power goes after so many bytes.
 inline std::map<std::string, std::string> emuFlash;
 inline int emuFlashCut = -1;
 inline bool emuFlashFull;
@@ -56,11 +56,17 @@ struct EmuFile {
 struct EmuFs {
     EmuFile open(const char *p, int w)
     {
-        if (w) return {p, "", true, true};
+        if (w) { emuFlash[p] = ""; return {p, "", true, true}; }
         auto i = emuFlash.find(p);
         return i == emuFlash.end() ? EmuFile{p, "", false, false} : EmuFile{p, i->second, true, false};
     }
     bool remove(const char *p) { return emuFlash.erase(p); }
+    bool rename(const char *a, const char *b)
+    {
+        if (!emuFlash.count(a)) return false;
+        emuFlash[b] = emuFlash[a];
+        return emuFlash.erase(a);
+    }
 };
 inline EmuFs FSCom;
 

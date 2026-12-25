@@ -8,7 +8,6 @@
 #include <driver/i2c.h>
 #include <driver/uart.h>
 #include <hal/uart_ll.h>
-#include <esp_flash.h>
 #include <esp_bt.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -25,17 +24,12 @@ static const uart_port_t HCI = UART_NUM_2;
 static const esp_vhci_host_callback_t *host;
 static volatile bool btOn;
 
-// The chip's serial port without ESP-IDF's driver and its interrupts: with them the whole board stops in this QEMU now and then
-// (qemu_ble.py starts it that way too, on a mark in an unused byte of the flash, to show it).
-static bool useDriver;
+// The chip's serial port without ESP-IDF's driver and its interrupts. With them the whole board stopped within 90 s, 5 times out
+// of 5: this file's hciTask stood twice in the list of tasks waiting for room in NimBLE's queue, and FreeRTOS went round in it.
 static uart_dev_t *const port = UART_LL_GET_HW(2);
 
 static void writeAll(const uint8_t *p, size_t n)
 {
-    if (useDriver) {
-        uart_write_bytes(HCI, p, n);
-        return;
-    }
     while (n) {
         size_t k = uart_ll_get_txfifo_len(port);
         if (!k) {
@@ -50,9 +44,9 @@ static void writeAll(const uint8_t *p, size_t n)
     }
 }
 
-static bool readAll(uint8_t *p, size_t n)
+static void readAll(uint8_t *p, size_t n)
 {
-    while (n && !useDriver) {
+    while (n) {
         size_t k = uart_ll_get_rxfifo_len(port);
         if (!k) {
             vTaskDelay(1);
@@ -64,22 +58,13 @@ static bool readAll(uint8_t *p, size_t n)
         p += k;
         n -= k;
     }
-    while (n) {
-        int k = uart_read_bytes(HCI, p, n, pdMS_TO_TICKS(100));
-        if (k < 0)
-            return false;
-        p += k;
-        n -= k;
-    }
-    return true;
 }
 
 static void hciTask(void *)
 {
     static uint8_t b[1100];
     while (true) {
-        if (!readAll(b, 1))
-            continue;
+        readAll(b, 1);
         size_t head = b[0] == 4 ? 2 : b[0] == 2 ? 4 : 0;
         if (!head) {
             SAY("bad HCI byte %02x\n", b[0]);
@@ -110,12 +95,6 @@ esp_err_t __wrap_esp_bt_controller_init(esp_bt_controller_config_t *)
         c.stop_bits = UART_STOP_BITS_1;
         c.source_clk = UART_SCLK_APB;
         uart_param_config(HCI, &c);
-        char mark = 0;
-        esp_flash_read(nullptr, &mark, 0x7ff0, 1);
-        useDriver = mark == 'D';
-        if (useDriver)
-            uart_driver_install(HCI, 16384, 0, 0, nullptr, 0);
-        SAY("serial port %s\n", useDriver ? "with ESP-IDF's driver" : "polled");
         xTaskCreatePinnedToCore(hciTask, "emuHci", 4096, nullptr, 23, nullptr, 0); // the controller's own priority
     }
     return ESP_OK;

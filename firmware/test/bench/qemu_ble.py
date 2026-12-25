@@ -73,16 +73,15 @@ class Board:
              "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"],
             stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
-    def cut(self, late=True):
-        """The power goes, now. [late]: the emulated flash says "written" before the file has it: those writes still land."""
+    def cut(self):
+        """The power goes, now. The emulated flash says "written" before the file has it: those writes still land."""
         if self.proc:
-            if late:
-                try:
-                    with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
-                        s.sendall(b"stop\n")
-                        time.sleep(0.5)
-                except OSError:
-                    pass
+            try:
+                with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
+                    s.sendall(b"stop\n")
+                    time.sleep(0.5)
+            except OSError:
+                pass
             self.proc.send_signal(signal.SIGKILL)
             self.proc.wait()
             self.proc = None
@@ -382,42 +381,6 @@ def busy(board, image):
         print("no answer from the emulator:", x, flush=True)
 
 
-async def driver(image, work):
-    """Does the board stop with ESP-IDF's serial driver, and where? The scenario runs without it."""
-    for i in range(2):
-        flash = os.path.join(work, "qemu-driver.bin")
-        shutil.copy(image, flash)
-        with open(flash, "r+b") as f:
-            f.seek(0x7FF0)
-            f.write(b"D")
-            f.seek(0, 2)
-            f.write(b"\xff" * (8 * 1024 * 1024 - f.tell()))
-        board = Board(flash, 5581)
-        world = World(board)
-        world.make_phone()
-        await world.phone.power_on()
-        crowd = asyncio.create_task(world.crowd())
-        board.start()
-        await world.attach()
-        t = time.time()
-        try:
-            await world.connect(180)
-            await world.subscribe()
-            await world.command(CONFIG)
-            t = time.time()
-            while time.time() < t + 60:
-                await world.setup(big_setup())
-                await world.info()
-            print(f"      serial driver, start {i}: 60 s without a stop", flush=True)
-        except Exception as e:
-            print(f"      serial driver, start {i}: stopped {time.time() - t:.0f} s after the relay began, {type(e).__name__} {e}", flush=True)
-            print("      end of its console: " + board.text()[-300:].replace("\n", " | "))
-            busy(board, image)
-        crowd.cancel()
-        await world.detach()
-        board.cut()
-
-
 async def scenario(image, work, cycles):
     results = []
 
@@ -441,9 +404,9 @@ async def scenario(image, work, cycles):
         board.start()
         await world.attach()
 
-    async def off(late=True):
+    async def off():
         await world.detach()
-        board.cut(late)
+        board.cut()
 
     try:
         await on()
@@ -517,7 +480,7 @@ async def scenario(image, work, cycles):
         check(f"{cycles} connections, half of them lost without a word, setups cut short", not board.crashes() and board.starts() == starts and slow <= 1,
               f"{board.starts() - starts} restarts, {slow} failed connections, crashes {board.crashes()[:3]}")
 
-        bad, abrupt = 0, 0
+        bad = 0
         for i in range(14):  # power cuts, some while the setup is written to flash
             try:
                 await world.connect(90)
@@ -527,27 +490,20 @@ async def scenario(image, work, cycles):
                 await asyncio.sleep(random.random() * 0.6)
             except Exception as e:
                 print("      power cut", i, type(e).__name__, str(e)[:80])
-            await off(i < 8)
+            await off()
             await on()
             await world.vanish()
             try:
                 await world.connect(120)
                 t = await world.info()
                 if "alone=0;" in t or "noregion" in t:
-                    if i < 8:
-                        bad += 1
-                    else:
-                        abrupt += 1
+                    bad += 1
                     print("      after power cut", i, t, "|".join(re.findall(r"[^\n]*(?:RFSentinel|littlefs|LittleFS|vfs_api)[^\n]*", board.text().split("EMU start")[-1])[:12]), flush=True)
                 await world.conn.disconnect()
             except Exception as e:
-                if i < 8:
-                    bad += 1
-                else:
-                    abrupt += 1
+                bad += 1
                 print("      after power cut", i, type(e).__name__, str(e)[:80])
-        check("8 power cuts around the flash write: starts, bond, region and a setup kept", not bad and world.keys.asked == 1, f"{bad} bad, PIN asked {world.keys.asked} times")
-        print(f"      6 more, without the flash writes QEMU still had to do: {abrupt} bad", flush=True)
+        check("14 power cuts around the flash write: starts, bond, region and a setup kept", not bad and world.keys.asked == 1, f"{bad} bad, PIN asked {world.keys.asked} times")
         await world.connect(90)  # the largest setup, alone: does WiFi still find room?
         await world.subscribe()
         await world.command(CONFIG)
@@ -588,5 +544,4 @@ async def scenario(image, work, cycles):
 
 if __name__ == "__main__":
     random.seed(1)
-    asyncio.run(driver(sys.argv[1], sys.argv[2]))
     sys.exit(1 if asyncio.run(scenario(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 40)) else 0)
