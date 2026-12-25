@@ -97,7 +97,7 @@ object BoardPicker {
             .create()
 
         val how = "Tick the ones to use, up to ${BoardList.MAX}. Android asks for each one's PIN the first time: it's on its screen, or 123456 " +
-            "without a screen. Tick only your own: a board can be given your group's key.\n\n"
+            "without a screen. Tick only your own: a board can be given your group's key and, if you turn that on, your WiFi password.\n\n"
         var stop: (() -> Unit)? = null
         fun search() {
             hint.text = how + "Looking for boards nearby…"
