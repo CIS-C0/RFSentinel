@@ -32,7 +32,7 @@ namespace
 
 constexpr size_t RING_BYTES = 16 * 1024; // about two seconds of a busy street
 constexpr size_t RING_SMALL = 8 * 1024;  // on a board without PSRAM, where WiFi leaves about 20 KB for everything
-constexpr size_t WIFI_ROOM = 8 * 1024;   // must be free once WiFi listens, or Meshtastic runs short
+constexpr size_t WIFI_ROOM = 12 * 1024;  // must be free once WiFi listens, or Meshtastic runs short
 constexpr uint16_t WIFI_CAP = 500;       // longest 802.11 frame kept; longer ones are cut and flagged
 constexpr uint16_t DATA_CAP = 32;        // data frames: the addresses are all the app needs
 constexpr int MIN_FREE_MBUFS = 7;        // leave room for Meshtastic's own Bluetooth traffic

@@ -80,6 +80,7 @@ constexpr int MAX_SEEN = 48;
 constexpr int MAX_OTHERS = 160;             // devices no rule matched: a street holds 70 to 100
 constexpr int MIN_OTHERS = 32;              // what a board short of memory keeps
 constexpr size_t TABLE_ROOM = 16 * 1024;    // left for Meshtastic beside the tables, on a board without PSRAM
+constexpr size_t LINKED_ROOM = 24 * 1024;   // same board, while a phone listens through it: under this the setup waits on flash
 constexpr uint8_t EXT_LIVE = 0x01;          // the app reads short packets and packets without a time
 constexpr uint32_t COUNTER_BLOCK = 64;      // counters reserved on flash at a time, so a nonce never repeats
 constexpr size_t HEADER = 18, TAG = 16, MAX_BODY = 233 - HEADER - TAG - 3; // as the app's MeshCodec
@@ -114,6 +115,7 @@ struct Seen {
 uint8_t *blob;
 size_t blobLen;
 std::atomic<bool> enabled;
+bool onFlash; // [blob] is what the flash holds
 bool starved; // the setup is good, but there was no memory for it: it waits on flash until the phone leaves ([loop])
 uint32_t starvedMs;
 const uint8_t *msgKey, *groupTag, *chanKey;
@@ -875,9 +877,13 @@ void use(uint8_t *b, size_t n)
 void load()
 {
     uint8_t *b = (uint8_t *)malloc(MAX_SETUP);
-    if (!b)
+    if (!b) {
+        starved = true; // asked again later
+        starvedMs = millis();
         return;
+    }
     size_t n = readFile(SETUP_FILE, b, MAX_SETUP);
+    onFlash = n;
     if (n) {
         uint8_t *fit = (uint8_t *)realloc(b, n);
         use(fit ? fit : b, n);
@@ -1074,12 +1080,27 @@ bool loop(bool linked)
         use(b, n);
         bool waits = starved && !blob; // this one was refused: the setup waiting on flash stays
         bool saved = waits || (enabled || starved ? writeFile(SETUP_FILE, blob, blobLen) : removeFile(SETUP_FILE));
+        onFlash = saved;
         if (!saved)
             LOG_WARN("RFSentinel: could not keep the watch setup on flash: it lasts until the board restarts");
         if (starved)
             unload();
     }
     uint32_t now = millis();
+    static uint32_t roomMs;
+    if (linked && enabled && onFlash && now - roomMs >= 1000) { // the phone does the watching now, and may send a new setup
+        roomMs = now;
+        if (!psram() && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < LINKED_ROOM) {
+            LOG_INFO("RFSentinel: little memory left, the watch setup waits on flash until the phone leaves");
+            enabled = false;
+            starved = true;
+            starvedMs = now;
+            why = "waiting";
+            free(seen);
+            seen = nullptr;
+            unload();
+        }
+    }
     if (starved && !linked && now - starvedMs >= 10000) { // the radios stopped with the phone's link: there is more room now
         starvedMs = now;
         load();

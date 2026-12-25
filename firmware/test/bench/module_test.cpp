@@ -418,16 +418,18 @@ static bool sixtyDays()
 static bool littleMemory()
 {
     return power([] { // what an ESP32-S3 without PSRAM has beside a 10.8 KB setup
-        emuWifiTakes = 50000; emuFreeHeap = 66000;
+        emuWifiTakes = 50000; emuFreeHeap = 70000;
         boot(); connect(); run(500); giveSetup(setup(RULES)); run(500);
         CHECK(emuWifi.promiscuous && has(info(), "state=waiting;")); // waits on flash: the relay goes on
         leave(); run(30000);
         CHECK(emuWifi.promiscuous && rfsalone::on() && !has(info(), "state=waiting;") && !has(info(), "state=nowifi;")); // smaller tables, WiFi kept
         air(mgmt(0x80, 1, "camera")); run(20000);
         CHECK(!emuSent.empty());
-        connect(); run(500); emuFreeHeap = 60000; leave(); run(30000);
+        connect(); run(1500);
+        CHECK(emuWifi.promiscuous && has(info(), "state=waiting;") && !has(info(), "alone=0;")); // gives its memory back while the phone listens
+        emuFreeHeap = 64000; leave(); run(30000);
         CHECK(!emuWifi.promiscuous && rfsalone::on() && has(info(), "state=nowifi;")); // and it says so when nothing is left to give
-        emuFreeHeap = 66000; run(20000);
+        emuFreeHeap = 70000; run(20000);
         CHECK(emuWifi.promiscuous && !has(info(), "state=nowifi;"));
     });
 }

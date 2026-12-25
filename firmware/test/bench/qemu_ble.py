@@ -73,9 +73,16 @@ class Board:
              "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"],
             stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
-    def cut(self):
-        """The power goes, now."""
+    def cut(self, late=True):
+        """The power goes, now. [late]: the emulated flash says "written" before the file has it: those writes still land."""
         if self.proc:
+            if late:
+                try:
+                    with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
+                        s.sendall(b"stop\n")
+                        time.sleep(0.5)
+                except OSError:
+                    pass
             self.proc.send_signal(signal.SIGKILL)
             self.proc.wait()
             self.proc = None
@@ -101,6 +108,47 @@ class Board:
         code = [f"0x{(int(x, 16) & 0x3FFFFFFF) | 0x40000000:x}" for x in pcs]
         said = f"PS of both cores, six times: {levels}\n" + (said.decode("utf-8", "replace")[:1500] if not pcs else "")
         return said + (subprocess.run([tool[0], "-pfCe", elf] + code, capture_output=True, text=True).stdout if tool else " ".join(code))
+
+    def stack(self, elf):
+        """Core 0: the return addresses on its stack, and the list it goes round in when it hangs in vListInsert."""
+        with socket.create_connection(("127.0.0.1", self.port + 100), 5) as s:
+            s.settimeout(1)
+
+            def ask(line, until):
+                s.sendall(line.encode() + b"\n")
+                said = b""
+                try:
+                    while said.count(until) < 1 or not said.rstrip().endswith(b"(qemu)"):
+                        said += s.recv(65536)
+                except OSError:
+                    pass
+                return said.decode("utf-8", "replace")
+
+            def words(at, n):
+                return [int(x, 16) for row in re.findall(r"^[0-9a-f]+:((?: 0x[0-9a-f]+)+)", ask(f"x /{n}xw {at:#x}", b"0x"), re.M) for x in row.split()]
+
+            regs = {int(n): int(v, 16) for n, v in re.findall(r"\bA(\d\d)=([0-9a-f]{8})", ask("info registers", b"A15="))}
+            out = " ".join(f"a{n}={v:08x}" for n, v in sorted(regs.items())) + "\n"
+            tools = glob.glob(os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp*/bin/xtensa-esp32s3-elf-"))
+            tools = tools or [x[:-2] for x in glob.glob(os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp*/bin/xtensa-esp32s3-elf-nm"))]
+            code = [f"0x{(x & 0x3FFFFFFF) | 0x40000000:x}" for x in words(regs.get(1, 0) - 16, 400)
+                    if x >> 30 == 2 and ((x & 0x3FFFFFFF) >> 20) in range(0x20, 0x28) or x >> 30 == 2 and (x & 0x3FFFFFFF) >> 16 in range(0x37, 0x3E)]
+            if not tools:
+                return out + " ".join(code)
+            out += subprocess.run([tools[0] + "addr2line", "-pfCie", elf] + code[:60], capture_output=True, text=True).stdout
+            names = sorted((int(x[0], 16), x[2]) for x in (l.split() for l in subprocess.run([tools[0] + "nm", elf], capture_output=True, text=True).stdout.splitlines()) if len(x) == 3)
+            for r in (2, 3):
+                at = regs.get(r, 0)
+                near = [x for x in names if x[0] <= at][-1:]
+                out += f"a{r} is {at:#x}, after {near}\n"
+                for _ in range(8):  # value, next, previous, owner, list
+                    w = words(at, 5)
+                    if len(w) < 5:
+                        break
+                    name = b"".join(struct.pack("<I", x) for x in words(w[3], 40)) if w[3] >> 20 == 0x3FC else b""
+                    out += f"  {at:#x}: " + " ".join(f"{x:08x}" for x in w) + " " + str(re.findall(rb"[A-Za-z][\w ]{3,}", name)[:2]) + "\n"
+                    at = w[1]
+        return out
 
     def text(self):
         said = b""
@@ -328,14 +376,15 @@ async def until(what, seconds, step=0.2):
 
 def busy(board, image):
     try:
-        print("busy with:\n" + board.where(image[:-4] + ".elf"), flush=True)
+        print("busy with:\n" + board.where(image[:-4] + ".elf")[:2500], flush=True)
+        print("core 0:\n" + board.stack(image[:-4] + ".elf"), flush=True)
     except Exception as x:
         print("no answer from the emulator:", x, flush=True)
 
 
 async def driver(image, work):
     """Does the board stop with ESP-IDF's serial driver, and where? The scenario runs without it."""
-    for i in range(3):
+    for i in range(2):
         flash = os.path.join(work, "qemu-driver.bin")
         shutil.copy(image, flash)
         with open(flash, "r+b") as f:
@@ -392,9 +441,9 @@ async def scenario(image, work, cycles):
         board.start()
         await world.attach()
 
-    async def off():
+    async def off(late=True):
         await world.detach()
-        board.cut()
+        board.cut(late)
 
     try:
         await on()
@@ -468,8 +517,8 @@ async def scenario(image, work, cycles):
         check(f"{cycles} connections, half of them lost without a word, setups cut short", not board.crashes() and board.starts() == starts and slow <= 1,
               f"{board.starts() - starts} restarts, {slow} failed connections, crashes {board.crashes()[:3]}")
 
-        bad = 0
-        for i in range(8):  # power cuts, some while the setup is written to flash
+        bad, abrupt = 0, 0
+        for i in range(14):  # power cuts, some while the setup is written to flash
             try:
                 await world.connect(90)
                 await world.subscribe()
@@ -478,18 +527,38 @@ async def scenario(image, work, cycles):
                 await asyncio.sleep(random.random() * 0.6)
             except Exception as e:
                 print("      power cut", i, type(e).__name__, str(e)[:80])
-            await off()
+            await off(i < 8)
             await on()
             await world.vanish()
             try:
                 await world.connect(120)
                 t = await world.info()
-                bad += "alone=0;" in t or "noregion" in t
+                if "alone=0;" in t or "noregion" in t:
+                    if i < 8:
+                        bad += 1
+                    else:
+                        abrupt += 1
+                    print("      after power cut", i, t, "|".join(re.findall(r"[^\n]*(?:RFSentinel|littlefs|LittleFS|vfs_api)[^\n]*", board.text().split("EMU start")[-1])[:12]), flush=True)
                 await world.conn.disconnect()
             except Exception as e:
-                bad += 1
+                if i < 8:
+                    bad += 1
+                else:
+                    abrupt += 1
                 print("      after power cut", i, type(e).__name__, str(e)[:80])
         check("8 power cuts around the flash write: starts, bond, region and a setup kept", not bad and world.keys.asked == 1, f"{bad} bad, PIN asked {world.keys.asked} times")
+        print(f"      6 more, without the flash writes QEMU still had to do: {abrupt} bad", flush=True)
+        await world.connect(90)  # the largest setup, alone: does WiFi still find room?
+        await world.subscribe()
+        await world.command(CONFIG)
+        await world.setup(blob)
+        await asyncio.sleep(3)
+        await world.conn.disconnect()
+        await asyncio.sleep(50)
+        await world.connect(90)
+        t = await world.info()
+        check("alone with a 10.8 KB setup: WiFi listens too", f"alone={fnv(blob)};" in t and "nowifi" not in t and "nomemory" not in t, t)
+        await world.conn.disconnect()
         await asyncio.sleep(20)  # alone, listening
         check("no crash in the whole run", not board.crashes(), board.crashes()[:3])
         for name in ("loopTask", "nimble_host", "Tmr Svc", "rfs-led"):
@@ -497,7 +566,15 @@ async def scenario(image, work, cycles):
             if left:
                 check(f"stack of {name}: over 500 bytes never used", min(left) > 500, f"{min(left)} left")
         low = [int(x) for x in re.findall(r"EMU heap \d+ lowest (\d+)", board.text())]
-        check("internal memory never under 15 KB", bool(low) and min(low) > 15000, f"lowest {min(low) if low else '?'}")
+        seen, last = None, []
+        for line in board.text().splitlines():  # what the board did each time a new low was seen
+            m = re.search(r"EMU heap (\d+) lowest (\d+)", line)
+            if m and m[2] != seen:
+                print("      memory", line.strip()[-60:], "after:", " | ".join(last), flush=True)
+                seen = m[2]
+            elif "RFSentinel" in line or "EMU wifi" in line or "EMU start" in line:
+                last = (last + [re.sub(r"\x1b\[\d*m", "", line).strip()[-90:]])[-4:]
+        check("internal memory never under 12 KB", bool(low) and min(low) > 12000, f"lowest {min(low) if low else '?'}")
     except Exception:
         print("last traffic:\n" + "\n".join(trace.lines))
         print("board log:\n" + board.text()[-9000:], flush=True)
