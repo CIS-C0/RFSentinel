@@ -422,14 +422,14 @@ class Mt7612uMonitor {
     // ---- receive ----
 
     private class RxState {
-        var hopAt = 0L; var lastEmit = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
+        var hopAt = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
         var badLogged = 0; var revivals = 0; var silences = 0; var tuneMs = 0L
     }
 
     private fun rxLoop(chipName: String, epCmd: UsbEndpoint, ep: UsbEndpoint,
                        onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
         val st = RxState()
-        val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0; st.lastRxAt = t0; st.lastCheck = t0
+        val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastRxAt = t0; st.lastCheck = t0
         val stats = BulkRx.Stats(tag)
         val total = BulkRx.run(tag, conn, ep, 24, RX_BUF, { stop || UsbCtl.gone }, onData@{ b, n ->
             stats.transfer(n)
@@ -472,7 +472,7 @@ class Mt7612uMonitor {
                     st.lastRxAt = now
                 }
             }
-            if (now - st.lastEmit > 2000) { frames.emit(FRESH_MS, onFrame); st.lastEmit = now }
+            frames.report(FRESH_MS, now, onFrame)
             val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
             if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
             if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {

@@ -378,7 +378,7 @@ class Mt7921uMonitor {
 
     private class RxState(avoid: Set<Pair<Int, Int>>) {
         var round = 0; var plan: List<Pair<Int, Int>> = UsbWifi.mostlyLow(HOP.filter { UsbWifi.inBand(it.first != 0) && it !in avoid }) { it.first == 0 }
-        var hopAt = 0L; var lastEmit = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
+        var hopAt = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
         /** The last 802.11 frame (not a firmware answer), and how often monitor mode was put back on since ([DEAF_MS]). */
         var lastFrameAt = 0L; var deafTries = 0
         /** The strongest frame since [strongestSince], and whether the "only weak signals" warning is up ([WEAK_DBM]). */
@@ -403,7 +403,7 @@ class Mt7921uMonitor {
 
     private fun rxLoop(chipName: String, onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
         val st = RxState(avoid)
-        val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0; st.lastRxAt = t0; st.lastCheck = t0; st.lastFrameAt = t0; st.strongestSince = t0
+        val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastRxAt = t0; st.lastCheck = t0; st.lastFrameAt = t0; st.strongestSince = t0
         val stats = BulkRx.Stats("MT7921AU")
         val total = BulkRx.run("MT7921AU", conn, epRx, 16, 16384, { stop || restartRadio || hung }, waitMs = { if (iq.state == IQ_IDLE) 100L else IQ_POLL_MS }, onData = onData@{ b, n ->
             stats.transfer(n)
@@ -445,7 +445,7 @@ class Mt7921uMonitor {
             }
             // Raw-signal dwells hold the radio: no hop, and no command at all while the firmware streams.
             if (iqFw && iqTick(now, st, chipName, onStatus)) {
-                if (now - st.lastEmit > 2000) { frames.emit(freshMs(st.plan.size), onFrame); st.lastEmit = now }
+                frames.report(freshMs(st.plan.size), now, onFrame)
                 return@tick
             }
             if (now - st.lastCheck > 3000) {
@@ -492,7 +492,7 @@ class Mt7921uMonitor {
                         if (sdr) " - with the SDR on the same USB port, try a powered USB hub" else "")
                 }
             }
-            if (now - st.lastEmit > 2000) { frames.emit(freshMs(st.plan.size), onFrame); st.lastEmit = now }
+            frames.report(freshMs(st.plan.size), now, onFrame)
             // As the kernel does, a channel switch is only done once the firmware confirms it: the
             // dwell is counted from that answer, so slow switches don't eat the listening time.
             if (st.pendingSeq >= 0 && now - st.sentAt > SWITCH_TIMEOUT_MS) {

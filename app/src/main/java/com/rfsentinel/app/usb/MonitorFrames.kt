@@ -44,6 +44,8 @@ class MonitorFrames {
         var winOfdm = 0; var winA = -128; var winB = -128
         /** For the adapter's log ([diagnose]): its number there (no address), when first heard, whether logged yet. */
         var id = 0; var firstSeen = 0L; var logged = false
+        /** Since when it has something the app wasn't told yet ([report]); 0: nothing. */
+        var newsAt = 0L
     }
 
     /** What one channel heard since the last log line ([diagnose]). */
@@ -59,7 +61,12 @@ class MonitorFrames {
 
     val tracked: Int get() = sightings.size
 
-    fun clear() { sightings.clear(); pendingNames.clear() }
+    private var lastEmit = 0L
+    /** The oldest [Sighting.newsAt] waiting; 0: none. */
+    private var newsAt = 0L
+    private fun news(s: Sighting, now: Long) { if (s.newsAt == 0L) { s.newsAt = now; if (newsAt == 0L) newsAt = now } }
+
+    fun clear() { sightings.clear(); pendingNames.clear(); lastEmit = 0L; newsAt = 0L }
 
     /**
      * One received 802.11 frame in [b] from [d] to [end] (exclusive), heard while tuned
@@ -93,7 +100,8 @@ class MonitorFrames {
                 Sighting(m, ap).also { it.id = ++nextId; it.firstSeen = now; c.newDevices++ }
             }
             val rssi = rssi.takeIf { sent }
-            if (sent) s.heard = true
+            // First heard itself (or an access point named by its own frame): the app hears of it at once.
+            if (!s.heard && sent) { s.heard = true; news(s, now) }
             // Strongest reading of the last couple of seconds, so a device that drove off fades.
             if (rssi != null && (!s.measured || rssi > s.rssi || now - s.rssiAt > RSSI_WINDOW_MS)) {
                 s.rssi = rssi; s.rssiAt = now; s.measured = true
@@ -118,7 +126,8 @@ class MonitorFrames {
                 8, 5 -> if (d + 36 <= end) {
                     val ies = Ies.read(b, d + 36, ProbeIntel.withoutFcs(b, d, end))
                     touch(a3, ap = true, ch = ies.channel.takeIf { validChannel(it) } ?: channel)?.let {
-                        it.isAp = true
+                        if (!it.isAp) { it.isAp = true; news(it, now) }
+                        val knew = it.ssid; val knewWps = it.wps
                         val name = ies.ssid?.takeIf { n -> validSsid(n) }
                         // A hidden network beacons a blank name, but answers a device that asks for
                         // it by name with the real one (probe response).
@@ -126,6 +135,7 @@ class MonitorFrames {
                         else if (it.ssid == null) it.ssid = name
                         if (it.ssid == null) pendingNames.remove(it.mac)?.let { n -> it.ssid = n }
                         ies.wps?.let { w -> it.wps = w }
+                        if (it.ssid != knew || it.wps != knewWps) news(it, now)
                         // Fixed fields: the 8-byte beacon clock (microseconds since its WiFi came up), interval, capability info.
                         val tsf = (0 until 8).fold(0L) { acc, k -> acc or (u8(d + 24 + k).toLong() shl (8 * k)) }
                         if (tsf in 1 until MAX_TSF_US) it.upSince = now - tsf / 1000
@@ -146,12 +156,12 @@ class MonitorFrames {
                     // then add a bogus one and flip the fingerprint.
                     val body = ProbeIntel.withoutFcs(b, d, end)
                     val ies = Ies.read(b, d + 24, body)
-                    ies.wps?.let { s.wps = it }
+                    ies.wps?.let { if (s.wps != it) news(s, now); s.wps = it }
                     if (ies.wildcard) {
-                        s.wildcard = true
+                        if (!s.wildcard) { s.wildcard = true; news(s, now) }
                         (s.probeRate ?: com.rfsentinel.app.detect.ProbeBehaviour.Counter().also { s.probeRate = it }).probe(now)
                     }
-                    if (ies.flockIe) s.flockIe = true
+                    if (ies.flockIe && !s.flockIe) { s.flockIe = true; news(s, now) }
                     ProbeIntel.fingerprint(b, d + 24, body)?.let { s.fingerprint = it }
                     ProbeIntel.skeletonHash(b, d + 24, body)?.let { s.skeleton = it }
                     val seq = (u8(d + 22) or (u8(d + 23) shl 8)) shr 4
@@ -161,14 +171,15 @@ class MonitorFrames {
                         ProbeIntel.traits(elements(b, d + 24, body))?.let { s.traits = it }; s.iesAt = now
                     }
                     ies.ssid?.takeIf { validSsid(it) }?.let { name ->
-                        s.probed.remove(name); s.probed.add(name)
+                        if (!s.probed.remove(name)) news(s, now)
+                        s.probed.add(name)
                         if (s.probed.size > MAX_PROBED) s.probed.remove(s.probed.first())
                     }
                 }
                 0, 2, 10, 11, 12 -> {
                     // A device joining a network names it in its (re)association request: that
                     // also reveals a hidden network's name.
-                    if (sub == 0 || sub == 2) revealFromAssociation(b, d + 24 + (if (sub == 0) 4 else 10), end, mac(b, a3))
+                    if (sub == 0 || sub == 2) revealFromAssociation(b, d + 24 + (if (sub == 0) 4 else 10), end, mac(b, a3), now)
                     // Sender and network the same: the access point itself (deauth, auth reply), not a client.
                     if (captureClients && !sameMac(b, a2, a3)) touch(a2, ap = false)?.let { it.bssid = mac(b, a3) }
                 }
@@ -222,11 +233,11 @@ class MonitorFrames {
 
     private fun randomMac(m: String) = ((m.take(2).toIntOrNull(16) ?: 0) and 0x02) != 0
 
-    private fun revealFromAssociation(b: ByteArray, from: Int, end: Int, bssid: String) {
+    private fun revealFromAssociation(b: ByteArray, from: Int, end: Int, bssid: String, now: Long) {
         if (from >= end) return
         val name = Ies.read(b, from, end).ssid?.takeIf { validSsid(it) } ?: return
         val ap = sightings[bssid]
-        if (ap != null) { if (ap.ssid == null) ap.ssid = name }
+        if (ap != null) { if (ap.ssid == null) { ap.ssid = name; news(ap, now) } }
         else {
             pendingNames[bssid] = name
             if (pendingNames.size > 200) pendingNames.remove(pendingNames.keys.first())
@@ -244,37 +255,57 @@ class MonitorFrames {
     fun drain(now: Long, freshMs: Long, pruneMs: Long = PRUNE_MS): List<MonitorSighting> {
         // A client only ever named as the receiver of a router's frames was never heard itself: it waits for its
         // first own frame instead of showing at a made-up level.
-        val batch = sightings.values.filter { now - it.lastSeen < freshMs && (it.isAp || it.heard) }.map { s ->
-            MonitorSighting(
-                mac = s.mac,
-                ssid = s.ssid,
-                rssi = s.rssi.coerceIn(-120, -20),
-                frequencyMhz = frequencyOf(s.channel),
-                isAccessPoint = s.isAp,
-                bssid = s.bssid,
-                probedSsids = s.probed.toList(),
-                wps = s.wps,
-                fingerprint = s.fingerprint,
-                probeTraits = s.traits,
-                probeSkeleton = s.skeleton,
-                hiddenNetwork = s.hidden,
-                wildcardProbe = s.wildcard,
-                flockProbeIe = s.flockIe,
-                probeRun = s.probeRate?.run(),
-                infoElements = s.ies.orEmpty(),
-                capabilities = s.ies?.let { capabilities(it, s.privacy) } ?: "",
-                standard = s.ies?.let { standard(it) },
-                upSince = s.upSince,
-                dataBytes = s.dataBytes,
-                previousMac = s.previous
-            )
-        }
+        val batch = sightings.values.filter { now - it.lastSeen < freshMs && (it.isAp || it.heard) }.map(::sighting)
+        for (s in sightings.values) s.newsAt = 0L
+        newsAt = 0L
         sightings.entries.removeAll { now - it.value.lastSeen > pruneMs }
         return batch
     }
 
-    fun emit(freshMs: Long, onFrame: (List<MonitorSighting>) -> Unit) {
-        val now = System.currentTimeMillis()
+    private fun sighting(s: Sighting) = MonitorSighting(
+        mac = s.mac,
+        ssid = s.ssid,
+        rssi = s.rssi.coerceIn(-120, -20),
+        frequencyMhz = frequencyOf(s.channel),
+        isAccessPoint = s.isAp,
+        bssid = s.bssid,
+        probedSsids = s.probed.toList(),
+        wps = s.wps,
+        fingerprint = s.fingerprint,
+        probeTraits = s.traits,
+        probeSkeleton = s.skeleton,
+        hiddenNetwork = s.hidden,
+        wildcardProbe = s.wildcard,
+        flockProbeIe = s.flockIe,
+        probeRun = s.probeRate?.run(),
+        infoElements = s.ies.orEmpty(),
+        capabilities = s.ies?.let { capabilities(it, s.privacy) } ?: "",
+        standard = s.ies?.let { standard(it) },
+        upSince = s.upSince,
+        dataBytes = s.dataBytes,
+        previousMac = s.previous
+    )
+
+    /**
+     * Called all the time by the adapter's loop: everything heard goes to the app every [EMIT_MS]; what is new (a device,
+     * its name, a network it asks for) goes [NEWS_MS] after it was heard, by itself. That long because the rest of what one
+     * device sends on a channel (a probe burst, a beacon after a data frame) follows within it.
+     */
+    fun report(freshMs: Long, now: Long = System.currentTimeMillis(), onFrame: (List<MonitorSighting>) -> Unit) {
+        if (lastEmit == 0L) lastEmit = now
+        if (now - lastEmit > EMIT_MS) { lastEmit = now; emit(freshMs, now, onFrame) }
+        else if (newsAt != 0L && now - newsAt >= NEWS_MS) {
+            val ready = sightings.values.filter { it.newsAt != 0L && now - it.newsAt >= NEWS_MS }
+            for (s in ready) s.newsAt = 0L
+            newsAt = sightings.values.filter { it.newsAt != 0L }.minOfOrNull { it.newsAt } ?: 0L
+            val batch = ready.filter { it.isAp || it.heard }.map(::sighting)
+            if (batch.isNotEmpty()) onFrame(batch)
+        }
+    }
+
+    fun emit(freshMs: Long, onFrame: (List<MonitorSighting>) -> Unit) = emit(freshMs, System.currentTimeMillis(), onFrame)
+
+    private fun emit(freshMs: Long, now: Long, onFrame: (List<MonitorSighting>) -> Unit) {
         diagnose(now)
         val batch = drain(now, freshMs)
         if (batch.isNotEmpty()) onFrame(batch)
@@ -382,6 +413,8 @@ class MonitorFrames {
         val frameCount = java.util.concurrent.atomic.AtomicLong()
 
         const val PRUNE_MS = 60_000L
+        private const val EMIT_MS = 2_000L
+        private const val NEWS_MS = 300L
         /** Devices kept at once (a crowded place has some hundreds in [PRUNE_MS]). */
         private const val MAX_TRACKED = 5_000
         /** Reported for a device whose frames never carried a signal reading. */

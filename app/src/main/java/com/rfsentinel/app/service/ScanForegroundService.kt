@@ -1066,7 +1066,7 @@ class ScanForegroundService : Service() {
         val spam = if (prev == null) com.rfsentinel.app.detect.HackerWatch.bleSpam(a, now) else null
         // No strong match yet and this packet says something its last ones didn't (its name came late): looked at now, not
         // in 2 s, which a passing car may not leave, and when another kind of packet may be the one looked at.
-        val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && a.isBle && prev.contents.isNew(a)
+        val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && prev.contents.isNew(a)
         val c = if (prev == null || news || now - prev.time >= CLASSIFY_INTERVAL_MS) {
             classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev)
                 .also { it.contents.isNew(a); classified[mac] = it }
@@ -1141,8 +1141,8 @@ class ScanForegroundService : Service() {
             followMuted -= mac
             if (!found && DeviceRegistry.get(mac)?.following != true) return // left and came back since
             val off = alertsOff(best.category, mac, c.hits)
-            NotificationHelper.sendAlert(this, mac, best, a.rssi, following = true, banner = AlertKind.BANNER !in off)
             AlertPlayer.play(this, best.tier, com.rfsentinel.app.util.Spoken.device(this, best, following = true), following = true, off = off)
+            NotificationHelper.sendAlert(this, mac, best, a.rssi, following = true, banner = AlertKind.BANNER !in off)
         }
     }
 
@@ -1302,6 +1302,14 @@ class ScanForegroundService : Service() {
                 ?.let { com.rfsentinel.app.link.PhoneLink.send(it) }
             pipeline.postDelayed(this, LINK_FLUSH_MS)
         }
+    }
+
+    /** Something alerted here: what goes to the other Sentinels goes now, not at each relay's next turn (the mesh keeps its 15 s between packets). */
+    private fun relayNow() {
+        fun now(flush: Runnable) { pipeline.removeCallbacks(flush); pipeline.post(flush) }
+        if (linkOutbox != null) now(linkFlush)
+        if (mqttOutbox != null) now(mqttFlush)
+        if (meshOutbox != null) now(meshFlush)
     }
 
     private val onBatch: (LinkCodec.Batch, String, com.rfsentinel.app.link.PhoneLink.Path) -> Unit =
@@ -1731,7 +1739,6 @@ class ScanForegroundService : Service() {
         alertedTier[a.mac] = best.tier
         // The ways your watchlist entry for it says not to alert.
         val off = alertsOff(best.category, a.mac, hits)
-        NotificationHelper.sendAlert(this, a.mac, best, a.rssi, via = via, banner = AlertKind.BANNER !in off)
         if (com.rfsentinel.app.esp.HeardBy.esp.within(a.mac, 60_000, now)) com.rfsentinel.app.esp.SentinelBoard.flash()
         // Spoken once per access point, not once per phrase: patrol cars sharing one network name are each said
         // (a router's 2.4 and 5 GHz radios still count as one, under the first of them to alert).
@@ -1741,6 +1748,9 @@ class ScanForegroundService : Service() {
             .minByOrNull { it.value }?.key else null
         AlertPlayer.play(this, best.tier, com.rfsentinel.app.util.Spoken.device(this, best, via = via, ssid = a.name.takeIf { ap }),
             off = off, voiceKey = if (stronger && voiceKey != null) "$voiceKey strong" else voiceKey)
+        relayNow()
+        // After the sound: the notification, the alert log and the bubble take longer than starting it does.
+        NotificationHelper.sendAlert(this, a.mac, best, a.rssi, via = via, banner = AlertKind.BANNER !in off)
     }
 
     private fun knownAlprActive() = (Prefs.knownAlprAlerts(this) || Prefs.speedCameraAlerts(this)) &&
@@ -1837,8 +1847,8 @@ class ScanForegroundService : Service() {
         if (now - last < DRONE_OVERHEAD_REPEAT_MS) return
         lastDroneOverhead[a.mac] = now
         val off = alertsOff(hit.category, a.mac)
-        NotificationHelper.sendAlert(this, a.mac, hit, a.rssi, banner = AlertKind.BANNER !in off)
         AlertPlayer.play(this, hit.tier, "Drone overhead", off = off)
+        NotificationHelper.sendAlert(this, a.mac, hit, a.rssi, banner = AlertKind.BANNER !in off)
     }
 
     // ---- History & housekeeping -----------------------------------------------
@@ -2407,8 +2417,8 @@ class ScanForegroundService : Service() {
     private fun placeAlert(key: String, hit: Hit, spoken: String?, off: Set<AlertKind> = alertsOff(hit.category),
                            lat: Double? = null, lon: Double? = null, shown: String? = null) {
         if (com.rfsentinel.app.data.AlertMutes.isMuted(this, key)) return
-        NotificationHelper.sendMapAlert(this, key, hit, lat = lat, lon = lon, banner = AlertKind.BANNER !in off, shown = shown)
         if (spoken != null) AlertPlayer.play(this, hit.tier, spoken, off = off)
+        NotificationHelper.sendMapAlert(this, key, hit, lat = lat, lon = lon, banner = AlertKind.BANNER !in off, shown = shown)
     }
 
     /** A call started on a P25 talkgroup: reported when it is one you watch (Settings > RTL-SDR radio). */

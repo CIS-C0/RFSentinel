@@ -76,7 +76,6 @@ object SentinelBoard {
 class BoardRelay internal constructor(val address: String?, private val label: String, val apply: () -> Unit) {
     private companion object {
         const val FRESH_MS = 8_000L // the board repeats a network at most every 5 s
-        const val EMIT_MS = 2_000L
         const val LOG_STATUS_MS = 60_000L
         const val TRUST_AGAIN_MS = 10 * 60_000L
     }
@@ -84,7 +83,6 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     private fun log(s: String) = HwLogs.meshRadio.log(if (label.isEmpty()) s else "$label: $s")
     // Handler thread only.
     private val frames = MonitorFrames()
-    private var lastEmit = 0L
     private var lastStatusLog = 0L
     private var wifiFrames = 0L
     private var adverts = 0L
@@ -246,11 +244,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             is P.Note -> log("Board: ${r.text}")
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
-        if (now - lastEmit >= EMIT_MS) {
-            lastEmit = now
-            val batch = frames.drain(now, FRESH_MS)
-            if (batch.isNotEmpty()) SentinelBoard.wifi(this, batch, now)
-        }
+        frames.report(FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
     }
 
     private fun status(s: P.Status, now: Long) {

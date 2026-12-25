@@ -131,13 +131,18 @@ object WifiFingerprint {
      * first octet equal or one of them locally administered (virtual BSSID).
      */
     fun sameAccessPoint(a: String, b: String): Boolean {
-        // Quick reject (this runs for every pair of networks): octets 2-4 must match before parsing.
-        if (a.length != 17 || b.length != 17 || !a.regionMatches(3, b, 3, 11, ignoreCase = true)) return false
-        val x = a.split(':').mapNotNull { it.toIntOrNull(16) }
-        val y = b.split(':').mapNotNull { it.toIntOrNull(16) }
-        if (x.size != 6 || y.size != 6 || a.equals(b, ignoreCase = true)) return false
-        if ((1..4).any { x[it] != y[it] }) return false
-        if (kotlin.math.abs(x[5] - y[5]) > 16) return false
-        return x[0] == y[0] || (x[0] and 0x02) != 0 || (y[0] and 0x02) != 0
+        // Runs for every pair of networks: no strings or lists made. Octets 2-5 must match, as text.
+        if (a.length != 17 || b.length != 17 || !a.regionMatches(2, b, 2, 13, ignoreCase = true)) return false
+        if (a.equals(b, ignoreCase = true)) return false
+        for (k in 3..12 step 3) if (octet(a, k) < 0) return false
+        val a0 = octet(a, 0); val b0 = octet(b, 0); val a5 = octet(a, 15); val b5 = octet(b, 15)
+        if (a0 < 0 || b0 < 0 || a5 < 0 || b5 < 0 || kotlin.math.abs(a5 - b5) > 16) return false
+        return a0 == b0 || (a0 and 0x02) != 0 || (b0 and 0x02) != 0
+    }
+
+    /** The two hex digits at [i], -1 when they aren't. */
+    private fun octet(s: String, i: Int): Int {
+        val h = Character.digit(s[i], 16); val l = Character.digit(s[i + 1], 16)
+        return if (h < 0 || l < 0) -1 else h * 16 + l
     }
 }

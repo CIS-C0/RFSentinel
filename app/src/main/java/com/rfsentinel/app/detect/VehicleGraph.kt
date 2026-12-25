@@ -57,7 +57,7 @@ class VehicleGraph {
                 (now - last.at < STILL_SAMPLE_MS && metres(last.lat, last.lon, lat, lon) < MOVE_M))) return
         t.visits.addLast(Visit(now, lat, lon))
         while (t.visits.isNotEmpty() && now - t.visits.first().at > WINDOW_MS) t.visits.removeFirst()
-        if (tracks.size > MAX_TRACKS) prune(now)
+        if (tracks.size > MAX_TRACKS + PRUNE_SLACK) prune(now)
     }
 
     private fun prune(now: Long) {
@@ -73,23 +73,28 @@ class VehicleGraph {
     fun vehicles(now: Long, minPlaces: Int, minMs: Long, minM: Double, yours: (String) -> Boolean = { false }): List<Vehicle> {
         // Only what was heard at enough separate places can travel with you.
         val cands = tracks.entries.filter { (k, t) ->
-            !t.company && t.visits.size >= minPlaces && now - t.visits.last().at <= WINDOW_MS && !yours(k) && places(t.visits).size >= minPlaces
+            !t.company && t.visits.size >= minPlaces && now - t.visits.last().at <= WINDOW_MS && !yours(k) && places(t.visits, minPlaces).size >= minPlaces
         }.map { it.key to it.value.visits.toList() }
         if (cands.size < 2) return emptyList()
         val parent = IntArray(cands.size) { it }
         fun root(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; parent[i] = r; return r }
-        val best = HashMap<Int, List<Visit>>()
+        val size = IntArray(cands.size) { 1 }
+        /** For each: the longest stretch with another, and its number of places. */
+        val best = HashMap<Int, Pair<Int, List<Visit>>>()
         for (i in cands.indices) for (j in i + 1 until cands.size) {
+            // Both on the same bus already: no vehicle comes of it. Without this a full train took seconds, and alerts waited.
+            val same = root(i) == root(j)
+            if (same && size[root(i)] > MAX_MEMBERS) continue
             val together = together(cands[i].second, cands[j].second)
             val spots = places(together)
             if (spots.size < minPlaces) continue
             val span = together.last().at - together.first().at
-            if (span < minMs || spread(spots) < minM) continue
-            parent[root(j)] = root(i)
-            for (k in intArrayOf(i, j)) if (spots.size > places(best[k] ?: emptyList()).size) best[k] = together
+            if (span < minMs || !spreadOver(spots, minM)) continue
+            if (!same) { size[root(i)] += size[root(j)]; parent[root(j)] = root(i) }
+            for (k in intArrayOf(i, j)) if (spots.size > (best[k]?.first ?: 0)) best[k] = spots.size to together
         }
         return cands.indices.groupBy(::root).values.filter { it.size in 2..MAX_MEMBERS }.map { group ->
-            val seen = group.mapNotNull { best[it] }.maxByOrNull { places(it).size } ?: emptyList()
+            val seen = group.mapNotNull { best[it] }.maxByOrNull { it.first }?.second ?: emptyList()
             val spots = places(seen)
             Vehicle(group.map { cands[it].first }.sorted(), spots.size,
                 if (seen.isEmpty()) 0L else seen.last().at - seen.first().at, spread(spots))
@@ -111,12 +116,15 @@ class VehicleGraph {
         return out
     }
 
-    /** Separate places among [visits]: none within [PLACE_RADIUS_M] of another. */
-    private fun places(visits: List<Visit>): List<Visit> {
+    /** Separate places among [visits]: none within [PLACE_RADIUS_M] of another; the first [max]. */
+    private fun places(visits: List<Visit>, max: Int = Int.MAX_VALUE): List<Visit> {
         val out = ArrayList<Visit>()
-        for (v in visits) if (out.none { metres(it.lat, it.lon, v.lat, v.lon) < PLACE_RADIUS_M }) out += v
+        for (v in visits) if (out.size >= max) break else if (out.none { metres(it.lat, it.lon, v.lat, v.lon) < PLACE_RADIUS_M }) out += v
         return out
     }
+
+    /** Whether [spread] is [min] or more, without measuring every pair. */
+    private fun spreadOver(p: List<Visit>, min: Double) = min <= 0 || p.any { a -> p.any { b -> metres(a.lat, a.lon, b.lat, b.lon) >= min } }
 
     private fun spread(p: List<Visit>) = p.maxOfOrNull { a -> p.maxOf { b -> metres(a.lat, a.lon, b.lat, b.lon) } } ?: 0.0
 
@@ -139,5 +147,7 @@ class VehicleGraph {
         private const val STILL_SAMPLE_MS = 5 * 60_000L
         private const val MOVE_M = 150.0
         private const val MAX_TRACKS = 3_000
+        /** This many over before the least useful go: sorting them all for every new device cost more than the rest of the scan. */
+        private const val PRUNE_SLACK = 300
     }
 }

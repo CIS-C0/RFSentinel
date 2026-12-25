@@ -314,14 +314,15 @@ object NotificationHelper {
     /** [banner] false: the alert is only logged (its watchlist entry turned the banner off). */
     fun sendAlert(context: Context, mac: String, hit: Hit, rssi: Int, following: Boolean = false, via: String? = null, banner: Boolean = true) {
         // A drone with a Remote ID position is logged where it is; anything else where you were.
-        val rid = com.rfsentinel.app.service.DeviceRegistry.get(mac)?.remoteId?.takeIf { it.hasPosition }
+        val snap = com.rfsentinel.app.service.DeviceRegistry.get(mac)
+        val rid = snap?.remoteId?.takeIf { it.hasPosition }
         recordAlert(context, mac, mac, hit, rssi, following, rid?.latitude, rid?.longitude, card = banner)
         if (!banner) return
         val discreet = Prefs.discreetMode(context)
         com.rfsentinel.app.ui.ThreatBubble.popup(context,
             if (discreet) "New alert" else if (following) "Following you: ${hit.label}" else hit.label,
             if (discreet) null else listOfNotNull(hit.category.shortTag, via?.let { "via $it" },
-                com.rfsentinel.app.service.DeviceRegistry.get(mac)?.distanceM?.takeIf { it > 0 }
+                snap?.distanceM?.takeIf { it > 0 }
                     ?.let { "~" + com.rfsentinel.app.detect.DeviceIntel.formatDistance(it) },
                 ProximityUtil.band(rssi).lowercase().takeIf { ProximityUtil.known(rssi) }).joinToString(" · "),
             hit.category.colorArgb)
@@ -337,7 +338,6 @@ object NotificationHelper {
             via != null -> "Near $via: ${hit.label}"
             else -> "Nearby: ${hit.label}"
         }
-        val snap = com.rfsentinel.app.service.DeviceRegistry.get(mac)
         if (toCar(context, if (discreet) "New alert" else carMessageText(title, hit, rssi, snap?.distanceM?.takeUnless { it.isNaN() }), mac)) return
         val others = com.rfsentinel.app.service.DeviceRegistry.snapshot()
             .count { it.mac != mac && com.rfsentinel.app.ui.DeviceColors.isFlagged(it) }
