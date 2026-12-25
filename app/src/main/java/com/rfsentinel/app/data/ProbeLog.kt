@@ -40,7 +40,7 @@ object ProbeLog {
         if (at != null && onMap?.let { m -> ssids.any { it.equals(m, ignoreCase = true) } } == true) version++
         if (!book.recordDevice(mac, ssids, rssi, now, wps?.deviceName, wps?.product, fingerprint, wps?.uuid, traits, previous)) return
         dirty = true
-        if (now - lastSave > SAVE_EVERY_MS) save(context, now)
+        if (now - lastSave > SAVE_EVERY_MS) save(context, now, wait = false)
     }
 
     @Synchronized
@@ -110,11 +110,18 @@ object ProbeLog {
         runCatching { File(context.filesDir, name).copyTo(File(context.filesDir, "$name.bad"), overwrite = true) }
     }
 
-    private fun save(context: Context, now: Long = System.currentTimeMillis()) {
+    /** Full lists are megabytes of text: written on a thread of their own, in order, so the scan ([wait] false) goes on meanwhile. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "probe-log").apply { isDaemon = true } }
+
+    private fun save(context: Context, now: Long = System.currentTimeMillis(), wait: Boolean = true) {
         lastSave = now
         dirty = false
-        write(context, FILE, gson.toJson(book.all()))
-        write(context, DEVICES_FILE, gson.toJson(book.devices()))
+        val networks = book.all(); val devices = book.devices()
+        val done = writer.submit {
+            write(context, FILE, gson.toJson(networks))
+            write(context, DEVICES_FILE, gson.toJson(devices))
+        }
+        if (wait) runCatching { done.get() }
     }
 
     private fun write(context: Context, name: String, text: String) {
