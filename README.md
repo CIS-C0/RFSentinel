@@ -3,8 +3,8 @@
 
 <p align="center">
   Passively detects body cameras, patrol-car routers, e-ticket printers, license-plate cameras,
-  police aircraft, drones, trackers following you and fake cell tower signs. With a small radio
-  plugged in: police radios transmitting nearby and traffic light preemption. No root, no Termux, no account.
+  police aircraft, drones, trackers following you and fake cell tower signs. Add an
+  RTL-SDR or HackRF for police radios transmitting nearby, or an ESP32-C5 for traffic light preemption. No root, no Termux, no account.
 </p>
 
 <p align="center">
