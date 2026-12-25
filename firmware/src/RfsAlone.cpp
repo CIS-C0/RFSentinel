@@ -317,10 +317,10 @@ bool psram()
 }
 
 // The tables, in PSRAM when the board has some. False: no memory, the board can't watch.
-bool makeTables(int most = MAX_OTHERS)
+bool makeTables(int most = MAX_OTHERS, size_t room = TABLE_ROOM)
 {
     for (int n = most; !seen && n >= MIN_OTHERS; n /= 2) {
-        if (!psram() && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (MAX_SEEN + n) * sizeof(Seen) + TABLE_ROOM)
+        if (!psram() && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (MAX_SEEN + n) * sizeof(Seen) + room)
             continue;
         nothers = n;
         seen = (Seen *)heap_caps_calloc_prefer(MAX_SEEN + n, sizeof(Seen), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_8BIT);
@@ -964,7 +964,7 @@ bool wifiFits(bool fits)
     }
     free(seen);
     seen = nullptr;
-    if (!makeTables(n)) {
+    if (!makeTables(n, 0)) { // no [TABLE_ROOM] asked: more than this was just given back
         enabled = false;
         starved = true;
         starvedMs = millis();

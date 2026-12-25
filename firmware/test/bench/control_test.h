@@ -215,7 +215,7 @@ static bool wifiTrouble()
     const T troubles[] = {{"nowifi", [] { emuNet.exists = false; }}, {"nobroker", [] { emuNet.dns = false; }},
                           {"nobroker", [] { emuNet.broker = NO_TCP; }}, {"nobroker", [] { emuNet.broker = SILENT; }},
                           {"nobroker", [] { emuNet.broker = STOPS_READING; }}, {"refused", [] { emuNet.broker = BAD_LOGIN; }},
-                          {"nomemory", [] { emuFreeHeap = 9000; }}, {"nomemory", [] { emuTask.noRoom = true; }}};
+                          {"nomemory", [] { emuFreeHeap = emuTables + 9000; }}, {"nomemory", [] { emuTask.noRoom = true; }}};
     bool ok = true;
     for (const T &t : troubles)
         ok &= power([&] {
