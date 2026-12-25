@@ -23,13 +23,14 @@ class HackRf internal constructor(private val conn: UsbDeviceConnection, private
     @Volatile override var lost = false; private set
     override var tunerWriteFails = 0; private set
     /** The HackRF keeps streaming through a retune: two reads (64 KB) may hold the old frequency, the third sets the gain
-     *  ([HackRfRx]), and two more may hold the old gain. */
-    override val settleReads = 5
+     *  ([HackRfRx]), and two more may hold the old gain. At the full rate a read is half that: twice the reads, or the first
+     *  2 ms of a look came at the old gain. */
+    override val settleReads get() = if (rx.halved) 5 else 9
 
     private var intf: UsbInterface? = null
     private var bulk: UsbBulkIn? = null
     private var ctlFailRun = 0
-    private val rx = HackRfRx(log, manual, ::sendGains)
+    private val rx = HackRfRx(log, manual, set = ::sendGains)
     private var wide = ByteArray(0)
     /** The USB API version (bcdDevice): from 1.06 the firmware counts the samples it dropped. */
     private var api = 0

@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * Everything comes on 30 s in, as when driving up to it. Levels are dB over the noise in the same bandwidth.
  */
 class RawSignalSimTest {
-    private class Sig(val mhz: Double, val width: Double, val db: Double, val hump: Boolean = false, val fade: Int = 0)
+    private data class Sig(val mhz: Double, val width: Double, val db: Double, val hump: Boolean = false, val fade: Int = 0)
     private fun interface Air { fun at(ms: Double): List<Sig> }
 
     private fun h(vararg v: Long): Double { // 0..1 from the numbers: the same air whatever samples it
@@ -64,7 +64,13 @@ class RawSignalSimTest {
     /** One FFT frame's power per bin (FFT-shifted, noise 1) at [ms], centre and rate in MHz. */
     private fun frame(air: Air, ms: Double, center: Double, rate: Double): DoubleArray {
         val n = 1024; val p = DoubleArray(n) { 1.0 }
-        if (ms >= 30_000) for (s in air.at(ms)) {
+        if (ms >= 30_000) add(air.at(ms), p, center, rate)
+        for (k in 0 until n) p[k] *= -ln(1 - rnd.nextDouble())
+        return p
+    }
+    private fun add(sigs: List<Sig>, p: DoubleArray, center: Double, rate: Double) {
+        val n = p.size
+        for (s in sigs) {
             val reach = if (s.hump) s.width else s.width / 2
             val a = ((s.mhz - reach - center) / rate * n + n / 2).toInt().coerceAtLeast(0); val b = ((s.mhz + reach - center) / rate * n + n / 2).toInt().coerceAtMost(n - 1)
             for (k in a..b) {
@@ -74,8 +80,6 @@ class RawSignalSimTest {
                 p[k] += 10.0.pow((s.db + fade - if (s.hump) 40 * x * x else 0.0) / 10)
             }
         }
-        for (k in 0 until n) p[k] *= -ln(1 - rnd.nextDouble())
-        return p
     }
     private fun db(p: DoubleArray) = FloatArray(p.size) { (10 * kotlin.math.log10(p[it])).toFloat() }
 
@@ -92,20 +96,57 @@ class RawSignalSimTest {
         }
     }
 
-    private enum class Src { MT_SHARED, MT_ONLY, HACKRF_BACK, HACKRF_VIEW, ESP }
+    private val gauss = DoubleArray(1 shl 20) { rnd.nextGaussian() }
+    private val shapes = HashMap<Pair<List<Sig>, Double>, DoubleArray>()
+    /** A HackRF look ([RawLook]) of [ms] from [t] on: reads of 8192 8-bit samples 0.45 ms apart, noise of 4 steps, clipping at 127. */
+    private fun look(air: Air, t: Double, center: Double, ms: Int): RawLook {
+        val n = 1024; val l = RawLook((center * 1e6).toLong()); val iq = ByteArray(16_384)
+        val re = DoubleArray(n); val im = DoubleArray(n); val g = 4 / sqrt(n / 2.0)
+        for (r in 0 until (ms / .45).toInt()) {
+            for (f in 0..3) {
+                val at = t + r * .45 + f * .1024
+                val sigs = if (at < 30_000) emptyList() else air.at(at)
+                if (shapes.size > 2_000) shapes.clear()
+                val amp = shapes.getOrPut(sigs to center) { DoubleArray(n) { 1.0 }.also { add(sigs, it, center, 20.0) }.also { p -> for (k in 0 until n) p[k] = sqrt(p[k] / 2) } }
+                var j = rnd.nextInt(gauss.size)
+                for (k in 0 until n) { val b = (k + n / 2) % n; im[b] = amp[k] * gauss[j++ and gauss.size - 1]; re[b] = amp[k] * gauss[j++ and gauss.size - 1] }
+                RadioWatch.fft(re, im) // swapped in and out: the inverse
+                for (k in 0 until n) {
+                    val o = 2 * (f * 2048 + k)
+                    iq[o] = Math.round(im[k] * g + 127.5).coerceIn(0, 255).toByte(); iq[o + 1] = Math.round(re[k] * g + 127.5).coerceIn(0, 255).toByte()
+                }
+            }
+            l.add(iq, 8192)
+        }
+        return l
+    }
+
+    /** OLD: the HackRF up to 2.58, 2.5 ms a look and nothing timed. */
+    private enum class Src { MT_SHARED, MT_ONLY, OLD_BACK, OLD_VIEW, ESP, HACKRF_BACK, HACKRF_VIEW }
     /** Matches from 30 s to [toMs]: (ms after it came on, match). */
     private fun run(src: Src, air: Air, toMs: Double, blocks: Int = 240, follow: Boolean = System.getenv("RAW_NOFOLLOW") == null): List<Pair<Double, RawSignatures.Found>> {
-        val w = RawSignatures.Watch(); val out = ArrayList<Pair<Double, RawSignatures.Found>>()
-        var t = when (src) { Src.MT_SHARED -> 4_000.0; Src.HACKRF_BACK -> 10_000.0; else -> 26_500.0 } + rnd.nextInt(900)
+        val w = RawSignatures.Watch(longLooks = src >= Src.HACKRF_BACK); val out = ArrayList<Pair<Double, RawSignatures.Found>>(); var turn = 0
+        var t = when (src) { Src.MT_SHARED -> 4_000.0; Src.OLD_BACK, Src.HACKRF_BACK -> 10_000.0; else -> 26_500.0 } + rnd.nextInt(900)
         while (t < toMs) {
-            val peaks = ArrayList<SdrWaterfall.Segment>(); val steadies = ArrayList<SdrWaterfall.Segment>(); val bursts = ArrayList<Mt7921Iq.Burst>(); val wide = ArrayList<Long>()
+            val peaks = ArrayList<SdrWaterfall.Segment>(); val steadies = ArrayList<SdrWaterfall.Segment>(); val bursts = ArrayList<Pair<Long, Int>>(); val wide = ArrayList<Long>()
             when (src) {
                 Src.MT_SHARED, Src.MT_ONLY -> for (look in Mt7921Iq.LOOKS) {
                     val d = Mt7921Iq.Dwell(look, 0, 120)
                     for (i in 0 until blocks) { val at = 120.0 * i / blocks; samples(frame(air, t + at, look.centerMhz.toDouble(), 40.0)); d.add(block, 0, 8192, at.toLong()) }
-                    val (p, s) = d.finish()!!; peaks += p; steadies += s!!; bursts += d.bursts(120); wide += d.wide()
+                    val (p, s) = d.finish()!!; peaks += p; steadies += s!!; bursts += d.bursts(120).map { it.centerHz to it.heldMs }; wide += d.wide()
                     // Shared: 6 WiFi hops (2 while following a held signal) of ~330 ms (dwell and switch, from a phone's log) between two raw dwells.
                     t += if (src == Src.MT_SHARED) (if (follow && w.follow(t.toLong())) 2 else 6) * 333.0 + 300 else 300.0
+                }
+                Src.HACKRF_BACK, Src.HACKRF_VIEW -> {
+                    val whole = src == Src.HACKRF_VIEW || w.follow(t.toLong())
+                    for (i in 0 until 6) { // as SdrRadio.rawSweep
+                        val ms = if (whole || (i - turn).mod(6) < 2) 120 else 20; val c = 2408.0 + 16 * i
+                        val l = look(air, t, c, ms); t += 45 + ms
+                        fun seg(a: FloatArray) = SdrWaterfall.segment((c * 1e6).toLong(), a, 20_000_000, 8e6, "2.4 GHz")
+                        peaks += seg(l.peak()); steadies += seg(l.steady()); bursts += l.bursts(ms.toLong()); wide += l.wide()
+                    }
+                    turn += 2
+                    t += 135 + if (src == Src.HACKRF_VIEW) 0 else if (w.follow(t.toLong())) 4_000 else 5_000
                 }
                 else -> {
                     val esp = src == Src.ESP
@@ -121,10 +162,10 @@ class RawSignalSimTest {
                         peaks += seg(FloatArray(1024) { i -> reads.maxOf { it[i] } }); steadies += seg(FloatArray(1024) { i -> reads.minOf { it[i] } })
                         t += if (esp) 100.0 else 45.0
                     }
-                    t += when (src) { Src.HACKRF_BACK -> 5_000.0; Src.ESP -> 300.0; else -> 135.0 } // 4.9 GHz, then the wait
+                    t += when (src) { Src.OLD_BACK -> 5_000.0; Src.ESP -> 300.0; else -> 135.0 } // 4.9 GHz, then the wait
                 }
             }
-            for (f in if (src.ordinal > 1) w.feed(peaks, steadies, t.toLong()) else w.feed(peaks, steadies, t.toLong(), bursts.map { it.centerHz to it.heldMs }, wide)) out += (t - 30_000) to f
+            for (f in if (src in Src.OLD_BACK..Src.ESP) w.feed(peaks, steadies, t.toLong()) else w.feed(peaks, steadies, t.toLong(), bursts, wide)) out += (t - 30_000) to f
         }
         return out
     }
@@ -134,6 +175,52 @@ class RawSignalSimTest {
         assertTrue(run(Src.MT_SHARED, hopper(2, 25.0), 150_000.0).any { it.second.kind == Kind.HOPPER })
         val air = confusers(25.0, 3)
         for (name in listOf("Bluetooth audio, 20 ch", "RC link, 80 ms hops", "WiFi ch 1/6/11 40%")) assertTrue(name, run(Src.MT_SHARED, air.getValue(name), 90_000.0).isEmpty())
+    }
+
+    /** What each air should be called (null: nothing) and the air at a level, for the HackRF. */
+    private fun hackRfAirs(db: Double): Map<String, Pair<Kind?, Air>> {
+        val c = confusers(db, 3)
+        fun both(a: Air, b: Air) = Air { a.at(it) + b.at(it) }
+        fun had(name: String) = c.getValue(name)
+        return linkedMapOf("noise" to (null to Air { emptyList() })) +
+            listOf("WiFi ch 1/6/11 40%", "WiFi ch 4/9 busy 90%", "Bluetooth audio, 79 ch", "Bluetooth audio, 20 ch", "BLE advertising", "Zigbee", "Microwave oven",
+                "Gaming dongle, 6 ch", "Gaming dongle, 1 ch").associateWith { null to had(it) } +
+            mapOf("WiFi at full load" to (null to Air { ms -> if (ms % 5.55 < 5.4) listOf(Sig(2437.0, 17.0, db, fade = 4)) else emptyList() }),
+                "WiFi and Bluetooth" to (null to both(wifi(3, db, 2437.0, .5), had("Bluetooth audio, 79 ch"))),
+                "Cordless phone, 10 ms hops" to (Kind.UNKNOWN to had("Cordless phone, 10 ms hops")),
+                "RC link, 80 ms hops" to (Kind.UNKNOWN to had("RC link, 80 ms hops")),
+                "BLE long range (drone ID)" to (Kind.UNKNOWN to had("BLE long range (drone ID)")),
+                "Cordless phone, analog" to (Kind.CARRIER to Air { listOf(Sig(2449.7, .1, db)) }),
+                "Analog video" to (Kind.CARRIER to had("Analog video")),
+                "Drone link, 5 MHz OFDM" to (Kind.MESH to had("(real) mesh radio, 5 MHz")),
+                "COFDM video, 8 MHz" to (Kind.COFDM to had("(real) COFDM video, 8 MHz")),
+                "COFDM video and Bluetooth" to (Kind.COFDM to both(had("(real) COFDM video, 8 MHz"), had("Bluetooth audio, 79 ch"))),
+                "Priority radio" to (Kind.HOPPER to hopper(2, db)),
+                "Priority radio, 12 of 50 ms" to (Kind.HOPPER to hopper(2, db, 12.0, 50.0)),
+                "Priority radio, 12 channels" to (Kind.HOPPER to hopper(2, db, n = 12)),
+                "Priority radio and WiFi" to (Kind.HOPPER to both(hopper(2, db), wifi(3, db, 2437.0, .5))))
+    }
+
+    @Test fun hackRfTellsHoppersApart() {
+        val air = hackRfAirs(20.0)
+        for ((name, s) in listOf("Priority radio" to 25, "Cordless phone, 10 ms hops" to 8, "RC link, 80 ms hops" to 12, "Bluetooth audio, 20 ch" to 12,
+            "WiFi at full load" to 12, "COFDM video and Bluetooth" to 14, "Analog video" to 14, "Drone link, 5 MHz OFDM" to 8, "Zigbee" to 8)) {
+            val (truth, a) = air.getValue(name)
+            val said = run(Src.HACKRF_VIEW, a, 30_000 + s * 1_000.0).map { it.second.kind }.toSet()
+            org.junit.Assert.assertEquals(name, setOfNotNull(truth), said)
+        }
+    }
+
+    /** What the HackRF made of each air before and after its long looks, printed: minutes, so only with RAW_SIM set. */
+    @Test fun hackRfBeforeAndAfter() {
+        val until = System.nanoTime() + 540_000_000_000L
+        for ((src, level) in listOf(Src.OLD_VIEW to 20.0, Src.HACKRF_VIEW to 20.0, Src.OLD_VIEW to 12.0, Src.HACKRF_VIEW to 12.0, Src.OLD_BACK to 20.0, Src.HACKRF_BACK to 20.0))
+            for ((name, v) in hackRfAirs(level)) {
+                if (System.nanoTime() > until) { println("TABLE| out of time"); return }
+                val found = run(src, v.second, if (src == Src.OLD_BACK || src == Src.HACKRF_BACK) 150_000.0 else 60_000.0)
+                println("TABLE| $src | $level dB | $name | should be ${v.first ?: "nothing"} | " +
+                    (found.groupBy { it.second.kind }.entries.joinToString { (k, f) -> "$k after ${(f[0].first / 1000).toInt()} s" }.ifEmpty { "nothing" }))
+            }
     }
 
     @Test fun noiseAt49GHzIsNoTransmitter() {
@@ -153,7 +240,7 @@ class RawSignalSimTest {
         org.junit.Assume.assumeTrue(System.getenv("RAW_SIM") != null)
         val out = StringBuilder()
         for (src in Src.values().filter { it.name == (System.getenv("RAW_SRC") ?: it.name) }) {
-            val end = if (src == Src.MT_SHARED || src == Src.HACKRF_BACK) 120_000.0 else 60_000.0
+            val end = if (src == Src.MT_SHARED || src == Src.HACKRF_BACK || src == Src.OLD_BACK) 120_000.0 else 60_000.0
             for ((name, make) in listOf<Pair<String, (Long, Double) -> Air>>("hopper always on" to { s, d -> hopper(s, d) },
                 "hopper 12 of 50 ms" to { s, d -> hopper(s, d, 12.0, 50.0) }, "hopper 6 of 333 ms" to { s, d -> hopper(s, d, 6.0, 333.0) }, "hopper on, 12 ch" to { s, d -> hopper(s, d, n = 12) }))
                 for (level in listOf(20.0)) {

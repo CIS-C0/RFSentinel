@@ -90,6 +90,43 @@ class HackRfTest {
         r.tuned(850_000_000L); assertTrue(r.gains!!.db < quiet)
     }
 
+    @Test fun `a strong channel leaves the quiet stretches of a scan at their own gain`() {
+        val r = rx(); r.request(297)
+        val noise = 4.0 / 10.0.pow20(78)
+        fun visit(hz: Long, loud: Boolean) { // what a scan step reads
+            r.tuned(hz)
+            val b = raw(16_384, noise * 10.0.pow20(r.gains!!.db), if (loud) 800 * noise * 10.0.pow20(r.gains!!.db) else 0.0)
+            repeat(8) { r.process(b, b.size, ByteArray(b.size)) }
+        }
+        repeat(3) { visit(852_000_000L, true); visit(852_750_000L, false); visit(853_500_000L, false) }
+        r.tuned(852_000_000L); val strong = r.gains!!.db
+        r.tuned(852_750_000L); val quiet = r.gains!!.db // at once, before a sample is measured
+        assertTrue("$strong $quiet", quiet in 72..84 && strong <= quiet - 20)
+        r.tuned(854_250_000L); assertTrue("a new stretch starts from its neighbour's", r.gains!!.db in 72..84)
+    }
+
+    @Test fun `beside a strong signal the gain comes down no further than needed`() {
+        val r = rx(); r.request(297); r.tuned(850_000_000L)
+        val noise = 4.0 / 10.0.pow20(78)
+        val g = settle(r) { raw(65_536, noise * it, 300 * noise * it) }.last()
+        val rms = 300 * noise * 10.0.pow20(g) / Math.sqrt(2.0)
+        assertTrue("$g dB, $rms steps", rms in 16.0..32.0)
+    }
+
+    @Test fun `after an overload a scan has its gain back within a minute`() {
+        var clock = 0L
+        val r = HackRfRx({}, now = { clock }) { true }.apply { halved = true; rawRate = 7_680_000 }
+        r.request(297); r.tuned(850_000_000L)
+        val noise = raw(16_384, 1.5)
+        val hit = raw(16_384, 1.5).also { for (k in 0 until 400) it[k] = 127 } // over the clipping limit, but not loud on average
+        fun visit(b: ByteArray) { r.tuned(850_000_000L); repeat(4) { r.process(b, b.size, ByteArray(b.size)) }; clock += 4_000_000_000L }
+        visit(hit); val low = r.gains!!.db
+        assertEquals(50, low)
+        visit(noise); assertEquals("held at first", low, r.gains!!.db)
+        repeat(10) { visit(noise) }
+        assertTrue("${r.gains}", r.gains!!.db > low + 6)
+    }
+
     @Test fun `the caller's lower gain is that much lower, and a dead antenna ends at full gain`() {
         val r = rx(); r.request(297); r.tuned(850_000_000L)
         assertEquals(56, r.gains!!.db)

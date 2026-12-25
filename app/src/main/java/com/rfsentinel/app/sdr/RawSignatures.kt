@@ -9,7 +9,8 @@ package com.rfsentinel.app.sdr
  *  - steady, narrow, same frequency sweep after sweep: a continuous narrow transmitter (body-worn audio, wireless mic).
  *  - steady, narrow, a new frequency each time: a slow hopper (traffic-light preemption radio, in-car wireless mic).
  *    A source that times its signals (USB WiFi adapter) gives how long each held its channel instead: Bluetooth, drone ID,
- *    cordless phones and RC links all leave within [HELD_MS], a hopper that stays 333 ms doesn't.
+ *    cordless phones and RC links all leave within [HELD_MS], a hopper that stays 333 ms doesn't. The HackRF ([RawLook])
+ *    lists those as an unknown hopping radio.
  *  Only a signal seen whole counts for these shapes: with quiet spectrum on both sides, not the piece of a Wi-Fi channel
  *  left by a segment's edge or by fading.
  *  - anything at 4940-4990 MHz: licensed to public safety, consumer gear doesn't use it.
@@ -24,7 +25,9 @@ object RawSignatures {
         MESH("Tactical mesh radio", 60),
         CARRIER("Continuous narrow transmitter", 55),
         /** Mostly buses where they carry the same radio as fire trucks: listed, never alerted (user, 2026-12-21). */
-        HOPPER("Possible bus or fire truck priority radio", 50, alerts = false)
+        HOPPER("Possible bus or fire truck priority radio", 50, alerts = false),
+        /** It hops, too slowly for Bluetooth and too fast for [HOPPER]: no telling what it is. */
+        UNKNOWN("Unknown hopping radio", 30, alerts = false)
     }
 
     /** [source]: what heard it, for the list and the alert ("HackRF", "ESP32 raw radio", "USB WiFi adapter (MT7921AU)"). */
@@ -40,11 +43,18 @@ object RawSignatures {
         val center get() = (startHz + endHz) / 2
         val peak get() = db.max()
         val snr get() = (peak - noise).toInt()
+        /** Highest in the middle, falling away to both ends: Zigbee, FM video. OFDM has steep sides. */
+        val hump: Boolean get() {
+            val q = db.size / 4
+            if (q == 0) return false
+            return db.subList(q, db.size - q).average() - (db.subList(0, q) + db.subList(db.size - q, db.size)).average() >= HUMP_DB
+        }
         /** Share of the run within 6 dB of its peak: OFDM is a flat block, a DSSS or FM hump is not. */
         val flat get() = db.count { it >= peak - 6 }.toFloat() / db.size
     }
 
     private const val ABOVE_DB = 10f
+    private const val HUMP_DB = 3.5
     private const val WINDOW = 12
     private const val BASELINE_ROWS = 3
     private const val HOP_WINDOW_MS = 30_000L
@@ -53,6 +63,8 @@ object RawSignatures {
     /** Timed sources: held this long on a channel, on this many channels this far apart (a microwave oven drifts over ~20 MHz). */
     internal const val HELD_MS = 90
     private const val HELD_CHANNELS = 4
+    /** Without a pause for this long: longer than any Wi-Fi (5.5 ms) or Bluetooth (3.1 ms) packet. */
+    private const val SOLID_MS = 8
     private const val HELD_SPAN_MHZ = 25
     private const val HELD_WINDOW_MS = 90_000L
     /** After a new held signal, a shared radio looks more often for this long, once per gap at most: it's a matter of seconds when driving by. */
@@ -96,9 +108,10 @@ object RawSignatures {
 
     /**
      * One source's sweep history (an ESP32, a HackRF, a USB WiFi adapter): each keeps its own, so two sources running at once
-     * neither wipe nor mix each other's rows.
+     * neither wipe nor mix each other's rows. [longLooks]: each row comes from [RawLook]s, whose steady spectrum has no gaps in
+     * it, so a steady signal counts by itself, whatever else the peaks caught around it.
      */
-    class Watch(private val source: String = "") {
+    class Watch(private val source: String = "", private val longLooks: Boolean = false) {
         private var rows = 0
         private val baseline = HashMap<Long, Int>() // sweeps of the first ones it was in
         private val carrierSeen = HashMap<Long, ArrayDeque<Int>>()
@@ -109,6 +122,8 @@ object RawSignatures {
         private val hops = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of steady narrow signals that moved
 
         private val moves = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of every timed burst, however short
+        private val quick = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of those of [SOLID_MS] or more that left within [HELD_MS]
+        private var hopperAt = -HELD_WINDOW_MS
         private var followFrom = -FOLLOW_GAP_MS
 
         /** A signal that may be a slow hopper turned up a moment ago: worth looking more often. */
@@ -120,7 +135,7 @@ object RawSignatures {
         /** Not there from the start ([bursts] of [feed]). */
         fun fresh(hz: Long): Boolean = synchronized(this) { rows >= BASELINE_ROWS && !own(burstBaseline, hz / 1_000_000) }
 
-        fun reset() = synchronized(this) { rows = 0; moves.clear(); moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        fun reset() = synchronized(this) { rows = 0; moves.clear(); quick.clear(); hopperAt = -HELD_WINDOW_MS; moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
 
         private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long, near: Int = 1): Int {
             val q = map.getOrPut(key) { ArrayDeque() }
@@ -129,6 +144,8 @@ object RawSignatures {
             // A wide signal can straddle two keys.
             return (key - near..key + near).flatMapTo(HashSet()) { map[it].orEmpty() }.count { it > rows - WINDOW }
         }
+
+        private fun lately(map: HashMap<Long, ArrayDeque<Int>>, key: Long) = (key - 1..key + 1).any { k -> map[k].orEmpty().any { it > rows - WINDOW } }
 
         /** The channels of [hops], 2 MHz apart or more: a carrier that drifts a little isn't on a new one. */
         private fun channels(hops: Collection<Pair<Long, Long>>): List<Long> {
@@ -159,8 +176,11 @@ object RawSignatures {
                  bursts: List<Pair<Long, Int>>? = null, blocks: List<Long>? = null): List<Found> = synchronized(this) {
             rows++; moved = false
             val found = ArrayList<Found>()
-            val wide = { r: Run -> r.whole && r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f }
+            val wide = { r: Run -> r.whole && r.width in 2_200_000L..11_000_000L && r.flat >= 0.7f && !(longLooks && r.hump) }
             val steadyRuns = steady?.let(::runs).orEmpty()
+            if (longLooks) for (r in steadyRuns) {
+                if (r.center !in PS49_BAND && wide(r) && seen(cofdmSeen, r.center / 1_000_000) >= WINDOW / 2) found += Found(Kind.COFDM, r.center, r.width, r.snr)
+            }
             for (r in runs(peak)) {
                 if (r.center in PS49_BAND) {
                     if (r.width < PS49_WIDE_HZ && seen(ps49Seen, r.center / 100_000) < 3) continue
@@ -169,19 +189,24 @@ object RawSignatures {
                 if (!(wide(r) || (r.center in MESH_ONLY && r.width >= 1_000_000L))) continue
                 val key = r.center / 1_000_000
                 val alsoSteady = steadyRuns.any { s -> wide(s) && kotlin.math.abs(s.center - r.center) < 1_000_000L }
+                if (longLooks && (alsoSteady || lately(cofdmSeen, key))) continue // a video sender, counted above
                 if (alsoSteady) { if (seen(cofdmSeen, key) >= WINDOW / 2) found += Found(Kind.COFDM, r.center, r.width, r.snr) }
                 else if ((blocks == null || blocks.any { kotlin.math.abs(it - r.center) < 1_500_000L }) && seen(meshSeen, key) >= 3) found += Found(Kind.MESH, r.center, r.width, r.snr)
             }
             val narrow = steadyRuns.filter { it.width < 1_500_000L && it.center !in PS49_BAND }
+            // Analog video: one steady hump, no line in it to find.
+            val humps = if (longLooks) steadyRuns.filter { it.width in 2_200_000L..30_000_000L && it.center !in PS49_BAND && !wide(it) } else emptyList()
+            /** 100 kHz steps; a hump's centre is less exact: 1 MHz steps, under zero to keep them apart. */
+            fun keyOf(r: Run) = if (r in humps) -r.center / 1_000_000 else r.center / 100_000
             if (rows <= BASELINE_ROWS) {
-                learn(baseline, narrow.map { it.center / 100_000 })
+                learn(baseline, (narrow + humps).map(::keyOf))
                 learn(burstBaseline, bursts.orEmpty().map { it.first / 1_000_000 })
             } else {
                 var carriers = emptyList<Run>() // one per transmitter: the strongest line of an analog video hump, not each of them
-                for (r in narrow.sortedByDescending { it.snr }) {
-                    val key = r.center / 100_000
+                for (r in (narrow + humps).sortedByDescending { it.snr }) {
+                    val key = keyOf(r)
                     if (own(baseline, key)) continue
-                    val n = seen(carrierSeen, key, near = 0)
+                    val n = seen(carrierSeen, key, near = if (key < 0) 1 else 0)
                     if (n >= 8) {
                         if (carriers.any { kotlin.math.abs(it.center - r.center) < 5_000_000L }) continue
                         carriers = carriers + r
@@ -193,6 +218,7 @@ object RawSignatures {
                     val mhz = hz / 1_000_000
                     if (own(burstBaseline, mhz)) continue
                     moves.addLast(now to mhz)
+                    if (ms in SOLID_MS until HELD_MS) quick.addLast(now to mhz)
                     if (ms < HELD_MS) continue
                     hops.addLast(now to mhz)
                     if (now - followFrom >= FOLLOW_GAP_MS) followFrom = now
@@ -201,11 +227,19 @@ object RawSignatures {
             val timed = bursts != null
             while (hops.isNotEmpty() && now - hops.first().first > (if (timed) HELD_WINDOW_MS else HOP_WINDOW_MS)) hops.removeFirst()
             while (moves.isNotEmpty() && now - moves.first().first > HELD_WINDOW_MS) moves.removeFirst()
+            while (quick.isNotEmpty() && now - quick.first().first > HELD_WINDOW_MS) quick.removeFirst()
             val channels = channels(hops)
             if (if (timed) spread(channels, HELD_CHANNELS, HELD_SPAN_MHZ) else spread(channels, 6, HOP_SPAN_MHZ)) {
                 found += Found(Kind.HOPPER, channels[channels.size / 2] * 1_000_000, 1_000_000L, 0)
-                hops.clear(); moves.clear()
-            } else if (spread(channels(moves), HELD_CHANNELS, HELD_SPAN_MHZ)) { moved = true; moves.clear() }
+                hops.clear(); moves.clear(); quick.clear(); hopperAt = now
+            } else if (spread(channels(moves), HELD_CHANNELS, HELD_SPAN_MHZ)) {
+                moved = true; moves.clear()
+                // Not while it may still turn out to be a slow hopper, seen at the end of its stay.
+                val at = channels(quick)
+                if (longLooks && channels.size < 2 && now - hopperAt >= HELD_WINDOW_MS && spread(at, HELD_CHANNELS, HELD_SPAN_MHZ)) {
+                    found += Found(Kind.UNKNOWN, at[at.size / 2] * 1_000_000, 1_000_000L, 0); quick.clear()
+                }
+            }
             if (rows % WINDOW == 0) { prune(carrierSeen); prune(ps49Seen); prune(meshSeen); prune(cofdmSeen) }
             if (source.isEmpty()) found else found.map { it.copy(source = source) }
         }
@@ -233,6 +267,9 @@ object RawSignatures {
                 "radio that asks traffic lights for a green. Fire trucks carry it, and so do whole bus fleets in some cities; the traffic " +
                 "lights answer on the same radio. An in-car wireless microphone looks alike. Listed only, it never alerts. Bluetooth " +
                 "hops too fast to look like this. Experimental: not yet checked against recordings."
+            Kind.UNKNOWN -> "A narrow signal that hops across the band, staying on each channel for 8 to 90 ms: too long for Bluetooth, too " +
+                "short for a traffic-light priority radio. Cordless phones, remote-control links, baby monitors and some drones do " +
+                "this; the shape doesn't tell which. Listed only, it never alerts."
         } + " Energy shape only, nothing decoded; not proof of who it is."
     }
 }

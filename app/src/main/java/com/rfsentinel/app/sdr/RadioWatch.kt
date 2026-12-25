@@ -500,7 +500,7 @@ class RadioWatch(
         }
 
         /** The I/Q pairs of [iq] from pair [s] on, unsigned 8-bit to -1..1, Hann-windowed into [re] and [im]. */
-        private fun window(iq: ByteArray, s: Int, re: DoubleArray, im: DoubleArray) {
+        internal fun window(iq: ByteArray, s: Int, re: DoubleArray, im: DoubleArray) {
             val win = tables(re.size).win
             var b = 2 * s
             for (k in re.indices) {
