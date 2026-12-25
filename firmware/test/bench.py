@@ -75,6 +75,9 @@ def native(a):
         if name == "RfsAlone.cpp":  # the simulated radio is another class, and its envelope takes 6 bytes of the packet
             text = text.replace("RadioLibInterface::instance->getPacketTime", "((RadioInterface *)SimRadio::instance)->getPacketTime").replace("RadioLibInterface", "SimRadio").replace('"SimRadio.h"', '"platform/portduino/SimRadio.h"')
             text = text.replace("- TAG - 3;", "- TAG - 9;")
+            sent = "    lastSendMs = now;\n"
+            assert text.count(sent) == 1
+            text = text.replace(sent, sent + '    fprintf(stderr, "\\nBENCH handed over at %u\\n", (unsigned)now);\n')  # native_mesh.py checks the pace on it
         if name == "RFSentinelModule.cpp":
             text = text.replace("serialOut->availableForWrite() <= 0", "false")  # a socket always takes it
         with open(os.path.join(mod, name), "w", encoding="utf-8") as f:
