@@ -95,4 +95,31 @@ class WifiFingerprintTest {
         assertFalse(WifiFingerprint.sameAccessPoint("A4:2B:B0:11:22:30", "B8:2B:B0:11:22:30")) // different maker
         assertFalse(WifiFingerprint.sameAccessPoint("A4:2B:B0:11:22:30", "A4:2B:B0:11:22:30"))
     }
+
+    /** The fast comparison answers as the plain one did, for addresses that differ in every way that matters. */
+    @Test
+    fun sameAccessPointMatchesThePlainWay() {
+        fun plain(a: String, b: String): Boolean {
+            val x = a.split(':').mapNotNull { it.toIntOrNull(16) }
+            val y = b.split(':').mapNotNull { it.toIntOrNull(16) }
+            if (x.size != 6 || y.size != 6 || a.equals(b, ignoreCase = true)) return false
+            if ((1..4).any { x[it] != y[it] }) return false
+            if (kotlin.math.abs(x[5] - y[5]) > 16) return false
+            return x[0] == y[0] || (x[0] and 0x02) != 0 || (y[0] and 0x02) != 0
+        }
+        val r = java.util.Random(3)
+        var same = 0
+        repeat(200_000) {
+            val m = IntArray(6) { r.nextInt(256) }
+            val n = m.clone().also { it[5] = (m[5] + r.nextInt(41) - 20) and 255 }
+            if (r.nextInt(3) > 0) n[0] = r.nextInt(256)
+            if (r.nextInt(4) == 0) n[1 + r.nextInt(4)] = r.nextInt(256)
+            val a = m.joinToString(":") { "%02X".format(it) }
+            var b = n.joinToString(":") { "%02x".format(it) }
+            if (r.nextInt(20) == 0) b = b.replaceRange(r.nextInt(17).let { it..it }, "g")
+            assertEquals("$a $b", plain(a, b), WifiFingerprint.sameAccessPoint(a, b))
+            if (plain(a, b)) same++
+        }
+        assertTrue("$same", same > 10_000)
+    }
 }
