@@ -1066,7 +1066,7 @@ class ScanForegroundService : Service() {
         val spam = if (prev == null) com.rfsentinel.app.detect.HackerWatch.bleSpam(a, now) else null
         // No strong match yet and this packet says something its last ones didn't (its name came late): looked at now, not
         // in 2 s, which a passing car may not leave, and when another kind of packet may be the one looked at.
-        val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && a.isBle && prev.contents.isNew(a)
+        val news = prev != null && prev.hits.firstOrNull()?.tier != com.rfsentinel.app.detect.Tier.STRONG && prev.contents.isNew(a)
         val c = if (prev == null || news || now - prev.time >= CLASSIFY_INTERVAL_MS) {
             classify(a, now, listOfNotNull(spam, com.rfsentinel.app.detect.HackerWatch.evilTwin(a)), prev)
                 .also { it.contents.isNew(a); classified[mac] = it }

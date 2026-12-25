@@ -464,12 +464,12 @@ class Rt3070Monitor {
 
     // ---- receive ----
 
-    private class RxState { var hopAt = 0L; var lastEmit = 0L; var hopIdx = 0 }
+    private class RxState { var hopAt = 0L; var hopIdx = 0 }
 
     private fun rxLoop(ctx: Context, chipName: String, ep: android.hardware.usb.UsbEndpoint,
                        onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
         val st = RxState()
-        val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastEmit = t0
+        val t0 = System.currentTimeMillis(); st.hopAt = t0
         val stats = BulkRx.Stats("RT3070")
         val revival = Revival("RT3070")
         val total = BulkRx.run("RT3070", conn, ep, 24, RX_SIZE, { stop || UsbCtl.gone }, { b, n ->
@@ -493,7 +493,7 @@ class Rt3070Monitor {
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 "ch ${HOP[st.hopIdx]}, $aps access points, $clients devices, USB errors $ctlErrors"
             }
-            if (now - st.lastEmit > 2000) { frames.emit(FRESH_MS, onFrame); st.lastEmit = now }
+            frames.report(FRESH_MS, now, onFrame)
             val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
             if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
             if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {

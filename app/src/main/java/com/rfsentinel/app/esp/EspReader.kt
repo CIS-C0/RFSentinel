@@ -428,6 +428,7 @@ class EspReader(
             port.write("$command\r\n")
             val until = System.currentTimeMillis() + ms
             var lastFlush = System.currentTimeMillis()
+            var fresh = false
             while (!stopped && System.currentTimeMillis() < until) {
                 val n = port.read(buf, 300)
                 if (n > 0) {
@@ -438,7 +439,7 @@ class EspReader(
                         val s = MarauderReports.parse(pending.substring(0, nl))
                         pending.delete(0, nl + 1)
                         if (s == null) continue
-                        if (s.client) clientMacs += s.mac else apMacs += s.mac
+                        if (if (s.client) clientMacs.add(s.mac) else apMacs.add(s.mac)) fresh = true
                         // Keep the strongest reading per device in each batch.
                         val prev = seen[s.mac]
                         if (prev == null || s.rssi > prev.rssi) seen[s.mac] = s
@@ -447,7 +448,8 @@ class EspReader(
                     }
                     if (pending.length > 16_384) pending.setLength(0)
                 }
-                if (System.currentTimeMillis() - lastFlush >= 2_000) { flush(); lastFlush = System.currentTimeMillis() }
+                // A device not listed yet doesn't wait for the whole 2 s.
+                if (System.currentTimeMillis() - lastFlush >= if (fresh) 300 else 2_000) { flush(); fresh = false; lastFlush = System.currentTimeMillis() }
             }
             flush()
             port.write("stopscan\r\n")
@@ -516,6 +518,8 @@ class EspReader(
         val emergency = HashMap<String, Pair<Long, com.rfsentinel.app.detect.Hit>>()
         val batch = LinkedHashMap<String, EspSighting>()
         var frames = 0L
+        /** An emergency vehicle just turned up: passed on now, not with the next second's batch. */
+        var urgent = false
         fun status() {
             val now = System.currentTimeMillis()
             stations.entries.removeAll { now - it.value > 60_000 }
@@ -534,7 +538,7 @@ class EspReader(
                 stations[m.mac] = now
                 // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
                 val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: continue
-                emergency[m.mac] = now to hit
+                if (emergency.put(m.mac, now to hit) == null) urgent = true
                 // No position in the message (a traffic light's state, an alert): placed where the phone is.
                 val at = m.lat?.let { la -> m.lon?.let { lo -> la to lo } }
                 batch[m.mac] = EspSighting(
@@ -551,7 +555,8 @@ class EspReader(
             val n = port.read(buf, 300)
             if (n > 0) handle(buf, n)
             val now = System.currentTimeMillis()
-            if (now - lastFlush >= 1_000) {
+            if (urgent || now - lastFlush >= 1_000) {
+                urgent = false
                 if (batch.isNotEmpty()) { onSightings(batch.values.toList()); batch.clear() }
                 status()
                 lastFlush = now

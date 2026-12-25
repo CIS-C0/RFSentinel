@@ -77,7 +77,7 @@ class Rtl8852auMonitor {
     }
 
     private class RxState(val label: String) {
-        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L; var lastEmit = 0L
+        var total = 0L; var bufs = 0L; var lastLog = 0L; var hopAt = 0L
         var cycle = 0; var hopIdx = 0; var plan = UsbWifi.hops(hopCycle(0))
         /** Register accesses that failed in a row; the adapter is gone or wedged past a limit. */
         var ioFailures = 0
@@ -89,7 +89,7 @@ class Rtl8852auMonitor {
         var revivals = 0
         var lastStats = ""
         val channel get() = if (parked > 0) parked else plan[hopIdx]
-        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; lastEmit = t }
+        fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t }
     }
 
     private fun rxTick(chip: Chip, now: Long, st: RxState,
@@ -105,7 +105,7 @@ class Rtl8852auMonitor {
             UsbWifi.log("${st.label}: RX ${st.bufs} bufs / ${st.total} B ch ${st.channel} | ${ppdu.stats()} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)")
             st.lastLog = now
         }
-        if (now - st.lastEmit > 2000) { frames.emit(freshMs(st.plan.size), onFrame); st.lastEmit = now }
+        frames.report(freshMs(st.plan.size), now, onFrame)
         // Antenna check: hold the reference's channel, then go back to hopping.
         val lock = AntennaCheck.lockChannel.takeIf { it in HOP_24 || it in HOP_5 || it in HOP_DFS }
         if (lock != null && lock != st.parked) {

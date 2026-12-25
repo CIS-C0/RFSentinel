@@ -18,7 +18,6 @@ import com.rfsentinel.app.util.Prefs
  */
 object SentinelBoard {
     private const val FRESH_MS = 8_000L // the board repeats a network at most every 5 s
-    private const val EMIT_MS = 2_000L
     private const val LOG_STATUS_MS = 60_000L
     private const val TRUST_AGAIN_MS = 10 * 60_000L
 
@@ -26,7 +25,6 @@ object SentinelBoard {
     private val log = HwLogs.meshRadio
     // Handler thread only.
     private var frames = MonitorFrames()
-    private var lastEmit = 0L
     private var lastStatusLog = 0L
     private var wifiFrames = 0L
     private var adverts = 0L
@@ -177,7 +175,7 @@ object SentinelBoard {
 
     /** The link dropped: forget what the board said. */
     fun reset() = handler.post {
-        frames = MonitorFrames(); lastEmit = 0L; wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
+        frames = MonitorFrames(); wifiFrames = 0L; adverts = 0L; lastStatus = null; boardAlone = null; aloneState = ""; needsRegion = false
         boardNet = null; linkedId = null
         setStatus("")
     }
@@ -191,11 +189,7 @@ object SentinelBoard {
             is P.Note -> log.log("Board: ${r.text}")
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
-        if (now - lastEmit >= EMIT_MS) {
-            lastEmit = now
-            val batch = frames.drain(now, FRESH_MS)
-            if (batch.isNotEmpty()) onWifi?.invoke(batch)
-        }
+        frames.report(FRESH_MS, now) { onWifi?.invoke(it) }
     }
 
     private fun status(s: P.Status, now: Long) {
