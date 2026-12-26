@@ -38,7 +38,7 @@ class Rtl8821auMonitor {
         val mgr = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val conn = mgr.openDevice(device) ?: run { onStatus("RTL8821AU: couldn't reopen adapter"); running = false; return }
         try {
-            val intf = device.getInterface(0)
+            val intf = BulkRx.wifiInterface(device)
             BulkRx.claim("RTL8821AU", conn, intf) { stop }
             val rx = BulkRx.inEndpoint(intf) ?: run { UsbWifi.log("RTL8821AU: no bulk-IN endpoint"); onStatus("RTL8821AU: no RX endpoint"); return }
             UsbWifi.log("=== RTL8821AU bring-up (88xxau) ===")
@@ -73,6 +73,7 @@ class Rtl8821auMonitor {
         if (!powerOn(conn)) UsbWifi.log("RTL8821AU: power-on poll timed out (continuing)")
         w16(conn, Rtl8821auTables.REG_CR, 0x0000)
         w16(conn, Rtl8821auTables.REG_CR, Rtl8821auTables.CR_INIT16)
+        if (r8(conn, 0xF3) and 0x01 != 0) w8(conn, 0x7C, r8(conn, 0x7C) or 0x40) // LDO boards (rtw88xxau_init_power_on)
         w16(conn, Rtl8821auTables.REG_RXFF_BNDY, Rtl8821auTables.RX_DMA_BOUNDARY)
         w16(conn, Rtl8821auTables.REG_CR, r16(conn, Rtl8821auTables.REG_CR) or Rtl8821auTables.CR_MACEN8)
         val cr = r16(conn, Rtl8821auTables.REG_CR)
@@ -80,12 +81,15 @@ class Rtl8821auMonitor {
         if (cr == 0xEAEA) { onStatus("RTL8821AU: MAC didn't power on - unplug the adapter and plug it back in"); return false }
 
         onStatus("RTL8821AU · loading MAC/BB/RF…")
-        applyRegTable(conn, Rtl8821auTables.MAC_REG, rf = false)
+        val crystal = readCrystal(conn)
+        // One byte each (rtw_mac_tbl's rtw_write8): a 32-bit write put 0 in the three registers after each address.
+        for (e in Rtl8821auTables.MAC_REG) w8(conn, e[0], e[1])
 
         run { val v = r8(conn, 0x02); w8(conn, 0x02, v or 0x04); w8(conn, 0x02, v or 0x07); w8(conn, 0x1F, 0x07) }
         sleep(1)
         applyRegTable(conn, Rtl8821auTables.PHY_REG, rf = false)
         applyRegTable(conn, Rtl8821auTables.AGC_TAB, rf = false)
+        bbMask(conn, 0x2C, 0x00FFF000, crystal or (crystal shl 6)) // rtw88xxa_set_crystal_cap
         applyRegTable(conn, Rtl8821auTables.RADIOA, rf = true)
 
         w8(conn, REG_RX_DRVINFO_SZ, 0x04)
@@ -97,6 +101,14 @@ class Rtl8821auMonitor {
         UsbWifi.log("RTL8821AU: RCR=0x%08x BB(0x800)=0x%08x — monitor live ch $ch".format(
             r32(conn, Rtl8821auTables.REG_RCR), r32(conn, 0x800)))
         return true
+    }
+
+    /** The board's crystal trim from its efuse: without it the radio sits off frequency and loses weak frames. */
+    private fun readCrystal(conn: UsbDeviceConnection): Int {
+        val map = runCatching { Rtl8812auMonitor.Companion.EfuseMap.read({ r8(conn, it) }, { a, v -> w8(conn, a, v) }) }.getOrNull()
+        val trim = Rtl8812auMonitor.Companion.EfuseMap.crystal(map)
+        UsbWifi.log("RTL8821AU: crystal trim 0x%02x%s".format(trim, if (map == null || map.all { it == 0xFF }) " (efuse blank or unreadable)" else ""))
+        return trim
     }
 
     /** Light on or off under software control; the band-switch bit and the rest of the byte are kept. */

@@ -180,4 +180,22 @@ class V2xTest {
         val bsm = V2x.decode(wsm(byteArrayOf(3, 0, 0x20, 12, 0, 0x14, 6, 1, 2, 3, 4, 5, 6)))!!
         assertEquals(V2x.Kind.BSM, bsm.kind); assertNull(V2x.hit(bsm))
     }
+
+    @Test
+    fun theTrackerReportsAnEmergencyVehicleOnceAsUrgentAndOnlyCountsOrdinaryCars() {
+        val t = V2xTracker()
+        assertNull(t.frame(frame(vectors.getValue("v2_ordinary_car").bytes, 2001, mac = 0x43), 5900, -70, 1_000))
+        assertEquals("1 stations in range", t.summary(1_000))
+        val police = frame(vectors.getValue("v2_police_lights_siren").bytes, 2001)
+        val s = t.frame(police, 5900, -61, 1_000)!!
+        assertEquals("02:02:02:02:02:42", s.mac); assertEquals(-61, s.rssi); assertEquals(5900, s.frequencyMhz)
+        assertEquals(10.5, s.position!!.first, 1e-7)
+        assertTrue(t.urgent)
+        t.urgent = false
+        assertNotNull(t.frame(police, 5900, -61, 2_000))
+        assertTrue("known by now", !t.urgent)
+        assertEquals("2 stations in range · 1 emergency vehicle", t.summary(2_000))
+        assertEquals("0 stations in range", t.summary(400_000))
+        assertEquals(3L, t.frames)
+    }
 }

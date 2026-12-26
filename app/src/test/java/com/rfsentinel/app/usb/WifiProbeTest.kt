@@ -23,8 +23,8 @@ class WifiProbeTest {
 
     @Test
     fun knownChipsWithoutADriverAreNamedOnly() {
-        assertEquals("RTL8811CU / 8821CU", WifiProbe.realtek(0x09)!!.name)
-        assertNull(WifiProbe.realtek(0x09)!!.chip)
+        assertEquals("RTL8188FU", WifiProbe.realtek(0x0C)!!.name)
+        assertNull(WifiProbe.realtek(0x0C)!!.chip)
         assertNull(WifiProbe.ralink(0x35720000)!!.chip)
         assertNull(WifiProbe.mediatek(0x76010000)!!.chip)
     }

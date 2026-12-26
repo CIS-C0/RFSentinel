@@ -421,6 +421,68 @@ class Ar9271Monitor {
         if (e.txGainType != 1) writeArray(Ar9271Tables.txGainNormal2g)
     }
 
+    // ---- raw signals: the chip's spectral scan ([Ar9271Spectral]) ----
+
+    /** A spectral report off the receive stream; those of a dwell that just ended are dropped. */
+    private fun rawReport(sw: Ar9271Spectral.Sweep, b: ByteArray, from: Int, len: Int, rssi: Int?) {
+        val d = sw.dwell ?: return
+        sw.reports++
+        if (sw.reports == 1L) UsbWifi.log("AR9271: first spectral report, $len bytes, signal ${rssi ?: "none"}, end bytes " +
+            (from + len - 7 until from + len).filter { it >= from }.joinToString(" ") { "%02x".format(b[it]) })
+        val n = Ar9271Spectral.samples(b, from, len) { d.add(it, rssi ?: noiseFloor, System.currentTimeMillis()) }
+        if (n == 0) sw.bad++ else sw.samples += n
+    }
+
+    /** The raw-signal schedule, on the receive loop's tick: true while a dwell holds the radio (the caller then doesn't hop). */
+    private fun rawTick(now: Long, sw: Ar9271Spectral.Sweep, st: RxState, chipName: String, onStatus: (String) -> Unit): Boolean {
+        val (ch, look) = Ar9271Spectral.LOOKS[sw.look]
+        val d = sw.dwell
+        if (d == null) {
+            if (!sw.on || AntennaCheck.lockIndex(HOP) >= 0 || now - st.hopAt <= DWELL_MS) return false
+            if (sw.hops < (if (sw.emptyRun == 0 && sw.watch.follow(now)) Ar9271Spectral.FOLLOW_HOPS else Ar9271Spectral.EVERY_HOPS)) return false
+            hop(ch)
+            Ar9271Spectral.start(::regRmw)
+            sw.since = System.currentTimeMillis()
+            sw.dwell = Ar9271Spectral.Dwell(look, sw.since, Ar9271Spectral.DWELL_MS)
+            return true
+        }
+        if (now - sw.since < Ar9271Spectral.DWELL_MS) return true
+        Ar9271Spectral.stop(::regRmw)
+        sw.dwell = null; sw.dwells++; sw.hops = 0; st.hopAt = 0L // back to WiFi on this very tick
+        if (d.samples < Ar9271Spectral.MIN_SAMPLES) {
+            sw.emptyRun++
+            UsbWifi.log("AR9271: raw dwell at ${look.centerMhz} MHz: ${d.samples} samples, not enough (${sw.emptyRun} in a row)")
+            if (sw.emptyRun >= Ar9271Spectral.MAX_EMPTY) {
+                sw.on = false
+                UsbWifi.log("AR9271: raw signals off for this session - no spectrum from the adapter; WiFi scanning carries on" + sw.summary())
+                onStatus("$chipName · live · raw signals off")
+            }
+            return false // the same slice again next time, so a sweep is never missing one
+        }
+        sw.emptyRun = 0
+        d.finish()?.let { (peak, steady) -> sw.peaks += peak; steady?.let { sw.steadies += it } }
+        sw.bursts += d.bursts(now - sw.since); sw.wide += d.wide()
+        sw.look = (sw.look + 1) % Ar9271Spectral.LOOKS.size
+        if (sw.look == 0) rawSweepDone(now, sw)
+        return false
+    }
+
+    /** A full sweep: one row for RawSignatures (its matches to the scan service) and the 2.4 GHz waterfall. */
+    private fun rawSweepDone(now: Long, sw: Ar9271Spectral.Sweep) {
+        val peaks = sw.peaks.toList(); val steadies = sw.steadies.toList()
+        val bursts = sw.bursts.toList(); val wide = sw.wide.toList()
+        sw.peaks.clear(); sw.steadies.clear(); sw.bursts.clear(); sw.wide.clear()
+        if (sw.sweeps++ == 0L) UsbWifi.log("AR9271: first raw sweep done, 2.4 GHz raw-signal checks on (experimental)" + sw.summary())
+        if (bursts.isNotEmpty()) UsbWifi.log("AR9271: raw, narrow signals: " + bursts.sortedByDescending { it.heldMs }.take(4)
+            .joinToString { "%.1f MHz %d ms, held %d ms, %d dB".format(java.util.Locale.US, it.centerHz / 1e6, it.ms, it.heldMs, it.snrDb) })
+        sw.watch.feed(peaks, steadies.takeIf { it.size == peaks.size }, now, bursts.map { it.centerHz to it.heldMs }, wide).forEach { f ->
+            sw.found++
+            UsbWifi.log("AR9271: raw match ${f.kind.name} at ${f.centerHz / 1_000_000} MHz, ${f.widthHz / 1000} kHz wide, ${f.snrDb} dB")
+            com.rfsentinel.app.sdr.RawSignatures.onFound?.invoke(f)
+        }
+        com.rfsentinel.app.sdr.SdrWaterfall.background(com.rfsentinel.app.sdr.SdrWaterfall.Row(peaks, tuned = false, at = now, sweep = sw.sweeps))
+    }
+
     // ---- receive ----
 
     private class RxState { var hopAt = 0L; var hopIdx = 0 }
@@ -431,6 +493,9 @@ class Ar9271Monitor {
         curChannel = HOP[0]; runCatching { hop(HOP[0]) }
         val stats = BulkRx.Stats("AR9271")
         val revival = Revival("AR9271")
+        // Always next to the WiFi scan, never instead of it: a second adapter with this untried path must not end up raw only.
+        val raw = Ar9271Spectral.Sweep().apply { on = UsbWifi.rawMode != com.rfsentinel.app.util.Prefs.WifiRaw.OFF }
+        UsbWifi.log("AR9271: raw signals ${if (raw.on) "on, a ${Ar9271Spectral.DWELL_MS} ms look every ${Ar9271Spectral.EVERY_HOPS} channel hops (experimental)" else "off in Settings"}")
         val total = BulkRx.run("AR9271", conn, ep, 8, RX_BUF, { stop || UsbCtl.gone }, { b, n ->
             stats.transfer(n); revival.data()
             stats.sample("$n bytes, stream header + HTC header + RX status", b, 0, 4 + 8 + 16)
@@ -438,12 +503,13 @@ class Ar9271Monitor {
             val piece = carry
             val data = if (piece == null) b else piece + b.copyOf(n)
             carry = forEachFrame(data, if (piece == null) n else data.size, noiseFloor,
-                onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ }) { s, e, rssi ->
+                onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ },
+                onReport = if (raw.dwell == null) null else ({ s, len, rssi -> rawReport(raw, data, s, len, rssi) })) { s, e, rssi ->
                 stats.frame(rssi)
                 frames.frame(data, s, e, curChannel, rssi)
             }
         }, onDeaf = { ms ->
-            carry = null
+            carry = null; raw.dwell = null
             revival.deaf(ms, { "AGC 0x%08x RX filter 0x%08x CR 0x%08x".format(regRead(0x9860) ?: -1L, regRead(0x803c) ?: -1L, regRead(0x0008) ?: -1L) }) {
                 initRadio().also { hop(HOP[st.hopIdx]) }
             }
@@ -451,15 +517,17 @@ class Ar9271Monitor {
         }) { now ->
             stats.maybeLog(now) {
                 val (aps, clients) = frames.live(now, FRESH_MS)
-                "ch $curChannel, $aps access points, $clients devices, USB errors $ctlErrors"
+                "ch $curChannel, $aps access points, $clients devices, USB errors $ctlErrors" + raw.summary()
             }
             frames.report(FRESH_MS, now, onFrame)
+            if (runCatching { rawTick(now, raw, st, chipName, onStatus) }.getOrDefault(false)) return@run
             val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
             if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
             if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
                 if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = UsbWifi.hops(UsbWifi.HOP_24) // its share, with other adapters running
                 st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
                 runCatching { hop(HOP[st.hopIdx]) }
+                raw.hops++
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 onStatus("$chipName · live · $aps access points · $clients devices · ch $curChannel${revival.note}")
                 st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
@@ -496,11 +564,12 @@ class Ar9271Monitor {
          * The firmware's RX stream: packets of | length (le16) | tag 0x4e00 (le16) | HTC header (8) |
          * RX status (40) | frame + FCS | (HTC trailer) |, each padded to 4 bytes; one can continue in
          * the next transfer. [onFrame] gets each good frame's [start, end) without the FCS and its
-         * signal (RX status reading + [noiseFloor]); bad checksums and broken packets go to [onBad].
+         * signal (RX status reading + [noiseFloor]); bad checksums and broken packets go to [onBad], spectral
+         * reports ([start, length, signal]) to [onReport] while a raw-signal dwell runs.
          * Returns the bytes of an unfinished last packet, to put in front of the next transfer.
          */
         internal fun forEachFrame(b: ByteArray, n: Int, noiseFloor: Int, onBad: (Boolean) -> Unit = {},
-                                  onFrame: (Int, Int, Int?) -> Unit): ByteArray? {
+                                  onReport: ((Int, Int, Int?) -> Unit)? = null, onFrame: (Int, Int, Int?) -> Unit): ByteArray? {
             fun u8(i: Int) = b[i].toInt() and 0xff
             fun le16(i: Int) = u8(i) or (u8(i + 1) shl 8)
             var off = 0
@@ -519,6 +588,8 @@ class Ar9271Monitor {
                     val status = u8(ps + 10)
                     when {
                         plen != HTC_RX_STATUS + dlen || ps + plen > n -> onBad(false)
+                        onReport != null && Ar9271Spectral.isReport(status, u8(ps + 11), dlen) ->
+                            onReport(ps + HTC_RX_STATUS, dlen, b[ps + 12].toInt().takeIf { it != RSSI_BAD }?.let { noiseFloor + it })
                         status and 0x01 != 0 -> onBad(true)                    // checksum error
                         status and RXERR_DROP != 0 || dlen < 24 + FCS_LEN -> onBad(false)     // PHY / decrypt error, runt
                         else -> {

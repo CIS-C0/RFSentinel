@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * The USB WiFi and Bluetooth chips' own firmware. The full build carries it in assets/usbwifi. The FOSS build leaves out the
  * firmware that isn't free software (Ralink, MediaTek and Realtek binaries) and, with your OK, downloads those exact
  * files once from linux-firmware on kernel.org, pinned to one commit and checked against their SHA-256, into the
- * app's own storage. The free ath9k_htc firmware and the Realtek register tables (GPL-2.0) ship in both builds.
+ * app's own storage. [DOWNLOAD_ONLY] files are downloaded that way in both builds. The free ath9k_htc firmware and the Realtek register tables (GPL-2.0) ship in both builds.
  */
 object Firmware {
 
@@ -36,6 +36,8 @@ object Firmware {
         "b94217a951518a9c14095765f367bc5dd7698f2dc033941d6f18fc2ebd6a2ab9", 792036, "LICENCE.mediatek")
     private val RTL8822B = Blob("rtl8822b_fw.bin", "rtw88/rtw8822b_fw.bin",
         "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418", 161240, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8821C = Blob("rtl8821c_fw.bin", "rtw88/rtw8821c_fw.bin",
+        "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0", 139472, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8852A = Blob(Rtl8852aTables.FW_NAME, "rtw89/rtw8852a_fw-1.bin",
         "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e", 1958648, "LICENCE.rtlwifi_firmware.txt")
 
@@ -67,8 +69,10 @@ object Firmware {
             "ea082136d5285655372e3805cd50d961bd7d42085c6fc1058a115a7e844df9c1", 14, "LICENCE.rtlwifi_firmware.txt")
     )
 
-    /** Every file the FOSS build may download. */
+    /** Every file the full build carries, which the FOSS build may download. */
     val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
+    /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in. */
+    val DOWNLOAD_ONLY = listOf(RTL8821C)
 
     /** The non-free files a driver needs (none for the drivers that load no firmware or only free files). */
     fun needed(driver: UsbWifi.Driver): List<Blob> = when (driver) {
@@ -77,6 +81,7 @@ object Firmware {
         UsbWifi.Driver.MT7610U -> listOf(MT7610U)
         UsbWifi.Driver.MT7921U -> listOf(MT7961_PATCH, MT7961_RAM)
         UsbWifi.Driver.RTL88X2BU -> listOf(RTL8822B)
+        UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)
         UsbWifi.Driver.RTL8852AU -> listOf(RTL8852A)
         else -> emptyList()
     }
@@ -100,7 +105,7 @@ object Firmware {
     /** A file from assets/usbwifi, or one downloaded earlier (checked again before use). */
     fun read(context: Context, name: String): ByteArray {
         runCatching { return context.assets.open("usbwifi/$name").use { it.readBytes() } }
-        val blob = ALL.firstOrNull { it.name == name } ?: throw IOException("Missing firmware $name")
+        val blob = (ALL + DOWNLOAD_ONLY).firstOrNull { it.name == name } ?: throw IOException("Missing firmware $name")
         val f = File(dir(context), name)
         if (!f.isFile) throw IOException("$name isn't downloaded yet")
         val bytes = f.readBytes()

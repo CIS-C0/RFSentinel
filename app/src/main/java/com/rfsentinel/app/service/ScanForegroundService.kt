@@ -581,6 +581,7 @@ class ScanForegroundService : Service() {
         // ESP32 boards on USB (OUI-Spy / GhostESP / Marauder): their reports join the same pipeline.
         com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
         // A USB WiFi adapter in monitor mode (e.g. AWUS036ACS): access points and client devices.
+        com.rfsentinel.app.usb.UsbWifi.onV2x = { list -> pipeline.post { list.forEach { processEsp(it, usbWifi = true) } } }
         com.rfsentinel.app.usb.UsbWifi.start(this) { list -> pipeline.post { list.forEach(::processUsbWifi) } }
         // A USB Bluetooth adapter (dongle or combo adapter), next to the phone's own Bluetooth (Settings › External hardware).
         com.rfsentinel.app.usb.UsbBluetooth.start(this) { list -> pipeline.post { list.forEach(::processUsbBt) } }
@@ -1231,9 +1232,9 @@ class ScanForegroundService : Service() {
         process(a)
     }
 
-    private fun processEsp(e: com.rfsentinel.app.esp.EspSighting) {
+    private fun processEsp(e: com.rfsentinel.app.esp.EspSighting, usbWifi: Boolean = false) {
         val now = System.currentTimeMillis()
-        com.rfsentinel.app.esp.HeardBy.esp.mark(e.mac, now)
+        (if (usbWifi) com.rfsentinel.app.esp.HeardBy.usb else com.rfsentinel.app.esp.HeardBy.esp).mark(e.mac, now)
         noteProbes(e.mac, e.probedSsids, e.rssi, now)
         if (e.hits.isNotEmpty()) {
             espHits[e.mac] = now to e.hits

@@ -1276,7 +1276,7 @@ class SettingsActivity : AppCompatActivity() {
         val spy = column()
         val v1 = column()
         take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
-            binding.wifiRawGroup, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
+            binding.wifiRawGroup, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
         take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
@@ -1802,7 +1802,7 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
         info(binding.hideTrustedSwitch, "Devices on your whitelist are left off the list and radar.")
         info(binding.wifiBandLabel, "The channels a USB WiFi adapter hops. Mostly 2.4 GHz spends about three quarters of the time on 2.4 GHz and still visits every 5 and 6 GHz channel once a round. 5 and 6 GHz only gives those channels more listening time (police in-car networks are usually on 5 GHz). Adapters that only do 2.4 GHz keep scanning 2.4 GHz.\n\nThe phone's own WiFi always shows every band. An adapter picks up a change when it next starts.")
-        info(binding.wifiRawLabel, "MT7921AU adapters (ALFA AWUS036AXML, EDUP AX1672 and others) can also capture raw radio signals across 2.4 GHz, like an SDR: traffic-light priority emitters, wireless mics, video links and other gear that sends no WiFi or Bluetooth. Traffic-light priority radios are listed without an alert: buses use them as well as fire trucks.\n\nAuto: with a second USB WiFi adapter plugged in, one MT7921AU does only raw signals and the other scans WiFi. Alone, it mixes a raw sweep in every few seconds, between WiFi channels.\nMix: always share the adapter between WiFi and raw signals.\nRaw signals only: no WiFi channel hopping on that adapter.\nOff: WiFi only, with MediaTek's unmodified firmware.\n\nExperimental, based on Mtk79ICAP (MIT). Levels are not calibrated. An adapter picks up a change when it next starts.")
+        info(binding.wifiRawLabel, "MT7921AU adapters (ALFA AWUS036AXML, EDUP AX1672 and others) can also capture raw radio signals across 2.4 GHz, like an SDR: traffic-light priority emitters, wireless mics, video links and other gear that sends no WiFi or Bluetooth. Traffic-light priority radios are listed without an alert: buses use them as well as fire trucks.\n\nAuto: with a second USB WiFi adapter plugged in, one MT7921AU does only raw signals and the other scans WiFi. Alone, it mixes a raw sweep in every few seconds, between WiFi channels.\nMix: always share the adapter between WiFi and raw signals.\nRaw signals only: no WiFi channel hopping on that adapter.\nOff: WiFi only, with MediaTek's unmodified firmware.\n\nAR9271 adapters (ALFA AWUS036NHA, TP-Link TL-WN722N v1) do it too, less finely, with the chip's own spectrum scan: always mixed with the WiFi scan, unless Off is chosen. Not tried on a real adapter yet.\n\nExperimental, based on Mtk79ICAP (MIT). Levels are not calibrated. An adapter picks up a change when it next starts.")
         info(binding.scanModeLabel, "Maximum finds devices fastest and uses the most battery. Battery saver notices them later.")
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
         withUnit(binding.intervalInput, "s")
@@ -1904,6 +1904,9 @@ class SettingsActivity : AppCompatActivity() {
             "often and short-lived devices are caught sooner. What each phone hears still shows on all of them. 5 GHz goes " +
             "only to adapters that tune it. Turn it on on every phone in the group. A phone whose adapter stops or that goes " +
             "out of reach for 5 minutes gives its channels back.")
+        info(usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
+            "channels: emergency vehicles, road works and traffic lights that announce themselves, mostly in Europe. Newer US and Chinese cars use a " +
+            "cellular radio (C-V2X) no WiFi adapter can hear. Experimental, not tried on a real adapter yet.")
         info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")
         info(binding.usbLogAllSwitch, "The USB WiFi log also lists each device as it is first heard and as it goes: access " +
             "point or client, channel, signal, security, WiFi generation, the maker part of its address or \"random address\", " +
@@ -1958,6 +1961,7 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(group, at + 1, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         locateFeedbackLabel = label; locateFeedbackGroup = group
     }
+    private val usbV2xSwitch by lazy { findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.usbV2xSwitch) }
     private val android.widget.RadioGroup.checkedIndex get() = indexOfChild(findViewById(checkedRadioButtonId))
 
     /**
@@ -4110,6 +4114,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.usbLogAllSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setUsbWifiLogAll(this, on)
             com.rfsentinel.app.usb.UsbWifi.logAll = on // live, also while scanning
+        }
+        usbV2xSwitch.isChecked = Prefs.usbV2x(this)
+        usbV2xSwitch.setOnCheckedChangeListener { _, on ->
+            Prefs.setUsbV2x(this, on)
+            com.rfsentinel.app.usb.Rtl8822buMonitor.v2xOn = on // live, also while scanning
         }
         binding.rtl5gSwitch.isChecked = Prefs.rtl8821au5g(this)
         binding.rtl5gSwitch.setOnCheckedChangeListener { _, on -> Prefs.setRtl8821au5g(this, on) }

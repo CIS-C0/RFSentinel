@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > External hardware: the V2X switch. Included without an id, like settings_bubble: the settings binding is
+     at Java's 255-parameter limit, so this view is found by id instead. -->
+<com.google.android.material.switchmaterial.SwitchMaterial xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SettingsControl"
+    android:id="@+id/usbV2xSwitch"
+    android:text="RTL8812BU, 8821CU: listen for V2X" />
