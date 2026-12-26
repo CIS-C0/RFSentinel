@@ -242,10 +242,13 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             is P.Ble -> { adverts++; SentinelBoard.ble(this, UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)"), now) }
             is P.Status -> status(r, now)
             is P.Note -> log("Board: ${r.text}")
+            is P.SubGhz -> subGhz = r
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
         frames.report(FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
     }
+
+    private var subGhz: P.SubGhz? = null
 
     private fun status(s: P.Status, now: Long) {
         // Live rates: what the board heard since its last status (once a second; every 5 s on firmware 0.1.0).
@@ -259,6 +262,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         if (s.flags and P.ST_WIFI_ON != 0) parts += "WiFi ch ${s.channel}" + (wifiRate?.let { " · $it frames/s" } ?: "")
         else if (s.flags and P.ST_WIFI_BLOCKED != 0) parts += "WiFi off: the board's WiFi or Paxcounter is on"
         if (s.flags and P.ST_BLE_ON != 0) parts += "Bluetooth" + (bleRate?.let { " · $it adverts/s" } ?: "")
+        subGhz?.takeIf { parts.isNotEmpty() }?.let { parts += P.subGhzText(it) }
         val sent = s.wifiSent + s.bleSent
         val lost = if (sent + s.dropped > 0) s.dropped * 100 / (sent + s.dropped) else 0
         setStatus(if (parts.isEmpty()) "Board relay: paused"

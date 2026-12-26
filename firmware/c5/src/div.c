@@ -108,6 +108,89 @@ void divScreenStart(void)
     ESP_LOGI(TAG, "screen: set up");
 }
 
+// ---- CC1101 (TI datasheet SWRS061). Only the strobes reset, receive and idle are ever sent: no transmit strobe (0x35),
+// no power table, and its data pins are left alone.
+#define SRES 0x30
+#define SRX 0x34
+#define SIDLE 0x36
+#define BANDS 2
+static spi_device_handle_t cc;
+static volatile bool listening;
+static Burst bursts[BANDS];
+
+static uint8_t ccXfer(uint8_t addr, uint8_t value, size_t n)
+{
+    spi_transaction_t t = {.flags = SPI_TRANS_USE_TXDATA | SPI_TRANS_USE_RXDATA, .length = n * 8, .tx_data = {addr, value}};
+    return spi_device_polling_transmit(cc, &t) == ESP_OK ? t.rx_data[1] : 0;
+}
+
+static void ccTask(void *arg)
+{
+    // 26 MHz crystal: 315.00 and 433.92 MHz as FREQ2..0.
+    static const uint8_t FREQ[BANDS][3] = {{0x0C, 0x1D, 0x8A}, {0x10, 0xB0, 0x71}};
+    int band = 1, ticks = 0;
+    bool rx = false;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        if (!listening) {
+            if (rx)
+                ccXfer(SIDLE, 0, 1);
+            rx = false;
+            continue;
+        }
+        if (!rx || ++ticks >= 400) { // 2 s on a band
+            band = !band;
+            ticks = 0;
+            ccXfer(SIDLE, 0, 1);
+            for (int i = 0; i < 3; i++)
+                ccXfer(0x0D + i, FREQ[band][i], 2);
+            ccXfer(SRX, 0, 1); // calibrates itself on the way (MCSM0)
+            rx = true;
+        } else if (ticks > 3) { // strength settled
+            int raw = ccXfer(0x34 | 0xC0, 0, 2); // RSSI, a status register
+            divSample(&bursts[band], (int8_t)raw / 2 - 74, (uint32_t)(esp_timer_get_time() / 1000));
+        }
+    }
+}
+
+bool divRadioStart(void)
+{
+    spi_bus_config_t bus = {.sclk_io_num = 12, .mosi_io_num = 11, .miso_io_num = 13, .quadwp_io_num = -1, .quadhd_io_num = -1};
+    spi_device_interface_config_t dev = {.clock_speed_hz = 4000000, .spics_io_num = 5, .queue_size = 1};
+    if (spi_bus_initialize(SPI3_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK || spi_bus_add_device(SPI3_HOST, &dev, &cc) != ESP_OK) {
+        ESP_LOGW(TAG, "CC1101: SPI did not start");
+        return false;
+    }
+    ccXfer(SRES, 0, 1);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    uint8_t version = ccXfer(0x31 | 0xC0, 0, 2);
+    if (version == 0 || version == 0xff) {
+        ESP_LOGW(TAG, "CC1101: no answer");
+        cc = NULL; // nothing to show on the screen
+        return false;
+    }
+    // On/off keying, about 325 kHz wide, asynchronous with no output pin: only the signal strength is read.
+    static const uint8_t SET[][2] = {
+        {0x00, 0x2E}, {0x02, 0x2E}, {0x08, 0x32}, {0x0B, 0x06}, {0x10, 0x57}, {0x11, 0x43}, {0x12, 0x30},
+        {0x18, 0x18}, {0x1B, 0x07}, {0x1C, 0x00}, {0x1D, 0x91}, {0x21, 0x56}, {0x23, 0xE9}, {0x24, 0x2A},
+        {0x25, 0x00}, {0x26, 0x1F}, {0x2C, 0x81}, {0x2D, 0x35}, {0x2E, 0x09},
+    };
+    for (unsigned i = 0; i < sizeof SET / sizeof SET[0]; i++)
+        ccXfer(SET[i][0], SET[i][1], 2);
+    if (xTaskCreate(ccTask, "rfs-sub", 2560, NULL, 4, NULL) != pdPASS)
+        return false;
+    ESP_LOGI(TAG, "CC1101: version %02x, ready", version);
+    return true;
+}
+
+void divListen(bool on) { listening = on; }
+
+void divSignals(uint32_t out[2])
+{
+    for (int i = 0; i < BANDS; i++)
+        out[i] = bursts[i].count;
+}
+
 void divScreen(const char *version, const char *link, bool running, unsigned wifi, unsigned ble)
 {
     static int64_t at;
@@ -127,6 +210,10 @@ void divScreen(const char *version, const char *link, bool running, unsigned wif
     }
     snprintf(page[8], sizeof page[8], " WIFI %u", wifi);
     snprintf(page[9], sizeof page[9], " BLE  %u", ble);
+    if (cc) {
+        snprintf(page[11], sizeof page[11], " 315 MHZ %u", (unsigned)bursts[0].count);
+        snprintf(page[12], sizeof page[12], " 433 MHZ %u", (unsigned)bursts[1].count);
+    }
     for (int i = 0; i < ROWS; i++)
         if (strcmp(page[i], shown[i]) && tftRow(i, page[i]))
             strcpy(shown[i], page[i]);

@@ -20,6 +20,7 @@ object SentinelBoardProtocol {
     private const val REC_STATUS = 0x03
     private const val REC_NOTE = 0x04
     private const val REC_INFO = 0x05
+    private const val REC_SUBGHZ = 0x06
     private const val STATUS_SIZE = 28
 
     const val ST_WIFI_ON = 0x01
@@ -40,6 +41,8 @@ object SentinelBoardProtocol {
     class Status(val uptimeS: Long, val wifiHeard: Long, val wifiSent: Long, val bleHeard: Long, val bleSent: Long,
                  val dropped: Long, val freeHeapKb: Int, val channel: Int, val flags: Int) : Record()
     class Note(val text: String) : Record()
+    /** Signals the board's sub-GHz radio heard since it started: strength only, nothing decoded. */
+    class SubGhz(val on315: Long, val on433: Long) : Record()
     /** The board's details, as the INFO characteristic gives them; the answer to [INFO_REQUEST] over USB. */
     class Info(val text: String) : Record()
 
@@ -61,6 +64,7 @@ object SentinelBoardProtocol {
                 REC_STATUS -> if (len >= STATUS_SIZE) out += Status(u32(b, d), u32(b, d + 4), u32(b, d + 8), u32(b, d + 12),
                     u32(b, d + 16), u32(b, d + 20), u16(b, d + 24), u8(b, d + 26), u8(b, d + 27))
                 REC_NOTE -> out += Note(String(b, d, len, Charsets.US_ASCII).filter { it in ' '..'~' })
+                REC_SUBGHZ -> if (len >= 8) out += SubGhz(u32(b, d), u32(b, d + 4))
                 REC_INFO -> out += Info(String(b, d, len, Charsets.US_ASCII))
             }
             p = d + len
@@ -97,6 +101,11 @@ object SentinelBoardProtocol {
         var p = 0
         while (p + 3 <= b.size) p += 3 + u16(b, p + 1)
         return b.isNotEmpty() && p == b.size
+    }
+
+    /** Worded like the SDR's line for the same bands. */
+    fun subGhzText(s: SubGhz) = (s.on315 + s.on433).let {
+        if (it == 0L) "nothing heard yet on 315 / 433 MHz" else "$it signals heard on 315 / 433 MHz"
     }
 
     /** A board's build name, spelled out where it is a product of its own. */

@@ -27,6 +27,7 @@ enum RecordType {
     REC_STATUS = 0x03, // see Status below, little endian
     REC_NOTE = 0x04,   // short ASCII line for the app's hardware log (never addresses or names)
     REC_INFO = 0x05,   // the INFO characteristic's text, answering CMD_INFO (USB has no characteristics)
+    REC_SUBGHZ = 0x06, // [signals on 315 MHz u32][on 433.92 MHz u32] since the board started (ESP32-DIV); older apps skip it
 };
 
 enum StatusFlag {

@@ -15,3 +15,9 @@ void divQuiet(void);
 void divScreenStart(void);
 // Call as often as you like; it redraws once a second. [link] is null when no phone is linked.
 void divScreen(const char *version, const char *link, bool running, unsigned wifi, unsigned ble);
+
+// The CC1101, receive only: counts signals on 315 and 433.92 MHz, one band at a time. It is never put in transmit.
+// False when the chip doesn't answer.
+bool divRadioStart(void);
+void divListen(bool on);
+void divSignals(uint32_t out[2]); // since the board started: 315, 433.92 MHz

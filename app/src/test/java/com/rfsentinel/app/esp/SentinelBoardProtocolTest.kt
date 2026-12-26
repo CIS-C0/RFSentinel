@@ -91,6 +91,14 @@ class SentinelBoardProtocolTest {
         assertTrue(MeshFrames(meshtastic = true).feed(relayFrame, relayFrame.size).isEmpty())
     }
 
+    @Test fun subGhzSignalsAndTheBuildName() {
+        val r = P.decode(rec(0x06, le32(2) + le32(3))).single() as P.SubGhz
+        assertEquals("5 signals heard on 315 / 433 MHz", P.subGhzText(r))
+        assertTrue(P.decode(rec(0x06, le32(2))).isEmpty())
+        assertEquals("ESP32-DIV V2", P.buildName("esp32div"))
+        assertEquals("heltec-v3", P.buildName("heltec-v3"))
+    }
+
     @Test fun usbCommandsAreFramedLikeTheFirmwareReadsThem() {
         assertArrayEquals(bytes(0x94, 0xC5, 0, 1, 4), P.serial(P.INFO_REQUEST))
         val c = P.serial(P.config(wifi = true, ble = false))

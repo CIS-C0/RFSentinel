@@ -90,6 +90,9 @@ static size_t heldLen;
 static size_t owed; // bytes of the last USB frame the host has not taken yet
 static uint32_t owedMs, hopMs, lastStatusMs, lastBleTryMs, lastWifiTryMs, lastAdvMs;
 static Quiet quietWifi, quietBle;
+#ifdef RFS_BOARD_DIV
+static bool subOk, subToldLinked; // the CC1101 answered; its absence reported on this link
+#endif
 static atomic_uint connectedMs;
 static uint8_t ownAddrType;
 static uint16_t infoHandle, controlHandle, framesHandle;
@@ -334,6 +337,13 @@ static void sendStatus(void)
     st.freeHeapKb = esp_get_free_heap_size() / 1024;
     st.channel = channel;
     st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | (SOC_WIFI_SUPPORT_5G ? ST_5GHZ : 0);
+#ifdef RFS_BOARD_DIV
+    if (subOk) { // before the status, so the app's status line has both
+        uint32_t heard[2];
+        divSignals(heard);
+        push(REC_SUBGHZ, (const uint8_t *)heard, sizeof heard, NULL, 0);
+    }
+#endif
     push(REC_STATUS, (const uint8_t *)&st, sizeof st, NULL, 0);
     lastStatusMs = millis();
 }
@@ -838,6 +848,7 @@ void app_main(void)
     startSerial();
 #ifdef RFS_BOARD_DIV
     divScreenStart();
+    subOk = divRadioStart();
 #endif
     ESP_LOGI(TAG, "RF Sentinel relay %s ready", FW_VERSION);
 
@@ -872,6 +883,12 @@ void app_main(void)
         linkedBefore = linked;
 #ifdef RFS_BOARD_DIV
         divScreen(FW_VERSION, ble ? "BLUETOOTH" : usb ? "USB" : NULL, linked && (wifiOn || bleOn), wifiHeard, bleHeard);
+#endif
+#ifdef RFS_BOARD_DIV
+        divListen(linked && wantActive);
+        if (linked && !subToldLinked && !subOk)
+            note("CC1101 not answering: 315 / 433 MHz off");
+        subToldLinked = linked;
 #endif
         if (atomic_exchange(&configDirty, false))
             apply(linked);
