@@ -1226,7 +1226,8 @@ declares or contacts Mapbox's Maven server. The foss flavor also leaves out the 
 firmware of the RT3070, MT7612U, MT7610U, MT7921AU and RTL8812BU / 8822BU adapters: when one is
 plugged in, the app asks before downloading those exact files once from
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git)
-(pinned commit, checked against their SHA-256; see `usb/Firmware.kt`).
+(pinned commit, checked against their SHA-256; see `usb/Firmware.kt`). Neither build carries the
+RTL8811CU / 8821CU firmware: both ask and download it that way.
 
 In the full flavor, Mapbox is optional: with `MAPBOX_ACCESS_TOKEN=pk...` (your own public token) in
 `local.properties` (git-ignored) the build offers the Mapbox map; without it the app

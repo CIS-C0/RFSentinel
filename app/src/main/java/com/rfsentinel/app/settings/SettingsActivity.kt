@@ -1273,7 +1273,7 @@ class SettingsActivity : AppCompatActivity() {
         val spy = column()
         val v1 = column()
         take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
-            binding.wifiRawGroup, binding.usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
+            binding.wifiRawGroup, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
         take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
@@ -1901,7 +1901,7 @@ class SettingsActivity : AppCompatActivity() {
             "often and short-lived devices are caught sooner. What each phone hears still shows on all of them. 5 GHz goes " +
             "only to adapters that tune it. Turn it on on every phone in the group. A phone whose adapter stops or that goes " +
             "out of reach for 5 minutes gives its channels back.")
-        info(binding.usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
+        info(usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
             "channels: emergency vehicles, road works and traffic lights that announce themselves, mostly in Europe. Newer US and Chinese cars use a " +
             "cellular radio (C-V2X) no WiFi adapter can hear. Experimental, not tried on a real adapter yet.")
         info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")
@@ -1958,6 +1958,7 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(group, at + 1, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         locateFeedbackLabel = label; locateFeedbackGroup = group
     }
+    private val usbV2xSwitch by lazy { findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.usbV2xSwitch) }
     private val android.widget.RadioGroup.checkedIndex get() = indexOfChild(findViewById(checkedRadioButtonId))
 
     /**
@@ -4080,8 +4081,8 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setUsbWifiLogAll(this, on)
             com.rfsentinel.app.usb.UsbWifi.logAll = on // live, also while scanning
         }
-        binding.usbV2xSwitch.isChecked = Prefs.usbV2x(this)
-        binding.usbV2xSwitch.setOnCheckedChangeListener { _, on ->
+        usbV2xSwitch.isChecked = Prefs.usbV2x(this)
+        usbV2xSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setUsbV2x(this, on)
             com.rfsentinel.app.usb.Rtl8822buMonitor.v2xOn = on // live, also while scanning
         }

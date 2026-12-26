@@ -1054,10 +1054,7 @@
                 android:id="@+id/usbQuickClearSwitch"
                 android:text="USB WiFi: end alerts out of range" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/usbV2xSwitch"
-                android:text="RTL8812BU, 8821CU: listen for V2X" />
+            <include layout="@layout/settings_usb_v2x" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
