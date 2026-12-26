@@ -160,7 +160,9 @@ object SdrRadio {
     enum class Mode(val label: String, val short: String, val color: Int) {
         SWEEP("radio sweep", "Sweep", 0xFF3D7BD9.toInt()), ADSB("ADS-B", "ADS-B", 0xFFE0A33A.toInt()),
         P25("P25", "P25", 0xFF9C5BD0.toInt()), PAGER("pagers", "Pagers", 0xFF2EA6A0.toInt()),
-        TPMS("tire sensors", "TPMS", 0xFFD06BA0.toInt())
+        TPMS("tire sensors", "TPMS", 0xFFD06BA0.toInt()), SMARTNET("SmartNet", "SmartNet", 0xFF6F7BE0.toInt()),
+        UAT("UAT aircraft", "UAT", 0xFFC98A1B.toInt()), AIS("AIS ships", "AIS", 0xFF3FA0C8.toInt()),
+        AIRBAND("airband", "Airband", 0xFF6FA84B.toInt())
     }
     /** What the SDR does (Settings > RTL-SDR radio); with more than one it takes turns ([turnMs]). */
     @Volatile var modes: Set<Mode> = setOf(Mode.SWEEP)
@@ -178,8 +180,8 @@ object SdrRadio {
     private val turnLock = Any()
     /** Numbers each sweep's waterfall line, unique across turns (the screen redraws a line while its number repeats). */
     private var sweepLines = 0L
-    /** The scans that get turns: P25 alone while a talkgroup is held ([p25Hold]). */
-    private val active get() = if (p25Hold != null) setOf(Mode.P25) else modes
+    /** The scans that get turns: the trunked system alone while a talkgroup is held ([p25Hold]). */
+    private val active get() = if (p25Hold != null) setOf(trunkMode) else modes
     /** The waterfall screen is open: the sweep keeps the SDR so it always draws (a held P25 talkgroup still wins). */
     private val sweepHeld get() = SdrWaterfall.listening && p25Hold == null
     /** [m] keeps the SDR: its turn, still ticked (or the waterfall holds the sweep), and the waterfall not zoomed in. */
@@ -315,7 +317,19 @@ object SdrRadio {
     /** Control-channel messages decoded since the app started. */
     @Volatile var p25Messages = 0L; private set
     /** Talkgroups and calls heard on the current control channel (the P25 screen). */
-    val p25Log = P25Log()
+    val p25Log: P25Log get() = if (trunkMode == Mode.SMARTNET) smartNetLog else p25OwnLog
+    private val p25OwnLog = P25Log()
+    private val smartNetLog = P25Log()
+    /** P25 or SmartNet: the trunked system followed last, whose talkgroups the screens show and Hold keeps. */
+    @Volatile var trunkMode = Mode.P25; private set
+    private var smartNetHz: Long? = null
+    private var smartNetSystem: Int? = null
+    /** Ships heard over AIS, kept between turns: their names come only every few minutes. */
+    private val aisTracker = Ais.Tracker()
+    /** A ship said where it is. */
+    @Volatile var onShip: ((Ais.Ship) -> Unit)? = null
+    /** What each aircraft receiver heard last, and when: one's turn doesn't wipe the other's list. */
+    private val aircraftHeard = HashMap<Mode, Triple<Long, List<com.rfsentinel.app.online.PoliceAircraft.Plane>, List<String>>>()
     /** Pages heard, in memory only (the Pager messages screen). */
     val pagerLog = PagerLog()
     /** The paging channel to go back to on its next turn. */
@@ -356,7 +370,8 @@ object SdrRadio {
     /** A radio heard calling the site on the control channel's input, nobody talking: who, how strong, its talkgroup if known. */
     @Volatile var onP25Nearby: ((P25Tsbk.Inbound, Int, Int?) -> Unit)? = null
     /** A radio's own GPS position: [system] P25 (LRRP data) or DMR (GPS Info), [radio] its id when known, [relayed] sent on by the site. */
-    data class RadioFix(val system: String, val radio: Int?, val lat: Double, val lon: Double, val radiusM: Double?, val relayed: Boolean = false)
+    data class RadioFix(val system: String, val radio: Int?, val lat: Double, val lon: Double, val radiusM: Double?, val relayed: Boolean = false,
+                        /** What sent it, when it isn't a two-way radio ("Law enforcement vessel · NAME"). */ val label: String? = null)
     @Volatile var onRadioPosition: ((RadioFix) -> Unit)? = null
     /** Settings › RTL-SDR radio: save the radio signal of clear calls ([P25Record]). */
     @Volatile var p25Record = false
@@ -868,7 +883,7 @@ object SdrRadio {
             status = "RTL-SDR: this tuner isn't supported yet (R820T / R820T2 / R860 / R828D only)"
             return false
         }
-        sweepWatch = null; p25Hunt = null; p25Lock = null; pagerHz = null
+        sweepWatch = null; p25Hunt = null; p25Lock = null; pagerHz = null; smartNetHz = null
         biasOn = false; freqFixes = 0; adsbGain = AdsbGain()
         applyDeviceSettings(sdr, start = true)
         var tuned = false
@@ -906,6 +921,10 @@ object SdrRadio {
                 Mode.P25 -> runP25(sdr, name)
                 Mode.PAGER -> runPager(sdr, name)
                 Mode.TPMS -> runTpms(sdr, name)
+                Mode.SMARTNET -> runSmartNet(sdr, name)
+                Mode.UAT -> UatWatch(turn(sdr, name, m), { location?.invoke() }, { adsbMessages++ }) { at, none -> aircraft(m, at, none) }.run().also { if (m !in active) aircraft(m, emptyList(), emptyList()) }
+                Mode.AIS -> AisWatch(turn(sdr, name, m), aisTracker) { onShip?.invoke(it) }.run()
+                Mode.AIRBAND -> runAirband(sdr, name)
             }
         }
         if (sdr.lost) com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: the dongle stopped answering (unplugged?)")
@@ -923,6 +942,105 @@ object SdrRadio {
 
     /** How many data packets a followed channel carried (counts only). */
     private fun dataNote(f: P25Follow) = if (f.dataPackets > 0) ", ${f.dataPackets} data packets" else ""
+
+    /** What a mode in its own file runs on: this dongle until the turn of [m] ends, the status line and the log. */
+    private fun turn(sdr: SdrDevice, name: String, m: Mode): SdrTurn {
+        var lastCheck = System.currentTimeMillis(); var away = false
+        return SdrTurn(sdr, { logAll }, {
+            val now = System.currentTimeMillis()
+            if (now - lastCheck >= 2_000L) { lastCheck = now; away = gone(name) }
+            halted || sdr.lost || away || !keeps(m)
+        }, { if (!halted) status = "$deviceLabel · $it" + turnNote() }, { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: $it") }, STREAM_XFER)
+    }
+
+    /** Aircraft [m] hears now, with those the other receiver heard within the last minute. */
+    private fun aircraft(m: Mode, located: List<com.rfsentinel.app.online.PoliceAircraft.Plane>, unlocated: List<String>) {
+        val now = System.currentTimeMillis()
+        aircraftHeard[m] = Triple(now, located, unlocated)
+        aircraftHeard.values.removeAll { now - it.first > AdsbTracker.STALE_MS }
+        val all = (located + aircraftHeard.values.flatMap { it.second }).distinctBy { it.hex }
+        onAircraft?.invoke(all, aircraftHeard.values.flatMap { it.third }.distinct() - all.map { it.hex }.toSet())
+    }
+
+    /** Follows a SmartNet control channel; calls go to the P25 screens and play as Listen to P25 voice says. */
+    private fun runSmartNet(sdr: SdrDevice, name: String) {
+        trunkMode = Mode.SMARTNET
+        val turn = turn(sdr, name, Mode.SMARTNET)
+        val watch = SmartNetWatch(turn, smartNetHz, { msg ->
+            val now = System.currentTimeMillis()
+            p25Messages++
+            if (msg is P25Tsbk.Site && msg.sysId != smartNetSystem) { smartNetLog.clear(now); smartNetSystem = msg.sysId } // another system: a new list
+            for (tg in smartNetLog.add(msg, now)) onP25Call?.invoke(tg)
+            val calls = smartNetLog.takeCalls()
+            if (calls.isNotEmpty()) activity(Mode.SMARTNET)
+            appContext?.let { c -> P25History.append(c, calls) }
+            if (logAll) for (c in calls) logHeard("SmartNet call" + (c.tg?.let { " talkgroup $it" } ?: "") + (c.source?.let { " from radio $it" } ?: "") +
+                (c.hz?.let { " on %.4f MHz".format(java.util.Locale.US, it / 1e6) } ?: "") + (if (c.encrypted) ", encrypted" else ""))
+            val hold = p25Hold
+            if (p25Mute || hold == null && p25Listen == Listen.OFF) null else {
+                val ok = calls.filter { !it.encrypted && it.hz != null && (if (hold != null) it.tg == hold else
+                    !p25LockedOut(it.tg) && (p25Listen == Listen.ALL || p25IsWatched(it.tg) || p25IsPriority(it.tg))) }
+                ok.lastOrNull { p25IsPriority(it.tg) } ?: ok.lastOrNull()
+            }
+        }) { call, digital ->
+            val who = call.tg?.let { "talkgroup $it" } ?: "a private call"
+            if (digital) followCall(sdr, call, turn.stop) else {
+                p25Playing = call
+                // Muted or released meanwhile: the call ends like the turn does.
+                val own = SdrTurn(sdr, turn.logAll, { turn.stop() || p25Mute || p25Hold.let { if (it == null) p25Listen == Listen.OFF else it != call.tg } }, { turn.status(it) }, turn::log, STREAM_XFER)
+                try { playAnalog(own, call.hz!!, "SmartNet", "playing $who", AudioDemod.Mode.NFM, PLAY_START_MS / 1000.0, ANALOG_QUIET_S, FOLLOW_MAX_MS / 1000.0) }
+                finally { p25Playing = null }
+            }
+        }
+        watch.run()
+        smartNetHz = watch.lockHz
+        speaker?.release(); speaker = null
+    }
+
+    /** Plays aircraft radio, one transmission after the other; each is a row in the main list. */
+    private fun runAirband(sdr: SdrDevice, name: String) {
+        val turn = turn(sdr, name, Mode.AIRBAND)
+        fun mine() = appContext?.let { RadioSettings.targets(com.rfsentinel.app.util.Prefs.airbandFreqs(it)) }.orEmpty().filter { it.freqHz in AirbandWatch.BAND }
+        AirbandWatch(turn, { mine().map { it.freqHz } }) { hz, snr ->
+            val at = mine().firstOrNull { it.freqHz == hz }
+            val channel = if (at != null) hz else AirbandWatch.channel(hz)
+            val label = at?.label ?: FreqNames.lookup(channel, 4_000)?.name
+            playAnalog(turn, hz, "airband", "airband · playing %.3f MHz".format(java.util.Locale.US, channel / 1e6) + (label?.let { " · $it" } ?: ""),
+                AudioDemod.Mode.AM, 0.5, AIRBAND_QUIET_S, PLAY_MAX_MS / 1000.0) {
+                activity(Mode.AIRBAND)
+                RadioLog.observe(RadioWatch.Event(channel, snr, AIRBAND, AIRBAND_CONFIDENCE), label, 0, System.currentTimeMillis())
+            }
+        }.run()
+    }
+
+    /** An analog transmission to the speaker, and to Voice history when played calls are saved. */
+    private fun playAnalog(turn: SdrTurn, hz: Long, what: String, note: String, mode: AudioDemod.Mode, startS: Double, quietS: Double, maxS: Double,
+                           onOpen: () -> Unit = {}): AnalogVoice.Heard {
+        val rate = turn.sdr.sampleRate / 64
+        val track = runCatching { newSpeaker(rate).also { it.play() } }
+            .onFailure { turn.log("$what: no audio output - ${com.rfsentinel.app.util.HwLog.describe(it)}") }.getOrNull()
+        val sound = if (saveCalls) ArrayList<ShortArray>() else null
+        val start = System.currentTimeMillis(); var opened = false
+        val heard = try {
+            AnalogVoice(turn, what).play(hz, mode, startS, quietS, maxS, GAIN_TENTHS_DB, { opened = true; turn.status(note); onOpen() }) { pcm, n ->
+                sound?.add(pcm.copyOf(n)); track?.write(pcm, 0, n)
+                if (track != null && opened) com.rfsentinel.app.util.Voice.radioHeard()
+            }
+        } finally { track?.stop(); track?.release() }
+        turn.log("$what: " + (if (heard.seconds > 0) "${if (track != null) "played" else "heard"} %.1f s".format(java.util.Locale.US, heard.seconds) else "nothing to play") +
+            (if (heard.bare) ", a carrier without voice" else if (heard.steady) ", never quiet" else "") + (if (logAll) " on %.4f MHz".format(java.util.Locale.US, hz / 1e6) else ""))
+        val ctx = appContext
+        if (sound != null && heard.seconds > 0 && ctx != null) runCatching { P25Record.saveTransmission(ctx, start, hz, sound, rate) }
+            .onSuccess { P25Transcribe.enqueue(ctx, it, sound, rate) }
+            .onFailure { turn.log("$what: sound not saved - ${com.rfsentinel.app.util.HwLog.describe(it)}") }
+        return heard
+    }
+
+    private const val ANALOG_QUIET_S = 2.0
+    private const val AIRBAND_QUIET_S = 3.0
+    /** Aircraft talk all day: a row to look at, never an alert. */
+    private const val AIRBAND_CONFIDENCE = 10
+    private val AIRBAND = RadioWatch.Band("Airband", 118_000_000L, 137_000_000L, RadioWatch.Kind.CUSTOM)
 
     private fun runAdsb(sdr: SdrDevice, name: String) {
         sdr.setSampleRate(ModeS.SAMPLE_RATE)
@@ -995,7 +1113,7 @@ object SdrRadio {
                     for (p in located) if (loggedPlanes.add(p.hex)) logHeard("aircraft ${p.hex}" + (p.callsign?.let { " $it" } ?: "") + (p.altitudeFt?.let { " at $it ft" } ?: ""))
                     for (hex in unlocated) if (loggedPlanes.add(hex)) logHeard("aircraft $hex, no position")
                 }
-                onAircraft?.invoke(located, unlocated)
+                aircraft(Mode.ADSB, located, unlocated)
                 if (!halted) status = "$deviceLabel · ADS-B · ${located.size + unlocated.size} aircraft heard, ${located.size} with a position" + turnNote()
             }
             if (now - lastLog >= 60_000) {
@@ -1006,7 +1124,7 @@ object SdrRadio {
             }
         } } finally { ahead.close() }
         // Only its turn ended: the aircraft stay listed until they go stale, and come back on the next turn.
-        if (Mode.ADSB !in active) onAircraft?.invoke(emptyList(), emptyList())
+        if (Mode.ADSB !in active) aircraft(Mode.ADSB, emptyList(), emptyList())
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: ADS-B receiver stopped after $messages messages")
     }
 
@@ -1377,6 +1495,7 @@ object SdrRadio {
 
     /** Finds a P25 control channel and follows it; looks again when it goes quiet or none was found. */
     private fun runP25(sdr: SdrDevice, name: String) {
+        trunkMode = Mode.P25
         sdr.setGain(GAIN_TENTHS_DB)
         sdr.resetBuffer()
         val hunt = p25Hunt ?: P25Hunt(sdr, readAhead = true, logAll = { logAll },

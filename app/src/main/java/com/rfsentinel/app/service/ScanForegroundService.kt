@@ -85,6 +85,8 @@ class ScanForegroundService : Service() {
         fun p25GpsConfidence(metres: Double?) = when { metres == null -> 40; metres <= 1_000 -> 85; metres <= 3_000 -> 60; else -> 35 }
         /** A P25 radio heard checking in with the site, nobody talking: one report per radio this often. */
         private const val P25_NEARBY_GAP_MS = 2 * 60_000L
+        /** A port holds hundreds of ships. */
+        private const val SHIPS_LISTED = 20
         /** Tire sensors that follow you within this of the first one are your own car's, learned instead of alerted. */
         private const val TPMS_LEARN_MS = 60 * 60_000L
         /** One tire-sensor follow alert this often: a car has four sensors. */
@@ -591,7 +593,11 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.sdr.SdrRadio.Mode.ADSB.takeIf { Prefs.sdrAdsb(this) && Prefs.categoryEnabled(this, Category.AIRCRAFT) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.P25.takeIf { radioOn && Prefs.sdrP25(this) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.PAGER.takeIf { radioOn && Prefs.sdrPager(this) },
-            com.rfsentinel.app.sdr.SdrRadio.Mode.TPMS.takeIf { radioOn && Prefs.sdrTpms(this) }
+            com.rfsentinel.app.sdr.SdrRadio.Mode.TPMS.takeIf { radioOn && Prefs.sdrTpms(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.SMARTNET.takeIf { radioOn && Prefs.sdrSmartNet(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.UAT.takeIf { Prefs.sdrUat(this) && Prefs.categoryEnabled(this, Category.AIRCRAFT) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.AIS.takeIf { radioOn && Prefs.sdrAis(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND.takeIf { radioOn && Prefs.sdrAirband(this) }
         ).toSet()
         com.rfsentinel.app.sdr.SdrRadio.modes = sdrModes
         com.rfsentinel.app.sdr.SdrRadio.turnMs = com.rfsentinel.app.sdr.SdrRadio.Mode.entries.associateWith { Prefs.sdrTurnS(this, it) * 1000L }
@@ -614,6 +620,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onP25Input = { call, hz, snr -> pipeline.post { onP25Input(call, hz, snr) } }
         com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> pipeline.post { onP25Nearby(msg, snr, tg) } }
         com.rfsentinel.app.sdr.SdrRadio.onRadioPosition = { p -> pipeline.post { onRadioPosition(p) } }
+        com.rfsentinel.app.sdr.SdrRadio.onShip = { s -> pipeline.post { onShip(s) } }
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
@@ -635,7 +642,7 @@ class ScanForegroundService : Service() {
         }
         com.rfsentinel.app.sdr.SdrRadio.location = { (lastLocation ?: lastFix)?.let { it.latitude to it.longitude } }
         com.rfsentinel.app.sdr.SdrRadio.onAircraft = { planes, unlocated ->
-            if (onlineWatch.localAircraft(planes, unlocated)) com.rfsentinel.app.sdr.SdrRadio.activity(com.rfsentinel.app.sdr.SdrRadio.Mode.ADSB)
+            if (onlineWatch.localAircraft(planes, unlocated)) com.rfsentinel.app.sdr.SdrRadio.activity(com.rfsentinel.app.sdr.SdrRadio.mode ?: com.rfsentinel.app.sdr.SdrRadio.Mode.ADSB)
         }
         if (sdrModes.isNotEmpty() || radioOn) {
             // Settings > RTL-SDR radio: bands, excluded ranges, watched frequencies, sensitivity (re-read on every refresh).
@@ -2546,6 +2553,40 @@ class ScanForegroundService : Service() {
     }
 
     private val radioGpsAt = HashMap<String, Long>()
+
+    /**
+     * A ship said over AIS where it is: a row at that spot. Police, rescue and distress ones are logged too, and alerted when
+     * close, once per [P25_NEARBY_GAP_MS]; of the other ships only the nearest [SHIPS_LISTED] are listed.
+     */
+    private fun onShip(s: com.rfsentinel.app.sdr.Ais.Ship) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val lat = s.lat ?: return; val lon = s.lon ?: return
+        val now = System.currentTimeMillis()
+        val m = lastLocation?.let { FloatArray(1).also { r -> Location.distanceBetween(it.latitude, it.longitude, lat, lon, r) }[0].toDouble() }
+        val what = s.kind.label + (s.name?.let { " · $it" } ?: "")
+        val sdr = com.rfsentinel.app.sdr.SdrRadio
+        val fix = com.rfsentinel.app.sdr.SdrRadio.RadioFix("AIS", s.mmsi, lat, lon, null, label = what)
+        val key = sdr.radioFixKey(fix)
+        sdr.radioFixes[key] = com.rfsentinel.app.sdr.SdrRadio.FixSeen(fix, m, now)
+        sdr.radioFixes.values.removeIf { now - it.lastSeen > com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        val urgent = setOf(com.rfsentinel.app.sdr.Ais.Kind.POLICE, com.rfsentinel.app.sdr.Ais.Kind.RESCUE,
+            com.rfsentinel.app.sdr.Ais.Kind.RESCUE_AIRCRAFT, com.rfsentinel.app.sdr.Ais.Kind.DISTRESS)
+        if (s.kind !in urgent) {
+            sdr.radioFixes.entries.filter { (_, f) -> f.fix.system == "AIS" && urgent.none { f.fix.label?.startsWith(it.label) == true } }
+                .sortedBy { it.value.metres ?: 0.0 }.drop(SHIPS_LISTED).forEach { sdr.radioFixes.remove(it.key) }
+            return
+        }
+        if (now - (radioGpsAt[key] ?: 0L) < P25_NEARBY_GAP_MS) return
+        radioGpsAt[key] = now
+        val confidence = p25GpsConfidence(m)
+        val far = m?.let { " " + com.rfsentinel.app.util.Units.distance(it) + " away" } ?: ""
+        val hit = Hit(Category.RADIO, what + far, confidence, "Ship ${s.mmsi} sent its position and type over AIS, the ships' radio " +
+            "position system." + (m?.let { " It is" + far + " from you." } ?: " Your position isn't known yet.") +
+            (s.speedKt?.let { " Speed %.0f knots.".format(java.util.Locale.US, it) } ?: "") + " The type is what its crew set.",
+            "AIS position report")
+        radioDetection(hit, "AIS ship ${s.mmsi}", 0, now, key, s.kind.label + far,
+            m != null && confidence >= Prefs.alertThreshold(this, Category.RADIO), at = lat to lon)
+    }
 
     /** Everything heard along your way, to recognise one vehicle from what it carries (memory only). */
     private val vehicles = com.rfsentinel.app.detect.VehicleGraph()

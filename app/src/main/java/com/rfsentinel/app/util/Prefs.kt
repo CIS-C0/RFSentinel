@@ -890,6 +890,21 @@ object Prefs {
     /** The SDR listens for tire-pressure sensors (a car following you). Off by default. */
     fun sdrTpms(context: Context): Boolean = bool(context, "sdr_tpms", false)
     fun setSdrTpms(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_tpms", v) }
+    /** The SDR follows a Motorola SmartNet / SmartZone control channel. Off by default. */
+    fun sdrSmartNet(context: Context): Boolean = bool(context, "sdr_smartnet", false)
+    fun setSdrSmartNet(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_smartnet", v) }
+    /** The SDR as a UAT aircraft receiver on 978 MHz. Off by default. */
+    fun sdrUat(context: Context): Boolean = bool(context, "sdr_uat", false)
+    fun setSdrUat(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_uat", v) }
+    /** The SDR lists ships from their AIS reports. Off by default. */
+    fun sdrAis(context: Context): Boolean = bool(context, "sdr_ais", false)
+    fun setSdrAis(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_ais", v) }
+    /** The SDR plays aircraft radio. Off by default. */
+    fun sdrAirband(context: Context): Boolean = bool(context, "sdr_airband", false)
+    fun setSdrAirband(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_airband", v) }
+    /** "123.025 Helicopters" lines; empty: the whole band. */
+    fun airbandFreqs(context: Context): String = str(context, "airband_freqs")
+    fun setAirbandFreqs(context: Context, v: String) = sp(context).edit { putString("airband_freqs", v) }
     /** Your own car's tire sensors ("protocol:id"), learned on the phone so they never alert. */
     fun tpmsOwn(context: Context): Set<String> = sdrPrivate(context).getStringSet("tpms_own", emptySet()).orEmpty()
     fun addTpmsOwn(context: Context, key: String) = sdrPrivate(context).edit { putStringSet("tpms_own", (tpmsOwn(context) + key).toSet()) }
