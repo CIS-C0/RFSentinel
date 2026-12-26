@@ -1067,6 +1067,9 @@ object Prefs {
         if (id == null) { remove("usb_pick_$kind"); remove("usb_pick_name_$kind") }
         else { putString("usb_pick_$kind", id); putString("usb_pick_name_$kind", name) }
     }
+    /** RTL8812BU / 8822BU: also look for car-to-car radio at 5.9 GHz (experimental, off by default). */
+    fun usbV2x(context: Context): Boolean = bool(context, "usb_v2x", false)
+    fun setUsbV2x(context: Context, value: Boolean) = setBool(context, "usb_v2x", value)
     fun setRtl8821au5g(context: Context, value: Boolean) = setBool(context, "rtl8821au_5g", value)
 
     /** Hide trusted (whitelisted) devices from the live list and radar (off by default). */

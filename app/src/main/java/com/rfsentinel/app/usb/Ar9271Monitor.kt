@@ -504,7 +504,7 @@ class Ar9271Monitor {
             val data = if (piece == null) b else piece + b.copyOf(n)
             carry = forEachFrame(data, if (piece == null) n else data.size, noiseFloor,
                 onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ },
-                onReport = if (raw.dwell == null) null else { s, len, rssi -> rawReport(raw, data, s, len, rssi) }) { s, e, rssi ->
+                onReport = if (raw.dwell == null) null else ({ s, len, rssi -> rawReport(raw, data, s, len, rssi) })) { s, e, rssi ->
                 stats.frame(rssi)
                 frames.frame(data, s, e, curChannel, rssi)
             }

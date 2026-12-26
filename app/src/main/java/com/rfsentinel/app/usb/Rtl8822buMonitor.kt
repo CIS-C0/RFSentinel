@@ -87,6 +87,8 @@ class Rtl8822buMonitor {
         /** [parked] was set by the antenna check (released when the check ends). */
         var checkParked = false
         var dig = true
+        /** 5.9 GHz channel of a V2X look in progress (0 = none), the looks done and the WiFi hops since the last one. */
+        var v2xCh = 0; var v2xLooks = 0; var v2xHops = 0
         val revival = Revival(label)
         val channel get() = if (parked > 0) parked else plan[hopIdx]
         fun start() { val t = System.currentTimeMillis(); lastLog = t; hopAt = t; digAt = t }
@@ -101,7 +103,8 @@ class Rtl8822buMonitor {
         if (now - st.lastLog > 3000) {
             if (st.parked > 0) frames.window().forEach { UsbWifi.log("${st.label}:   $it") }
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
-            UsbWifi.log("${st.label}: RX ${st.bufs} bufs / ${st.total} B ch ${st.channel} IGI 0x%02x FA ${chip.lastFa} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)".format(chip.igi))
+            UsbWifi.log("${st.label}: RX ${st.bufs} bufs / ${st.total} B ch ${st.channel} IGI 0x%02x FA ${chip.lastFa} | ${aps + clients} live ($aps AP · $clients client, ${frames.tracked} tracked)".format(chip.igi) +
+                if (st.v2xLooks > 0) " | V2X ${st.v2xLooks} looks, ${v2x.frames} frames, ${v2x.summary(now)}" else "")
             st.lastLog = now
         }
         frames.report(freshMs(st.plan.size), now, onFrame)
@@ -118,9 +121,10 @@ class Rtl8822buMonitor {
             st.digAt = now
         }
         // Antenna check: hold the reference's channel, then go back to hopping.
+        if (v2xOn || v2x.frames > 0) v2xFlush(now)
         val lock = AntennaCheck.lockChannel.takeIf { it in HOP_24 || it in HOP_5 || it in HOP_DFS }
         if (lock != null && lock != st.parked) {
-            st.parked = lock; st.checkParked = true
+            st.parked = lock; st.checkParked = true; st.v2xCh = 0
             chipIo(st) { chip.tune(lock) }
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
             onStatus("${st.label} · live · $aps access points · $clients devices · ch $lock (${if (lock > 14) "5 GHz" else "2.4 GHz"})")
@@ -129,12 +133,22 @@ class Rtl8822buMonitor {
         }
         if (lock != null && st.parked == lock) AntennaCheck.holding = lock
         if (st.parked == 0 && now - st.hopAt > DWELL_MS) {
+            if (v2xOn && st.v2xCh == 0 && ++st.v2xHops >= V2X_EVERY_HOPS) {
+                val ch = V2X_CHANNELS[st.v2xLooks % V2X_CHANNELS.size]
+                st.v2xHops = 0; st.v2xCh = ch // from here on, what arrives is no longer the last WiFi channel's
+                chipIo(st) { chip.tuneV2x(ch) }
+                if (st.v2xLooks++ < V2X_CHANNELS.size) UsbWifi.log("${st.label}: V2X look on ${5000 + 5 * ch} MHz, 10 MHz wide (experimental) - ${runCatching { chip.v2xState() }.getOrDefault("no register read")}")
+                st.hopAt = System.currentTimeMillis()
+                return
+            }
+            st.v2xCh = 0
             st.hopIdx++
             if (st.hopIdx >= st.plan.size) { st.cycle++; st.plan = UsbWifi.hops(hopCycle(st.cycle)); st.hopIdx = 0 }
             chipIo(st) { chip.tune(st.channel) }
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
             val band = if (st.channel > 14) "5 GHz" else "2.4 GHz"
-            onStatus("${st.label} · live · $aps access points · $clients devices · ch ${st.channel} ($band)${st.revival.note}")
+            onStatus("${st.label} · live · $aps access points · $clients devices · ch ${st.channel} ($band)" +
+                (if (v2xOn) " · V2X ${v2x.summary(now)}" else "") + st.revival.note)
             st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
         }
     }
@@ -144,7 +158,7 @@ class Rtl8822buMonitor {
         fun h(i: Int) = java.lang.Long.decode(if (a[i].startsWith("0x")) a[i] else "0x" + a[i]).toInt()
         val l = st.label
         when (a[0]) {
-            "park" -> { st.parked = a[1].toInt(); st.checkParked = false; chip.tune(st.parked); frames.window(); UsbWifi.log("$l: parked on ch ${st.parked}") }
+            "park" -> { st.parked = a[1].toInt(); st.checkParked = false; st.v2xCh = 0; chip.tune(st.parked); frames.window(); UsbWifi.log("$l: parked on ch ${st.parked}") }
             "hop" -> { st.parked = 0; UsbWifi.log("$l: hopping") }
             "igi" -> { st.dig = false; chip.setIgi(h(1)); UsbWifi.log("$l: IGI fixed 0x%02x".format(h(1))) }
             "dig" -> { st.dig = true; UsbWifi.log("$l: DIG on") }
@@ -157,6 +171,27 @@ class Rtl8822buMonitor {
             "rf" -> { chip.rfSet(h(1), h(2), h(3), h(4)); UsbWifi.log("$l: RF%s 0x%02x now 0x%05x".format(if (h(1) == 0) "A" else "B", h(2), chip.rfRead(h(1), h(2)))) }
             else -> UsbWifi.log("$l: unknown command '$line'")
         }
+    }
+
+    // ---- V2X looks (car-to-car radio at 5.9 GHz, 802.11p) ----
+
+    private val v2x = com.rfsentinel.app.esp.V2xTracker()
+    private val v2xBatch = LinkedHashMap<String, com.rfsentinel.app.esp.EspSighting>()
+    private var v2xFlushAt = 0L
+
+    private fun v2xFrame(f: ByteArray, mhz: Int, dbm: Int?, label: String) {
+        val now = System.currentTimeMillis()
+        // No address in the log: the frame's type, length and signal only.
+        if (v2x.frames == 0L) UsbWifi.log("$label: first 10 MHz frame on $mhz MHz: type 0x%02x, ${f.size} bytes, ${dbm ?: "no"} dBm".format(f[0]))
+        PcapRecorder.frame(f, 0, f.size, mhz, dbm, now)
+        v2x.frame(f, mhz, dbm ?: -90, now)?.let { v2xBatch[it.mac] = it }
+    }
+
+    /** What the V2X looks found, once a second; a new emergency vehicle at once. */
+    private fun v2xFlush(now: Long) {
+        if (v2xBatch.isEmpty() || (!v2x.urgent && now - v2xFlushAt < 1_000)) return
+        v2x.urgent = false; v2xFlushAt = now
+        UsbWifi.onV2x?.invoke(v2xBatch.values.toList()); v2xBatch.clear()
     }
 
     private inline fun chipIo(st: RxState, op: () -> Unit) {
@@ -172,8 +207,10 @@ class Rtl8822buMonitor {
         val st = RxState(label).apply { start() }
         BulkRx.run(label, conn, epRx, 16, 16384, { stop }, { b, n ->
             st.total += n; st.bufs++; st.revival.data()
-            parseRxBuf(b, n, st.channel, chip.rf2t2r, frames, pathSense)
+            val v = st.v2xCh
+            parseRxBuf(b, n, st.channel, chip.rf2t2r, frames, pathSense, if (v == 0) null else ({ f, dbm -> v2xFrame(f, 5000 + 5 * v, dbm, label) }))
         }, syncTimeoutMs = 100, onDeaf = { ms ->
+            st.v2xCh = 0
             st.revival.deaf(ms, chip::dump) {
                 chip.bringUp(st.channel)
                 if (pathSense.decided && pathSense.verdict() == 1) chip.setCckPath(1)
@@ -257,6 +294,7 @@ class Rtl8822buMonitor {
 
         // --- bring-up (RtlJaguar2Device::bring_up, RX subset) ---
         fun bringUp(ch: Int) {
+            before10 = null
             val id = r8(0x00FC)
             UsbWifi.log("$label: chip id 0x%02x".format(id))
             if (id != 0x0a && id != 0x50) throw IOException("not an RTL8822B chip (id 0x%02x)".format(id))
@@ -779,8 +817,36 @@ class Rtl8822buMonitor {
         private var rf18Cache = 0; private var agcCache = 0; private var fcCache = 0; private var rfBeCache = 0
         private var lastAgcBucket = -1; private var lastFc = -1; private var lastRfBe = -1; private var lastDf18 = -1; private var lastCckKey = -1
 
+        /** 0x8ac, 0x8c4 and 0x8c8 at 20 MHz while the baseband runs at 10 MHz; null otherwise. */
+        private var before10: IntArray? = null
+
+        /**
+         * A 5.9 GHz channel, 10 MHz wide (802.11p): rtw8822b_set_channel_bb's RTW_CHANNEL_WIDTH_10, with the radio and its
+         * filter left at 20 MHz as Linux does. Linux's own channel list ends at 177; 178 and 180 use 177's radio settings.
+         */
+        fun tuneV2x(ch: Int) {
+            if (before10 != null) tune(ch)
+            setChannel(ch); switchAntenna(true)
+            val was = intArrayOf(r32(0x08ac), r32(0x08c4), r32(0x08c8))
+            before10 = was
+            w32(0x08ac, clock10(was[0]))
+            bb(0x08c4, 1 shl 30, 0x0)
+            bb(0x08c8, 1 shl 31, 0x1)
+            // The receiver starts over on the new clock, as after any channel change.
+            val rxAnt = if (rf2t2r) 0x3 else 0x1
+            bb(0x0808, 0xff, 0x0); bb(0x0808, 0xff, rxAnt or (rxAnt shl 4))
+            igiToggle()
+        }
+
+        fun v2xState() = "RF18 0x%05x, clock 0x%08x 0x%08x 0x%08x".format(rfRead(0, 0x18), r32(0x08ac), r32(0x08c4), r32(0x08c8))
+
         /** Moves to channel [ch]: a full channel set on a band change, the fast path within a band. */
         fun tune(ch: Int) {
+            before10?.let { (clk, adc160, adc40) ->
+                // Out of a V2X look: the three clock registers as they were, then the whole channel set.
+                w32(0x08ac, clk); w32(0x08c4, adc160); w32(0x08c8, adc40)
+                before10 = null; tunedCh = 0
+            }
             if (ch == tunedCh) return
             if (tunedCh == 0 || (tunedCh <= 14) != (ch <= 14)) {
                 setChannel(ch)
@@ -1002,6 +1068,16 @@ class Rtl8822buMonitor {
             return HOP_24 + HOP_5 + intArrayOf(HOP_DFS[i], HOP_DFS[(i + 1) % n])
         }
 
+        /** Settings: also look at the V2X channels. Read at each hop, so it changes live. */
+        @Volatile var v2xOn = false
+        /** Europe's control channel (5900 MHz) every other look; the old US safety (5860) and control (5890) channels between. */
+        internal val V2X_CHANNELS = intArrayOf(180, 172, 180, 178)
+        /** One look every so many WiFi hops: about every 1.8 s, a ninth of the time. Vehicles and lights send 1 to 10 times a second. */
+        private const val V2X_EVERY_HOPS = 8
+
+        /** Register 0x8ac for 10 MHz (rtw8822b_set_channel_bb: & 0xEFFEFF00, | BIT(7)). */
+        internal fun clock10(v: Int) = (v and 0xEFFEFF00.toInt()) or 0x80
+
         private const val DWELL_MS = 200L
         private const val DIG_MS = 200L
 
@@ -1055,7 +1131,9 @@ class Rtl8822buMonitor {
 
         internal const val NO_SIGNAL = Int.MIN_VALUE
 
-        internal fun parseRxBuf(b: ByteArray, n: Int, ch: Int, twoPaths: Boolean, sink: MonitorFrames, sense: PathSense? = null) {
+        /** [v2x]: takes each good frame (without checksum) and its signal instead of [sink], during a V2X look. */
+        internal fun parseRxBuf(b: ByteArray, n: Int, ch: Int, twoPaths: Boolean, sink: MonitorFrames, sense: PathSense? = null,
+                                v2x: ((ByteArray, Int?) -> Unit)? = null) {
             var off = 0
             while (off + RXDESC_SIZE <= n) {
                 val d = rxDesc(b, off)
@@ -1070,7 +1148,8 @@ class Rtl8822buMonitor {
                         val pa = p?.takeIf { it.size == 2 }?.get(0)?.takeIf { it != NO_SIGNAL }
                         val pb = p?.takeIf { it.size == 2 }?.get(1)?.takeIf { it != NO_SIGNAL }
                         if (pa != null && pb != null) sense?.add(pa, pb)
-                        sink.frame(b, fs, fe, ch, best, System.currentTimeMillis(), pa, pb)
+                        if (v2x != null) v2x(b.copyOfRange(fs, fe), best)
+                        else sink.frame(b, fs, fe, ch, best, System.currentTimeMillis(), pa, pb)
                     }
                 }
                 off += d.next

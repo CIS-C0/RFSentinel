@@ -393,4 +393,28 @@ class UsbWifiDriverTest {
         // Written one byte each, as rtw_mac_tbl does: an entry over 0xFF would be cut.
         for (e in Rtl8821auTables.MAC_REG) assertTrue("0x%03x".format(e[0]), e[1] in 0..0xFF)
     }
+
+    @Test
+    fun aV2xLookTakesTheFramesInsteadOfTheWifiList() {
+        val f = beacon("00:30:44:11:22:33", "x")
+        val u = rxUnit(f, pwdb = 110 - 58, rate = 4) + rxUnit(beacon("00:30:44:44:55:66", "Bad"), crcErr = true)
+        val t = MonitorFrames(); val got = mutableListOf<Pair<ByteArray, Int?>>()
+        Rtl8822buMonitor.parseRxBuf(u, u.size, ch = 1, twoPaths = true, sink = t, v2x = { b, dbm -> got += b to dbm })
+        val (b, dbm) = got.single()
+        assertEquals("without the checksum", f.toList(), b.toList()); assertEquals(-58, dbm)
+        assertEquals(0, t.tracked)
+    }
+
+    @Test
+    fun theTenMegahertzClockIsLinuxs() {
+        // rtw8822b_set_channel_bb: (v & 0xEFFEFF00) | BIT(7) | RTW_CHANNEL_WIDTH_20 (0).
+        assertEquals(0xEFFEFF80.toInt(), Rtl8822buMonitor.clock10(-1))
+        assertEquals(0x80, Rtl8822buMonitor.clock10(0))
+        // 177's radio settings for the V2X channels, the channel number itself in RF 0x18 (bits 0-7) with the over-144 sub-band.
+        for (ch in Rtl8822buMonitor.V2X_CHANNELS) {
+            assertEquals(ch, Rtl8822buMonitor.rf18For(0, ch) and 0xff)
+            assertEquals(Rtl8822buMonitor.rf18For(0, 177) and 0xff.inv(), Rtl8822buMonitor.rf18For(0, ch) and 0xff.inv())
+            assertEquals(Rtl8822buMonitor.fcFor(177), Rtl8822buMonitor.fcFor(ch)); assertEquals(3, Rtl8822buMonitor.agcBucket(ch))
+        }
+    }
 }

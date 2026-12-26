@@ -508,39 +508,14 @@ class EspReader(
      */
     private fun pollV2x(buf: ByteArray, first: ByteArray? = null) {
         val stream = V2x.Stream()
-        val stations = HashMap<String, Long>()
-        /** Stations known to be emergency vehicles, with their last match (status-only frames carry no role). */
-        val emergency = HashMap<String, Pair<Long, com.rfsentinel.app.detect.Hit>>()
+        val tracker = V2xTracker()
         val batch = LinkedHashMap<String, EspSighting>()
-        var frames = 0L
-        /** An emergency vehicle just turned up: passed on now, not with the next second's batch. */
-        var urgent = false
-        fun status() {
-            val now = System.currentTimeMillis()
-            stations.entries.removeAll { now - it.value > 60_000 }
-            emergency.entries.removeAll { now - it.value.first > 5 * 60_000 }
-            val live = emergency.count { now - it.value.first < 60_000 }
-            onStatus("V2X (ITS-G5) · live · ${stations.size} stations in range" +
-                (if (live > 0) " · $live emergency vehicle${if (live == 1) "" else "s"}" else "") + " · $frames frames")
-        }
+        fun status() = onStatus("V2X (ITS-G5) · live · ${tracker.summary(System.currentTimeMillis())} · ${tracker.frames} frames")
         fun handle(bytes: ByteArray, n: Int) {
             val now = System.currentTimeMillis()
             for (f in stream.feed(bytes, n)) {
-                frames++
                 com.rfsentinel.app.usb.PcapRecorder.frame(f, 0, f.size, V2x.CCH_MHZ, null, now)
-                val m = V2x.decode(f) ?: continue
-                com.rfsentinel.app.util.PreemptionLog.v2x(m)
-                stations[m.mac] = now
-                // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
-                val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: continue
-                if (emergency.put(m.mac, now to hit) == null) urgent = true
-                // No position in the message (a traffic light's state, an alert): placed where the phone is.
-                val at = m.lat?.let { la -> m.lon?.let { lo -> la to lo } }
-                batch[m.mac] = EspSighting(
-                    mac = m.mac, rssi = V2X_NOMINAL_RSSI, ble = false,
-                    name = V2x.name(m), frequencyMhz = V2x.CCH_MHZ,
-                    hits = listOf(hit), position = at
-                )
+                tracker.frame(f, V2x.CCH_MHZ, V2X_NOMINAL_RSSI, now)?.let { batch[it.mac] = it }
             }
         }
         status()
@@ -550,8 +525,8 @@ class EspReader(
             val n = port.read(buf, 300)
             if (n > 0) handle(buf, n)
             val now = System.currentTimeMillis()
-            if (urgent || now - lastFlush >= 1_000) {
-                urgent = false
+            if (tracker.urgent || now - lastFlush >= 1_000) {
+                tracker.urgent = false
                 if (batch.isNotEmpty()) { onSightings(batch.values.toList()); batch.clear() }
                 status()
                 lastFlush = now

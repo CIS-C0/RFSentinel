@@ -188,6 +188,8 @@ object UsbWifi {
     private var cmdReceiver: BroadcastReceiver? = null
     private const val ACTION_CMD = "com.rfsentinel.app.USB_WIFI_CMD"
     private var onSightings: ((List<MonitorSighting>) -> Unit)? = null
+    /** Emergency vehicles and traffic lights a V2X look heard ([Rtl8822buMonitor]). */
+    @Volatile var onV2x: ((List<com.rfsentinel.app.esp.EspSighting>) -> Unit)? = null
 
     /**
      * One running adapter. Several run side by side, each with its own driver instance and thread, and share the
@@ -527,7 +529,7 @@ object UsbWifi {
         cmdReceiver?.let { runCatching { context.applicationContext.unregisterReceiver(it) } }
         cmdReceiver = null
         stopAdapter(null, "")
-        onSightings = null
+        onSightings = null; onV2x = null
     }
 
     private fun deviceOf(intent: Intent): UsbDevice? =
@@ -637,7 +639,10 @@ object UsbWifi {
                         Rtl8821auMonitor().let { m -> go(m::abort) { m.run(context, d, onStatus, onFrames) } }
                     }
                     Driver.RTL8812AU -> Rtl8812auMonitor().let { m -> go(m::abort) { m.run(context, d, onStatus, onFrames) } }
-                    Driver.RTL88X2BU -> Rtl8822buMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
+                    Driver.RTL88X2BU -> {
+                        Rtl8822buMonitor.v2xOn = com.rfsentinel.app.util.Prefs.usbV2x(context)
+                        Rtl8822buMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
+                    }
                     Driver.RTL8187 -> Rtl8187Monitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.RT3070 -> Rt3070Monitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.RTL8814AU -> Rtl8814auMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
