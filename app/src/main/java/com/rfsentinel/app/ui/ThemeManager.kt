@@ -3,10 +3,12 @@ package com.rfsentinel.app.ui
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.DynamicColors
 import com.rfsentinel.app.R
 import java.util.WeakHashMap
@@ -41,14 +43,6 @@ object ThemeManager {
             R.style.Theme_RFSentinel_NightDrive, true, ThemeHeaderView.Style.HUD, "RF SENTINEL"),
         NIGHT_VISION("Night Vision", "Green phosphor image intensifier with grain and a scope vignette",
             R.style.Theme_RFSentinel_NightVision, true, ThemeHeaderView.Style.NIGHT_VISION, "RF SENTINEL // NV"),
-        AMBER("Amber CRT", "1980s monochrome terminal with a blinking cursor",
-            R.style.Theme_RFSentinel_Amber, true, ThemeHeaderView.Style.CRT, "RFSENTINEL.EXE"),
-        SYNTHWAVE("Synthwave", "Neon pink and cyan, a striped sunset over a wireframe grid",
-            R.style.Theme_RFSentinel_Synthwave, true, ThemeHeaderView.Style.SUNSET, "RF Sentinel"),
-        TACTICAL("Tactical", "Olive drab and coyote tan, stencil callsign, low glare",
-            R.style.Theme_RFSentinel_Tactical, true, ThemeHeaderView.Style.STENCIL, "RF-SENTINEL"),
-        BLUEPRINT("Blueprint", "White technical drawing on drafting blue, with dimension lines",
-            R.style.Theme_RFSentinel_Blueprint, true, ThemeHeaderView.Style.BLUEPRINT, "RF SENTINEL // DWG-001"),
         PAPER("Paper", "Newspaper ink on newsprint, the most readable theme in bright sunlight",
             R.style.Theme_RFSentinel_Paper, false, ThemeHeaderView.Style.MASTHEAD, "Front Page"),
         DEDSEC("DedSec", "Watch Dogs 2 hacktivist homage: black & electric blue, hooded-skull poster, glitching wordmark, ctOS-busting terminal",
@@ -126,6 +120,21 @@ object ThemeManager {
         val red = (90 + lum * 165 / 255).coerceIn(90, 255)
         return (color and 0xFF000000.toInt()) or (red shl 16) or ((red / 10) shl 8) or (red / 14)
     }
+
+    /**
+     * A solid alert fill (banner, match badge) that [onSolid] text reads on: darkened until white
+     * reaches 4.5:1; Night Drive uses its one bright red, with black text.
+     */
+    fun solid(context: Context, color: Int): Int {
+        if (current(context) == AppTheme.NIGHT_DRIVE) return NIGHT_RED
+        var c = color or 0xFF000000.toInt()
+        while (ColorUtils.calculateContrast(Color.WHITE, c) < 4.5) c = ColorUtils.blendARGB(c, Color.BLACK, 0.08f)
+        return c
+    }
+
+    fun onSolid(context: Context): Int = if (current(context) == AppTheme.NIGHT_DRIVE) Color.BLACK else Color.WHITE
+
+    private const val NIGHT_RED = 0xFFFF2A1A.toInt()
 
     val isDynamicColorAvailable: Boolean get() = DynamicColors.isDynamicColorAvailable()
 

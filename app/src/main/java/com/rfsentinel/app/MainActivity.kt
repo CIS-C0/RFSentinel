@@ -154,9 +154,12 @@ class MainActivity : AppCompatActivity() {
         if (railMode) sideRail()
         binding.root.applySystemBarInsets()
         if (tucked) supportActionBar?.apply {
-            // A soft dark fade keeps the title and icons readable over the art.
+            // A soft fade keeps the title and icons readable over the art: dark behind light icons, the page colour behind dark ones (Paper).
+            val icons = com.google.android.material.color.MaterialColors.getColor(themedContext, androidx.appcompat.R.attr.colorControlNormal, android.graphics.Color.WHITE)
+            val fade = if (androidx.core.graphics.ColorUtils.calculateLuminance(icons) >= 0.5) android.graphics.Color.BLACK
+                else com.google.android.material.color.MaterialColors.getColor(themedContext, android.R.attr.colorBackground, android.graphics.Color.WHITE)
             setBackgroundDrawable(android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xD9000000.toInt(), 0x80000000.toInt(), 0x00000000)))
+                intArrayOf(0xD9, 0x80, 0x00).map { androidx.core.graphics.ColorUtils.setAlphaComponent(fade, it) }.toIntArray()))
             elevation = 0f
         }
         if (tucked) {
@@ -1873,7 +1876,7 @@ class MainActivity : AppCompatActivity() {
                     paint.color = if (mute) accent else com.rfsentinel.app.ui.ThemeManager.ink(this@MainActivity, WHITELIST_COLOR)
                     if (right) c.drawRect(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat(), paint)
                     else c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), paint)
-                    paint.color = if (mute) onAccent else android.graphics.Color.WHITE
+                    paint.color = if (mute) onAccent else com.rfsentinel.app.ui.ThemeManager.onSolid(this@MainActivity)
                     val label = when {
                         action == "whitelist" -> "Whitelist"
                         action == "watchlist" -> "Watchlist"
@@ -2063,8 +2066,8 @@ class MainActivity : AppCompatActivity() {
         val lines = if (calm && closable) 1 else 4
         if (binding.bannerDetail.maxLines != lines) binding.bannerDetail.maxLines = lines
         val ink = com.rfsentinel.app.ui.ThemeManager.ink(this, color)
-        banner.background.mutate().setTint(if (calm) com.rfsentinel.app.ui.VisualMode.tint(ink, 0x33) else ink)
-        val text = if (calm) com.rfsentinel.app.ui.ChipStyle.onSurface(this) else android.graphics.Color.WHITE
+        banner.background.mutate().setTint(if (calm) com.rfsentinel.app.ui.VisualMode.tint(ink, 0x33) else com.rfsentinel.app.ui.ThemeManager.solid(this, color))
+        val text = if (calm) com.rfsentinel.app.ui.ChipStyle.onSurface(this) else com.rfsentinel.app.ui.ThemeManager.onSolid(this)
         binding.bannerTitle.setTextColor(text)
         binding.bannerDetail.setTextColor(text)
         binding.bannerClose.imageTintList = android.content.res.ColorStateList.valueOf(text)

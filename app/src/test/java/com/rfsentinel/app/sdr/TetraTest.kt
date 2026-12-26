@@ -53,7 +53,7 @@ class TetraTest {
     fun aSpectrumFedReadByReadIsTheSame() {
         val iq = java.util.Random(4).let { r -> ByteArray(2 * 65_536).also(r::nextBytes) }
         for (step in listOf(8_192, 1_000, 5_000)) {
-            val live = RadioWatch.Companion.Spectrum(sampleRate = 2_048_000); val plain = RadioWatch.Spectrum()
+            val live = RadioWatch.Companion.Spectrum(sampleRate = 2_048_000); val plain = RadioWatch.Companion.Spectrum()
             var at = 0
             while (at < 65_536) { at = minOf(65_536, at + step); live.add(iq, at); plain.add(iq, at) }
             val whole = RadioWatch.burstSpectrum(iq, 65_536, 2_048_000); val got = live.result()

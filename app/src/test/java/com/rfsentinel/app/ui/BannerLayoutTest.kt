@@ -56,4 +56,24 @@ class BannerLayoutTest {
         assertEquals(70, height(0))
         assertEquals(92, height(-56))
     }
+
+    /** Paper's title ran under the search and mute buttons: a title level with the bar ends before its buttons. */
+    @Test
+    fun headerTitlesClearTheTitleBarsButtons() {
+        val styles = mapOf(ThemeHeaderView.Style.MASTHEAD to "The RF Sentinel", ThemeHeaderView.Style.BLUEPRINT to "RF SENTINEL",
+            ThemeHeaderView.Style.STENCIL to "RF-SENTINEL", ThemeHeaderView.Style.SUNSET to "RF SENTINEL", ThemeHeaderView.Style.CRT to "RFSENTINEL")
+        for ((look, text) in styles) {
+            val c = context()
+            val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+            val header = ThemeHeaderView(c).apply { style = look }
+            box.addView(header)
+            box.layoutParams = LinearLayout.LayoutParams(320, -2).apply { topMargin = -56 }
+            box.measure(exactly(320), free)
+            box.layout(0, 0, 320, box.measuredHeight)
+            header.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(320, 200, android.graphics.Bitmap.Config.ARGB_8888)))
+            assertEquals("$look", 128f, header.topWidth, 0f)
+            val w = header.title.measureText(text)
+            assert(w > 0 && w <= header.topWidth) { "$look title $w wide, ${header.topWidth} free" }
+        }
+    }
 }

@@ -117,8 +117,11 @@ object DeviceRows {
         ThemeManager.ink(context, if (tier == Tier.WEAK) WEAK_COLOR else category.colorArgb)
 
     /** [color] as text or a small dot on this theme's background, light or dark: leaned [by] towards the text colour. */
-    fun legible(context: Context, color: Int, by: Float = 0.45f): Int =
-        androidx.core.graphics.ColorUtils.blendARGB(ThemeManager.ink(context, color), ChipStyle.onSurface(context) or 0xFF000000.toInt(), by)
+    fun legible(context: Context, color: Int, by: Float = 0.45f): Int {
+        // Night Drive's inks are all dim reds: lean further to its text colour.
+        val lean = if (ThemeManager.current(context) == ThemeManager.AppTheme.NIGHT_DRIVE) maxOf(by, 0.65f) else by
+        return androidx.core.graphics.ColorUtils.blendARGB(ThemeManager.ink(context, color), ChipStyle.onSurface(context) or 0xFF000000.toInt(), lean)
+    }
 
     private val timeFmt = DateFormat.getTimeInstance(DateFormat.SHORT)
 
