@@ -139,6 +139,8 @@
 <p><b>RFS-32 Relay</b> (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses.</p>
 <p><b>RFS-32 Relay, generic ESP32-S3</b> (relay only, 2.4 GHz): any other ESP32-S3 board, such as an ESP32-S3 DevKitC or a no-name S3 board with 4 MB of flash or more. <a href="hardware.html#buy">Where to buy</a>.</p>
 
+<p><b>CiferTech ESP32-DIV V2</b> (experimental, not tested on the real board): the ESP32-S3 relay with a status page on its screen, and a count of signals on 315 and 433.92 MHz from its CC1101, shown in the app. Nothing is decoded and nothing transmits; its nRF24 radios stay off. Pick it by name, not the generic ESP32-S3. Not for the ESP32-DIV V1 or CYD versions. Board and its open-source design by <a href="https://github.com/cifertech/ESP32-DIV" rel="noopener">CiferTech</a>.</p>
+
 <h2 id="what">What it does</h2>
 <ul>
 <li><b>Meshtastic, unchanged</b>: messages, the Meshtastic app and <a href="sentinel-link-setup.html">Sentinel Link</a> over LoRa all work as on stock Meshtastic.</li>
