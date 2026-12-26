@@ -7,8 +7,8 @@ plugins {
 }
 
 // Bump both for every release. versionName ends up in the APK file name.
-val appVersionCode = 97
-val appVersionName = "2.59.0"
+val appVersionCode = 98
+val appVersionName = "2.60.0"
 
 // Release signing credentials live in keystore.properties (git-ignored).
 // Without that file, release builds are produced unsigned.
@@ -127,6 +127,7 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.maxHeapSize = "1g" }
     }
 
     buildFeatures {

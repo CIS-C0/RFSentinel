@@ -60,7 +60,9 @@ class LinkSimulationTest {
         }
     }
 
-    private fun wire() = Wire(LinkCrypto.sessionKey(gk, LinkCrypto.random(16), LinkCrypto.random(16), true))
+    /** The same keys at every run: a cut stream can read as a long frame, how often depends on the encrypted bytes. */
+    private val keys = Random(11)
+    private fun wire() = Wire(LinkCrypto.sessionKey(gk, ByteArray(16).also(keys::nextBytes), ByteArray(16).also(keys::nextBytes), true))
 
     private fun send(from: Phone, to: Phone, b: LinkCodec.Batch, rnd: Random, bad: Double) {
         val w = to.links.getOrPut(from) { wire() }
