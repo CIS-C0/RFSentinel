@@ -1326,7 +1326,10 @@ is written from the published format and Junzi Sun's *The 1090 MHz Riddle*, with
 demodulator and automatic gain are ports of [dump1090-fa](https://github.com/flightaware/dump1090)'s
 (Oliver Jowett and FlightAware, GPL-2.0-or-later). The POCSAG and
 FLEX pager decoders follow [multimon-ng](https://github.com/EliasOenal/multimon-ng) (GPL; see
-`sdr/NOTICE.md`). P25 voice is ported from [DSD](https://github.com/szechyjs/dsd) and
+`sdr/NOTICE.md`). The SmartNet control channel is ported from [OP25](https://github.com/boatbod/op25)
+(Graham J. Norbury, GPL-3.0-or-later), with its sync word from
+[trunk-recorder](https://github.com/robotastic/trunk-recorder) (GPL-3.0), and the UAT aircraft receiver from
+[dump978](https://github.com/mutability/dump978) (Oliver Jowett, GPL-2.0-or-later). P25 voice is ported from [DSD](https://github.com/szechyjs/dsd) and
 [mbelib](https://github.com/szechyjs/mbelib) (szechyjs, ISC), with mbelib's AMBE+2 for DMR and
 NXDN; its AMBE+2 frame handling (pitch, silence, tones, lost frames, mutes) follows
 [mbelib-neo](https://github.com/arancormonk/mbelib-neo) by arancormonk (GPL-2.0-or-later). DMR voice is ported from [dsd-neo](https://github.com/arancormonk/dsd-neo) by arancormonk
