@@ -1,6 +1,7 @@
 package com.rfsentinel.app.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +9,8 @@ import android.text.InputType
 import com.rfsentinel.app.util.Prefs
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -21,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -31,6 +35,7 @@ import com.rfsentinel.app.link.LinkStore
 import com.rfsentinel.app.link.MeshNode
 import com.rfsentinel.app.link.MqttRelay
 import com.rfsentinel.app.link.PhoneLink
+import com.rfsentinel.app.link.PushToTalk
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.util.applySystemBarInsets
 
@@ -61,6 +66,14 @@ class SentinelLinkActivity : AppCompatActivity() {
     /** Draws the other Sentinels' hardware cards the way the main screen draws this phone's. */
     private val hardwareCards by lazy { StatusPanel(this) }
     private lateinit var leave: MaterialButton
+    private lateinit var talkSection: LinearLayout
+    private lateinit var talkButton: MaterialButton
+    private lateinit var talkState: TextView
+    private lateinit var talkClips: LinearLayout
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) Toast.makeText(this, "Without the microphone you hear the others but can't talk", Toast.LENGTH_LONG).show()
+        refresh()
+    }
     private lateinit var meshSection: LinearLayout
     private lateinit var meshSwitch: SwitchMaterial
     private lateinit var meshNodeText: TextView
@@ -159,6 +172,7 @@ class SentinelLinkActivity : AppCompatActivity() {
             setOnClickListener { confirmLeave() }
         }
 
+        talkSection = talkSection()
         meshSection = meshSection(::button)
         mqttSection = mqttSection()
 
@@ -167,7 +181,7 @@ class SentinelLinkActivity : AppCompatActivity() {
             setPadding(pad(16), pad(16), pad(16), pad(16))
             addView(intro); addView(status); addView(nameLabel); addView(name); addView(share); addView(alertSwitch(PhoneLink.Path.BLUETOOTH))
             addView(watchOnlyBox)
-            addView(hostButton); addView(joinButton); addView(listHeader); addView(list); addView(hardwareAlertRow); addView(meshSection); addView(mqttSection); addView(takSection()); addView(leave)
+            addView(hostButton); addView(joinButton); addView(listHeader); addView(list); addView(hardwareAlertRow); addView(talkSection); addView(meshSection); addView(mqttSection); addView(takSection()); addView(leave)
         }
         val scroll = ScrollView(this).apply { addView(column) }
         setContentView(scroll)
@@ -183,12 +197,123 @@ class SentinelLinkActivity : AppCompatActivity() {
         MqttRelay.addListener(onLinkChanged)
     }
 
+    override fun onPause() {
+        PushToTalk.release(send = false)
+        super.onPause()
+    }
+
     override fun onStop() {
         PhoneLink.removeListener(onLinkChanged)
         MeshNode.removeListener(onLinkChanged)
         MqttRelay.removeListener(onLinkChanged)
         PhoneLink.screenLeft()
         super.onStop()
+    }
+
+    /** Push to talk: on / off, the button to hold, and the last clips heard. */
+    private fun talkSection(): LinearLayout {
+        val header = TextView(this).apply {
+            textSize = 16f; setTypeface(typeface, Typeface.BOLD); text = "Push to talk"; setPadding(0, pad(20), 0, pad(4))
+        }
+        val switch = SwitchMaterial(this).apply {
+            text = "Talk to the linked phones"
+            isChecked = LinkStore.talkOn(this@SentinelLinkActivity)
+            setOnCheckedChangeListener { _, on ->
+                LinkStore.setTalkOn(this@SentinelLinkActivity, on)
+                if (!on) PushToTalk.clear()
+                else if (!PushToTalk.micAllowed(this@SentinelLinkActivity)) micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                refresh()
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(switch, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(infoIcon(this@SentinelLinkActivity, "Uses this phone's microphone and sends your voice to every phone of the group.\n\n" +
+                "It records only while you hold the button on this screen, 10 seconds at most. Let go to send. A call or leaving the " +
+                "screen stops it and nothing is sent.\n\nIt travels over Bluetooth to the phones close by, and through the internet relay when " +
+                "you have it on. Both are encrypted with the group's key: a broker sees that something was sent, not what. It doesn't go over " +
+                "Meshtastic: LoRa is too slow for a voice.\n\nThe others hear it once their alerts are done speaking, if they " +
+                "have this on too and a recent version. Muting alerts mutes it. The last 5 clips can be played again; they stay in memory only, " +
+                "nothing is saved.") { switch.text.toString() })
+        }
+        talkButton = MaterialButton(this).apply {
+            minHeight = pad(72)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = pad(8) }
+            holdToTalk(this)
+        }
+        talkState = TextView(this).apply { textSize = 14f; setPadding(0, pad(4), 0, pad(4)) }
+        talkClips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(header); addView(row); addView(talkButton); addView(talkState); addView(talkClips)
+        }
+    }
+
+    /** Records while [b] is held: red, with the seconds, until the finger lifts. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // a click can't hold; TalkBack's double tap and hold gets here
+    private fun holdToTalk(b: MaterialButton) {
+        val tint = b.backgroundTintList
+        val ink = b.textColors
+        val show = object : Runnable {
+            override fun run() {
+                val since = PushToTalk.recordingSince
+                if (since == 0L) return
+                b.text = "Recording, ${(android.os.SystemClock.elapsedRealtime() - since) / 1000} s. Let go to send"
+                b.postDelayed(this, 200)
+            }
+        }
+        b.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.parent.requestDisallowInterceptTouchEvent(true) // else a finger that slips scrolls the page and ends it
+                    PushToTalk.hold(this) { said ->
+                        b.removeCallbacks(show)
+                        b.backgroundTintList = tint
+                        b.setTextColor(ink)
+                        if (isDestroyed) return@hold
+                        said?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                        refresh()
+                    }
+                    if (PushToTalk.recordingSince != 0L) {
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        b.backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(b, androidx.appcompat.R.attr.colorError))
+                        b.setTextColor(MaterialColors.getColor(b, com.google.android.material.R.attr.colorOnError))
+                        show.run()
+                    }
+                }
+                MotionEvent.ACTION_UP -> PushToTalk.release(send = true)
+                MotionEvent.ACTION_CANCEL -> PushToTalk.release(send = false)
+            }
+            true
+        }
+    }
+
+    private fun refreshTalk(scanning: Boolean) {
+        // A button that is being held stays as it is: disabled or hidden, it would miss the finger lifting.
+        if (PushToTalk.recordingSince != 0L) return
+        val on = LinkStore.talkOn(this)
+        val near = PhoneLink.linked.size
+        val ways = listOfNotNull("$near phone${if (near == 1) "" else "s"} over Bluetooth".takeIf { near > 0 }, "the internet relay".takeIf { MqttRelay.ready })
+        val mic = PushToTalk.micAllowed(this)
+        talkButton.visibility = if (on) View.VISIBLE else View.GONE
+        talkButton.isEnabled = mic && ways.isNotEmpty()
+        talkButton.text = "Hold to talk"
+        talkState.visibility = talkButton.visibility
+        talkState.text = when {
+            !mic -> "The microphone isn't allowed: you hear the others but can't talk. To allow it, turn this off and on, or use Android's settings for this app"
+            !scanning -> "Works while scanning"
+            ways.isEmpty() -> "No phone in reach"
+            else -> "Goes to " + ways.joinToString(" and ")
+        }
+        talkClips.removeAllViews()
+        if (on) for (h in PushToTalk.clips) talkClips.addView(MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+            val at = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(h.at))
+            text = "Play ${h.name}, $at, ${(h.clip.ms + 500) / 1000} s" + if (h.clip.complete) "" else ", parts missing"
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener { PushToTalk.play(context, h, asked = true) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     /** Meshtastic node: on / off, which node, how it's doing, how often it sends. */
@@ -567,6 +692,8 @@ class SentinelLinkActivity : AppCompatActivity() {
         watchOnlyBox.visibility = if (grouped) View.VISIBLE else View.GONE
         leave.visibility = if (grouped) View.VISIBLE else View.GONE
         hardwareAlertRow.visibility = if (grouped) View.VISIBLE else View.GONE
+        talkSection.visibility = if (grouped) View.VISIBLE else View.GONE
+        refreshTalk(scanning)
         meshSection.visibility = if (grouped) View.VISIBLE else View.GONE
         mqttSection.visibility = if (grouped) View.VISIBLE else View.GONE
         mqttStatus.text = when {

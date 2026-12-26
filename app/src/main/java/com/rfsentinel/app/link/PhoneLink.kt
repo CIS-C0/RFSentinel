@@ -88,6 +88,8 @@ object PhoneLink {
     private const val PAIR_LIST_MS = 1_000L
     private const val ADVERT_RECHECK_MS = 5_000L
     private const val TICK_MS = 5_000L
+    /** Voice parts waiting on one link: two clips. */
+    private const val MAX_TALK = 2 * TalkCodec.MAX_PARTS
     private const val MESH_MAX_SKEW_MS = 15 * 60_000L
 
     private val thread = HandlerThread("rf-link").apply { start() }
@@ -120,6 +122,11 @@ object PhoneLink {
     private val seen = SeenBatches()
     /** Mesh packets (negative numbers) can be played back for [MESH_MAX_SKEW_MS] either way: Bluetooth batches don't push them out. */
     private val seenMesh = SeenBatches(12_000)
+    /** Push to talk's packets already taken and passed on, whichever way they came. */
+    private val seenVoice = SeenBatches()
+    private val talkIn = TalkInbox()
+    private var talkOffLogged = false
+    private var badVoice = 0
     private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
@@ -224,6 +231,8 @@ object PhoneLink {
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it, "the group changed") }
         seen.clear(); seenMesh.clear(); policy.clear(); backlog.clear(); clockLogged = false; liveRefs.clear()
+        seenVoice.clear(); talkIn.clear(); talkOffLogged = false; PushToTalk.clear()
+        links.forEach { it.talk.clear() }
         loadGroup()
         stopAdvert() // the slot is the same, the tag isn't: without this the old group's stays on air up to 15 minutes
         refreshAdvert()
@@ -252,6 +261,56 @@ object PhoneLink {
     fun sendHardware(packet: ByteArray) = h.post {
         if (!sharing) return@post
         toAll(backlog.add(null, byteArrayOf(LinkCodec.HARDWARE.toByte()) + packet, SystemClock.elapsedRealtime()))
+    }
+
+    /** A clip's sealed parts ([MeshCodec.sealVoice]) to every linked Sentinel. */
+    fun sendVoice(packets: List<ByteArray>) = h.post {
+        if (sharing) links.filter { it.ready }.forEach { l -> packets.forEach { talk(l, it) } }
+    }
+
+    /** Voice waits until the link has nothing else to send ([pump]): it never holds up what was detected. */
+    private fun talk(l: Link, packet: ByteArray) {
+        if (l.talk.size >= MAX_TALK) { if (!l.talkFull) log("link ${l.number} is too slow for voice, parts skipped"); l.talkFull = true; return }
+        l.talkFull = false
+        l.talk.addLast(packet)
+        pump(l)
+    }
+
+    /** A part of a clip, over Bluetooth ([from]) or the internet relay: passed on once to the others linked here, then put together. */
+    private fun voiceIn(packet: ByteArray, from: Link?) {
+        val c = ctx ?: return
+        val p = meshKey?.let { MeshCodec.openVoice(it, packet) } ?: run {
+            if (badVoice++ % 100 == 0) log("a voice packet of another group or version ($badVoice so far)")
+            return
+        }
+        if (p.origin == myId) return
+        val now = System.currentTimeMillis()
+        if (kotlin.math.abs(now - p.time) > MESH_MAX_SKEW_MS) {
+            if (meshStale++ % 100 == 0) log("a voice packet ${(now - p.time) / 60_000} min old by this phone's clock, dropped")
+            return
+        }
+        if (!seenVoice.first(p.origin, p.counter)) return
+        lastHeard[p.origin] = now
+        if (from == null) lastHeardNet[p.origin] = now
+        links.filter { it !== from && it.ready && it.peer?.id != p.origin }.forEach { talk(it, packet) }
+        if (!LinkStore.talkOn(c)) {
+            if (!talkOffLogged) log("voice came in, but push to talk is off here")
+            talkOffLogged = true
+            return
+        }
+        talkOffLogged = false
+        val clip = talkIn.add(p, SystemClock.elapsedRealtime())
+        if (clip != null) { log("a voice clip came in whole, ${clip.ms} ms"); PushToTalk.received(c, nameOf(clip.origin), clip) }
+        else h.postDelayed(::lateVoice, TalkInbox.WAIT_MS + 100L)
+    }
+
+    /** Clips whose last parts never came: played as they are when enough did. */
+    private fun lateVoice() {
+        val c = ctx ?: return
+        for ((clip, enough) in talkIn.late(SystemClock.elapsedRealtime())) {
+            log("a voice clip came in with ${clip.parts.count { it != null }} of ${clip.parts.size} parts" + if (enough) "" else ", dropped")
+            if (enough && LinkStore.talkOn(c)) PushToTalk.received(c, nameOf(clip.origin), clip)
+        }
     }
 
     /**
@@ -620,6 +679,9 @@ object PhoneLink {
         val queue = ArrayDeque<Piece>()
         var sending: Piece? = null
         var queuedBytes = 0
+        /** Voice packets, sent one at a time while [queue] is empty. */
+        val talk = ArrayDeque<ByteArray>()
+        var talkFull = false
         var busy = false
         var busySince = 0L
         var refused = 0
@@ -769,7 +831,8 @@ object PhoneLink {
         l.closed = true
         val took = SystemClock.elapsedRealtime() - l.createdAt
         log(when {
-            l.ready -> "link ${l.number} ended after ${took / 1000} s: $why" + if (l.queue.isEmpty()) "" else ", ${l.queuedBytes} bytes not sent"
+            l.ready -> "link ${l.number} ended after ${took / 1000} s: $why" + (if (l.queue.isEmpty()) "" else ", ${l.queuedBytes} bytes not sent") +
+                if (l.talk.isEmpty()) "" else ", ${l.talk.size} parts of voice not sent"
             l.pairing -> "linking connection ${l.number} ended: $why"
             else -> "connection ${l.number}, ${opener(l)}, failed after $took ms: $why"
         })
@@ -792,6 +855,7 @@ object PhoneLink {
         if (l.busy || l.retrying || !l.open || l.closed) return
         val next = l.queue.firstOrNull()
         if (next == null) {
+            l.talk.removeFirstOrNull()?.let { sendSealed(l, byteArrayOf(LinkCodec.VOICE.toByte()) + it); return }
             if (l.closeWhenDrained) h.postDelayed({ close(l, "done") }, 1_500L)
             return
         }
@@ -893,6 +957,7 @@ object PhoneLink {
         when (plain[0].toInt() and 0xFF) {
             LinkCodec.INFO -> onInfo(l, plain)
             LinkCodec.BATCH -> onBatchIn(l, plain)
+            LinkCodec.VOICE -> voiceIn(plain.copyOfRange(1, plain.size), l)
             LinkCodec.HARDWARE -> {
                 val m = meshKey?.let { MeshCodec.open(it, plain.copyOfRange(1, plain.size)) }
                 if (m?.hardware != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); hardwareIn(m) }
@@ -962,7 +1027,7 @@ object PhoneLink {
      */
     fun meshIn(payload: ByteArray, viaNet: Boolean = false) {
         // Anyone can publish on a broker: no Sentinel packet is longer, and a flood isn't piled up in memory.
-        if (payload.size > MeshProto.MAX_PAYLOAD || meshWaiting.get() >= MAX_MESH_WAITING) return
+        if (payload.size > MeshProto.MAX_PAYLOAD && !(viaNet && MeshCodec.isVoice(payload)) || meshWaiting.get() >= MAX_MESH_WAITING) return
         meshWaiting.incrementAndGet()
         h.post { meshWaiting.decrementAndGet(); meshTake(payload, viaNet) }
     }
@@ -972,6 +1037,7 @@ object PhoneLink {
     private fun meshTake(payload: ByteArray, viaNet: Boolean) {
         if (onBatch == null) return
         val key = meshKey ?: return
+        if (viaNet && MeshCodec.isVoice(payload)) { voiceIn(payload, null); return }
         val got = MeshCodec.open(key, payload) ?: run {
             if (meshForeign++ % 100 == 0) log("a mesh or relay packet of another group or version ($meshForeign so far)")
             changed()

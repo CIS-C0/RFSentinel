@@ -115,6 +115,10 @@ object LinkStore {
     fun hardwareAlerts(c: Context) = sp(c).getBoolean("hardware_alerts", false)
     fun setHardwareAlerts(c: Context, on: Boolean) = sp(c).edit { putBoolean("hardware_alerts", on) }
 
+    /** [PushToTalk]: talk to the group and hear it (off until turned on). */
+    fun talkOn(c: Context) = sp(c).getBoolean("talk_on", false)
+    fun setTalkOn(c: Context, on: Boolean) = sp(c).edit { putBoolean("talk_on", on) }
+
     // ---- Meshtastic node
 
     /** Sentinel Link goes over a Meshtastic node, with or without Bluetooth sharing (off until turned on). */

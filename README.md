@@ -318,6 +318,7 @@ Everything the app does, grouped by area.
 <summary><b>Sentinel Link</b></summary>
 
 - **Phones that share:** link RF Sentinel phones near each other over Bluetooth with a 6-digit code; each one shows what the others detect (their external hardware too) on its list, radar and map, marked **VIA** with the phone's name, with full alerts. [How to](#sentinel-link-phones-that-share)
+- **Push to talk:** hold a button, speak for up to 10 seconds, and the linked phones hear it once their alerts are done speaking; over Bluetooth and the internet relay, encrypted, off until you turn it on
 - **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Not yet tested on real hardware. [How to](#over-meshtastic-lora)
 
 </details>
@@ -957,6 +958,14 @@ for every message), and the phones' Bluetooth adverts carry only a tag that
 changes over time and means nothing without the group's key. Nothing goes
 through the internet.
 
+**Push to talk** (off until you turn it on, on each phone that should talk or
+hear): hold the button on the Sentinel Link screen, speak for up to 10 seconds,
+let go, and the clip plays on the other phones of the group once their alerts are
+done speaking. It goes over Bluetooth to the phones close by, and through the
+internet relay when that is on, encrypted with the group's key either way. Not over
+Meshtastic: LoRa is too slow for it. The last 5 clips can be played again; they
+are kept in memory only.
+
 ### Over Meshtastic (LoRa)
 
 > **Not yet tested on real hardware.** The Meshtastic part follows Meshtastic's
@@ -1058,8 +1067,9 @@ Your own themes sit under the built-in ones: **Create a custom theme**, long-pre
   the floating bubble; *Camera* only in the normal build's Locate camera view,
   asked the first time you open it (the picture stays on the phone and nothing
   from it is saved); *Microphone* only if you turn on Transcribe saved voice,
-  because Android's on-device speech recognition requires it: the microphone is
-  never opened, the recognizer is given the saved call's sound. No contacts or
+  because Android's on-device speech recognition requires it (it is given the saved
+  call's sound, the microphone isn't opened), or Sentinel Link's *Push to talk*, which
+  records only while you hold its button and saves nothing. No contacts or
   storage access. The `-foss.apk` has no camera access at all.
 
 <details>

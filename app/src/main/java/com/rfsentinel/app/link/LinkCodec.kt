@@ -48,6 +48,8 @@ object LinkCodec {
     const val BATCH = 21
     /** A [MeshCodec] hardware packet ([LinkHardware]); older versions ignore an inner type they don't know. */
     const val HARDWARE = 22
+    /** A [MeshCodec] voice packet ([PushToTalk]); ignored by older versions the same way. */
+    const val VOICE = 23
 
     /** Who heard it: the phone's own radios, an ESP32 board, a USB WiFi adapter. */
     const val KIND_PHONE = 0
