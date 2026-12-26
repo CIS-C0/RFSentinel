@@ -96,7 +96,7 @@ object IqCapture {
         .put("global", JSONObject().put("core:version", "1.0.0").put("core:datatype", datatype).put("core:sample_rate", rate).put("core:hw", radio)
             .put("core:recorder", "RF Sentinel ${com.rfsentinel.app.BuildConfig.VERSION_NAME}").put("core:description", trigger))
         .put("captures", JSONArray().put(JSONObject().put("core:sample_start", 0).put("core:frequency", hz)
-            .put("core:datetime", java.time.Instant.ofEpochMilli(time).toString())))
+            .put("core:datetime", com.rfsentinel.app.util.ExportText.iso(time))))
         .put("annotations", JSONArray())
 
     /** Level in dB under full scale, 20 ms at a time: the first, the 5th percentile, the middle, the loudest. A start as loud as the middle missed the signal's beginning. */

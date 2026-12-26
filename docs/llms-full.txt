@@ -843,6 +843,8 @@ RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone o
 
 RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses.
 
+ESP32-DIV V2 (relay only, 2.4 GHz, experimental, not tested on a real board yet): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.
+
 RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, such as an ESP32-S3 DevKitC or a no-name S3 board with 4 MB of flash or more. Where to buy.
 
 ### What it does
