@@ -212,10 +212,10 @@ object Mt7921Iq {
     /** Blocks kept per dwell: USB brings about 4 a millisecond at best. */
     private const val MAX_BLOCKS = 800
 
-    /** The narrow signals in [cells] ([levels] of each block, 0.5 MHz a cell, [rate] wide in all) inside the [look]'s slice. */
-    internal fun bursts(cells: List<FloatArray>, look: Look, ms: Long, rate: Int, onDb: Float): List<Burst> = longBursts(cells, ms, onDb).let { all ->
+    /** The narrow signals in [cells] ([levels] of each block, [cellHz] a cell, [rate] wide in all) inside the [look]'s slice. */
+    internal fun bursts(cells: List<FloatArray>, look: Look, ms: Long, rate: Int, onDb: Float, cellHz: Double = CELL_HZ): List<Burst> = longBursts(cells, ms, onDb).let { all ->
         all.mapNotNull { (cell, length, db, held, solid) ->
-            val hz = (look.centerMhz * 1e6 + (cell + 0.5) * CELL_HZ - rate / 2).toLong()
+            val hz = (look.centerMhz * 1e6 + (cell + 0.5) * cellHz - rate / 2).toLong()
             // The receiver's own spike at the centre is no signal.
             if (hz < look.fromMhz * 1e6 || hz >= look.toMhz * 1e6 || kotlin.math.abs(hz - look.centerMhz * 1_000_000L) < 600_000L) null
             // Several channels in one dwell: a quick hopper, however often it comes back to one of them.
@@ -224,7 +224,8 @@ object Mt7921Iq {
     }
 
     /** Centres (Hz) of what was 2 to 11 MHz wide at one instant, in [WIDE_BLOCKS] of [cells] or more. */
-    internal fun wide(cells: List<FloatArray>, look: Look, rate: Int): List<Long> {
+    internal fun wide(cells: List<FloatArray>, look: Look, rate: Int, cellHz: Double = CELL_HZ): List<Long> {
+        val size = kotlin.math.ceil(2e6 / cellHz).toInt()..kotlin.math.ceil(11e6 / cellHz).toInt()
         val count = HashMap<Int, Int>() // by half cell: first + last
         for (b in cells) {
             var c = 0
@@ -232,10 +233,10 @@ object Mt7921Iq {
                 if (b[c] < WIDE_DB) { c++; continue }
                 val from = c
                 while (c < b.size && b[c] >= WIDE_DB) c++
-                if (c - from in 4..22) count.merge(from + c - 1, 1, Int::plus)
+                if (c - from in size) count.merge(from + c - 1, 1, Int::plus)
             }
         }
-        return count.filter { it.value >= WIDE_BLOCKS }.keys.map { (look.centerMhz * 1e6 + (it + 1) * CELL_HZ / 2 - rate / 2).toLong() }
+        return count.filter { it.value >= WIDE_BLOCKS }.keys.map { (look.centerMhz * 1e6 + (it + 1) * cellHz / 2 - rate / 2).toLong() }
     }
 
     /** A channel ([cell]) in a dwell: its longest burst [ms], strongest [db], first to last burst on it ([held], ms), and its longest stretch without a miss ([solid], ms). */

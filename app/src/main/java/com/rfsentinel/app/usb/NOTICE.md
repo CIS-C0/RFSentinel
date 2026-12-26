@@ -30,6 +30,7 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 | RTL8814AU, MT7612U and AR9271 userspace USB drivers, FREE-WiLi 2 console reader | [Wardrive Go](https://github.com/RocketGod-git/wardrive-go) by RocketGod, following Realtek's 8814au driver and the Linux `mt76x2u` and `ath9k_htc` drivers | GPL-3.0 |
 | RTL8814AU register tables | Realtek 8814au driver, as used by Wardrive Go | GPL-2.0 |
 | AR9271 register tables | Linux `ath9k` (`ar9002_initvals.h`), as used by Wardrive Go | ISC |
+| AR9271 raw signals (`Ar9271Spectral.kt`): spectral-scan registers and set-up, report layout and checks | Linux `ath9k` (`common-spectral.c`, `common-spectral.h`, `ar9002_phy.c`, `hw.c`; Copyright (c) 2008-2013 Atheros Communications / Qualcomm Atheros, Inc.) | ISC |
 | MT7610U bring-up, channel tuning and calibration; register tables in `Mt7610uTables.kt` | Linux `mt76x0` (`initvals.h`, `initvals_init.h`, `initvals_phy.h`, `phy.c`, `init.c`, `usb.c`, `usb_mcu.c`; Ralink Technology, Felix Fietkau, Jakub Kicinski, Stanislaw Gruszka, Lorenzo Bianconi) | GPL-2.0 |
 | MeshCore companion radio protocol in `esp/MeshRadio.kt` (written from the protocol, no code copied) | [MeshCore](https://meshcore.co.uk) | MIT |
 | MT7610U firmware `mt7610u.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |

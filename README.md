@@ -738,7 +738,7 @@ Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
-| AR9271 | 2.4 GHz, experimental | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
+| AR9271 | 2.4 GHz, experimental; raw signals too (not tried on an adapter yet) | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 | RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
 
 Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, AR7010.
