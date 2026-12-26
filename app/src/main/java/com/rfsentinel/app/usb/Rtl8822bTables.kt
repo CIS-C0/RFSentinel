@@ -20,9 +20,9 @@ object Rtl8822bTables {
     class Data(val firmware: ByteArray, val phyReg: IntArray, val agcTab: IntArray, val radioA: IntArray, val radioB: IntArray,
                val mac: IntArray = IntArray(0), val agcBtg: IntArray = IntArray(0))
 
-    /** The RTL8822B's files, or the RTL8821C's ([is21c]; its tables are from Linux rtw88's rtw8821c_table.c). */
-    fun load(ctx: Context, is21c: Boolean = false): Data {
-        val chip = if (is21c) "rtl8821c" else "rtl8822b"
+    /** The RTL8822B's files, or the RTL8821C's / RTL8822C's (tables from Linux rtw88's rtw8821c_table.c / rtw8822c_table.c). */
+    fun load(ctx: Context, is21c: Boolean = false, is22c: Boolean = false): Data {
+        val chip = if (is22c) "rtl8822c" else if (is21c) "rtl8821c" else "rtl8822b"
         fun words(name: String) = parseTable(Firmware.read(ctx, "${chip}_$name.txt").decodeToString(), "${chip}_$name.txt")
         val fw = Firmware.read(ctx, "${chip}_fw.bin")
         checkFirmware(fw)

@@ -272,7 +272,7 @@ Everything the app does, grouped by area.
 
 - ESP32 boards over USB OTG (OUI-Spy, GhostESP, Marauder incl. dual-band ESP32-C5 boards, or through a Flipper Zero) or Bluetooth (OUI-SPY App-Controlled) add their detections and extend range
 - **Mesh radios:** a Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears on the map, read-only (experimental, untested on hardware)
-- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz) and **RTL8811CU / RTL8821CU** (2.4 + 5 GHz). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
+- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz) and **RTL8812CU / RTL8822CU** (2.4 + 5 GHz, experimental). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
 - **Requested networks:** the WiFi names nearby devices ask for (probe requests), from a USB adapter or a Marauder board, in an optional list; **watch** a name to get an alert whenever any device asks for it
 - **USB Bluetooth adapters** as a second Bluetooth LE scanner, no root: the Bluetooth part of an MT7921AU, RTL8821AU or RTL8822BU combo adapter, or a USB Bluetooth dongle (standard controllers, Realtek RTL8761B / 8761C and others), listening only, with LE Coded long range where the chip has it; devices it hears get a **USB BT** badge (Settings → External hardware)
 - **Record frames to .pcap** for Wireshark (Settings → External hardware): every frame a USB WiFi adapter or V2X board hears, with its channel and signal
@@ -720,7 +720,7 @@ works as a second Bluetooth LE scanner next to the phone's own, listening only
 **USB BT** badge and count as external hardware. On a combo adapter WiFi and
 Bluetooth share the antennas. Turn it off in **Settings → External hardware →
 Scan Bluetooth with a USB adapter** to leave the adapter to WiFi only.
-Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
+Realtek RTL8852BU / CU and Intel dongles aren't supported yet.
 
 | Bluetooth chip | Dongles |
 |---|---|
@@ -734,6 +734,7 @@ Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
 | RTL8812AU | 2.4 + 5 GHz, experimental | - | ALFA AWUS036ACH, TP-Link Archer T4U, Netgear A6200v2, EDUP EP-AC1601 |
 | RTL8812BU / RTL8822BU | 2.4 + 5 GHz | 8822BU | TP-Link Archer T3U, ASUS USB-AC53 / AC58, Wise Tiger AC1200, EDUP EP-AC1689 |
 | RTL8811CU / RTL8821CU | 2.4 + 5 GHz, experimental, not tried on an adapter yet | 8821CU | Generic AC600 dongles, Edimax and D-Link models. Its firmware is downloaded once, after asking |
+| RTL8812CU / RTL8822CU | 2.4 + 5 GHz, experimental, not tried on an adapter yet | 8822CU | Two-antenna AC1200 dongles, Linksys WUSB6300 V2, some D-Link models. Its firmware is downloaded once, after asking |
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
 | MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
@@ -744,7 +745,7 @@ Realtek RTL8822CU / 8852 and Intel dongles aren't supported yet.
 | AR9271 | 2.4 GHz, experimental; raw signals too (not tried on an adapter yet) | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 | RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
 
-Recognised but not supported yet: RTL8812CU, AR7010.
+Recognised but not supported yet: AR7010.
 
 An adapter missing from the lists, such as a rebranded dongle, still works if its chip is in the table above (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. Reads only, nothing is written to the adapter. If its chip isn't recognised, send the USB WiFi log.
 
@@ -1236,7 +1237,7 @@ firmware of the RT3070, MT7612U, MT7610U, MT7921AU and RTL8812BU / 8822BU adapte
 plugged in, the app asks before downloading those exact files once from
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git)
 (pinned commit, checked against their SHA-256; see `usb/Firmware.kt`). Neither build carries the
-RTL8811CU / 8821CU firmware: both ask and download it that way.
+RTL8811CU / 8821CU and RTL8812CU / 8822CU firmware: both ask and download it that way.
 
 In the full flavor, Mapbox is optional: with `MAPBOX_ACCESS_TOKEN=pk...` (your own public token) in
 `local.properties` (git-ignored) the build offers the Mapbox map; without it the app

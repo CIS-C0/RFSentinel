@@ -37,6 +37,7 @@ object WifiProbe {
         0x50 -> Found(UsbWifi.Chip("RTL8832AU / 8852AU", UsbWifi.Driver.RTL8852AU), "RTL8832AU / 8852AU")
         0x02 -> Found(null, "RTL8188EU"); 0x06 -> Found(null, "RTL8723BU"); 0x07 -> Found(null, "RTL8192EU")
         0x09 -> Found(UsbWifi.Chip("RTL8811CU / 8821CU", UsbWifi.Driver.RTL8821CU), "RTL8811CU / 8821CU")
+        0x13 -> Found(UsbWifi.Chip("RTL8812CU / 8822CU", UsbWifi.Driver.RTL8822CU), "RTL8812CU / 8822CU")
         0x0C -> Found(null, "RTL8188FU"); 0x0D -> Found(null, "RTL8192FU")
         0x0F -> Found(null, "RTL8723DU")
         else -> null

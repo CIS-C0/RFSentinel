@@ -1529,6 +1529,8 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | RTL8811CU / RTL8821CU | 2.4 + 5 GHz, experimental | - | Generic AC600 dongles, Edimax and D-Link models; the firmware is downloaded once, after asking |
 
+| RTL8812CU / RTL8822CU | 2.4 + 5 GHz, experimental | - | Two-antenna AC1200 dongles, some Linksys and D-Link models; the firmware is downloaded once, after asking |
+
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
@@ -1549,7 +1551,7 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 Not in the list? An adapter missing from it, such as a rebranded dongle, still works if its chip is in the table (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. It only reads; nothing is written to the adapter.
 
-Recognised but not supported yet: RTL8812CU, AR7010.
+Recognised but not supported yet: AR7010.
 
 - Firmware: the GitHub build includes each chip's firmware. The F-Droid build asks once before downloading the non-free files from linux-firmware and checks each one's SHA-256; the AR9271's free firmware is built in.
 
@@ -3135,7 +3137,7 @@ In this order with RF Sentinel:
 Q: Which WiFi antennas and adapters work?
 A:
 
-The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU is new and not tried on an adapter yet; RTL8812CU / 8822CU are not supported.
+The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU and RTL8812CU / 8822CU are new and not tried on an adapter yet.
 
 Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.
 

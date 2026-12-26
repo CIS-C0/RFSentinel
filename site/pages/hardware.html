@@ -50,6 +50,7 @@
 <tr><td>RTL8812AU</td><td>2.4 + 5 GHz, experimental</td><td>-</td><td><a href="#buy-awus036ach">ALFA AWUS036ACH</a>, TP-Link Archer T4U, Netgear A6200v2, EDUP EP-AC1601</td></tr>
 <tr><td>RTL8812BU / RTL8822BU</td><td>2.4 + 5 GHz</td><td>8822BU</td><td><a href="#buy-archer-t3u">TP-Link Archer T3U</a>, <a href="#buy-usb-ac53">ASUS USB-AC53</a> / AC58, Wise Tiger AC1200, <a href="#buy-ep-ac1689">EDUP EP-AC1689</a></td></tr>
 <tr><td>RTL8811CU / RTL8821CU</td><td>2.4 + 5 GHz, experimental</td><td>-</td><td>Generic AC600 dongles, Edimax and D-Link models; the firmware is downloaded once, after asking</td></tr>
+<tr><td>RTL8812CU / RTL8822CU</td><td>2.4 + 5 GHz, experimental</td><td>-</td><td>Two-antenna AC1200 dongles, some Linksys and D-Link models; the firmware is downloaded once, after asking</td></tr>
 <tr><td>RTL8814AU</td><td>2.4 + 5 GHz</td><td>-</td><td><a href="#buy-awus1900">ALFA AWUS1900</a>, TP-Link Archer T9UH, ASUS USB-AC68, <a href="#buy-ep-ac1621">EDUP EP-AC1621</a></td></tr>
 <tr><td>MT7612U</td><td>2.4 + 5 GHz</td><td>-</td><td><a href="#buy-awus036acm">ALFA AWUS036ACM</a>, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615</td></tr>
 <tr><td>MT7921AU (WiFi 6E)</td><td>2.4 + 5 + 6 GHz</td><td>Yes, long range</td><td><a href="#buy-awus036axml">ALFA AWUS036AXML</a> / <a href="#buy-awus036axm">AXM</a>, <a href="#buy-ep-ax1672">EDUP EP-AX1672</a> / <a href="#buy-ep-ax1673">AX1673</a>, Comfast CF-952AX, <a href="#buy-a8000">Netgear A8000</a></td></tr>
@@ -61,7 +62,7 @@
 <tr><td>RTL8832AU / RTL8852AU (WiFi 6)</td><td>2.4 + 5 GHz, experimental</td><td>-</td><td>EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM</td></tr>
 </tbody></table></div>
 <p><b>Not in the list?</b> An adapter missing from it, such as a rebranded dongle, still works if its chip is in the table (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. It only reads; nothing is written to the adapter.</p>
-<p>Recognised but not supported yet: RTL8812CU, AR7010.</p>
+<p>Recognised but not supported yet: AR7010.</p>
 <ul>
 <li><b>Firmware:</b> the GitHub build includes each chip's firmware. The F-Droid build asks once before downloading the non-free files from linux-firmware and checks each one's SHA-256; the AR9271's free firmware is built in.</li>
 <li><b>Antenna check</b> (Tools): compares the signal on each of the adapter's antennas from one access point, with an A / B swap test.</li>

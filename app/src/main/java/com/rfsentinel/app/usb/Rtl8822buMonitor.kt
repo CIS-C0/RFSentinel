@@ -14,7 +14,8 @@ package com.rfsentinel.app.usb
  * FrameParserJaguar2. devourer's TX, beamforming, calibration-for-TX, IQK and
  * narrowband code is not included.
  *
- * The RTL8811CU / RTL8821CU runs on the same code; what it does differently is in Rtl8821c.kt.
+ * The RTL8811CU / RTL8821CU runs on the same code (what it does differently is in Rtl8821c.kt), and so does the
+ * RTL8812CU / RTL8822CU (Rtl8822c.kt).
  */
 
 import android.content.Context
@@ -36,9 +37,9 @@ class Rtl8822buMonitor {
 
     fun abort() { stop = true }
 
-    /** [cu]: an RTL8821C instead of an RTL8822B. */
+    /** [cu]: an RTL8821C instead of an RTL8822B; [c22]: an RTL8822C. */
     fun run(ctx: Context, device: UsbDevice, label: String, onStatus: (String) -> Unit,
-            onFrame: (List<MonitorSighting>) -> Unit, cu: Boolean = false) {
+            onFrame: (List<MonitorSighting>) -> Unit, cu: Boolean = false, c22: Boolean = false) {
         // A previous session that was just told to stop gets a moment to power the chip down.
         val wait = System.currentTimeMillis() + 3000
         while (running && System.currentTimeMillis() < wait) sleep(50)
@@ -60,10 +61,10 @@ class Rtl8822buMonitor {
             }
             val rx = epIn ?: throw IOException("no bulk-IN endpoint")
             val tx = epOut ?: throw IOException("no bulk-OUT endpoint")
-            UsbWifi.log("=== $label bring-up (${if (cu) "8821cu" else "88x2bu"}) === RX EP 0x%02x, firmware EP 0x%02x, $outs bulk-OUT".format(rx.address, tx.address))
+            UsbWifi.log("=== $label bring-up (${if (c22) "8822cu" else if (cu) "8821cu" else "88x2bu"}) === RX EP 0x%02x, firmware EP 0x%02x, $outs bulk-OUT".format(rx.address, tx.address))
 
-            val tables = Rtl8822bTables.load(ctx, cu)
-            val c = Chip(conn, tx, outs, tables, onStatus, label, cu)
+            val tables = Rtl8822bTables.load(ctx, cu, c22)
+            val c = Chip(conn, tx, outs, tables, onStatus, label, cu, c22)
             chip = c
             c.bringUp(hopCycle(0)[0])
             // A stalled bulk-IN endpoint never delivers frames (CLEAR_FEATURE ENDPOINT_HALT).
@@ -111,7 +112,7 @@ class Rtl8822buMonitor {
             st.lastLog = now
         }
         frames.report(freshMs(st.plan.size), now, onFrame)
-        if (!pathSense.decided && chip.rf2t2r) pathSense.verdict()?.let { path ->
+        if (!pathSense.decided && chip.rf2t2r && !chip.is22c) pathSense.verdict()?.let { path ->
             pathSense.decided = true
             val name = if (path == 1) "B" else "A"
             UsbWifi.log("${st.label}: antenna on path $name (${pathSense.bVotes} frames stronger on B, ${pathSense.aVotes} on A)" +
@@ -136,7 +137,7 @@ class Rtl8822buMonitor {
         }
         if (lock != null && st.parked == lock) AntennaCheck.holding = lock
         if (st.parked == 0 && now - st.hopAt > DWELL_MS) {
-            if (v2xOn && st.v2xCh == 0 && ++st.v2xHops >= V2X_EVERY_HOPS) {
+            if (v2xOn && !chip.is22c && st.v2xCh == 0 && ++st.v2xHops >= V2X_EVERY_HOPS) {
                 val ch = V2X_CHANNELS[st.v2xLooks % V2X_CHANNELS.size]
                 st.v2xHops = 0; st.v2xCh = ch // from here on, what arrives is no longer the last WiFi channel's
                 chipIo(st) { chip.tuneV2x(ch) }
@@ -151,7 +152,7 @@ class Rtl8822buMonitor {
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
             val band = if (st.channel > 14) "5 GHz" else "2.4 GHz"
             onStatus("${st.label} · live · $aps access points · $clients devices · ch ${st.channel} ($band)" +
-                (if (v2xOn) " · V2X ${v2x.summary(now)}" else "") + st.revival.note)
+                (if (v2xOn && !chip.is22c) " · V2X ${v2x.summary(now)}" else "") + st.revival.note)
             st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
         }
     }
@@ -226,17 +227,24 @@ class Rtl8822buMonitor {
     }
 
     /**
-     * One RTL8822B or RTL8821C ([is21c]) behind a USB connection: register access, firmware download,
+     * One RTL8822B, RTL8821C ([is21c]) or RTL8822C ([is22c]) behind a USB connection: register access, firmware download,
      * MAC / BB / RF bring-up, channel tuning and gain control. Used only from the
      * driver's RX thread.
      */
     private inner class Chip(private val conn: UsbDeviceConnection, private val epOut: UsbEndpoint, private val bulkOuts: Int,
                        private val t: Rtl8822bTables.Data, private val onStatus: (String) -> Unit,
-                       private val label: String, private val is21c: Boolean) : JaguarRegs {
+                       private val label: String, private val is21c: Boolean, val is22c: Boolean) : JaguarRegs {
         /** The RTL8821C's own set-up, once its efuse is read; null on an RTL8822B. */
         private var c21: Rtl8821c? = null
+        /** The RTL8822C's, likewise. */
+        private var c22: Rtl8822c? = null
+        private val chipName = if (is22c) "RTL8822C" else if (is21c) "RTL8821C" else "RTL8822B"
+
+        override fun rfRead(path: Int, addr: Int) = c22?.rfRead(path, addr) ?: super.rfRead(path, addr)
+        override fun rfWrite(path: Int, addr: Int, v: Int) = c22?.rfWrite(path, addr, v) ?: super.rfWrite(path, addr, v)
+
         /** How to read this chip's signal report. */
-        fun power(b: ByteArray, at: Int): IntArray? =
+        fun power(b: ByteArray, at: Int): IntArray? = c22?.let { return it.power(b, at) } ?:
             c21?.let { return Rtl8821c.rxPower(b, at, it.board.rfe) } ?: phyPaths(b, at, if (rf2t2r) 2 else 1)
         var up = false; private set
         var cut = 0; private set
@@ -282,8 +290,8 @@ class Rtl8822buMonitor {
             before10 = null
             val id = r8(0x00FC)
             UsbWifi.log("$label: chip id 0x%02x".format(id))
-            if (if (is21c) id != Rtl8821c.CHIP_ID else id != 0x0a && id != 0x50)
-                throw IOException("not an ${if (is21c) "RTL8821C" else "RTL8822B"} chip (id 0x%02x)".format(id))
+            val expected = if (is22c) id == Rtl8822c.CHIP_ID else if (is21c) id == Rtl8821c.CHIP_ID else id == 0x0a || id == 0x50
+            if (!expected) throw IOException("not an $chipName chip (id 0x%02x)".format(id))
             onStatus("$label · powering on…")
             var fwOk = false
             for (attempt in 0 until 4) {
@@ -307,7 +315,13 @@ class Rtl8822buMonitor {
             sendFwGeneralInfo()
             onStatus("$label · loading radio tables…")
             val c = c21
-            if (c != null) {
+            val j3 = c22
+            if (j3 != null) {
+                j3.setParam(t, crystal)
+                UsbWifi.log("$label: DAC calibrated, radio ready")
+                checkStop()
+                setChannel(ch)
+            } else if (c != null) {
                 c.setParam(t)
                 UsbWifi.log("$label: MAC / BB / AGC / RF tables applied (rfe $rfe)")
                 checkStop()
@@ -350,19 +364,19 @@ class Rtl8822buMonitor {
             }
         }
 
-        fun powerOff() = runPwrSeq(if (is21c) Rtl8821c.PWR_OFF else Rtl8822bTables.PWR_OFF, 200, fatal = false)
+        fun powerOff() = runPwrSeq(if (is22c) Rtl8822c.PWR_OFF else if (is21c) Rtl8821c.PWR_OFF else Rtl8822bTables.PWR_OFF, 200, fatal = false)
 
         private fun powerOn() {
             powerOff() // from whatever state the adapter was left in
-            runPwrSeq(if (is21c) Rtl8821c.PWR_ON else Rtl8822bTables.PWR_ON, 500, fatal = true)
-            if (is21c) w8(0x00F5, r8(0x00F5) and 0x01.inv()) // rtw_mac_power_switch: marks the chip as powered
+            runPwrSeq(if (is22c) Rtl8822c.PWR_ON else if (is21c) Rtl8821c.PWR_ON else Rtl8822bTables.PWR_ON, 500, fatal = true)
+            if (is21c || is22c) w8(0x00F5, r8(0x00F5) and 0x01.inv()) // rtw_mac_power_switch: marks the chip as powered
         }
 
         private fun readChipVersion() {
             val v = r32(0x00F0)
             cut = (v ushr 12) and 0xf
-            rf2t2r = !is21c && v and (1 shl 27) != 0
-            UsbWifi.log("$label: ${if (is21c) "8821C" else "8822B"} cut $cut, ${if (rf2t2r) "2T2R" else "1T1R"} (SYS_CFG1 0x%08x)".format(v))
+            rf2t2r = is22c || !is21c && v and (1 shl 27) != 0
+            UsbWifi.log("$label: $chipName cut $cut, ${if (rf2t2r) "2T2R" else "1T1R"} (SYS_CFG1 0x%08x)".format(v))
         }
 
         private fun enableBbRf() {
@@ -390,7 +404,7 @@ class Rtl8822buMonitor {
                 w32(0x0080, mcu and (1 shl 20).inv())
                 w32(0x0040, r32(0x0040) and (1 shl 19).inv())
             }
-            if (cut == 1 && !is21c) w8(0x1018, r8(0x1018) and 0x07.inv())
+            if (cut == 1 && !is21c && !is22c) w8(0x1018, r8(0x1018) and 0x07.inv())
         }
 
         // --- firmware download (HalmacJaguar2Fw) ---
@@ -554,7 +568,7 @@ class Rtl8822buMonitor {
 
         private fun initMacCfg() {
             // TX DMA queue mapping (USB, 3 bulk-OUT) and page allocation.
-            w16(0x010C, if (is21c) Rtl8821c.queueMap(bulkOuts) else (3 shl 14) or (3 shl 12) or (1 shl 10) or (1 shl 8) or (2 shl 6) or (2 shl 4))
+            w16(0x010C, if (is21c || is22c) Rtl8821c.queueMap(bulkOuts) else (3 shl 14) or (3 shl 12) or (1 shl 10) or (1 shl 8) or (2 shl 6) or (2 shl 4))
             val fwff = r8(0x0601) and 0x80
             if (fwff != 0) w8(0x0601, r8(0x0601) and 0x80.inv())
             w8(0x0100, 0)
@@ -566,7 +580,7 @@ class Rtl8822buMonitor {
             val drvPages = if (is21c) Rtl8821c.DRV_PAGES else 16
             val rsvdPages = drvPages + 24 + 8 + 8 + 0 + 4 + csiPages // drv, h2c extra/static, h2cq, cpu, fw txbuf, csi
             rsvdBoundary = txPages - rsvdPages                  // 1938 of 2048 pages of 128 B; 8821C: 460 of 512
-            val (hq, lq, nq, exq) = if (is21c) Rtl8821c.queuePages(bulkOuts) else intArrayOf(64, 64, 64, 0)
+            val (hq, lq, nq, exq) = if (is22c) Rtl8822c.queuePages(bulkOuts) else if (is21c) Rtl8821c.queuePages(bulkOuts) else intArrayOf(64, 64, 64, 0)
             w16(0x0230, hq); w16(0x0234, lq); w16(0x0238, nq); w16(0x023C, exq); w16(0x0240, rsvdBoundary - hq - lq - nq - exq - 1)
             w32(0x022C, r32(0x022C) or (1 shl 31))
             if (!is21c) w16(0x169C, txPages - csiPages)
@@ -596,11 +610,13 @@ class Rtl8822buMonitor {
             w8(0x055C, 80); w8(0x0638, 80)
 
             // Protocol
-            if (is21c) { w8(0x04E5, 0xE4); w8(0x04E6, 0x09) } // rtw8821c_mac_init: REG_PRECNT_CTRL
+            if (is22c) { w8(0x04E5, 0xE0); w8(0x04E6, 0x09) }
+            else if (is21c) { w8(0x04E5, 0xE4); w8(0x04E6, 0x09) } // rtw8821c_mac_init: REG_PRECNT_CTRL
             else w8(0x04BC, r8(0x04BC) and 0x40.inv())
             w8(0x0455, 0x70)
             w8(0x045E, r8(0x045E) or 0x04)
-            w32(0x04C8, 0xFF or (0x08 shl 8) or (0x20 shl 16) or (0x20 shl 24))
+            val agg = if (is22c) 0x3f else 0x20
+            w32(0x04C8, 0xFF or (0x08 shl 8) or (agg shl 16) or (agg shl 24))
             w16(0x04CE, 0x01 or (0x08 shl 8))
             w8(0x1448, 6); w8(0x144A, 6); w8(0x144C, 6); w8(0x144E, 6)
             w8(0x0480, r8(0x0480) or 0x20)
@@ -627,8 +643,9 @@ class Rtl8822buMonitor {
             w8(0x066C, r8(0x066C) or 0x02)
             w8(0x0718, r8(0x0718) or 0x40)
             if (is21c) w8(0x0639, 0x40)
-            w32(0x07D8, if (is21c) 0xb0810041.toInt() else 0x30810041); w8(0x07D4, 0x98)
-            if (is21c) { // rtw_drv_info_cfg: a 32-byte signal report with every frame
+            if (is22c) w8(0x0639, 0x6A)
+            w32(0x07D8, if (is21c || is22c) 0xb0810041.toInt() else 0x30810041); w8(0x07D4, 0x98)
+            if (is21c || is22c) { // rtw_drv_info_cfg: a 32-byte signal report with every frame
                 w8(0x060F, 4)
                 w8(0x0115, (r8(0x0115) and 0xF0) or 0x0F)
                 w32(0x07D4, r32(0x07D4) and 0x300.inv())
@@ -664,9 +681,9 @@ class Rtl8822buMonitor {
                 while (r8(0x0033) and 0x80 == 0) { if (System.currentTimeMillis() > end) return 0xFF }
                 return r8(0x0030)
             }
-            val map = IntArray(512) { 0xFF }
+            val map = IntArray(if (is22c) Rtl8822c.EFUSE_MAP else 512) { 0xFF }
             var phys = 0
-            while (phys < if (is21c) Rtl8821c.EFUSE_END else 1024) {
+            while (phys < if (is22c) Rtl8822c.EFUSE_END else if (is21c) Rtl8821c.EFUSE_END else 1024) {
                 val hdr = efuse(phys++)
                 if (hdr == 0xFF) break
                 val offset: Int; val wordEn: Int
@@ -689,7 +706,7 @@ class Rtl8822buMonitor {
                 }
             }
             val rfe = map[0xCA]
-            crystal = map[0xB9].let { if (it == 0xFF) 0 else it and 0x3F }
+            crystal = map[0xB9].let { if (it == 0xFF) 0 else it and (if (is22c) 0x7F else 0x3F) }
             UsbWifi.log("$label: efuse RFE type ${if (rfe == 0xFF) "blank (using 0)" else "0x%02x".format(rfe)}, crystal trim 0x%02x".format(crystal))
             if (is21c) {
                 val b = Rtl8821c.Board { map[it] }
@@ -697,6 +714,7 @@ class Rtl8822buMonitor {
                 UsbWifi.log("$label: front-end ${b.rfe}${if (b.known) "" else " (not one Linux lists, continuing)"}, package ${b.pkg}, ${if (b.btg) "shared" else "own"} 2.4 GHz input")
                 return b.rfe
             }
+            if (is22c) c22 = Rtl8822c(this, cut, if (rfe == 0xFF) 0 else rfe) { UsbWifi.log("$label: $it") }
             return if (rfe == 0xFF) 0 else rfe
         }
 
@@ -800,7 +818,7 @@ class Rtl8822buMonitor {
 
         /** Gives the antennas to WiFi (without it a combo chip leaves them with Bluetooth). */
         private fun coexWlanOnly(is5g: Boolean) {
-            if (is21c) { // rtw_coex_set_ant_path, COEX_SET_ANT_WONLY
+            if (is21c || is22c) { // rtw_coex_set_ant_path, COEX_SET_ANT_WONLY
                 bb(0x0070, 1 shl 26, 0x1)
                 ltecoexWrite(0x38, ((ltecoexRead(0x38) ?: 0) and 0xff00.inv()) or 0x7700)
                 switchAntenna(is5g)
@@ -817,10 +835,16 @@ class Rtl8822buMonitor {
             switchAntenna(is5g)
         }
 
-        private fun switchAntenna(is5g: Boolean) = c21?.switchAntenna(is5g) ?: bb(0x0cbc, 0x300, if (is5g) 0x1 else 0x2)
+        private fun switchAntenna(is5g: Boolean) {
+            if (is22c) return // no antenna switch to set
+            c21?.switchAntenna(is5g) ?: bb(0x0cbc, 0x300, if (is5g) 0x1 else 0x2)
+        }
 
         /** The receiver's gain setting, on each path the chip has. */
-        private fun gain(v: Int) { bb(0x0c50, 0x7f, v); if (!is21c) bb(0x0e50, 0x7f, v) }
+        private fun gain(v: Int) {
+            c22?.let { it.gain(v); return }
+            bb(0x0c50, 0x7f, v); if (!is21c) bb(0x0e50, 0x7f, v)
+        }
 
         /** MAC RX on, promiscuous monitor RCR (with PHY status), starting gain. */
         private fun enableRx() {
@@ -868,7 +892,7 @@ class Rtl8822buMonitor {
                 before10 = null; tunedCh = 0
             }
             if (ch == tunedCh) return
-            if (is21c || tunedCh == 0 || (tunedCh <= 14) != (ch <= 14)) {
+            if (is21c || is22c || tunedCh == 0 || (tunedCh <= 14) != (ch <= 14)) {
                 setChannel(ch)
                 switchAntenna(ch > 14)
             } else fastRetune(ch)
@@ -910,6 +934,7 @@ class Rtl8822buMonitor {
         /** Full 20 MHz channel set (config_phydm_switch_channel / _bandwidth_8822b). */
         private fun setChannel(ch: Int) {
             c21?.let { it.setChannel(ch); tunedCh = ch; return }
+            c22?.let { it.setChannel(ch); tunedCh = ch; return }
             primed = false; lastAgcBucket = -1; lastFc = -1; lastRfBe = -1; lastDf18 = -1; lastCckKey = -1
             val g2 = ch <= 14
             rfeIfem(ch)
@@ -995,20 +1020,24 @@ class Rtl8822buMonitor {
          * Thresholds are devourer's per-100 ms values scaled to [DIG_MS].
          */
         /** Path that receives CCK (0xa04[27:24]: 0 = path A, 5 = path B; phydm_config_rx_path_8822b). */
-        fun setCckPath(path: Int) = bb(0x0a04, 0x0f000000, if (path == 1) 0x5 else 0x0)
+        fun setCckPath(path: Int) { if (!is22c) bb(0x0a04, 0x0f000000, if (path == 1) 0x5 else 0x0) }
 
         fun setIgi(v: Int) { igi = v and 0x7f; gain(igi) }
 
         fun digStep() {
+            c22?.let { adjustGain(it.falseAlarms(), r8(0x1d70) and 0x7f); return }
             val ofdm = r32(0x0f48) and 0xffff
             val cck = r32(0x0a5c) and 0xffff
             // rtw8821c_false_alarm_statistics: the CCK count means nothing while CCK is off (5 GHz).
             val fa = if (is21c && r32(0x0808) and (1 shl 28) == 0) ofdm else ofdm + cck
-            lastFa = fa
             bb(0x09a4, 1 shl 17, 1); bb(0x09a4, 1 shl 17, 0) // reset the OFDM / CCK counters
             bb(0x0a2c, 1 shl 15, 0); bb(0x0a2c, 1 shl 15, 1)
             if (is21c) { bb(0x0b58, 1, 1); bb(0x0b58, 1, 0) }
-            val cur = r8(0x0c50) and 0x7f
+            adjustGain(fa, r8(0x0c50) and 0x7f)
+        }
+
+        private fun adjustGain(fa: Int, cur: Int) {
+            lastFa = fa
             val scale = (DIG_MS / 100).toInt()
             var next = when {
                 fa > 750 * scale -> cur + 2
