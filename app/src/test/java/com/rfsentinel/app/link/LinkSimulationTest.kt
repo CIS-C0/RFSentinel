@@ -290,7 +290,8 @@ class LinkSimulationTest {
             val o = other(p)
             entry.taken[o.id] = now
             e.far!!.lastRx = now
-            val b = LinkCodec.readBatch(entry.bytes)!!
+            // Not written and read back: hundreds of thousands of batches took minutes, and the codec has its own tests.
+            val b = entry.batch!!
             if (o.seen.first(b.origin, b.seq)) o.got += b.seq else o.repeated++
         }
 
