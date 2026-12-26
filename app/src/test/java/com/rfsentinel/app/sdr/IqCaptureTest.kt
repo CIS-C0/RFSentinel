@@ -92,7 +92,7 @@ class IqCaptureTest {
     }
 
     private fun shot(time: Long = 1_760_000_000_000L) = IqCapture.Shot(
-        P25Record.Baseband(512_000, rate, 256_000).apply { feed(tone(rate / 10, 0, 100.0), rate / 10) }, 433_920_000, time, "burst",
+        P25Record.Baseband(512_000, rate, 256_000).also { it.feed(tone(rate / 10, 0, 100.0), rate / 10) }, 433_920_000, time, "burst",
         "a \"burst\"", "3 bursts\nnone decoded", IqCapture.Radio("RTL-SDR", rate, 38.6, -1.5), triggerAt = 77)
 
     @Test fun theSidecarSaysHowItWasReceivedAndNeverWhere() {
@@ -118,7 +118,7 @@ class IqCaptureTest {
 
     @Test fun recordingsFromOlderVersionsStillRead() {
         // As 2.59 wrote them: 48 kHz or the sweep's 48 761, no kind in the name, no sidecar.
-        val b = P25Record.Baseband(250_000, rate).apply { feed(tone(rate, 0, 60.0, 250_000.0), rate) }
+        val b = P25Record.Baseband(250_000, rate).also { it.feed(tone(rate, 0, 60.0, 250_000.0), rate) }
         val f = File(dir, "iq_20260101_000000_851000000hz.wav").apply { writeBytes(b.wav()) }
         val c = Replay.read(f)
         assertEquals(48_761, c.rate); assertEquals(1.0, c.seconds, 0.01)
