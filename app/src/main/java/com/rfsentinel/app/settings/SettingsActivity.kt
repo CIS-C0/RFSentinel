@@ -598,7 +598,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun shareRawSdr() {
         val files = com.rfsentinel.app.sdr.P25Record.rawFiles(this)
         if (files.isEmpty()) { Toast.makeText(this, "Nothing captured yet: turn on Log everything the RTL-SDR hears", Toast.LENGTH_LONG).show(); return }
-        com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "RF Sentinel raw SDR captures (${files.size})", "Share raw SDR captures")
+        // The newest: hundreds at once are more than most apps take.
+        val newest = files.take(20)
+        com.rfsentinel.app.util.Exporter.shareFiles(this, newest + newest.map { com.rfsentinel.app.sdr.IqCapture.sidecar(it) }.filter { it.exists() }, "*/*",
+            "RF Sentinel raw SDR captures (${newest.size})", "Share raw SDR captures")
     }
 
     private fun shareP25Recordings() {
@@ -2740,10 +2743,15 @@ class SettingsActivity : AppCompatActivity() {
             "The SDR log also names what it hears: the frequencies found in each sweep and scan, P25 control channels and " +
             "calls, aircraft addresses and callsigns, and each page's capcode and length. Page text is never logged. " +
             "Frequencies can tell where you are, so read the log before you share it. The log keeps about the last 2 MB, " +
-            "roughly half an hour with this on. Off, it keeps counts and levels only. With this on, each transmission and P25 " +
-            "call the SDR follows is also saved as raw I/Q, to decode again in SDR++, SDRTrunk or dsd-fme: a WAV with the " +
-            "channel at 0 Hz, about 48 kHz, I left and Q right, at most ${com.rfsentinel.app.sdr.P25Record.RAW_MAX_S} s each " +
-            "(about 6 MB); the last ${com.rfsentinel.app.sdr.P25Record.RAW_KEEP} are kept. Each file is named with its frequency.") { Prefs.setSdrLogAll(this, it) }
+            "roughly half an hour with this on. Off, it keeps counts and levels only. With this on, raw I/Q is " +
+            "also saved on this phone, to decode again in SDR++, SDRTrunk or dsd-fme: each transmission and P25 call the SDR " +
+            "follows, at most ${com.rfsentinel.app.sdr.P25Record.RAW_MAX_S} s and 6 MB each, and once a minute at most a signal " +
+            "nothing here could name, from the sweep, the waterfall's Listen, or a burst on the tire sensor and remote bands. A " +
+            "WAV with the signal at 0 Hz, I left and Q right, 48 kHz or wider, and a small text file with the time, frequency, " +
+            "gain, level and what the decoders said, talkgroup and radio numbers included, never where you were. A recording can hold voices, radio numbers or a " +
+            "car sensor's number. The newest ${com.rfsentinel.app.sdr.IqCapture.PER_CHANNEL} of each kind on each channel are " +
+            "kept, ${com.rfsentinel.app.sdr.IqCapture.BUDGET shr 20} MB in all at most; recordings from older versions are never removed. " +
+            "Each file is named with its frequency.") { Prefs.setSdrLogAll(this, it) }
         box.addView(com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "Share raw SDR captures"
             setOnClickListener { shareRawSdr() }

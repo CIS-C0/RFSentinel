@@ -91,6 +91,10 @@ object SdrRadio {
     /** An FM station fills at least this much. */
     private const val FM_WIDTH_HZ = 100_000L
     private const val INPUT_OFFSET_HZ = 250_000L // the input this far above the tuned centre, clear of the DC spike
+    private const val RAW_GAP_MS = 60_000L      // "log everything": a signal nothing named is kept at most this often, each kind of trigger
+    private const val RAW_UNKNOWN_S = 1.5      // ...listening this long: the sweep waits meanwhile
+    private const val RAW_BURST_S = 0.3        // ...and this long after a burst on the tire-sensor bands (plus as much before)
+    private const val RAW_BURST_DB = 12.0      // ...one this strong: fainter ones are mostly noise
     private const val RECORD_GAP_MS = 20_000L  // at most one call recording this often: each costs P25Record.SECONDS of control channel
     private const val FOLLOW_START_S = 3.0     // no voice this long after tuning to a call: it isn't there (op25/dsd-neo grant timeout; radios can take 1-2 s to key up)
     private const val FOLLOW_QUIET_S = 2.0     // voice gone this long: the call is over (op25/dsd-neo hangtime; a fade isn't the end, a terminator ends it at once)
@@ -1130,6 +1134,7 @@ object SdrRadio {
                 val playing = (sweepListen || sweepRecord) && !SdrWaterfall.listening
                 watch.walkies = playing
                 val chunkAt = System.currentTimeMillis()
+                var toKeep: RadioWatch.Event? = null
                 fun playable(e: RadioWatch.Event) = playing && toPlay == null && (stuck[e.freqHz] ?: 0L) <= chunkAt && !skipped(e.freqHz, chunkAt)
                 for (found in watch.analyze(center, psd, sdr.sampleRate, chunkAt, bursts)) {
                     // Swept only for the open waterfall (radio sweep not ticked): nothing reported.
@@ -1151,6 +1156,10 @@ object SdrRadio {
                         // Gone when looked at on its own (another tuning): a ghost or a short burst, not checked, played or reported.
                         if ((measureInput(sdr, hz) ?: 0) < on) {
                             com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: ${e.mhz} MHz gone when looked at again (a ghost or a short burst): not reported")
+                            // All there is of it: the chunk it was seen in.
+                            if (logAll && IqCapture.due("short", RAW_GAP_MS))
+                                saveRaw(P25Record.Baseband(hz - center, sdr.sampleRate, IqCapture.rateFor(IqCapture.widthHz(psd, sdr.sampleRate, hz - center))).also { it.feed(iq, got / 2) },
+                                    hz, chunkAt, "short", "sweep: ${e.snrDb} dB, gone when looked at again", "none run", sdr, GAIN_TENTHS_DB, minS = 0.0)
                             continue
                         }
                     }
@@ -1170,10 +1179,18 @@ object SdrRadio {
                         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: transmission ${e.mhz} MHz, ${e.snrDb} dB above the noise (${e.band.label})" +
                             (e.slots?.let { ", $it time slots" } ?: "") + (if (e.p25Nac != null) ", P25" + (if (logAll) " NAC %03X".format(e.p25Nac) else "") else ""))
                         if (playable(e) && identifies(e)) toPlay = e to peakHz(e, center, psd, sdr.sampleRate)
+                        // Phones' own bands are never recorded.
+                        else if (e.band.kind != RadioWatch.Kind.CELLULAR_UPLINK && e.band.kind != RadioWatch.Kind.FIRSTNET) toKeep = toKeep ?: e
                     }
                     onEvent?.invoke(e)
                 }
                 toPlay?.let { (e, hz) -> play(e, hz) }
+                // Not followed (nothing plays, or time slots): a moment of it for a future decoder.
+                if (toPlay == null && logAll && !SdrWaterfall.listening) toKeep?.takeIf { IqCapture.due("sweep", RAW_GAP_MS) }?.let { e ->
+                    val hz = peakHz(e, center, psd, sdr.sampleRate)
+                    capture(sdr, hz, IqCapture.widthHz(psd, sdr.sampleRate, hz - center), if (e.p25Nac != null) "p25" else "unknown",
+                        "sweep: ${e.snrDb} dB, ${e.band.label}" + (e.slots?.let { ", $it time slots" } ?: ""), if (e.p25Nac != null) "P25 NAC %03X".format(e.p25Nac) else "P25 not found")
+                }
             }
             if (!keeps(Mode.SWEEP)) break // cut short: not a whole sweep
             watch.sweepDone()
@@ -1336,9 +1353,8 @@ object SdrRadio {
                 }
             }
         } finally { ahead.close(); track?.stop(); track?.release() }
-        saveRaw(raw, hz, start)
         val secs = if (follow != null) follow.frames * 0.18 else if (cipher > 0) 0.0 else heardMs / 1000.0
-        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: transmission ${if (logAll) "$mhz " else ""}(${e.band.label}) " +
+        val made = "$deviceLabel: transmission ${if (logAll) "$mhz " else ""}(${e.band.label}) " +
             (if (secs > 0) "${if (track != null) "played" else "recorded"} (%.1f s)".format(java.util.Locale.US, secs) else "not played") +
             (if (follow != null) ", P25" + (follow.endedBy?.let { ", ended: $it" } ?: "") + dataNote(follow) else "") +
             (nxdn?.takeIf { it.frames > 0 }?.let { x -> nxdnNote(x, cipher) } ?: "") +
@@ -1347,7 +1363,10 @@ object SdrRadio {
             (if (gain != GAIN_TENTHS_DB) ", gain lowered to ${gain / 10.0} dB (overload)" else "") +
             // Unit IDs stay off the log unless "log everything" is on.
             (if (mdcCount > 0) ", $mdcCount MDC-1200 bursts" + (mdcUnit?.let { u -> if (logAll) " (${u.label})" else if (u.emergency) " (emergency)" else "" } ?: "") else "") +
-            (if (logAll) follow?.talker?.let { ", radio $it" } ?: "" else ""))
+            (if (logAll) follow?.talker?.let { ", radio $it" } ?: "" else "")
+        com.rfsentinel.app.util.HwLogs.sdr.log(made)
+        val kind = when { p25 -> "p25"; (nxdn?.frames ?: 0) >= Nxdn.CONFIRM_FRAMES -> "nxdn"; dmr?.confirmed == true -> "dmr"; heardMs > 0 -> "analog"; else -> "unknown" }
+        saveRaw(raw, hz, start, kind, "sweep: ${e.snrDb} dB", made, sdr, gain)
         val ctx = appContext
         val rate = demod?.audioRate ?: ImbeDecoder.RATE
         if (heard != null && secs > 0 && ctx != null)
@@ -1610,7 +1629,6 @@ object SdrRadio {
                     status = "$deviceLabel · P25 · playing ${call.tg?.let { "talkgroup $it" } ?: "a private call"} · radio $talker" + turnNote() }
             }
         } finally { ahead.close(); p25Playing = null; out.stop(); if (gain != gain0) sdr.setGain(gain0) } // stop: what's buffered still plays
-        saveRaw(raw, hz, start)
         priority?.let { p25Wanted = it to System.currentTimeMillis() }
         val why = follow.endedBy ?: when {
             priority != null -> "priority call" + (if (logAll) " on talkgroup $priority" else "")
@@ -1620,9 +1638,11 @@ object SdrRadio {
             follow.quietS >= FOLLOW_QUIET_S -> "voice lost for 2 s"
             else -> "listening changed"
         }
-        com.rfsentinel.app.util.HwLogs.sdr.log("$who: P25 call " + (if (follow.frames > 0) "played (%.1f s)".format(java.util.Locale.US, follow.frames * 0.18) else "not played") +
+        val made = "$who: P25 call " + (if (follow.frames > 0) "played (%.1f s)".format(java.util.Locale.US, follow.frames * 0.18) else "not played") +
             ", ended: $why" + (if (follow.garbled > 0) ", ${follow.garbled} garbled frames skipped" else "") +
-            (if (gain != gain0) ", gain lowered to ${gain / 10.0} dB (overload)" else "") + dataNote(follow))
+            (if (gain != gain0) ", gain lowered to ${gain / 10.0} dB (overload)" else "") + dataNote(follow)
+        com.rfsentinel.app.util.HwLogs.sdr.log(made)
+        saveRaw(raw, hz, start, "p25", "P25 grant", made, sdr, gain)
         val ctx = appContext
         if (heard != null && follow.frames > 0 && ctx != null) runCatching { P25Record.saveSpeech(ctx, call, heard, follow.talker) }
             .onSuccess { P25Transcribe.enqueue(ctx, it, heard) }
@@ -1630,14 +1650,37 @@ object SdrRadio {
         return follow.frames > 0
     }
 
-    /** Log everything: a followed signal's raw I/Q kept for decoding elsewhere ([P25Record.saveRaw]); under a second isn't. */
-    private fun saveRaw(raw: P25Record.Baseband?, hz: Long, time: Long) {
+    /** Log everything: raw I/Q kept for decoding elsewhere ([IqCapture]), [time] its first sample's; under [minS] isn't. */
+    private fun saveRaw(raw: P25Record.Baseband?, hz: Long, time: Long, kind: String, trigger: String, decoders: String, sdr: SdrDevice, gain: Int,
+                        triggerAt: Int = 0, minS: Double = 1.0) {
         val ctx = appContext ?: return
-        if (raw == null || raw.samples < raw.rate) return
-        runCatching { P25Record.saveRaw(ctx, time, hz, raw.wav()) }
-            .onSuccess { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: raw I/Q saved (%.1f s at %d Hz)".format(java.util.Locale.US, raw.samples.toDouble() / raw.rate, raw.rate)) }
-            .onFailure { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: raw I/Q not saved - ${com.rfsentinel.app.util.HwLog.describe(it)}") }
+        if (raw == null || raw.samples == 0 || raw.samples < minS * raw.rate) return
+        IqCapture.save(ctx, IqCapture.Shot(raw, hz, time, kind, trigger, decoders, IqCapture.Radio(sdr.label, sdr.sampleRate, sdr.gainDb(gain), sdr.ppm), triggerAt))
     }
+
+    /** Log everything: tunes to [hz] and keeps [RAW_UNKNOWN_S] of it, [widthHz] wide, at the sample rate and gain in use. The caller retunes. */
+    private fun capture(sdr: SdrDevice, hz: Long, widthHz: Int, kind: String, trigger: String, decoders: String) {
+        if (!sdr.tune(hz - INPUT_OFFSET_HZ)) return
+        sdr.resetBuffer()
+        val buf = ByteArray(XFER)
+        repeat(sdr.settleReads) { sdr.read(buf) }
+        val raw = P25Record.Baseband(INPUT_OFFSET_HZ, sdr.sampleRate, IqCapture.rateFor(widthHz))
+        val start = System.currentTimeMillis()
+        ReadAhead(sdr, buf.size).use { ahead ->
+            while (!halted && !sdr.lost && raw.samples < RAW_UNKNOWN_S * raw.rate) { val n = ahead.read(buf); if (n <= 0) break; raw.feed(buf, n / 2) }
+        }
+        saveRaw(raw, hz, start, kind, trigger, decoders, sdr, GAIN_TENTHS_DB, minS = 0.1)
+    }
+
+    /**
+     * Log everything, for a scan that stays on one tuning (null with the setting off): feed it every read, trigger it when a
+     * signal shows, close it before retuning. The recording starts 0.3 s before the trigger. [gain] and [decoders] (what was
+     * made of the signal) are asked when it is saved.
+     */
+    private fun rawTap(sdr: SdrDevice, hz: Long, offsetHz: Long, rate: Int, seconds: Double, kind: String, trigger: String, gain: () -> Int, decoders: () -> String) =
+        if (!logAll) null else IqCapture.Tap(offsetHz, sdr.sampleRate, rate, seconds) { iq, at, started ->
+            saveRaw(iq, hz, started, kind, trigger, decoders(), sdr, gain(), at, minS = 0.0)
+        }
 
     /** 8 kHz mono speech out, as media (so it goes to the car or headphones like other audio). */
     private fun newSpeaker(rate: Int = ImbeDecoder.RATE): android.media.AudioTrack = android.media.AudioTrack.Builder()
@@ -1668,9 +1711,10 @@ object SdrRadio {
             }
         }
         if (rec.samples < P25Record.RATE) return false
-        val wav = rec.wav()
-        runCatching { P25Record.save(ctx, call, wav) }.onFailure { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: P25 recording not saved - ${com.rfsentinel.app.util.HwLog.describe(it)}"); return false }
-        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: P25 call recorded (%.1f s, %d KB)".format(java.util.Locale.US, rec.samples.toDouble() / P25Record.RATE, wav.size / 1024))
+        val start = System.currentTimeMillis() - rec.samples * 1000L / rec.rate
+        val shot = IqCapture.Shot(rec, hz, start, "p25", "P25 grant", "none run", IqCapture.Radio(sdr.label, sdr.sampleRate, sdr.gainDb(p25Lock?.gainTenths ?: GAIN_TENTHS_DB), sdr.ppm))
+        val file = runCatching { P25Record.save(ctx, call, shot) }.onFailure { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: P25 recording not saved - ${com.rfsentinel.app.util.HwLog.describe(it)}"); return false }.getOrThrow()
+        com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: P25 call recorded (%.1f s, %d KB)".format(java.util.Locale.US, rec.samples.toDouble() / P25Record.RATE, file.length() / 1024))
         return true
     }
 
@@ -1802,8 +1846,10 @@ object SdrRadio {
                 if (tpmsRecent.size > 300) tpmsRecent.values.removeIf { now - it.lastSeen > TPMS_LIST_MS }
                 onTpms?.invoke(r)
             }
+            var named = 0
             demod.pulses = SubGhz.Pulses(Tpms.RATE) { h, l ->
                 for (m in SubGhz.decode(h, l)) {
+                    named++
                     val now = System.currentTimeMillis()
                     val key = "${m.protocol}:${m.id}"
                     remotes += key
@@ -1814,6 +1860,11 @@ object SdrRadio {
             }
             val until = System.currentTimeMillis() + TPMS_DWELL_MS
             var fails = 0
+            // A burst nothing decoded is kept. Sensor and remote IDs are never written beside it, as in the log.
+            var seen = 0
+            val tap = rawTap(sdr, hz, TPMS_OFFSET_HZ, Tpms.RATE, RAW_BURST_S, "burst", "tire sensors: a burst nothing decoded", { gain }) {
+                "${demod.bursts} bursts this turn, strongest %.0f dB, ${demod.frames} tire messages, $named remotes".format(java.util.Locale.US, demod.peakDb)
+            }
             ReadAhead(sdr, buf.size).use { ahead ->
                 while (!stop() && System.currentTimeMillis() < until) {
                     val n = ahead.read(buf)
@@ -1826,9 +1877,14 @@ object SdrRadio {
                     if (P25Hunt.clips(buf, n) * 200 > n && gain > AdsbGain.STEPS.first() && now - gainAt >= 300) {
                         gain = P25Hunt.lowerGain(gain); sdr.setGain(gain); gainAt = now
                     }
+                    tap?.feed(buf, n)
+                    val before = demod.frames + named
                     demod.feed(buf, n / 2)
+                    if (tap != null && demod.bursts > seen && demod.frames + named == before && demod.peakDb >= RAW_BURST_DB && IqCapture.due("burst $hz", RAW_GAP_MS)) tap.trigger()
+                    seen = demod.bursts
                 }
             }
+            tap?.close()
             bursts[band] += demod.bursts; peak[band] = maxOf(peak[band], demod.peakDb)
             if (!stop()) jamCheck(band, demod.floorDb - sdr.gainDb(gain), usual, lastFloor, over)
             // Every sensor heard shows here: alerts only come for one that follows you, so this is how to see it works.
@@ -2103,6 +2159,7 @@ object SdrRadio {
             .onFailure { com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: no audio output for listening - ${com.rfsentinel.app.util.HwLog.describe(it)}") }
             .getOrNull()
         val ahead = if (listening) ReadAhead(sdr, XFER) else null
+        val tap = if (demod?.mode != AudioDemod.Mode.NFM) null else rawTap(sdr, hz, INPUT_OFFSET_HZ, P25Record.RATE, 10.0, "tuned", "waterfall: the squelch opened", { GAIN_TENTHS_DB }) { "$mdcCount MDC-1200 bursts since tuning" }
         val what = demod?.let { "listening, ${it.mode.label}" } ?: "radio sweep paused"
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: waterfall on $mhz ($what)")
         status = "$deviceLabel · waterfall on $mhz · " + (if (demod != null && speakerOut == null) "no audio output" else what)
@@ -2114,7 +2171,10 @@ object SdrRadio {
             for (i in 0 until TUNED_READS) {
                 val n = ahead?.read(buf) ?: sdr.read(buf)
                 if (n <= 0) break
+                tap?.feed(buf, n)
+                val shut = demod?.open == false
                 demod?.feed(buf, n / 2)
+                if (shut && demod?.open == true && tap?.recording == false && IqCapture.due("tuned", RAW_GAP_MS)) tap.trigger()
                 if (demod?.open == true && speakerOut != null) com.rfsentinel.app.util.Voice.radioHeard()
                 System.arraycopy(buf, 0, iq, got, n); got += n
             }
@@ -2135,6 +2195,7 @@ object SdrRadio {
             listener(SdrWaterfall.Row(listOf(SdrWaterfall.segment(center, psd, sdr.sampleRate, sdr.sampleRate * 0.45, null)), tuned = true, at = now))
         } } finally {
             ahead?.close()
+            tap?.close()
             speakerOut?.let { runCatching { it.stop(); it.release() } }
         }
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: waterfall left $mhz" + (if (listening) ", stopped listening" else "") +

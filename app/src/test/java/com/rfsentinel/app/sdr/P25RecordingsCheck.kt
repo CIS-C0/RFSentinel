@@ -41,6 +41,18 @@ class P25RecordingsCheck {
         }
     }
 
+    /**
+     * Every capture in the folder (and below), any kind and rate, through every decoder that can take it: one line each. Reads
+     * recordings from older versions too (no kind in the name, no sidecar). Counts only: no IDs, frequencies or page text.
+     */
+    @Test
+    fun replayCaptures() {
+        val dir = System.getenv("P25_REC_DIR")?.let(::File)
+        assumeTrue(dir?.isDirectory == true)
+        dir!!.walk().filter { it.isFile && it.name.endsWith(".wav") && it.parentFile.name != "speech" }.sortedBy { it.name }
+            .forEach { f -> println("REPLAY " + runCatching { Replay.line(f) }.getOrElse { "${Replay.label(f)}: FAILED $it" }) }
+    }
+
     /** Each channel sample of a recording (2-channel 16-bit WAV), as [P25Voice.decodeRecording] reads it. */
     private fun channel(wav: ByteArray, each: (Double, Double) -> Unit) {
         val b = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)

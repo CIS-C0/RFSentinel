@@ -22,13 +22,13 @@ object P25Record {
     /** Recordings kept; the oldest go first. */
     const val KEEP = 20
     private const val DIR = "p25rec"
-    /** 8-bit samples summed [P25Demod.DECIM] at a time reach ±5100, and ±7200 once mixed: this fills 16 bits without clipping. */
-    private const val SCALE = 4.5
+    /** 8-bit samples summed N at a time and mixed reach ±180 N: this over N fills 16 bits without clipping. */
+    private const val SCALE = 180.0
 
-    /** Mixes [offsetHz] down to 0 and integrates-and-dumps to [RATE], collecting 16-bit I/Q pairs, or handing each to [onSample]. */
-    class Baseband(val offsetHz: Long, sampleRate: Int = P25Demod.SAMPLE_RATE, private val onSample: ((Double, Double) -> Unit)? = null) {
-        private val decim = sampleRate / RATE
-        /** The output rate: [RATE], or close to it when [sampleRate] isn't a multiple (the sweep's 2.048 MS/s gives 48 762). */
+    /** Mixes [offsetHz] down to 0 and integrates-and-dumps to [wantedRate], collecting 16-bit I/Q pairs, or handing each to [onSample]. */
+    class Baseband(val offsetHz: Long, sampleRate: Int = P25Demod.SAMPLE_RATE, wantedRate: Int = RATE, private val onSample: ((Double, Double) -> Unit)? = null) {
+        private val decim = maxOf(1, sampleRate / wantedRate)
+        /** The output rate: [wantedRate], or close to it when [sampleRate] isn't a multiple (the sweep's 2.048 MS/s gives 48 762). */
         val rate = sampleRate / decim
         private val stepR: Double; private val stepI: Double
         init { val w = -2 * PI * offsetHz / sampleRate; stepR = cos(w); stepI = sin(w) }
@@ -58,7 +58,7 @@ object P25Record {
         }
 
         private fun short(v: Double) {
-            val s = (v * SCALE).roundToInt().coerceIn(-32768, 32767)
+            val s = (v * SCALE / decim).roundToInt().coerceIn(-32768, 32767)
             out.write(s and 0xff); out.write(s shr 8 and 0xff)
         }
 
@@ -76,8 +76,11 @@ object P25Record {
         return b.array()
     }
 
-    /** Saves a call's recording ("p25_20261102_142233_tg1234.wav") and drops the oldest past [KEEP]. */
-    fun save(context: Context, call: P25History.Call, wav: ByteArray): File = keep(context, DIR, KEEP, "p25_${stamp(call.time)}_${who(call)}.wav", wav)
+    /** Saves a call's recording ("p25_20261102_142233_tg1234.wav"), its [IqCapture] sidecar beside it, and drops the oldest past [KEEP]. */
+    fun save(context: Context, call: P25History.Call, shot: IqCapture.Shot): File {
+        val wav = shot.iq.wav()
+        return keep(context, DIR, KEEP, "p25_${stamp(call.time)}_${who(call)}.wav", wav).also { IqCapture.sidecar(it).writeText(IqCapture.meta(shot, wav).toString(1)) }
+    }
 
     /** The kept recordings, newest first. */
     fun files(context: Context): List<File> = list(context, DIR)
@@ -100,18 +103,9 @@ object P25Record {
     fun saveTransmission(context: Context, time: Long, hz: Long, pcm: List<ShortArray>, rate: Int, unit: String? = null): File =
         keep(context, CALLS_DIR, CALLS_KEEP, "${stamp(time)}_${hz}hz${unit?.let { "_$it" } ?: ""}.wav", speechWav(pcm, rate))
 
-    /**
-     * Settings › Log everything the RTL-SDR hears: a followed transmission or P25 call's raw I/Q at [hz], the channel
-     * mixed to 0 Hz at about [RATE] (16-bit stereo WAV, I left, Q right), for decoding again elsewhere (SDR++, SDRTrunk, dsd-fme).
-     */
-    fun saveRaw(context: Context, time: Long, hz: Long, wav: ByteArray): File =
-        keep(context, RAW_DIR, RAW_KEEP, "iq_${stamp(time)}_${hz}hz.wav", wav)
-
     /** The saved raw captures, newest first. */
-    fun rawFiles(context: Context): List<File> = list(context, RAW_DIR)
-    private const val RAW_DIR = "sdrraw"
-    /** About 6 MB each at most: [RAW_MAX_S] s of 4-byte samples at ~48 kHz. */
-    const val RAW_KEEP = 20
+    fun rawFiles(context: Context): List<File> = list(context, IqCapture.DIR)
+    /** A followed signal's raw capture at most: about 6 MB, 4-byte samples at ~48 kHz. */
     const val RAW_MAX_S = 30
 
     /** The saved played calls, newest first. */
@@ -145,7 +139,7 @@ object P25Record {
         }
     }
 
-    private fun stamp(time: Long) = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(time))
+    internal fun stamp(time: Long) = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(time))
     private fun who(call: P25History.Call) = call.tg?.let { "tg$it" } ?: call.target?.let { "to$it" } ?: "call"
 
     private fun keep(context: Context, dirName: String, max: Int, name: String, wav: ByteArray): File {
@@ -155,9 +149,9 @@ object P25Record {
         return f
     }
 
-    /** A saved recording and its transcript; false when the recording is still there afterwards. */
+    /** A saved recording, its transcript and its sidecar; false when the recording is still there afterwards. */
     fun delete(f: File): Boolean {
-        f.delete(); P25Transcribe.sidecar(f).delete()
+        f.delete(); P25Transcribe.sidecar(f).delete(); IqCapture.sidecar(f).delete()
         return !f.exists()
     }
 
