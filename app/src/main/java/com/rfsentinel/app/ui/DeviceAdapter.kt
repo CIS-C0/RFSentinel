@@ -150,8 +150,8 @@ class DeviceAdapter(
             if (shownIcon == now) return // called for every row, every second
             shownIcon = now
             binding.kindIcon.setImageResource(icon)
-            binding.kindIcon.imageTintList = android.content.res.ColorStateList.valueOf(if (match) Color.WHITE else ink)
-            binding.kindIcon.backgroundTintList = android.content.res.ColorStateList.valueOf(if (match) color else VisualMode.tint(ink, 0x22))
+            binding.kindIcon.imageTintList = android.content.res.ColorStateList.valueOf(if (match) ThemeManager.onSolid(binding.root.context) else ink)
+            binding.kindIcon.backgroundTintList = android.content.res.ColorStateList.valueOf(if (match) ThemeManager.solid(binding.root.context, color) else VisualMode.tint(ink, 0x22))
         }
 
         /** The size this row's views are set up for: changing it re-lays the row out, so only when it changes. */
@@ -376,7 +376,8 @@ class DeviceAdapter(
         val start = to.length
         to.append(label)
         val ink = ink(color)
-        to.setSpan(BadgeSpan(if (solid) color else VisualMode.tint(ink, 0x22), if (solid) Color.WHITE else ink,
+        to.setSpan(BadgeSpan(if (solid) ThemeManager.solid(context, color) else VisualMode.tint(ink, 0x22),
+            if (solid) ThemeManager.onSolid(context) else ink,
             context.resources.displayMetrics.density, maxBadge), start, to.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         to.append("  ")
     }

@@ -1,6 +1,10 @@
 <resources>
     <color name="brand_highlight">#4DD0C4</color>
     <color name="brand_on_highlight">#00201D</color>
+    <color name="rf_bg">#0F1414</color>
+    <color name="rf_surface">#192120</color>
+    <color name="rf_on">#E6EEED</color>
+    <color name="rf_dim">#A5B6B5</color>
     <color name="scope">#80CBC4</color>
     <color name="scope_text">#AAB2DFDB</color>
     <color name="trace">#FF8A5B</color>

@@ -314,7 +314,7 @@ class RadarView @JvmOverloads constructor(
             val b = it.b
             val x = xs[i]; val y = ys[i]
             val own = sourceColors[b.source.ordinal]
-            val color = fade(if (b.flagged || b.camera) b.color else if (crowd) alpha(own, 0xB0) else own, b.ageMs)
+            val color = fade(if (b.flagged || b.camera) DeviceRows.legible(context, b.color, 0.3f) else if (crowd) alpha(own, 0xB0) else own, b.ageMs)
             if (b.camera) { drawCamera(canvas, b, x, y, color); continue }
             if (!b.flagged) {
                 // Very close: a steady halo. Only alerts pulse.
@@ -403,7 +403,7 @@ class RadarView @JvmOverloads constructor(
         val s = 4.5f * density
         blipPaint.color = color
         canvas.drawRect(x - s, y - s, x + s, y + s, blipPaint)
-        sourcePaint.color = alpha(Color.WHITE, 0xCC)
+        sourcePaint.color = alpha(ThemeManager.onSolid(context), 0xCC)
         canvas.drawCircle(x, y, 1.8f * density, sourcePaint)
     }
 

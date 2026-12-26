@@ -971,7 +971,7 @@ class SettingsActivity : AppCompatActivity() {
                 "one (Android asks you once to allow RF Sentinel to install apps, then shows its own Update card). History and " +
                 "settings are kept, and scanning stops while it installs."),
         Section("appearance", binding.headerAppearance, binding.sectionAppearance,
-            "Banner image: shown above the animated header in the styled themes (Night Drive, Synthwave...); " +
+            "Banner image: shown above the animated header in the styled themes (Night Drive, Paper...); " +
                 "in DedSec and fsociety it replaces the poster. The image is copied privately into the app."),
         Section("detect", binding.headerDetect, binding.sectionDetect,
             "Each type of equipment can be turned on or off. Network / home cameras are off by default (many false alarms).\n\n" +

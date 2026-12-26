@@ -76,7 +76,7 @@
         android:layout_height="wrap_content"
         android:paddingTop="4dp"
         android:paddingBottom="4dp"
-        android:textColor="@color/match_tag_bg"
+        android:textColor="?attr/colorError"
         android:textSize="@dimen/text_caption"
         android:visibility="gone" />
 

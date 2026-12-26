@@ -8,8 +8,16 @@
         <item name="colorPrimary">@color/brand_highlight</item>
         <item name="colorPrimaryVariant">@color/brand_primary_dark</item>
         <item name="colorOnPrimary">@color/brand_on_highlight</item>
-        <item name="colorSecondary">@color/brand_accent</item>
-        <item name="colorOnSecondary">@android:color/white</item>
+        <!-- One accent for everything that can be tapped. -->
+        <item name="colorSecondary">@color/brand_highlight</item>
+        <item name="colorOnSecondary">@color/brand_on_highlight</item>
+        <item name="colorSurface">@color/rf_surface</item>
+        <item name="colorOnSurface">@color/rf_on</item>
+        <item name="colorOnBackground">@color/rf_on</item>
+        <item name="android:colorBackground">@color/rf_bg</item>
+        <item name="android:windowBackground">@color/rf_bg</item>
+        <item name="android:textColorSecondary">@color/rf_text_secondary</item>
+        <item name="colorControlNormal">@color/rf_dim</item>
         <item name="rfScopeColor">@color/scope</item>
         <item name="rfScopeTextColor">@color/scope_text</item>
         <item name="rfTraceColor">@color/trace</item>
@@ -37,9 +45,9 @@
         <!-- Selected chips / toggles use this theme's own primary colour. -->
         <item name="rfAccent">?attr/colorPrimary</item>
         <item name="rfOnAccent">?attr/colorOnPrimary</item>
-        <item name="colorPrimary">@color/dedsec_blue</item>
+        <item name="colorPrimary">@color/dedsec_blue_light</item>
         <item name="colorPrimaryVariant">@color/dedsec_black</item>
-        <item name="colorOnPrimary">@color/dedsec_text</item>
+        <item name="colorOnPrimary">@color/dedsec_black</item>
         <item name="colorSecondary">@color/dedsec_blue_light</item>
         <item name="colorOnSecondary">@color/dedsec_black</item>
         <item name="colorSurface">@color/dedsec_panel</item>
@@ -56,10 +64,10 @@
         <item name="actionBarTheme">@style/DedSec.ActionBarOverlay</item>
         <item name="alertDialogTheme">@style/DedSec.Dialog</item>
         <item name="materialAlertDialogTheme">@style/DedSec.Dialog</item>
-        <item name="rfScopeColor">@color/dedsec_blue</item>
+        <item name="rfScopeColor">@color/dedsec_blue_light</item>
         <item name="rfScopeTextColor">@color/dedsec_dim</item>
         <item name="rfTraceColor">@color/dedsec_blue_light</item>
-        <item name="colorAccent">@color/dedsec_blue</item>
+        <item name="colorAccent">@color/dedsec_blue_light</item>
     </style>
 
     <style name="DedSec.ActionBar" parent="Widget.MaterialComponents.ActionBar.Solid">
@@ -80,7 +88,7 @@
     </style>
 
     <style name="DedSec.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
-        <item name="colorPrimary">@color/dedsec_blue</item>
+        <item name="colorPrimary">@color/dedsec_blue_light</item>
         <item name="colorSurface">@color/dedsec_panel</item>
         <item name="android:background">@color/dedsec_panel</item>
         <item name="android:textColorPrimary">@color/dedsec_text</item>
@@ -92,9 +100,9 @@
         <!-- Selected chips / toggles use this theme's own primary colour. -->
         <item name="rfAccent">?attr/colorPrimary</item>
         <item name="rfOnAccent">?attr/colorOnPrimary</item>
-        <item name="colorPrimary">@color/fsoc_red</item>
+        <item name="colorPrimary">@color/fsoc_red_light</item>
         <item name="colorPrimaryVariant">@color/fsoc_black</item>
-        <item name="colorOnPrimary">@color/fsoc_text</item>
+        <item name="colorOnPrimary">@color/fsoc_black</item>
         <item name="colorSecondary">@color/fsoc_red_light</item>
         <item name="colorOnSecondary">@color/fsoc_black</item>
         <item name="colorSurface">@color/fsoc_panel</item>
@@ -111,10 +119,10 @@
         <item name="actionBarTheme">@style/Fsociety.ActionBarOverlay</item>
         <item name="alertDialogTheme">@style/Fsociety.Dialog</item>
         <item name="materialAlertDialogTheme">@style/Fsociety.Dialog</item>
-        <item name="rfScopeColor">@color/fsoc_red</item>
+        <item name="rfScopeColor">@color/fsoc_red_light</item>
         <item name="rfScopeTextColor">@color/fsoc_dim</item>
         <item name="rfTraceColor">@color/fsoc_red_light</item>
-        <item name="colorAccent">@color/fsoc_red</item>
+        <item name="colorAccent">@color/fsoc_red_light</item>
     </style>
 
     <style name="Fsociety.ActionBar" parent="Widget.MaterialComponents.ActionBar.Solid">
@@ -186,7 +194,7 @@
         <item name="colorPrimary">@color/nd_red</item>
         <item name="colorPrimaryVariant">@color/nd_bg</item>
         <item name="colorOnPrimary">@color/nd_bg</item>
-        <item name="colorSecondary">@color/nd_deep</item>
+        <item name="colorSecondary">@color/nd_red</item>
         <item name="colorOnSecondary">@color/nd_bg</item>
         <item name="colorSurface">@color/nd_panel</item>
         <item name="colorOnSurface">@color/nd_text</item>
@@ -203,9 +211,13 @@
         <item name="android:navigationBarColor">@color/nd_bg</item>
         <item name="rfBarColor">@color/nd_bg</item>
         <item name="rfTitleColor">@color/nd_red</item>
-        <item name="rfScopeColor">@color/nd_deep</item>
+        <item name="rfScopeColor">@color/nd_dim</item>
         <item name="rfScopeTextColor">@color/nd_dim</item>
         <item name="rfTraceColor">@color/nd_red</item>
+        <!-- The stock error pink and teal cursor are not red. -->
+        <item name="colorError">@color/nd_red</item>
+        <item name="colorOnError">@color/nd_bg</item>
+        <item name="colorAccent">@color/nd_red</item>
     </style>
 
     <!-- Night Vision: green phosphor image-intensifier look. -->
@@ -235,120 +247,12 @@
         <item name="rfTraceColor">@color/nv_bright</item>
     </style>
 
-    <!-- Amber CRT: 1980s monochrome terminal. -->
-    <style name="Theme.RFSentinel.Amber" parent="Theme.RFSentinel.Styled">
-        <item name="colorPrimary">@color/amber_main</item>
-        <item name="colorPrimaryVariant">@color/amber_bg</item>
-        <item name="colorOnPrimary">@color/amber_bg</item>
-        <item name="colorSecondary">@color/amber_hot</item>
-        <item name="colorOnSecondary">@color/amber_bg</item>
-        <item name="colorSurface">@color/amber_panel</item>
-        <item name="colorOnSurface">@color/amber_text</item>
-        <item name="colorOnBackground">@color/amber_text</item>
-        <item name="colorControlNormal">@color/amber_dim</item>
-        <item name="android:colorBackground">@color/amber_bg</item>
-        <item name="android:windowBackground">@color/amber_bg</item>
-        <item name="android:textColorPrimary">@color/amber_text</item>
-        <item name="android:textColorSecondary">@color/amber_dim</item>
-        <item name="android:textColorHint">@color/amber_dim</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="fontFamily">monospace</item>
-        <item name="android:statusBarColor">@color/amber_bg</item>
-        <item name="android:navigationBarColor">@color/amber_bg</item>
-        <item name="rfBarColor">@color/amber_bg</item>
-        <item name="rfTitleColor">@color/amber_main</item>
-        <item name="rfScopeColor">@color/amber_main</item>
-        <item name="rfScopeTextColor">@color/amber_dim</item>
-        <item name="rfTraceColor">@color/amber_hot</item>
-    </style>
-
-    <!-- Synthwave: neon pink and cyan over a purple night. -->
-    <style name="Theme.RFSentinel.Synthwave" parent="Theme.RFSentinel.Styled">
-        <item name="colorPrimary">@color/sw_pink</item>
-        <item name="colorPrimaryVariant">@color/sw_bg</item>
-        <item name="colorOnPrimary">@color/sw_bg</item>
-        <item name="colorSecondary">@color/sw_cyan</item>
-        <item name="colorOnSecondary">@color/sw_bg</item>
-        <item name="colorSurface">@color/sw_panel</item>
-        <item name="colorOnSurface">@color/sw_text</item>
-        <item name="colorOnBackground">@color/sw_text</item>
-        <item name="colorControlNormal">@color/sw_dim</item>
-        <item name="android:colorBackground">@color/sw_bg</item>
-        <item name="android:windowBackground">@color/sw_bg</item>
-        <item name="android:textColorPrimary">@color/sw_text</item>
-        <item name="android:textColorSecondary">@color/sw_dim</item>
-        <item name="android:textColorHint">@color/sw_dim</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="fontFamily">sans-serif-medium</item>
-        <item name="android:statusBarColor">@color/sw_bg</item>
-        <item name="android:navigationBarColor">@color/sw_bg</item>
-        <item name="rfBarColor">@color/sw_bg</item>
-        <item name="rfTitleColor">@color/sw_pink</item>
-        <item name="rfScopeColor">@color/sw_cyan</item>
-        <item name="rfScopeTextColor">@color/sw_dim</item>
-        <item name="rfTraceColor">@color/sw_pink</item>
-    </style>
-
-    <!-- Tactical: olive drab and coyote tan, low glare. -->
-    <style name="Theme.RFSentinel.Tactical" parent="Theme.RFSentinel.Styled">
-        <item name="colorPrimary">@color/tac_olive</item>
-        <item name="colorPrimaryVariant">@color/tac_bg</item>
-        <item name="colorOnPrimary">@color/tac_bg</item>
-        <item name="colorSecondary">@color/tac_alert</item>
-        <item name="colorOnSecondary">@color/tac_bg</item>
-        <item name="colorSurface">@color/tac_panel</item>
-        <item name="colorOnSurface">@color/tac_text</item>
-        <item name="colorOnBackground">@color/tac_text</item>
-        <item name="colorControlNormal">@color/tac_dim</item>
-        <item name="android:colorBackground">@color/tac_bg</item>
-        <item name="android:windowBackground">@color/tac_bg</item>
-        <item name="android:textColorPrimary">@color/tac_text</item>
-        <item name="android:textColorSecondary">@color/tac_dim</item>
-        <item name="android:textColorHint">@color/tac_dim</item>
-        <item name="android:fontFamily">sans-serif-condensed</item>
-        <item name="fontFamily">sans-serif-condensed</item>
-        <item name="android:statusBarColor">@color/tac_panel</item>
-        <item name="android:navigationBarColor">@color/tac_panel</item>
-        <item name="rfBarColor">@color/tac_panel</item>
-        <item name="rfTitleColor">@color/tac_tan</item>
-        <item name="rfScopeColor">@color/tac_olive</item>
-        <item name="rfScopeTextColor">@color/tac_dim</item>
-        <item name="rfTraceColor">@color/tac_tan</item>
-    </style>
-
-    <!-- Blueprint: white technical drawing on drafting blue. -->
-    <style name="Theme.RFSentinel.Blueprint" parent="Theme.RFSentinel.Styled">
-        <item name="colorPrimary">@color/bp_line</item>
-        <item name="colorPrimaryVariant">@color/bp_bg</item>
-        <item name="colorOnPrimary">@color/bp_bg</item>
-        <item name="colorSecondary">@color/bp_cyan</item>
-        <item name="colorOnSecondary">@color/bp_bg</item>
-        <item name="colorSurface">@color/bp_panel</item>
-        <item name="colorOnSurface">@color/bp_text</item>
-        <item name="colorOnBackground">@color/bp_text</item>
-        <item name="colorControlNormal">@color/bp_dim</item>
-        <item name="android:colorBackground">@color/bp_bg</item>
-        <item name="android:windowBackground">@color/bp_bg</item>
-        <item name="android:textColorPrimary">@color/bp_text</item>
-        <item name="android:textColorSecondary">@color/bp_dim</item>
-        <item name="android:textColorHint">@color/bp_dim</item>
-        <item name="android:fontFamily">serif-monospace</item>
-        <item name="fontFamily">serif-monospace</item>
-        <item name="android:statusBarColor">@color/bp_bg</item>
-        <item name="android:navigationBarColor">@color/bp_bg</item>
-        <item name="rfBarColor">@color/bp_bg</item>
-        <item name="rfTitleColor">@color/bp_line</item>
-        <item name="rfScopeColor">@color/bp_line</item>
-        <item name="rfScopeTextColor">@color/bp_dim</item>
-        <item name="rfTraceColor">@color/bp_red</item>
-    </style>
-
     <!-- Paper: newspaper ink on newsprint - maximum contrast in direct sunlight. -->
     <style name="Theme.RFSentinel.Paper" parent="Theme.MaterialComponents.Light">
         <!-- Selected chips / toggles use this theme's own primary colour. -->
         <item name="rfAccent">?attr/colorPrimary</item>
         <item name="rfOnAccent">?attr/colorOnPrimary</item>
-        <item name="colorPrimary">@color/paper_ink</item>
+        <item name="colorPrimary">@color/paper_blue</item>
         <item name="colorPrimaryVariant">@color/paper_bg</item>
         <item name="colorOnPrimary">@color/paper_bg</item>
         <item name="colorSecondary">@color/paper_red</item>

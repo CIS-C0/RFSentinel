@@ -75,7 +75,7 @@ class DetectionAdapter(
         val category = Category.parse(item.category)
         holder.binding.labelText.text = item.label
         holder.binding.labelText.setTextColor(
-            ThemeManager.ink(
+            DeviceRows.legible(
                 holder.itemView.context,
                 // confidence 0 = logged by v1.x, before confidence existed: show the category colour.
                 if (category != null && (item.confidence == 0 || item.confidence >= Tier.MEDIUM.min)) category.colorArgb
