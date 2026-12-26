@@ -83,6 +83,9 @@ object Tpms {
             }
         }
 
+        /** One sample at [RATE], as [IqCapture] saves a burst. */
+        internal fun feedChannel(r: Double, i: Double) = sample(r, i)
+
         private fun sample(r: Double, i: Double) {
             val p = r * r + i * i
             val pr = lastR; val pi = lastI

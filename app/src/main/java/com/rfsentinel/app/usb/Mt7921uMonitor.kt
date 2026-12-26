@@ -697,8 +697,10 @@ class Mt7921uMonitor {
         val bytes = iq.kept.copyOf(iq.keptLen)
         val name = "raw24_${why}_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(now))}_${iq.keptMhz}MHz_40MSps_${iq.keptBlocks}blocks.iq"
         UsbWifi.log("MT7921AU: raw recording kept on this phone ($why, longest stay ${iq.keptMs} ms, ${bytes.size / 1024} KB)")
+        val meta = com.rfsentinel.app.sdr.IqCapture.sigmf("rfs:u32_le_i29-16_q13-0", 40_000_000, iq.keptMhz * 1_000_000L, now, "MT7921AU",
+            "$why, longest stay ${iq.keptMs} ms; 2048-sample blocks with gaps between, ${iq.keptBlocks} received").toString(1)
         // Off the thread that empties the USB pipe.
-        kotlin.concurrent.thread(name = "raw24-save") { com.rfsentinel.app.util.HwLogs.usbWifi.keep(name, "raw24_${why}_", IQ_KEEP, bytes) }
+        kotlin.concurrent.thread(name = "raw24-save") { com.rfsentinel.app.util.HwLogs.usbWifi.keep(name, "raw24_${why}_", IQ_KEEP, bytes, meta) }
     }
 
     /** Raw signals off for the rest of the session; the adapter carries on as a WiFi scanner. */

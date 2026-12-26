@@ -808,8 +808,9 @@ them; encrypted calls are never decoded. *Save played calls* keeps them to play 
 (Tools → *Voice history*), and **Transcribe saved voice** (Android 13+, off by
 default) turns each saved call into text with Android's own on-device speech recognition:
 nothing leaves the phone. The frequency and network code stay out of the logs (unless *Log
-everything the RTL-SDR hears* is on, which also keeps each followed call's raw I/Q as a
-WAV for SDR++, SDRTrunk or dsd-fme). Receiving radio
+everything the RTL-SDR hears* is on, which also keeps the raw I/Q of each followed
+call, and now and then of a signal nothing could name, as WAVs for SDR++, SDRTrunk or dsd-fme:
+200 MB at most, on the phone only). Receiving radio
 signalling is legal in many places but not all: check the law where you are. With
 more than one SDR scan ticked (radio sweep, ADS-B, P25, pagers), the dongle takes turns of
 the length you set.

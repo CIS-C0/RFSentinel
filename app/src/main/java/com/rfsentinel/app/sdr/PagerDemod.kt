@@ -45,6 +45,9 @@ class PagerDemod(offsetHz: Long, speeds: Set<Int> = SPEEDS, onPage: (PagerLog.Pa
     /** Unsigned 8-bit I/Q as the dongle delivers it: [count] complex samples from [buf]. */
     fun feed(buf: ByteArray, count: Int) = baseband.feed(buf, count)
 
+    /** One channel sample, as [P25Record] saves them. */
+    internal fun feedChannel(r: Double, i: Double) = channelSample(r, i)
+
     private fun channelSample(r: Double, i: Double) {
         firR[firAt] = r; firI[firAt] = i
         var yr = 0.0; var yi = 0.0; var j = firAt
