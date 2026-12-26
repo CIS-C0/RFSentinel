@@ -21,7 +21,8 @@ import javax.crypto.spec.SecretKeySpec
  * [HARDWARE], also dropped by older versions) has no position or name, only [LinkHardware]'s records. A place packet
  * (version [PLACE], dropped by older versions) has Watch this place's reports ([PlaceNote]) instead of devices. A live
  * packet (version [LIVE], from an RFS-32 0.4.0 board alone, also dropped by older versions) has only the [shortId] and
- * signal of devices sent in full before ([LiveRefs]).
+ * signal of devices sent in full before ([LiveRefs]). A voice packet ([VOICE], [sealVoice]) is longer than a LoRa packet and
+ * never goes over the mesh, only over Bluetooth and the internet relay.
  */
 object MeshCodec {
     /** The Meshtastic channel RF Sentinel adds to the node; its key comes from the group key. */
@@ -35,6 +36,8 @@ object MeshCodec {
     /** A command to a board, and a board's state ([BoardControl]). Older versions drop both. */
     private const val COMMAND = 6
     private const val BOARD = 7
+    /** Part of a push to talk clip. [open] doesn't know it, like older versions: [openVoice] does, so it never goes out as readable JSON. */
+    private const val VOICE = 8
     private const val HEADER = 18
     private const val GCM_TAG = 16
     /** Room for the body in one packet. */
@@ -211,6 +214,36 @@ object MeshCodec {
         return close(key, COMMAND, origin, counter, body)
     }
 
+    private const val VOICE_HEAD = 7
+    /** The longest voice packet. */
+    const val MAX_VOICE = HEADER + GCM_TAG + 5 + VOICE_HEAD + TalkCodec.PART_BYTES
+
+    /** One part of a clip: clip number, codec, which part of how many, then its frames. */
+    fun sealVoice(key: ByteArray, p: TalkPart): ByteArray {
+        val body = base(p.time, Double.NaN, Double.NaN, null)
+        body.write(ByteBuffer.allocate(VOICE_HEAD).putInt(p.clip).put(CODEC_AMR_WB).put(p.index.toByte()).put(p.count.toByte()).array())
+        body.write(p.frames)
+        return close(key, VOICE, p.origin, p.counter, body)
+    }
+    private const val CODEC_AMR_WB: Byte = 1
+
+    fun isVoice(bytes: ByteArray) = bytes.size in HEADER + GCM_TAG..MAX_VOICE && bytes[0].toInt() == MAGIC && bytes[1].toInt() == VOICE
+
+    /** Null when it isn't a voice packet of this group's, or its codec is a newer version's. */
+    fun openVoice(key: ByteArray, bytes: ByteArray): TalkPart? = runCatching {
+        if (!isVoice(bytes)) return null
+        val header = bytes.copyOfRange(0, HEADER)
+        val body = unseal(key, header, bytes) ?: return null
+        body.get()
+        val time = (body.int.toLong() and 0xFFFFFFFFL) * 1000
+        val clip = body.int
+        if (body.get() != CODEC_AMR_WB) return null
+        val index = body.get().toInt()
+        val count = body.get().toInt()
+        val hb = ByteBuffer.wrap(header, 6, 12)
+        TalkPart(hb.long, hb.int, time, clip, index, count, ByteArray(body.remaining()).also { body.get(it) })
+    }.getOrNull()
+
     /** Flags, time, position and name: how every body starts. */
     private fun base(timeMs: Long, lat: Double, lon: Double, name: String?): ByteArrayOutputStream {
         val hasPos = !lat.isNaN() && !lon.isNaN()
@@ -230,17 +263,21 @@ object MeshCodec {
 
     private fun icao(hex: String): Int? = hex.takeIf { it.length == 6 }?.toIntOrNull(16)
 
+    /** The body, null when the tag is another group's; throws when it was changed on the way. */
+    private fun unseal(key: ByteArray, header: ByteArray, bytes: ByteArray): ByteBuffer? =
+        if (!header.copyOfRange(2, 6).contentEquals(groupTag(key))) null
+        else ByteBuffer.wrap(cipher(Cipher.DECRYPT_MODE, key, header).doFinal(bytes, HEADER, bytes.size - HEADER))
+
     /** Null when it isn't this group's (or was changed on the way). */
     fun open(key: ByteArray, bytes: ByteArray): Message? = runCatching {
         if (bytes.size < HEADER + GCM_TAG || bytes[0].toInt() != MAGIC) return null
         val version = bytes[1].toInt()
         if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE && version != BOARD) return null
         val header = bytes.copyOfRange(0, HEADER)
-        if (!header.copyOfRange(2, 6).contentEquals(groupTag(key))) return null
+        val body = unseal(key, header, bytes) ?: return null
         val hb = ByteBuffer.wrap(header, 6, 12)
         val origin = hb.long
         val counter = hb.int
-        val body = ByteBuffer.wrap(cipher(Cipher.DECRYPT_MODE, key, header).doFinal(bytes, HEADER, bytes.size - HEADER))
         val flags = body.get().toInt()
         val time = (body.int.toLong() and 0xFFFFFFFFL) * 1000
         var lat = Double.NaN
