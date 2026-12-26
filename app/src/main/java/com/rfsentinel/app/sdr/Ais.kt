@@ -46,7 +46,7 @@ object Ais {
         private var n = 0L
         private var last: ByteArray? = null; private var lastAt = 0L
         private val slicers = Array(PHASES) { Slicer(::frame) }
-        private val baseband = P25Record.Baseband(offsetHz, inputRate, ::sample)
+        private val baseband = P25Record.Baseband(offsetHz, inputRate, onSample = ::sample)
         init { require(baseband.rate == PHASES * BAUD) { "AIS needs $PHASES samples a bit" } }
 
         fun feed(buf: ByteArray, count: Int) = baseband.feed(buf, count)

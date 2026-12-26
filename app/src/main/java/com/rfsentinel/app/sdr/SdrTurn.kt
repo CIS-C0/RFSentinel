@@ -93,7 +93,7 @@ class FskBits(offsetHz: Long, inputRate: Int, baud: Int, private val deviationHz
     private val firR = DoubleArray(taps.size); private val firI = DoubleArray(taps.size); private var firAt = 0
     private var lastR = 0.0; private var lastI = 0.0
     private val ring = DoubleArray(box); private var ringAt = 0; private var ringSum = 0.0
-    private val baseband = P25Record.Baseband(offsetHz, inputRate, ::channelSample)
+    private val baseband = P25Record.Baseband(offsetHz, inputRate, onSample = ::channelSample)
     private val rate = baseband.rate
     private val clock = SymbolClock(rate, baud)
     private var sum = 0.0; private var n = 0

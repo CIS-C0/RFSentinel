@@ -48,6 +48,22 @@ class TetraTest {
         return w to t
     }
 
+    /** The sweep works the spectrum out read by read: the same as all at once, whatever the reads' sizes. */
+    @Test
+    fun aSpectrumFedReadByReadIsTheSame() {
+        val iq = java.util.Random(4).let { r -> ByteArray(2 * 65_536).also(r::nextBytes) }
+        for (step in listOf(8_192, 1_000, 5_000)) {
+            val live = RadioWatch.Companion.Spectrum(sampleRate = 2_048_000); val plain = RadioWatch.Spectrum()
+            var at = 0
+            while (at < 65_536) { at = minOf(65_536, at + step); live.add(iq, at); plain.add(iq, at) }
+            val whole = RadioWatch.burstSpectrum(iq, 65_536, 2_048_000); val got = live.result()
+            org.junit.Assert.assertArrayEquals(whole.psd, got.psd, 0f)
+            org.junit.Assert.assertEquals(whole.groups.size, got.groups.size)
+            whole.groups.forEachIndexed { i, g -> org.junit.Assert.assertArrayEquals(g, got.groups[i], 0f) }
+            org.junit.Assert.assertArrayEquals(RadioWatch.powerSpectrum(iq, 65_536), plain.result().psd, 0f)
+        }
+    }
+
     @Test
     fun burstSpectrumKeepsTwoMillisecondSteps() {
         val b = RadioWatch.burstSpectrum(iq(radio, on = slot(10.0)), count, rate)

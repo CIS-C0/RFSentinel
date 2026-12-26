@@ -482,22 +482,8 @@ class RadioWatch(
          * Averaged power spectrum in dB of [count] unsigned 8-bit I/Q pairs from [iq], in
          * [n]-point Hann-windowed FFTs, FFT-shifted so DC sits at index n/2.
          */
-        fun powerSpectrum(iq: ByteArray, count: Int, n: Int = 1024): FloatArray {
-            val acc = DoubleArray(n)
-            val re = DoubleArray(n); val im = DoubleArray(n)
-            var frames = 0
-            var s = 0
-            while (s + n <= count) {
-                window(iq, s, re, im)
-                fft(re, im)
-                for (k in 0 until n) acc[k] += re[k] * re[k] + im[k] * im[k]
-                frames++; s += n
-            }
-            return FloatArray(n) { k ->
-                val v = acc[(k + n / 2) % n] / maxOf(1, frames)
-                (10 * log10(v + 1e-20)).toFloat()
-            }
-        }
+        fun powerSpectrum(iq: ByteArray, count: Int, n: Int = 1024): FloatArray =
+            Spectrum(n).apply { add(iq, count) }.result().psd
 
         /** The I/Q pairs of [iq] from pair [s] on, unsigned 8-bit to -1..1, Hann-windowed into [re] and [im]. */
         internal fun window(iq: ByteArray, s: Int, re: DoubleArray, im: DoubleArray) {
@@ -513,22 +499,36 @@ class RadioWatch(
          * [powerSpectrum], also kept in ~[GROUP_MS] steps of time ([Bursts.groups]) to see a
          * time-slot radio's bursts.
          */
-        fun burstSpectrum(iq: ByteArray, count: Int, sampleRate: Int, n: Int = 1024): Bursts {
-            val per = maxOf(1, (GROUP_MS / 1000 * sampleRate / n).roundToInt())
-            val acc = DoubleArray(n); val part = DoubleArray(n)
-            val re = DoubleArray(n); val im = DoubleArray(n)
-            val groups = ArrayList<FloatArray>()
-            fun db(a: DoubleArray, frames: Int) = FloatArray(n) { k -> (10 * log10(a[(k + n / 2) % n] / maxOf(1, frames) + 1e-20)).toFloat() }
-            var frames = 0; var inGroup = 0
-            var s = 0
-            while (s + n <= count) {
-                window(iq, s, re, im)
-                fft(re, im)
-                for (k in 0 until n) { val p = re[k] * re[k] + im[k] * im[k]; acc[k] += p; part[k] += p }
-                frames++; s += n
-                if (++inGroup == per) { groups += db(part, per); part.fill(0.0); inGroup = 0 }
+        fun burstSpectrum(iq: ByteArray, count: Int, sampleRate: Int, n: Int = 1024): Bursts =
+            Spectrum(n, sampleRate).apply { add(iq, count) }.result()
+
+        /** [burstSpectrum] (without [sampleRate], [powerSpectrum]) worked out while the samples still come in: [add] after each read, then [result]. */
+        internal class Spectrum(private val n: Int = 1024, private val sampleRate: Int = 0) {
+            private val per = maxOf(1, (GROUP_MS / 1000 * sampleRate / n).roundToInt())
+            private val acc = DoubleArray(n); private val part = DoubleArray(n)
+            private val re = DoubleArray(n); private val im = DoubleArray(n)
+            private val groups = ArrayList<FloatArray>()
+            private var frames = 0; private var inGroup = 0
+            private var s = 0
+
+            private fun db(a: DoubleArray, frames: Int) = FloatArray(n) { k -> (10 * log10(a[(k + n / 2) % n] / maxOf(1, frames) + 1e-20)).toFloat() }
+
+            /** Takes the whole frames not taken yet among the first [count] pairs of [iq]. */
+            fun add(iq: ByteArray, count: Int) {
+                while (s + n <= count) {
+                    window(iq, s, re, im)
+                    fft(re, im)
+                    if (sampleRate == 0) for (k in 0 until n) acc[k] += re[k] * re[k] + im[k] * im[k]
+                    else {
+                        for (k in 0 until n) { val p = re[k] * re[k] + im[k] * im[k]; acc[k] += p; part[k] += p }
+                        if (++inGroup == per) { groups += db(part, per); part.fill(0.0); inGroup = 0 }
+                    }
+                    frames++; s += n
+                }
             }
-            return Bursts(db(acc, frames), groups.toTypedArray(), per * n * 1000.0 / sampleRate)
+
+            /** No groups without a sample rate. */
+            fun result() = Bursts(db(acc, frames), groups.toTypedArray(), if (sampleRate == 0) 0.0 else per * n * 1000.0 / sampleRate)
         }
 
         /** What an [n]-point FFT needs, worked out once per size: twiddles, bit-reversed order, Hann window scaled for 8-bit samples. */

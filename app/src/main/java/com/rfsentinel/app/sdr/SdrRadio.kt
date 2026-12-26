@@ -57,6 +57,11 @@ object SdrRadio {
     private const val XFER = 16_384           // bytes per USB read (8192 samples)
     /** For continuous decoding: one read is ~33 ms of samples; Android before 9 caps a transfer at 16 KB. */
     private val STREAM_XFER = if (android.os.Build.VERSION.SDK_INT >= 28) 131_072 else XFER
+    /** The sweep's spectra: one thread, in order; it ends by itself when nothing is swept. */
+    private val spectra = java.util.concurrent.ThreadPoolExecutor(1, 1, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue<Runnable>()) { r ->
+        Thread(r, "sdr-spectrum").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+
     private const val READS_PER_CHUNK = 8     // ~32 ms of samples per tuned chunk
     private const val SLOT_READS = 16         // ~64 ms: more than one TETRA or DMR frame, so a radio's slot is always in it
     private const val STALL_CHUNKS = 8        // chunks in a row without samples before the stream is restarted
@@ -1151,7 +1156,7 @@ object SdrRadio {
         val iq = ByteArray(XFER * maxOf(READS_PER_CHUNK, SLOT_READS))
         var lastLog = 0L; var sweepStart = System.currentTimeMillis(); var sweepMs = 0L
         // Where a sweep's time goes, for the log: the tuner, waiting for samples (the settling ones too); the rest is working them out.
-        var tuneNs = 0L; var readNs = 0L
+        var tuneNs = 0L; var readNs = 0L; var mathNs = 0L
         var events = 0; var unlocked = 0; var readErrors = 0; var failedChunks = 0; var emptyChunks = 0
         var rawPasses = 0; var rawMatched = 0
         // Each band's noise floor since the last log line (sum of chunk medians, chunks): a noisy band or a dead antenna shows here.
@@ -1219,10 +1224,14 @@ object SdrRadio {
                 // TETRA and DMR chunks also keep the power in 2 ms steps, to see a radio's time-slot bursts.
                 val slotted = cfg.bands.any { cfg.slotted(it) && RadioWatch.covers(it, center) }
                 var got = 0
+                // Worked out on its own thread while the next samples come in, not after the last ones.
+                val spectrum = RadioWatch.Companion.Spectrum(sampleRate = if (slotted) sdr.sampleRate else 0)
                 for (i in 0 until if (slotted) SLOT_READS else READS_PER_CHUNK) {
                     val n = sdr.read(buf)
                     if (n <= 0) { readErrors++; break }
                     System.arraycopy(buf, 0, iq, got, n); got += n
+                    val pairs = got / 2
+                    spectra.execute { spectrum.add(iq, pairs) }
                 }
                 readNs += System.nanoTime() - t1
                 if (got < 2 * 1024) {
@@ -1237,8 +1246,11 @@ object SdrRadio {
                     continue
                 }
                 failedChunks = 0
-                val bursts = if (slotted) RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate) else null
-                val psd = bursts?.psd ?: RadioWatch.powerSpectrum(iq, got / 2)
+                val t2 = System.nanoTime()
+                val result = spectra.submit(java.util.concurrent.Callable { spectrum.result() }).get()
+                mathNs += System.nanoTime() - t2
+                val bursts = result.takeIf { slotted }
+                val psd = result.psd
                 // A HackRF's gain moves on its own: taken out, or the cellular check would see the band itself rise and fall.
                 val extra = (sdr.gainDb(GAIN_TENTHS_DB) - GAIN_TENTHS_DB / 10.0).toFloat()
                 if (extra != 0f) for (a in listOf(psd) + bursts?.groups.orEmpty()) for (k in a.indices) a[k] -= extra
@@ -1338,13 +1350,13 @@ object SdrRadio {
                      else "$deviceLabel · live · sweep ${sweepMs / 100 / 10.0} s · $events transmissions nearby so far") + turnNote()
             if (now - lastLog > (if (watch.sweeps < 20) 10_000 else 60_000)) {
                 lastLog = now
-                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: sweep ${watch.sweeps} in $sweepMs ms (tuner ${tuneNs / 1_000_000}, samples ${readNs / 1_000_000}), ${watch.learnedChannels} channels, ${watch.busyChannels} always busy, " +
+                com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: sweep ${watch.sweeps} in $sweepMs ms (tuner ${tuneNs / 1_000_000}, samples ${readNs / 1_000_000}, spectrum ${mathNs / 1_000_000}), ${watch.learnedChannels} channels, ${watch.busyChannels} always busy, " +
                     "$events reported ($identified checked for P25, $p25Found were, $played played), PLL unlocked $unlocked, read errors $readErrors, chunks without samples $emptyChunks, " +
                     "tuner write failures ${sdr.tunerWriteFails}, USB errors ${sdr.ctlErrors}, noise " +
                     noise.entries.joinToString { (hz, v) -> "%.0f MHz %.0f dB".format(hz / 1e6, v.first / v.second) })
                 noise.clear()
             }
-            tuneNs = 0L; readNs = 0L
+            tuneNs = 0L; readNs = 0L; mathNs = 0L
         }
         com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: radio sweep stopped after ${watch.sweeps} sweeps" +
             (if (rawPasses > 0) ", $rawPasses raw-signal passes, $rawMatched matches" else ""))
