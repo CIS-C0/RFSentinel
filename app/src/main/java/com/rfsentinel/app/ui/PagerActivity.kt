@@ -34,8 +34,8 @@ class PagerActivity : AppCompatActivity() {
     }
 
     private val adapter = DetectionRows({ rows }) { r ->
-        val meaning = com.rfsentinel.app.sdr.PagerMeaning.of(r.page)
-        labelText.text = listOfNotNull("Capcode ${r.page.capcode}", r.page.protocol, meaning?.label).joinToString("  ·  ")
+        val meaning = if (r.page.title == null) com.rfsentinel.app.sdr.PagerMeaning.of(r.page) else null
+        labelText.text = listOfNotNull(r.page.title ?: "Capcode ${r.page.capcode}", r.page.protocol, meaning?.label).joinToString("  ·  ")
         // Tap: why it was read that way.
         root.setOnClickListener(meaning?.let { m -> View.OnClickListener {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(it.context).setTitle(m.label)

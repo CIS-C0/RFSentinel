@@ -9,7 +9,8 @@ class PagerLog {
 
     enum class Kind { NUMERIC, ALPHA, TONE }
     /** [partial]: part of the page is missing (a garbled word, or a FLEX fragment). */
-    data class Page(val protocol: String, val capcode: Long, val kind: Kind, val text: String, val partial: Boolean = false)
+    data class Page(val protocol: String, val capcode: Long, val kind: Kind, val text: String, val partial: Boolean = false,
+                    /** For a message that isn't a page: what heads its row. */ val title: String? = null)
     data class Row(val page: Page, val hz: Long, val at: Long)
 
     private val rows = ArrayDeque<Row>()
