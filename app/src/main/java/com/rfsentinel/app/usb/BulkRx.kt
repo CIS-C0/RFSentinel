@@ -273,6 +273,11 @@ internal object BulkRx {
         return ok
     }
 
+    /** The WiFi interface: on a WiFi + Bluetooth chip it isn't the first one (Linux binds to class ff/ff/ff). */
+    fun wifiInterface(d: android.hardware.usb.UsbDevice): android.hardware.usb.UsbInterface =
+        (0 until d.interfaceCount).map { d.getInterface(it) }
+            .firstOrNull { it.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_VENDOR_SPEC } ?: d.getInterface(0)
+
     /** The bulk-IN endpoint at [address], or the first bulk-IN endpoint if unspecified or absent. */
     fun inEndpoint(intf: android.hardware.usb.UsbInterface, address: Int = -1): UsbEndpoint? {
         var first: UsbEndpoint? = null

@@ -169,4 +169,34 @@ class Rtl8812auDriverTest {
         assertEquals(UsbWifi.Driver.RTL88X2BU, UsbWifi.chipOf(0x0bda, 0xb812)!!.driver)
         assertNull(UsbWifi.chipOf(0x0bda, 0xc811))
     }
+
+    /** An efuse behind its registers (0x30: data, 0x31-0x32: address, 0x33 bit 7: ready), recording the writes. */
+    private class FakeEfuse(val raw: List<Int>, val dead: Boolean = false) {
+        val writes = mutableListOf<Pair<Int, Int>>(); val regs = HashMap<Int, Int>()
+        fun r8(a: Int): Int = when {
+            a == 0x33 && !dead && regs[0xCF] == 0x69 -> 0x80
+            a == 0x30 -> raw.getOrElse((regs[0x31] ?: 0) or (((regs[0x32] ?: 0) and 3) shl 8)) { 0xFF }
+            else -> regs[a] ?: 0
+        }
+        fun w8(a: Int, v: Int) { writes += a to v; regs[a] = v }
+    }
+
+    @Test
+    fun theCrystalTrimIsReadFromTheEfuseAndItsPowerGoesOffAgain() {
+        // Byte 0xB9: section 23 (0xB8..0xBF), word 0, high byte. An extended header: low 3 bits | 0x0F, then the rest | word mask.
+        val e = FakeEfuse(listOf(((23 and 7) shl 5) or 0x0F, ((23 shr 3) shl 4) or 0x0E, 0x12, 0x2B))
+        val map = Rtl8812auMonitor.Companion.EfuseMap.read(e::r8, e::w8)
+        assertEquals(0x2B, map[0xB9])
+        assertEquals(0x2B, Rtl8812auMonitor.Companion.EfuseMap.crystal(map))
+        assertEquals("access key first", 0xCF to 0x69, e.writes.first())
+        assertEquals("and off again", 0xCF to 0x00, e.writes.last())
+    }
+
+    @Test
+    fun aBlankEfuseGivesTheDefaultCrystalTrim() {
+        val m = Rtl8812auMonitor.Companion.EfuseMap
+        assertEquals(0x20, m.crystal(null))
+        assertEquals(0x20, m.crystal(m.read(FakeEfuse(emptyList())::r8) { _, _ -> }))
+        assertEquals("only six bits are the trim", 0x05, m.crystal(IntArray(512) { 0x45 }))
+    }
 }

@@ -91,6 +91,13 @@ object UsbWifi {
      */
     private val SUPPORTED: Map<Pair<Int, Int>, Chip> = mapOf(
         (0x0bda to 0x0811) to AU, // ALFA AWUS036ACS and other 88xxau dongles
+        (0x0bda to 0x0820) to AU, (0x0bda to 0x0821) to AU, (0x0bda to 0x0823) to AU, (0x0bda to 0x8822) to AU, // the rest of rtw8821au.c
+        (0x0bda to 0xa811) to AU, (0x0411 to 0x0242) to AU, (0x0411 to 0x029b) to AU, (0x04bb to 0x0953) to AU, // Buffalo, I-O DATA
+        (0x056e to 0x4007) to AU, (0x056e to 0x400e) to AU, (0x056e to 0x400f) to AU, (0x0846 to 0x9052) to AU, // ELECOM, Netgear A6100
+        (0x0e66 to 0x0023) to AU, (0x2001 to 0x3314) to AU, (0x2001 to 0x3318) to AU, (0x2019 to 0xab32) to AU, // Hawking, D-Link, Planex
+        (0x20f4 to 0x804b) to AU, (0x2357 to 0x011e) to AU, (0x2357 to 0x011f) to AU, (0x2357 to 0x0120) to AU, // TRENDnet, TP-Link Archer T2U
+        (0x3823 to 0x6249) to AU, (0x7392 to 0xa811) to AU, (0x7392 to 0xa812) to AU, (0x7392 to 0xa813) to AU, // Edimax EW-7811U*
+        (0x7392 to 0xb611) to AU,
         (0x0bda to 0x8812) to AU12, // ALFA AWUS036ACH and other RTL8812AU dongles (IDs from the rtl8812au driver)
         (0x0bda to 0x881a) to AU12, (0x0bda to 0x881b) to AU12, (0x0bda to 0x881c) to AU12,
         (0x0409 to 0x0408) to AU12, (0x0411 to 0x025d) to AU12, (0x04bb to 0x0952) to AU12, // NEC, Buffalo WI-U3-866D, I-O DATA
@@ -145,7 +152,7 @@ object UsbWifi {
         (0x0bda to 0x885a) to AX52, (0x0bda to 0x885c) to AX52, (0x0411 to 0x0312) to AX52, (0x056e to 0x4020) to AX52, // Buffalo, ELECOM
         (0x0b05 to 0x1997) to AX52, (0x2001 to 0x3321) to AX52, (0x2001 to 0x3323) to AX52, (0x2001 to 0x332c) to AX52, // ASUS, D-Link
         (0x2357 to 0x013f) to AX52, (0x2357 to 0x0140) to AX52, (0x2357 to 0x0141) to AX52, // TP-Link
-        (0x3625 to 0x010d) to AX52, (0x3625 to 0x010f) to AX52,
+        (0x2c4e to 0x0124) to AX52, (0x3625 to 0x010d) to AX52, (0x3625 to 0x010f) to AX52,
         (0x0bda to 0x8813) to AU14, // ALFA AWUS1900
         (0x056e to 0x400b) to AU14, (0x056e to 0x400d) to AU14, (0x0846 to 0x9054) to AU14, // ELECOM, Netgear A7000
         (0x0b05 to 0x1817) to AU14, (0x0b05 to 0x1852) to AU14, (0x0b05 to 0x1853) to AU14, // ASUS USB-AC68

@@ -197,6 +197,8 @@ class Rtl8822buMonitor {
         var cut = 0; private set
         var rf2t2r = false; private set
         private var rfe = 0
+        /** The board's crystal trim from the efuse; a blank one counts as 0 (rtw_chip_efuse_info_setup). */
+        private var crystal = 0
         private var rsvdBoundary = 0
         private var h2cSeq = 0
         private var lastPktOffset = 0
@@ -641,10 +643,11 @@ class Rtl8822buMonitor {
                     for (k in 0 until 2) {
                         val d = efuse(phys++)
                         if (base + i * 2 + k == 0xCA) rfe = d
+                        if (base + i * 2 + k == 0xB9) crystal = if (d == 0xFF) 0 else d and 0x3F
                     }
                 }
             }
-            UsbWifi.log("$label: efuse RFE type ${if (rfe == 0xFF) "blank (using 0)" else "0x%02x".format(rfe)}")
+            UsbWifi.log("$label: efuse RFE type ${if (rfe == 0xFF) "blank (using 0)" else "0x%02x".format(rfe)}, crystal trim 0x%02x".format(crystal))
             return if (rfe == 0xFF) 0 else rfe
         }
 
@@ -683,6 +686,9 @@ class Rtl8822buMonitor {
             }
             Rtl8822bTables.walk(t.radioA, cut, rfe) { a, v -> rfWrite(0, a, v) }
             Rtl8822bTables.walk(t.radioB, cut, rfe) { a, v -> rfWrite(1, a, v) }
+            // rtw8822b_phy_set_param: without the trim the radio sits off frequency and loses weak frames.
+            bb(0x0024, 0x7e000000, crystal)
+            bb(0x0028, 0x7e, crystal)
             bb(0x0808, (1 shl 28) or (1 shl 29), 0x3)
             UsbWifi.log("$label: BB / AGC / RF tables applied (rfe $rfe)")
         }

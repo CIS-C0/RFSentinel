@@ -29,6 +29,8 @@ class Rtl8812auMonitor {
     private var HOP = Rtl8822buMonitor.hopCycle(0)
     /** The board type the efuse says (which antenna switch and LNA lines the baseband drives); 0 when it can't be read. */
     private var rfe = 0
+    /** The board's crystal trim ([readBoard]). */
+    private var crystal = 0x20
     /** The chip's revision: 0 = A, 1 = B, 2 = C... */
     private var cut = 0
 
@@ -47,7 +49,7 @@ class Rtl8812auMonitor {
         val mgr = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val conn = mgr.openDevice(device) ?: run { onStatus("RTL8812AU: couldn't reopen adapter"); running = false; return }
         try {
-            val intf = device.getInterface(0)
+            val intf = BulkRx.wifiInterface(device)
             BulkRx.claim("RTL8812AU", conn, intf) { stop }
             val rx = BulkRx.inEndpoint(intf) ?: run { UsbWifi.log("RTL8812AU: no bulk-IN endpoint"); onStatus("RTL8812AU: no RX endpoint"); return }
             UsbWifi.log("=== RTL8812AU bring-up (rtl8812au) ===")
@@ -82,8 +84,8 @@ class Rtl8812auMonitor {
         cut = (r32(conn, REG_SYS_CFG) ushr 12) and 0xF
         UsbWifi.log("RTL8812AU: MAC on, REG_CR=0x%04x, chip revision %d".format(cr, cut))
         if (cr == 0xEAEA) { onStatus("RTL8812AU: MAC didn't power on - unplug the adapter and plug it back in"); return false }
-        rfe = runCatching { readRfeType(conn) }.getOrDefault(0)
-        UsbWifi.log("RTL8812AU: board type (RFE) $rfe")
+        readBoard(conn)
+        UsbWifi.log("RTL8812AU: board type (RFE) $rfe, crystal trim 0x%02x".format(crystal))
 
         onStatus("RTL8812AU · loading MAC/BB/RF…")
         applyTable(conn, Rtl8812auTables.MAC_REG, Kind.MAC)
@@ -94,6 +96,8 @@ class Rtl8812auMonitor {
         sleep(1)
         applyTable(conn, Rtl8812auTables.PHY_REG, Kind.BB)
         applyTable(conn, Rtl8812auTables.AGC_TAB, Kind.BB)
+        // rtw88xxa_set_crystal_cap: without it the radio sits off frequency and loses weak frames.
+        bbMask(conn, 0x2C, 0x7FF80000, crystal or (crystal shl 6))
         applyTable(conn, Rtl8812auTables.RADIOA, Kind.RF_A)
         applyTable(conn, Rtl8812auTables.RADIOB, Kind.RF_B)
 
@@ -164,35 +168,19 @@ class Rtl8812auMonitor {
     }
 
     /**
-     * The board's RFE type from the adapter's efuse (logical byte 0xCA, as Hal_ReadRFEType_8812A): which antenna switch
-     * and LNA lines the baseband drives. An empty efuse is type 0, and a type with bit 7 set (the PA / LNA flags are
-     * elsewhere in the efuse) is taken as 4.
+     * The board's RFE type (logical byte 0xCA, as Hal_ReadRFEType_8812A: which antenna switch and LNA lines the baseband
+     * drives) and crystal trim, from the adapter's efuse. An empty efuse is type 0, and a type with bit 7 set (the PA /
+     * LNA flags are elsewhere in the efuse) is taken as 4.
      */
-    private fun readRfeType(conn: UsbDeviceConnection): Int {
-        // Efuse power: access key, loader clock and the efuse loader reset on.
-        w8(conn, REG_EFUSE_ACCESS, 0x69)
-        w16(conn, REG_SYS_FUNC_EN, r16(conn, REG_SYS_FUNC_EN) or FEN_ELDR)
-        w16(conn, REG_SYS_CLKR, r16(conn, REG_SYS_CLKR) or LOADER_CLK_EN or ANA8M)
-        try {
-            val map = EfuseMap.logical(512) { addr -> efuseByte(conn, addr) }
-            val v = map[0xCA]
-            return when {
-                v == 0xFF -> 0
-                v and 0x80 != 0 -> 4
-                else -> v and 0x3F
-            }
-        } finally {
-            w8(conn, REG_EFUSE_ACCESS, 0x00)
+    private fun readBoard(conn: UsbDeviceConnection) {
+        val map = runCatching { EfuseMap.read({ r8(conn, it) }, { a, v -> w8(conn, a, v) }) }.getOrNull()
+        val v = map?.get(0xCA) ?: 0xFF
+        rfe = when {
+            v == 0xFF -> 0
+            v and 0x80 != 0 -> 4
+            else -> v and 0x3F
         }
-    }
-
-    private fun efuseByte(conn: UsbDeviceConnection, addr: Int): Int {
-        w8(conn, REG_EFUSE_CTRL + 1, addr and 0xFF)
-        w8(conn, REG_EFUSE_CTRL + 2, ((addr shr 8) and 0x03) or (r8(conn, REG_EFUSE_CTRL + 2) and 0xFC))
-        w8(conn, REG_EFUSE_CTRL + 3, r8(conn, REG_EFUSE_CTRL + 3) and 0x7F)
-        var tries = 0
-        while ((r8(conn, REG_EFUSE_CTRL + 3) and 0x80) == 0 && tries < 100) { sleep(1); tries++ }
-        return if (tries < 100) r8(conn, REG_EFUSE_CTRL) else 0xFF
+        crystal = EfuseMap.crystal(map)
     }
 
     private class RxState {
@@ -366,6 +354,28 @@ class Rtl8812auMonitor {
 
         /** The efuse's logical map out of its raw bytes (Hal_EfuseReadEFuse8812A): headers say which words follow. */
         internal object EfuseMap {
+            /** The adapter's own logical map, over its registers: efuse power (access key, loader and its clock) on, then byte by byte. */
+            fun read(r8: (Int) -> Int, w8: (Int, Int) -> Unit): IntArray {
+                w8(REG_EFUSE_ACCESS, 0x69)
+                w8(REG_SYS_FUNC_EN + 1, r8(REG_SYS_FUNC_EN + 1) or (FEN_ELDR shr 8))
+                w8(REG_SYS_CLKR, r8(REG_SYS_CLKR) or LOADER_CLK_EN or ANA8M)
+                try {
+                    return logical(512) { addr ->
+                        w8(REG_EFUSE_CTRL + 1, addr and 0xFF)
+                        w8(REG_EFUSE_CTRL + 2, ((addr shr 8) and 0x03) or (r8(REG_EFUSE_CTRL + 2) and 0xFC))
+                        w8(REG_EFUSE_CTRL + 3, r8(REG_EFUSE_CTRL + 3) and 0x7F)
+                        var tries = 0
+                        while ((r8(REG_EFUSE_CTRL + 3) and 0x80) == 0 && tries < 100) { sleep(1); tries++ }
+                        if (tries < 100) r8(REG_EFUSE_CTRL) else 0xFF
+                    }
+                } finally {
+                    w8(REG_EFUSE_ACCESS, 0x00)
+                }
+            }
+
+            /** Crystal trim (logical byte 0xB9); 0x20 when blank or unreadable, as rtw88xxa_read_efuse. */
+            fun crystal(map: IntArray?): Int = (map?.get(0xB9) ?: 0xFF).let { if (it == 0xFF) 0x20 else it and 0x3F }
+
             fun logical(rawLen: Int, raw: (Int) -> Int): IntArray {
                 val words = IntArray(64 * 4) { 0xFFFF }
                 var addr = 0

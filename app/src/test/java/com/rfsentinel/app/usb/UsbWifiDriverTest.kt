@@ -379,4 +379,18 @@ class UsbWifiDriverTest {
         assertEquals(UsbWifi.Driver.RTL88XXAU, UsbWifi.chipOf(0x0bda, 0x0811)?.driver) // ALFA AWUS036ACS
         assertEquals("RTL8812AU", UsbWifi.chipOf(0x0bda, 0x8812)?.name) // has its own driver now
     }
+
+    @Test
+    fun idsLinuxListsRouteToTheirDrivers() {
+        // rtw88/rtw8821au.c and rtw89/rtw8852au.c
+        for ((v, p) in listOf(0x0bda to 0x0823, 0x0411 to 0x029b, 0x2357 to 0x0120, 0x7392 to 0xb611, 0x20f4 to 0x804b, 0x3823 to 0x6249))
+            assertEquals("%04x:%04x".format(v, p), UsbWifi.Driver.RTL88XXAU, UsbWifi.chipOf(v, p)?.driver)
+        assertEquals(UsbWifi.Driver.RTL8852AU, UsbWifi.chipOf(0x2c4e, 0x0124)?.driver)
+    }
+
+    @Test
+    fun the8821auMacTableIsBytes() {
+        // Written one byte each, as rtw_mac_tbl does: an entry over 0xFF would be cut.
+        for (e in Rtl8821auTables.MAC_REG) assertTrue("0x%03x".format(e[0]), e[1] in 0..0xFF)
+    }
 }
