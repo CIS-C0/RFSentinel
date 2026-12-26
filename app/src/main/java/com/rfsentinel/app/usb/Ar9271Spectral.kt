@@ -89,7 +89,8 @@ internal object Ar9271Spectral {
         val where = (((u8(BINS + 2) shr 2) shl 26 shr 26) + DC).let { if (it in 0 until BINS) it else 0 }
         val exp = u8(BINS + 3) and 0x0f
         if (u8(where) and 0xf8 != (max shr exp) and 0xf8) return null
-        if (where != DC && (0 until BINS).any { it != DC && u8(it) > max shr exp }) return null
+        // Also when the largest is the centre, where Linux skips this: else a search through junk stops 2 bytes too early.
+        if ((0 until BINS).any { it != DC && u8(it) > max shr exp }) return null
         val out = FloatArray(BINS) { (u8(it) shl exp).toFloat() }
         out[DC] = (out[DC - 1] + out[DC + 1]) / 2 // blind at the centre
         return if (out.all { it == 0f }) null else out

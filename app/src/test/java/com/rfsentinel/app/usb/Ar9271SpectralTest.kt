@@ -86,14 +86,14 @@ class Ar9271SpectralTest {
         assertEquals(2, got.size)
         assertEquals(200f, got[0][10], 0f); assertEquals(200f, got[1][45], 0f)
         // Junk in front of the second one: found again byte by byte.
-        assertEquals(2, read(a + ByteArray(5) { 0x7f } + b).size)
+        for (junk in 1..11) assertEquals("$junk bytes", 200f, read(a + ByteArray(junk) { 0x7f } + b)[1][45], 0f)
     }
 
     @Test
     fun aSignalHoldingOneChannelIsABurstAtItsFrequency() {
         val (ch, look) = S.LOOKS[2]
         assertEquals(7, ch); assertEquals(2442, look.centerMhz)
-        val d = S.Dwell(look, 0L, S.DWELL_MS)
+        val d = Ar9271Spectral.Dwell(look, 0L, S.DWELL_MS)
         val quiet = FloatArray(56) { 3f }; val on = quiet.copyOf().also { it[40] = 100f }
         for (i in 0 until 240) d.add(if (i in 100 until 140) on else quiet, -60, i / 2L) // 20 ms of 120
         assertEquals(240, d.samples)
@@ -105,7 +105,7 @@ class Ar9271SpectralTest {
         assertEquals(48, peak.db.size)
         assertEquals("the same bin in the spectrum", 40 - 4, peak.db.indices.maxBy { peak.db[it] })
         assertNotNull(steady)
-        assertNull(S.Dwell(look, 0L, S.DWELL_MS).finish())
+        assertNull(Ar9271Spectral.Dwell(look, 0L, S.DWELL_MS).finish())
     }
 
     @Test
