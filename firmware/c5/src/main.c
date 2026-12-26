@@ -38,6 +38,12 @@
 
 #include "RfsWire.h"
 #include "relay.h"
+#ifdef RFS_BOARD_DIV
+#include "div.h"
+#define RFS_ENV "esp32div"
+#else
+#define RFS_ENV CONFIG_IDF_TARGET
+#endif
 
 void ble_store_config_init(void);
 
@@ -449,7 +455,9 @@ static void drain(bool ble, bool usb)
 // ---- Alert LED. A relay runs on any board, so it flashes every usual LED pin of its chip: an addressable
 // (WS2812) LED gets red, a plain LED on the same pin lights while the line is low. Pins used by flash, PSRAM
 // or USB are never touched; nothing else on these pins matters to the relay.
-#if CONFIG_IDF_TARGET_ESP32C5
+#ifdef RFS_BOARD_DIV
+static const int LED_PINS[] = {DIV_LED_PIN}; // the usual S3 LED pins drive its other chips
+#elif CONFIG_IDF_TARGET_ESP32C5
 static const int LED_PINS[] = {27}; // ESP32-C5-DevKitC-1 RGB LED
 #elif CONFIG_IDF_TARGET_ESP32S3
 static const int LED_PINS[] = {48, 38, 21}; // DevKitC-1 v1.0 and Super Mini, DevKitC-1 v1.1, S3-Zero and XIAO S3
@@ -541,7 +549,7 @@ static void command(const uint8_t *b, size_t n)
 static size_t infoText(char *text, size_t cap)
 {
     snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;reset=%d;", (unsigned)PROTOCOL, FW_VERSION,
-             CONFIG_IDF_TARGET, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
+             RFS_ENV, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
     return strlen(text);
 }
 
@@ -813,6 +821,9 @@ static void revive(void)
 
 void app_main(void)
 {
+#ifdef RFS_BOARD_DIV
+    divQuiet();
+#endif
     esp_err_t e = nvs_flash_init(); // bonds only
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

@@ -201,7 +201,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         if (boardAlone != null || remember && !others) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
-            "build ${info["env"] ?: "?"}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +
+            "build ${P.buildName(info["env"])}${info["bands"]?.let { ", WiFi $it GHz" }.orEmpty()})" +
             (if (mesh != null) ", LoRa ${if (info["lora"] == "1") "found" else "not found"}" else "") + ", " +
             "WiFi relay ${if (info["wifi"] == "0") "unavailable: the board's WiFi or Paxcounter uses the radio" else "available"}")
         val wifi = Prefs.boardRelayWifi(context); val ble = Prefs.boardRelayBle(context)

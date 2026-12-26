@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [seeed-xiao-s3, heltec-v3, heltec-v4, tlora-t3s3-v1, tbeam-s3-core, tbeam, esp32c5, esp32s3]
+        env: [seeed-xiao-s3, heltec-v3, heltec-v4, tlora-t3s3-v1, tbeam-s3-core, tbeam, esp32c5, esp32s3, esp32div]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

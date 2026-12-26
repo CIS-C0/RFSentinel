@@ -99,6 +99,9 @@ object SentinelBoardProtocol {
         return b.isNotEmpty() && p == b.size
     }
 
+    /** A board's build name, spelled out where it is a product of its own. */
+    fun buildName(env: String?) = if (env == "esp32div") "ESP32-DIV V2" else env ?: "?"
+
     /** "rfs=1;fw=0.1.0;mesh=2.7.26;env=heltec-v3;lora=1;wifi=1;" → map. */
     fun info(b: ByteArray): Map<String, String> = info(String(b, Charsets.US_ASCII))
 

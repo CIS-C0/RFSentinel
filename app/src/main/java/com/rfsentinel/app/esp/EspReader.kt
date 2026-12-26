@@ -150,7 +150,7 @@ class EspReader(
                 if (n > 0) frames.feed(buf, n)
                 board.tick()
                 val now = System.currentTimeMillis()
-                if (now - shown >= 1_000) { shown = now; onStatus("RF Sentinel relay (${info["env"] ?: "?"}) · USB" + board.status()) }
+                if (now - shown >= 1_000) { shown = now; onStatus("RF Sentinel relay (${P.buildName(info["env"])}) · USB" + board.status()) }
             }
         } finally {
             board.close()
