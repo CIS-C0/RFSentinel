@@ -296,6 +296,8 @@ class SmartNetWatch(
         turn.status("SmartNet · control channel $where")
         val parser = SmartNet.Parser(hz)
         var next: P25History.Call? = null
+        // A call first met halfway through its grant: analog or digital isn't known until the grant is repeated.
+        var untyped: P25History.Call? = null
         var good = 0; var bad = 0; var messages = 0; var played = 0; var quiet = false
         while (!turn.stop() && !quiet) {
             next?.let { c -> next = null; play(c, c.tg in parser.digital); played++; turn.sdr.setSampleRate(P25Demod.SAMPLE_RATE) }
@@ -303,7 +305,11 @@ class SmartNetWatch(
             if (!turn.tune(hz - OFFSET_HZ, "SmartNet")) return false
             var samples = 0L; var goodAt = 0L; var shownAt = 0L; var seen = 0
             val demod = SmartNet.Demod(OFFSET_HZ) { w ->
-                for (m in parser.add(w)) { messages++; onMsg(m)?.takeIf { it.tg in parser.digital || it.tg in parser.analog }?.let { next = it } }
+                for (m in parser.add(w)) {
+                    messages++
+                    val c = onMsg(m) ?: untyped ?: continue
+                    if (c.tg in parser.digital || c.tg in parser.analog) { next = c; untyped = null } else untyped = c
+                }
             }
             parser.add(null) // a word from before the call isn't the first half of one after it
             var live = false
