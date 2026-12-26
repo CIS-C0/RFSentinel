@@ -315,7 +315,7 @@ class SmartNetWatch(
                 quiet = samples - goodAt > LOST_S * P25Demod.SAMPLE_RATE
                 next == null && !quiet
             }
-            if (!live) quiet = true
+            if (!live && !turn.stop()) quiet = true // a turn that ended during a call keeps the channel
             good += demod.good; bad += demod.bad
         }
         turn.log("SmartNet ${if (quiet) "control channel went quiet" else "turn over or stopped"}: $good good words, $bad bad, $messages messages, $played calls played")

@@ -326,6 +326,8 @@ object SdrRadio {
     private var smartNetSystem: Int? = null
     /** Ships heard over AIS, kept between turns: their names come only every few minutes. */
     private val aisTracker = Ais.Tracker()
+    /** AIS position reports heard since start. */
+    @Volatile var aisMessages = 0L; private set
     /** A ship said where it is. */
     @Volatile var onShip: ((Ais.Ship) -> Unit)? = null
     /** What each aircraft receiver heard last, and when: one's turn doesn't wipe the other's list. */
@@ -923,7 +925,7 @@ object SdrRadio {
                 Mode.TPMS -> runTpms(sdr, name)
                 Mode.SMARTNET -> runSmartNet(sdr, name)
                 Mode.UAT -> UatWatch(turn(sdr, name, m), { location?.invoke() }, { adsbMessages++ }) { at, none -> aircraft(m, at, none) }.run().also { if (m !in active) aircraft(m, emptyList(), emptyList()) }
-                Mode.AIS -> AisWatch(turn(sdr, name, m), aisTracker) { onShip?.invoke(it) }.run()
+                Mode.AIS -> AisWatch(turn(sdr, name, m), aisTracker) { aisMessages++; onShip?.invoke(it) }.run()
                 Mode.AIRBAND -> runAirband(sdr, name)
             }
         }
