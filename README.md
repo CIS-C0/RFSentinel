@@ -284,6 +284,7 @@ Everything the app does, grouped by area.
 - **Tire-pressure sensors** (RTL-SDR, 315 / 433.92 MHz): the same car's wheels heard with you place after place means a vehicle following you, and a tire sensor heard again and again with a flagged Bluetooth device ties the two to one vehicle. Your own car's sensors are learned first
 - **TETRA hunting**: extra RTL-SDRs watch 380-385 MHz nonstop, with a main-screen bar (Far / Closer / Very close) and beeps
 - **Pager messages** (experimental, RTL-SDR or HackRF, off by default): decodes POCSAG and FLEX pages (Tools → Pager messages), kept in memory only, with alerts for capcodes and words you watch, ignored capcodes and named channels
+- **More radio modes** (experimental, RTL-SDR or HackRF, each off by default, tested on made-up signals only): Motorola SmartNet trunked radio with its analog and P25 calls, aircraft on 978 MHz (UAT), ships (AIS), airband listening, weather radio alerts (SAME; law enforcement, civil danger and child abduction ones alert) and amateur radio positions (APRS)
 - **More from every frame:** WPS maker / model / device name, a **probe fingerprint** that survives MAC randomization (watchable: "every device of this type"), and the real name of **hidden networks** when a device joins them
 
 </details>

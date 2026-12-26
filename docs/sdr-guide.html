@@ -91,6 +91,12 @@
 <tr><td>ADS-B aircraft receiver</td><td>Hears aircraft on 1090 MHz and checks them against the police and government aircraft list, with no internet.</td><td>What to detect → Police / government aircraft</td></tr>
 <tr><td>P25 control channel (experimental)</td><td>Finds a P25 trunked system's control channel (700 / 800 MHz, United States and Canada) and shows which talkgroups get a call, and when.</td><td>What to detect → Two-way radio</td></tr>
 <tr><td>Pager messages (experimental)</td><td>Finds paging channels and decodes POCSAG and FLEX pages.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>SmartNet control channel (experimental)</td><td>Follows a Motorola SmartNet or SmartZone trunked system and plays its analog and P25 calls.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>UAT aircraft receiver (experimental)</td><td>Aircraft on 978 MHz, used in the United States, with the same police aircraft check as 1090 MHz.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>AIS ships (experimental)</td><td>Lists the ships around you and shows them on the map.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>Airband listening (experimental)</td><td>Plays aircraft radio voice (AM), on the whole band or your own frequencies.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>Weather radio alerts (experimental)</td><td>Reads the SAME headers of weather radio on 162 MHz. Law enforcement, civil danger and child abduction ones alert, the others are only listed.</td><td>What to detect → Two-way radio</td></tr>
+<tr><td>APRS positions (experimental)</td><td>Lists the nearest amateur radio stations that send their position, with a place on the map.</td><td>What to detect → Two-way radio</td></tr>
 </table></div>
 <p><b>One SDR hears one thing at a time.</b> With more than one ticked, it takes turns (60 s each by default, 30 to 300 s, set per scan under each one's "Time for" slider), and each scan hears nothing while another has its turn. Tick only one to give it all the time. "idle: no scan ticked" in the status means nothing is ticked.</p>
 <p>Receiving radio signalling, pages or calls is legal in many places but not all, and some places forbid it in a vehicle or forbid passing on what you hear. Check the law where you are.</p>

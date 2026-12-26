@@ -49,6 +49,9 @@ class SmartNetTest {
         assertEquals(SmartNet.Osw(0x4560, true, 0x10), SmartNet.decode(w))
         for (k in 0 until 72) assertEquals("bit $k", SmartNet.Osw(0x4560, true, 0x10), SmartNet.decode(w.copyOf().also { it[k / 4 + k % 4 * 19] = 1 - it[k / 4 + k % 4 * 19] }))
         assertNull(SmartNet.decode(IntArray(76) { it % 3 % 2 }))
+        // A word built apart from this code, from OP25's constants.
+        val made = "1011001010001100011110000111101010000111100010101100001000101000000111100111"
+        assertEquals(SmartNet.Osw(0x1234, false, 0x2F8), SmartNet.decode(IntArray(76) { made[it] - '0' }))
     }
 
     @Test fun aSiteOnTheAirGivesItsCallsWithTheCrystalOffAndNoise() {

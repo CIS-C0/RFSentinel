@@ -3387,6 +3387,18 @@ Settings → RTL-SDR radio → Scan with the SDR. Tick any mix:
 
 | Pager messages (experimental) | Finds paging channels and decodes POCSAG and FLEX pages. | What to detect → Two-way radio |
 
+| SmartNet control channel (experimental) | Follows a Motorola SmartNet or SmartZone trunked system and plays its analog and P25 calls. | What to detect → Two-way radio |
+
+| UAT aircraft receiver (experimental) | Aircraft on 978 MHz, used in the United States, with the same police aircraft check as 1090 MHz. | What to detect → Two-way radio |
+
+| AIS ships (experimental) | Lists the ships around you and shows them on the map. | What to detect → Two-way radio |
+
+| Airband listening (experimental) | Plays aircraft radio voice (AM), on the whole band or your own frequencies. | What to detect → Two-way radio |
+
+| Weather radio alerts (experimental) | Reads the SAME headers of weather radio on 162 MHz. Law enforcement, civil danger and child abduction ones alert, the others are only listed. | What to detect → Two-way radio |
+
+| APRS positions (experimental) | Lists the nearest amateur radio stations that send their position, with a place on the map. | What to detect → Two-way radio |
+
 One SDR hears one thing at a time. With more than one ticked, it takes turns (60 s each by default, 30 to 300 s, set per scan under each one's "Time for" slider), and each scan hears nothing while another has its turn. Tick only one to give it all the time. "idle: no scan ticked" in the status means nothing is ticked.
 
 Receiving radio signalling, pages or calls is legal in many places but not all, and some places forbid it in a vehicle or forbid passing on what you hear. Check the law where you are.

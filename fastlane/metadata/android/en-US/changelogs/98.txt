@@ -1,5 +1,5 @@
-- New radio modes for RTL-SDR and HackRF: SmartNet, aircraft on 978 MHz, ships, airband voice
-- RTL8811CU / RTL8821CU WiFi adapters (experimental), better tuning on other Realtek ones
+- New radio modes for RTL-SDR and HackRF: SmartNet, aircraft on 978 MHz, ships, airband voice, weather radio alerts, APRS
+- RTL8811CU, 8821CU, 8812CU, 8822CU WiFi adapters (experimental), better tuning on other Realtek ones
 - Push to talk between linked phones, off until you turn it on
 - Pick the phone to link from a list
 - Easier to read themes; four removed

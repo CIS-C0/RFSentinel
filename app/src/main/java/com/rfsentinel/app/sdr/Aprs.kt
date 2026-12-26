@@ -48,7 +48,7 @@ object Aprs {
             return degrees(g[1], g[2]) * (if (g[3] == "S") -1 else 1) to degrees(g[4], g[5]) * (if (g[6] == "W") -1 else 1)
         }
         // Compressed: a symbol table, four base-91 digits of latitude, four of longitude.
-        if (s.length < 10 || s[0].isDigit() && s[0] > '9' || (1..8).any { s[it] !in '!'..'{' }) return null
+        if (s.length < 10 || (1..8).any { s[it] !in '!'..'{' }) return null
         if (s[0] != '/' && s[0] != '\\' && s[0] !in 'A'..'Z' && s[0] !in 'a'..'j') return null
         fun base91(from: Int) = (from until from + 4).fold(0.0) { v, k -> v * 91 + (s[k] - '!') }
         return 90 - base91(1) / 380_926 to -180 + base91(5) / 190_463
