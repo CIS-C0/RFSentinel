@@ -836,6 +836,9 @@ void app_main(void)
         esp_restart();
     startBluetooth();
     startSerial();
+#ifdef RFS_BOARD_DIV
+    divScreenStart();
+#endif
     ESP_LOGI(TAG, "RF Sentinel relay %s ready", FW_VERSION);
 
     esp_task_wdt_add(NULL); // a main loop stuck in a driver restarts the board
@@ -867,6 +870,9 @@ void app_main(void)
                  (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
         }
         linkedBefore = linked;
+#ifdef RFS_BOARD_DIV
+        divScreen(FW_VERSION, ble ? "BLUETOOTH" : usb ? "USB" : NULL, linked && (wifiOn || bleOn), wifiHeard, bleHeard);
+#endif
         if (atomic_exchange(&configDirty, false))
             apply(linked);
         uint32_t wait = 250;
