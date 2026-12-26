@@ -60,6 +60,8 @@ object PhoneLink {
     const val COMPANY = 0xFFFF
     private const val AD_MEMBER = 0xA1
     private const val AD_PAIR = 0xA2
+    /** The name of a phone waiting to be linked, in its scan response: another unassigned id, so older versions still read [AD_PAIR]. */
+    private const val NAME_COMPANY = 0xFFFE
 
     private const val MTU = 517
     /** Longest value one write or notification can carry, whatever the MTU (Android refuses longer ones). */
@@ -83,9 +85,11 @@ object PhoneLink {
     /** More waiting than this and the link is too slow: new batches skip it rather than pile up. */
     private const val MAX_QUEUED_BYTES = 256 * 1024
     private const val PAIR_TIMEOUT_MS = 3 * 60_000L
-    private const val PAIR_PICK_MS = 2_500L
+    private const val PAIR_LIST_MS = 1_000L
     private const val ADVERT_RECHECK_MS = 5_000L
     private const val TICK_MS = 5_000L
+    /** Voice parts waiting on one link: two clips. */
+    private const val MAX_TALK = 2 * TalkCodec.MAX_PARTS
     private const val MESH_MAX_SKEW_MS = 15 * 60_000L
 
     private val thread = HandlerThread("rf-link").apply { start() }
@@ -118,6 +122,11 @@ object PhoneLink {
     private val seen = SeenBatches()
     /** Mesh packets (negative numbers) can be played back for [MESH_MAX_SKEW_MS] either way: Bluetooth batches don't push them out. */
     private val seenMesh = SeenBatches(12_000)
+    /** Push to talk's packets already taken and passed on, whichever way they came. */
+    private val seenVoice = SeenBatches()
+    private val talkIn = TalkInbox()
+    private var talkOffLogged = false
+    private var badVoice = 0
     private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
@@ -222,6 +231,8 @@ object PhoneLink {
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it, "the group changed") }
         seen.clear(); seenMesh.clear(); policy.clear(); backlog.clear(); clockLogged = false; liveRefs.clear()
+        seenVoice.clear(); talkIn.clear(); talkOffLogged = false; PushToTalk.clear()
+        links.forEach { it.talk.clear() }
         loadGroup()
         stopAdvert() // the slot is the same, the tag isn't: without this the old group's stays on air up to 15 minutes
         refreshAdvert()
@@ -250,6 +261,56 @@ object PhoneLink {
     fun sendHardware(packet: ByteArray) = h.post {
         if (!sharing) return@post
         toAll(backlog.add(null, byteArrayOf(LinkCodec.HARDWARE.toByte()) + packet, SystemClock.elapsedRealtime()))
+    }
+
+    /** A clip's sealed parts ([MeshCodec.sealVoice]) to every linked Sentinel. */
+    fun sendVoice(packets: List<ByteArray>) = h.post {
+        if (sharing) links.filter { it.ready }.forEach { l -> packets.forEach { talk(l, it) } }
+    }
+
+    /** Voice waits until the link has nothing else to send ([pump]): it never holds up what was detected. */
+    private fun talk(l: Link, packet: ByteArray) {
+        if (l.talk.size >= MAX_TALK) { if (!l.talkFull) log("link ${l.number} is too slow for voice, parts skipped"); l.talkFull = true; return }
+        l.talkFull = false
+        l.talk.addLast(packet)
+        pump(l)
+    }
+
+    /** A part of a clip, over Bluetooth ([from]) or the internet relay: passed on once to the others linked here, then put together. */
+    private fun voiceIn(packet: ByteArray, from: Link?) {
+        val c = ctx ?: return
+        val p = meshKey?.let { MeshCodec.openVoice(it, packet) } ?: run {
+            if (badVoice++ % 100 == 0) log("a voice packet of another group or version ($badVoice so far)")
+            return
+        }
+        if (p.origin == myId) return
+        val now = System.currentTimeMillis()
+        if (kotlin.math.abs(now - p.time) > MESH_MAX_SKEW_MS) {
+            if (meshStale++ % 100 == 0) log("a voice packet ${(now - p.time) / 60_000} min old by this phone's clock, dropped")
+            return
+        }
+        if (!seenVoice.first(p.origin, p.counter)) return
+        lastHeard[p.origin] = now
+        if (from == null) lastHeardNet[p.origin] = now
+        links.filter { it !== from && it.ready && it.peer?.id != p.origin }.forEach { talk(it, packet) }
+        if (!LinkStore.talkOn(c)) {
+            if (!talkOffLogged) log("voice came in, but push to talk is off here")
+            talkOffLogged = true
+            return
+        }
+        talkOffLogged = false
+        val clip = talkIn.add(p, SystemClock.elapsedRealtime())
+        if (clip != null) { log("a voice clip came in whole, ${clip.ms} ms"); PushToTalk.received(c, nameOf(clip.origin), clip) }
+        else h.postDelayed(::lateVoice, TalkInbox.WAIT_MS + 100L)
+    }
+
+    /** Clips whose last parts never came: played as they are when enough did. */
+    private fun lateVoice() {
+        val c = ctx ?: return
+        for ((clip, enough) in talkIn.late(SystemClock.elapsedRealtime())) {
+            log("a voice clip came in with ${clip.parts.count { it != null }} of ${clip.parts.size} parts" + if (enough) "" else ", dropped")
+            if (enough && LinkStore.talkOn(c)) PushToTalk.received(c, nameOf(clip.origin), clip)
+        }
     }
 
     /**
@@ -501,7 +562,7 @@ object PhoneLink {
         val now = System.currentTimeMillis()
         val want: Pair<String, ByteArray>? = when {
             server == null || !serverReady -> null
-            pairing?.host == true -> "pair" to (byteArrayOf(AD_PAIR.toByte()) + pairTag)
+            hosting() -> "pair" to (byteArrayOf(AD_PAIR.toByte()) + pairTag)
             sharing && gk != null -> {
                 val slot = LinkCrypto.slot(now)
                 "member $slot" to (byteArrayOf(AD_MEMBER.toByte()) + LinkCrypto.groupTag(gk, slot) + LinkCrypto.nodeTag(gk, slot, myId))
@@ -510,17 +571,20 @@ object PhoneLink {
         }
         if (want?.first == advertised) return
         stopAdvert()
-        if (want == null || (pairing?.host != true && SystemClock.elapsedRealtime() < advertRetryAt)) return
+        if (want == null || (!hosting() && SystemClock.elapsedRealtime() < advertRetryAt)) return
         val advertiser = runCatching { adapter()?.bluetoothLeAdvertiser }.getOrNull() ?: return
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(if (pairing?.host == true) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+            .setAdvertiseMode(if (hosting()) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(true)
             .setTimeout(0)
             .build()
-        // No name, no services: only the tag, meaningless without the group key.
+        // No name, no services: only the tag, meaningless without the group key. While its owner lets a phone join, the name
+        // given here goes in the answer to a scan, for the other phone's list.
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).setIncludeTxPowerLevel(false)
             .addManufacturerData(COMPANY, want.second).build()
+        val name = ctx?.takeIf { hosting() }?.let { MeshCodec.utf8(LinkStore.myName(it), PairList.NAME_MAX) }
+            ?.let { AdvertiseData.Builder().addManufacturerData(NAME_COMPANY, it).build() }
         val cb = object : AdvertiseCallback() {
             override fun onStartFailure(errorCode: Int) {
                 h.post {
@@ -529,7 +593,7 @@ object PhoneLink {
                     com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: Bluetooth advertising failed ($errorCode)")
                     advertised = null; advertCallback = null
                     advertRetryAt = SystemClock.elapsedRealtime() + ADVERT_RETRY_MS
-                    pairing?.takeIf { it.host }?.let { endPairing(it, "This phone can't advertise over Bluetooth ($errorCode)"); return@post }
+                    pairing?.takeIf { hosting() }?.let { endPairing(it, "This phone can't advertise over Bluetooth ($errorCode)"); return@post }
                     problem = "this phone can't be found by other Sentinels (advertising failed), turn Bluetooth off and on"
                     updateStatus()
                 }
@@ -539,7 +603,7 @@ object PhoneLink {
             }
         }
         try {
-            advertiser.startAdvertising(settings, data, cb)
+            advertiser.startAdvertising(settings, data, name, cb)
             advertCallback = cb
             advertised = want.first
         } catch (e: Exception) {
@@ -547,6 +611,9 @@ object PhoneLink {
             log("Bluetooth advertising unavailable: ${e.javaClass.simpleName}")
         }
     }
+
+    /** Waiting for a phone to join: only then does this one show up in "Join a Sentinel" lists. */
+    private fun hosting() = pairing?.let { it.host && it.link == null } == true
 
     private fun stopAdvert() {
         val cb = advertCallback ?: return
@@ -612,6 +679,9 @@ object PhoneLink {
         val queue = ArrayDeque<Piece>()
         var sending: Piece? = null
         var queuedBytes = 0
+        /** Voice packets, sent one at a time while [queue] is empty. */
+        val talk = ArrayDeque<ByteArray>()
+        var talkFull = false
         var busy = false
         var busySince = 0L
         var refused = 0
@@ -761,7 +831,8 @@ object PhoneLink {
         l.closed = true
         val took = SystemClock.elapsedRealtime() - l.createdAt
         log(when {
-            l.ready -> "link ${l.number} ended after ${took / 1000} s: $why" + if (l.queue.isEmpty()) "" else ", ${l.queuedBytes} bytes not sent"
+            l.ready -> "link ${l.number} ended after ${took / 1000} s: $why" + (if (l.queue.isEmpty()) "" else ", ${l.queuedBytes} bytes not sent") +
+                if (l.talk.isEmpty()) "" else ", ${l.talk.size} parts of voice not sent"
             l.pairing -> "linking connection ${l.number} ended: $why"
             else -> "connection ${l.number}, ${opener(l)}, failed after $took ms: $why"
         })
@@ -784,6 +855,7 @@ object PhoneLink {
         if (l.busy || l.retrying || !l.open || l.closed) return
         val next = l.queue.firstOrNull()
         if (next == null) {
+            l.talk.removeFirstOrNull()?.let { sendSealed(l, byteArrayOf(LinkCodec.VOICE.toByte()) + it); return }
             if (l.closeWhenDrained) h.postDelayed({ close(l, "done") }, 1_500L)
             return
         }
@@ -885,6 +957,7 @@ object PhoneLink {
         when (plain[0].toInt() and 0xFF) {
             LinkCodec.INFO -> onInfo(l, plain)
             LinkCodec.BATCH -> onBatchIn(l, plain)
+            LinkCodec.VOICE -> voiceIn(plain.copyOfRange(1, plain.size), l)
             LinkCodec.HARDWARE -> {
                 val m = meshKey?.let { MeshCodec.open(it, plain.copyOfRange(1, plain.size)) }
                 if (m?.hardware != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); hardwareIn(m) }
@@ -954,7 +1027,7 @@ object PhoneLink {
      */
     fun meshIn(payload: ByteArray, viaNet: Boolean = false) {
         // Anyone can publish on a broker: no Sentinel packet is longer, and a flood isn't piled up in memory.
-        if (payload.size > MeshProto.MAX_PAYLOAD || meshWaiting.get() >= MAX_MESH_WAITING) return
+        if (payload.size > MeshProto.MAX_PAYLOAD && !(viaNet && MeshCodec.isVoice(payload)) || meshWaiting.get() >= MAX_MESH_WAITING) return
         meshWaiting.incrementAndGet()
         h.post { meshWaiting.decrementAndGet(); meshTake(payload, viaNet) }
     }
@@ -964,6 +1037,7 @@ object PhoneLink {
     private fun meshTake(payload: ByteArray, viaNet: Boolean) {
         if (onBatch == null) return
         val key = meshKey ?: return
+        if (viaNet && MeshCodec.isVoice(payload)) { voiceIn(payload, null); return }
         val got = MeshCodec.open(key, payload) ?: run {
             if (meshForeign++ % 100 == 0) log("a mesh or relay packet of another group or version ($meshForeign so far)")
             changed()
@@ -1027,11 +1101,16 @@ object PhoneLink {
     /** Tells the Sentinel Link screen how linking goes; called on the main thread. */
     interface PairListener {
         fun onStatus(text: String)
+        /** Joining: the phones waiting nearby, each time that changes; tapped, one goes to [pick]. */
+        fun onPhones(list: List<Nearby>)
         /** The 6 digits to compare with the other phone; [old]: it linked the older, weaker way ([PairExchange.old]). */
         fun onCode(code: String, old: Boolean)
         fun onLinked(name: String)
         fun onEnded(message: String)
     }
+
+    /** A phone nearby waiting to be linked. [name]: "" from an older version. */
+    data class Nearby(val tag: Int, val name: String, val rssi: Int)
 
     private class Pairing(val host: Boolean, val listener: PairListener) {
         val exchange = PairExchange(host)
@@ -1040,8 +1119,8 @@ object PhoneLink {
         var peer: LinkCodec.Member? = null
         var done = false
         var scan: ScanCallback? = null
-        val found = HashMap<String, Pair<BluetoothDevice, Int>>()
-        var picking = false
+        val found = PairList<BluetoothDevice>()
+        var shown = emptyList<Nearby>()
     }
 
     private fun tell(p: Pairing, block: PairListener.() -> Unit) = main.post { p.listener.block() }
@@ -1062,10 +1141,10 @@ object PhoneLink {
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No phone joined in time") }, PAIR_TIMEOUT_MS)
         log("linking a phone: waiting for it")
-        tell(p) { onStatus("On the other phone, tap \"Join a Sentinel\"…") }
+        tell(p) { onStatus("On the other phone, tap \"Join a Sentinel\", then \"${LinkStore.myName(context)}\" in its list. Phones nearby can read that name while this stays open.") }
     }
 
-    /** Joins the group of a phone that's hosting ("Link up a Sentinel") nearby. */
+    /** Lists the phones hosting ("Link up a Sentinel") nearby; [pick] joins the group of one. */
     fun join(context: Context, listener: PairListener) = h.post {
         ctx = context.applicationContext
         pairing?.let { endPairing(it, null) }
@@ -1077,7 +1156,11 @@ object PhoneLink {
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 val d = r.scanRecord?.getManufacturerSpecificData(COMPANY) ?: return
-                if (d.size == 5 && (d[0].toInt() and 0xFF) == AD_PAIR) h.post { joinerFound(p, r.device, r.rssi) }
+                val name = r.scanRecord?.getManufacturerSpecificData(NAME_COMPANY)?.let { String(it, Charsets.UTF_8) }
+                if (d.size == 5 && (d[0].toInt() and 0xFF) == AD_PAIR) h.post {
+                    if (pairing === p && p.link == null)
+                        p.found.heard(java.nio.ByteBuffer.wrap(d, 1, 4).int, r.device, name, r.rssi, SystemClock.elapsedRealtime())
+                }
             }
             override fun onScanFailed(errorCode: Int) { h.post { if (pairing === p) endPairing(p, "Bluetooth search failed ($errorCode)") } }
         }
@@ -1089,8 +1172,11 @@ object PhoneLink {
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No Sentinel found - tap \"Link up a Sentinel\" on the other phone") }, PAIR_TIMEOUT_MS)
         log("linking a phone: looking for it")
-        tell(p) { onStatus("Looking for the other phone…") }
+        listPhones(p)
     }
+
+    /** The screen was left before a phone answered: it must not stay findable, or go on searching, behind the user's back. */
+    fun screenLeft() = h.post { pairing?.takeIf { it.link == null }?.let { endPairing(it, "Linking stopped: the screen was closed") } }
 
     /** This phone's user saw the same code on both screens. */
     fun confirmCode() = h.post {
@@ -1131,22 +1217,29 @@ object PhoneLink {
         if (!wasDone && message != null) main.post { p.listener.onEnded(message) }
     }
 
-    private fun joinerFound(p: Pairing, device: BluetoothDevice, rssi: Int) {
+    /** Once a second, so a signal that jumps about doesn't redraw the list at every advert. */
+    private fun listPhones(p: Pairing) {
         if (pairing !== p || p.link != null) return
-        p.found[device.address] = device to rssi
-        if (p.picking) return
-        p.picking = true
-        // Gather for a moment, then take the nearest phone that's hosting.
-        h.postDelayed({
-            if (pairing !== p || p.link != null) return@postDelayed
-            p.scan?.let { cb -> runCatching { adapter()?.bluetoothLeScanner?.stopScan(cb) } }
-            p.scan = null
-            val best = p.found.values.maxBy { it.second }.first
-            val l = connect(best, pairing = true)
-            if (l == null) { endPairing(p, "Couldn't connect to the other phone"); return@postDelayed }
-            p.link = l
-            tell(p) { onStatus("Found it - connecting…") }
-        }, PAIR_PICK_MS)
+        val now = p.found.now(SystemClock.elapsedRealtime()).map { Nearby(it.tag, it.name, it.rssi) }
+        if (now != p.shown) {
+            if (now.size != p.shown.size) log("linking a phone: ${now.size} waiting nearby")
+            p.shown = now
+            tell(p) { onPhones(now) }
+        }
+        h.postDelayed({ listPhones(p) }, PAIR_LIST_MS)
+    }
+
+    /** This phone's user tapped a phone of the list: connects to it, then both show the code. */
+    fun pick(tag: Int) = h.post {
+        val p = pairing?.takeIf { !it.host && it.link == null } ?: return@post
+        val device = p.found.find(tag)?.device ?: return@post
+        p.scan?.let { cb -> runCatching { adapter()?.bluetoothLeScanner?.stopScan(cb) } }
+        p.scan = null
+        val l = connect(device, pairing = true)
+        if (l == null) { endPairing(p, "Couldn't connect to the other phone"); return@post }
+        p.link = l
+        log("linking a phone: one picked, connecting")
+        tell(p) { onStatus("Connecting…") }
     }
 
     private fun joinerOpen(l: ClientLink) {
@@ -1163,6 +1256,7 @@ object PhoneLink {
         val answer = p.exchange.take(m)
         l.pairing = true
         p.link = l
+        refreshAdvert() // taken: off the other phones' lists
         answer?.let { send(l, it) }
         showCode(p)
     }

@@ -1529,6 +1529,8 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | RTL8812BU / RTL8822BU | 2.4 + 5 GHz | 8822BU | TP-Link Archer T3U, ASUS USB-AC53 / AC58, Wise Tiger AC1200, EDUP EP-AC1689 |
 
+| RTL8811CU / RTL8821CU | 2.4 + 5 GHz, experimental | - | Generic AC600 dongles, Edimax and D-Link models; the firmware is downloaded once, after asking |
+
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
@@ -1549,7 +1551,7 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 Not in the list? An adapter missing from it, such as a rebranded dongle, still works if its chip is in the table (except RTL8187 and AR9271): allow USB access when asked, and RF Sentinel reads the chip's ID and starts the matching driver. It only reads; nothing is written to the adapter.
 
-Recognised but not supported yet: RTL8811CU / 8821CU / 8812CU, AR7010.
+Recognised but not supported yet: RTL8812CU, AR7010.
 
 - Firmware: the GitHub build includes each chip's firmware. The F-Droid build asks once before downloading the non-free files from linux-firmware and checks each one's SHA-256; the AR9271's free firmware is built in.
 
@@ -3034,7 +3036,7 @@ A:
 Q: Is the APK safe?
 A:
 
-RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with ./gradlew assembleDebug. The app requests no contacts, storage or microphone permissions; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the -foss.apk has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.
+RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with ./gradlew assembleDebug. The app requests no contacts or storage permissions, and the microphone only when you turn on voice transcription or push to talk; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the -foss.apk has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.
 
 Q: How do I update?
 A:
@@ -3135,7 +3137,7 @@ In this order with RF Sentinel:
 Q: Which WiFi antennas and adapters work?
 A:
 
-The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU / 8812CU / 8822CU are not supported.
+The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU is new and not tried on an adapter yet; RTL8812CU / 8822CU are not supported.
 
 Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.
 
@@ -3461,7 +3463,7 @@ Listen to P25 voice: Off, Watched talkgroups, or All clear calls. Clear (not enc
 
 Save played calls (on by default) keeps the sound of every call played, and of every transmission Play voice transmissions plays, on the phone only. Listen again on the P25 talkgroups screen → menu → Played calls: tap one to hear it, Share sends them as WAV files. The last 200 are kept, about 1 MB per minute of P25 voice (walkie-talkies take about 4 MB per minute).
 
-Transcribe P25 calls (experimental, Android 13+, off by default): each saved call is turned into text by Android's own on-device speech recognition and shown under the call in Played calls. Nothing leaves the phone. Android allows its speech recognition only with the microphone permission, so it is asked when you turn this on; the microphone is never opened. For other languages, download them for offline speech in Android's settings.
+Transcribe P25 calls (experimental, Android 13+, off by default): each saved call is turned into text by Android's own on-device speech recognition and shown under the call in Played calls. Nothing leaves the phone. Android allows its speech recognition only with the microphone permission, so it is asked when you turn this on; transcription never opens the microphone. For other languages, download them for offline speech in Android's settings.
 
 A call that sounds wrong? Tick Record P25 voice calls: the next clear calls are saved as raw radio files (about 1 MB each, the last ones kept), and Share P25 recordings sends them to the developer to fix the decoder.
 

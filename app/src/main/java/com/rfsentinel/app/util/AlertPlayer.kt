@@ -40,7 +40,7 @@ object AlertPlayer {
         if (inCar) carToneAttributes else phoneAttributes(context, AudioAttributes.CONTENT_TYPE_SONIFICATION)
 
     /** Alert speech: navigation guidance in the car, else the chosen phone volume. */
-    private fun alertSpeech(context: Context) =
+    internal fun alertSpeech(context: Context) =
         if (CarState.connected) speechAttributes else phoneAttributes(context, AudioAttributes.CONTENT_TYPE_SPEECH)
 
     /**
@@ -215,6 +215,8 @@ object AlertPlayer {
     }
 
     private val toneGate = SoundGate()
+    /** An alert's beeps are sounding now. */
+    internal val sounding get() = toneGate.left(System.currentTimeMillis()) > 0
     private val vibeGate = SoundGate()
 
     /** Loads the recorded sounds and starts the speech engine (when alerts are spoken), so the first alert waits for neither. */

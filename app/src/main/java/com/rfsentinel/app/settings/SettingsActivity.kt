@@ -2587,7 +2587,7 @@ class SettingsActivity : AppCompatActivity() {
             "transmissions in Radio sweep) is turned into text by Android's own on-device speech recognition, shown under it in " +
             "Tools › Voice history. Everything stays " +
             "on the phone. Android lets an app use its speech recognition only with the microphone permission, so it asks for " +
-            "it: RF Sentinel never opens the microphone, it gives the recognizer the call's sound. Radio speech is noisy and " +
+            "it: transcription never opens the microphone, it gives the recognizer the call's sound. Radio speech is noisy and " +
             "full of codes, so expect mistakes. For other languages, download them for offline speech in Android's settings." +
             (if (com.rfsentinel.app.sdr.WhisperNative.available) " With the Whisper model (button below) Whisper transcribes instead: English only, " +
                 "on any Android version, no microphone permission. The model (75 MB) is downloaded from Hugging Face only when you tap " +

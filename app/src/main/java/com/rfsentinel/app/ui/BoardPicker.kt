@@ -56,6 +56,20 @@ object BoardPicker {
         activity.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address).name
     }.getOrNull()
 
+    /** A row's text: the name, then what is known about it. */
+    internal fun twoLines(name: String, detail: String): CharSequence = buildSpannedString {
+        bold { append(name) }
+        append("\n" + detail)
+    }
+
+    /** As tall as its text: the platform's row is one line high. */
+    internal fun asRow(v: TextView) {
+        val pad = (24 * v.resources.displayMetrics.density).toInt()
+        v.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        v.minimumHeight = pad * 2
+        v.setPadding(pad, pad / 3, pad, pad / 3)
+    }
+
     /** [changed] is called after each tap that changed the list, already saved. */
     fun show(activity: AppCompatActivity, changed: () -> Unit) {
         val pad = (24 * activity.resources.displayMetrics.density).toInt()
@@ -68,11 +82,8 @@ object BoardPicker {
             val on = chosen(r)
             val s = MeshBle.of(r.address)
             val node = LinkStore.meshOn(activity) && r.address.equals(LinkStore.meshNode(activity), ignoreCase = true)
-            return buildSpannedString {
-                bold { append(r.name) }
-                append("\n" + detail(if (node && !on) "used by Sentinel Link only" else words(on, s?.status, s?.live == true, NodePairing.words(r.address)),
+            return twoLines(r.name, detail(if (node && !on) "used by Sentinel Link only" else words(on, s?.status, s?.live == true, NodePairing.words(r.address)),
                     r.rssi, node, r.address))
-            }
         }
         val adapter = object : ArrayAdapter<Row>(activity, android.R.layout.simple_list_item_multiple_choice, rows) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
@@ -80,10 +91,7 @@ object BoardPicker {
                     val r = rows[position]
                     text = label(r)
                     isChecked = chosen(r)
-                    // As tall as its text: the platform's row is one line high.
-                    layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    minimumHeight = pad * 2
-                    setPadding(pad, pad / 3, pad, pad / 3)
+                    asRow(this)
                 }
         }
         val hint = TextView(activity).apply { textSize = 14f; setPadding(pad, pad / 2, pad, pad / 3) }
