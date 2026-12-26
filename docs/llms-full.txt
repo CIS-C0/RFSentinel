@@ -217,9 +217,9 @@ Evidence, identity, decoded protocol data, signal graph, Locate mode (beeps fast
 
 CSV, JSON, KML, GPX, GeoJSON, and WiGLE CSV for wigle.net. Match history and the watchlist are searchable. Everything stays on the phone until you export or share it.
 
-#### 13 themes and a theme maker
+#### 9 themes and a theme maker
 
-Including DedSec (Watch Dogs 2) and fsociety (Mr. Robot) fan themes with animated terminal headers, Night Drive red HUD, Night Vision, Amber CRT. Make your own: colours, font, banner, header and map marker, and share it as a file.
+Including DedSec (Watch Dogs 2) and fsociety (Mr. Robot) fan themes with animated terminal headers, Night Drive red HUD, Night Vision and Paper. Make your own: colours, font, banner, header and map marker, and share it as a file.
 
 ### Screenshots
 
@@ -227,8 +227,6 @@ radar · DedSec
 radar · fsociety
 Night Drive
 Night Vision
-Amber CRT
-Synthwave
 
 Full car app on Google's Desktop Head Unit · live map & navigation
 Full car app on Google's Desktop Head Unit · flagged devices
@@ -3316,7 +3314,7 @@ RF Sentinel is meant for awareness, research and personal privacy: knowing which
 Q: Is there a Watch Dogs / DedSec or Mr. Robot theme?
 A:
 
-Yes, RF Sentinel has both. DedSec (Watch Dogs 2-inspired: black, white and electric blue, poster banner, sliced wordmark, a marcus@ctOS-2.0:~$ terminal typing hacktivist lines) and fsociety (Mr. Robot-inspired: black and blood red, striped wordmark, a root@fsociety:~# terminal typing quotes from the show). Unofficial fan homages, not affiliated with Ubisoft or NBCUniversal. Eleven more themes include Night Drive (red-only HUD for night driving), Night Vision, Amber CRT, Synthwave, Tactical, Blueprint, Paper and Material You.
+Yes, RF Sentinel has both. DedSec (Watch Dogs 2-inspired: black, white and electric blue, poster banner, sliced wordmark, a marcus@ctOS-2.0:~$ terminal typing hacktivist lines) and fsociety (Mr. Robot-inspired: black and blood red, striped wordmark, a root@fsociety:~# terminal typing quotes from the show). Unofficial fan homages, not affiliated with Ubisoft or NBCUniversal. Seven more themes: System default, Light, Dark, Material You, Night Drive (red-only HUD for night driving), Night Vision and Paper.
 
 Q: Can I export detections?
 A:
@@ -4004,7 +4002,7 @@ SØPHIA (also searched as s0phia ops, SophiaOps, SØPHIA LITE, SØPHIA CIVOPS) i
 
 | Install | Signed APK from GitHub Releases | Android APK from the developer |
 
-| Radar view | Yes, 13 themes | Yes |
+| Radar view | Yes, 9 themes | Yes |
 
 | WiFi scanning | Yes, with WPS / hidden-network identification | Yes |
 
