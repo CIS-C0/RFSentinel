@@ -38,6 +38,12 @@
 
 #include "RfsWire.h"
 #include "relay.h"
+#ifdef RFS_BOARD_DIV
+#include "div.h"
+#define RFS_ENV "esp32div"
+#else
+#define RFS_ENV CONFIG_IDF_TARGET
+#endif
 
 void ble_store_config_init(void);
 
@@ -84,6 +90,9 @@ static size_t heldLen;
 static size_t owed; // bytes of the last USB frame the host has not taken yet
 static uint32_t owedMs, hopMs, lastStatusMs, lastBleTryMs, lastWifiTryMs, lastAdvMs;
 static Quiet quietWifi, quietBle;
+#ifdef RFS_BOARD_DIV
+static bool subOk, subToldLinked; // the CC1101 answered; its absence reported on this link
+#endif
 static atomic_uint connectedMs;
 static uint8_t ownAddrType;
 static uint16_t infoHandle, controlHandle, framesHandle;
@@ -328,6 +337,13 @@ static void sendStatus(void)
     st.freeHeapKb = esp_get_free_heap_size() / 1024;
     st.channel = channel;
     st.flags = (wifiOn ? ST_WIFI_ON : 0) | (bleOn ? ST_BLE_ON : 0) | (SOC_WIFI_SUPPORT_5G ? ST_5GHZ : 0);
+#ifdef RFS_BOARD_DIV
+    if (subOk) { // before the status, so the app's status line has both
+        uint32_t heard[2];
+        divSignals(heard);
+        push(REC_SUBGHZ, (const uint8_t *)heard, sizeof heard, NULL, 0);
+    }
+#endif
     push(REC_STATUS, (const uint8_t *)&st, sizeof st, NULL, 0);
     lastStatusMs = millis();
 }
@@ -449,7 +465,9 @@ static void drain(bool ble, bool usb)
 // ---- Alert LED. A relay runs on any board, so it flashes every usual LED pin of its chip: an addressable
 // (WS2812) LED gets red, a plain LED on the same pin lights while the line is low. Pins used by flash, PSRAM
 // or USB are never touched; nothing else on these pins matters to the relay.
-#if CONFIG_IDF_TARGET_ESP32C5
+#ifdef RFS_BOARD_DIV
+static const int LED_PINS[] = {DIV_LED_PIN}; // the usual S3 LED pins drive its other chips
+#elif CONFIG_IDF_TARGET_ESP32C5
 static const int LED_PINS[] = {27}; // ESP32-C5-DevKitC-1 RGB LED
 #elif CONFIG_IDF_TARGET_ESP32S3
 static const int LED_PINS[] = {48, 38, 21}; // DevKitC-1 v1.0 and Super Mini, DevKitC-1 v1.1, S3-Zero and XIAO S3
@@ -541,7 +559,7 @@ static void command(const uint8_t *b, size_t n)
 static size_t infoText(char *text, size_t cap)
 {
     snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;reset=%d;", (unsigned)PROTOCOL, FW_VERSION,
-             CONFIG_IDF_TARGET, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
+             RFS_ENV, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
     return strlen(text);
 }
 
@@ -813,6 +831,9 @@ static void revive(void)
 
 void app_main(void)
 {
+#ifdef RFS_BOARD_DIV
+    divQuiet();
+#endif
     esp_err_t e = nvs_flash_init(); // bonds only
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -825,6 +846,10 @@ void app_main(void)
         esp_restart();
     startBluetooth();
     startSerial();
+#ifdef RFS_BOARD_DIV
+    divScreenStart();
+    subOk = divRadioStart();
+#endif
     ESP_LOGI(TAG, "RF Sentinel relay %s ready", FW_VERSION);
 
     esp_task_wdt_add(NULL); // a main loop stuck in a driver restarts the board
@@ -856,6 +881,15 @@ void app_main(void)
                  (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
         }
         linkedBefore = linked;
+#ifdef RFS_BOARD_DIV
+        divScreen(FW_VERSION, ble ? "BLUETOOTH" : usb ? "USB" : NULL, linked && (wifiOn || bleOn), wifiHeard, bleHeard);
+#endif
+#ifdef RFS_BOARD_DIV
+        divListen(linked && wantActive);
+        if (linked && !subToldLinked && !subOk)
+            note("CC1101 not answering: 315 / 433 MHz off");
+        subToldLinked = linked;
+#endif
         if (atomic_exchange(&configDirty, false))
             apply(linked);
         uint32_t wait = 250;

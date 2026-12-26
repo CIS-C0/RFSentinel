@@ -21,6 +21,13 @@ the same service and records, listening on 2.4 and 5 GHz. It advertises as `RFS-
 and pairs in the app like a mesh radio (one or the other). The same firmware builds for any ESP32-S3 board (`esp32s3`, 2.4 GHz only),
 for S3 boards that have no Meshtastic build.
 
+**CiferTech ESP32-DIV V2** (`esp32div`, experimental, not tested on the real board): the ESP32-S3 relay plus a status page
+on its ILI9341 screen and its CC1101 counting signals on 315 and 433.92 MHz (strength only, nothing decoded), shown in the
+app's board status line. Receive only: the CC1101 is never put in transmit, and the three nRF24L01, the infrared LED and
+the buzzer are held off (nRF24 carrier detection would add nothing next to WiFi and Bluetooth). V1 and CYD wiring are
+not covered. Board by [CiferTech](https://github.com/cifertech/ESP32-DIV) (MIT); its schematics and pin definitions gave
+the pins, none of its code is used. `test/div_test.c` checks the hardware-free parts.
+
 **USB-C**: every board also relays over its USB port. The app sends `[0x94 0xC5 length u16 BE][command]` (Meshtastic's
 framing with a second byte of its own; `build.py` patches Meshtastic's StreamAPI to hand those frames to the module)
 and gets record batches back framed the same way, between Meshtastic's own frames. CMD_INFO (0x04) answers with an

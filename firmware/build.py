@@ -3,7 +3,7 @@
 """Builds RFS-32, the RF Sentinel board firmware: Meshtastic plus the RF Sentinel relay module, and the
 relay-only firmware for ESP32-C5 boards (c5/, no Meshtastic).
 
-    python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [esp32s3] [--work DIR] [--out DIR]
+    python firmware/build.py seeed-xiao-s3 [more envs...] [esp32c5] [esp32s3] [esp32div] [--work DIR] [--out DIR]
 
 Fetches the pinned Meshtastic release into --work (once), adds src/ as a module, patches three
 Meshtastic files at exact anchors (the build stops if an anchor moved), and runs PlatformIO.
@@ -117,7 +117,7 @@ def version():
     return re.search(r'FW_VERSION = "([^"]+)"', open(os.path.join(HERE, "src", "RfsWire.h"), encoding="utf-8").read()).group(1)
 
 
-RELAYS = {"esp32c5": "esp32c5", "esp32s3": "esp32s3"}  # relay-only env -> esptool chip
+RELAYS = {"esp32c5": "esp32c5", "esp32s3": "esp32s3", "esp32div": "esp32s3"}  # relay-only env -> esptool chip
 
 
 def build_relay(work, out, target):
@@ -165,7 +165,7 @@ def build(work, env_name, out, emu):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or the relay-only esp32c5 / esp32s3")
+    p.add_argument("envs", nargs="+", help="Meshtastic PlatformIO environments, e.g. seeed-xiao-s3 heltec-v3, or the relay-only esp32c5 / esp32s3 / esp32div")
     p.add_argument("--work", default=os.path.join(HERE, "..", "build", "meshtastic"), help="Meshtastic checkout")
     p.add_argument("--out", default=os.path.join(HERE, "..", "build", "firmware"), help="where the images go")
     p.add_argument("--emu", action="store_true", help="test image for QEMU, Meshtastic boards only")
