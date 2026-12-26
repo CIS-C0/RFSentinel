@@ -38,6 +38,8 @@ object Firmware {
         "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418", 161240, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8821C = Blob("rtl8821c_fw.bin", "rtw88/rtw8821c_fw.bin",
         "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0", 139472, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8822C = Blob("rtl8822c_fw.bin", "rtw88/rtw8822c_fw.bin",
+        "3deecb31210986d98cdbfb000391e08d602a6eee4ffc883969faa2b907ab03ba", 202600, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8852A = Blob(Rtl8852aTables.FW_NAME, "rtw89/rtw8852a_fw-1.bin",
         "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e", 1958648, "LICENCE.rtlwifi_firmware.txt")
 
@@ -72,7 +74,7 @@ object Firmware {
     /** Every file the full build carries, which the FOSS build may download. */
     val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
     /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in. */
-    val DOWNLOAD_ONLY = listOf(RTL8821C)
+    val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C)
 
     /** The non-free files a driver needs (none for the drivers that load no firmware or only free files). */
     fun needed(driver: UsbWifi.Driver): List<Blob> = when (driver) {
@@ -82,6 +84,7 @@ object Firmware {
         UsbWifi.Driver.MT7921U -> listOf(MT7961_PATCH, MT7961_RAM)
         UsbWifi.Driver.RTL88X2BU -> listOf(RTL8822B)
         UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)
+        UsbWifi.Driver.RTL8822CU -> listOf(RTL8822C)
         UsbWifi.Driver.RTL8852AU -> listOf(RTL8852A)
         else -> emptyList()
     }

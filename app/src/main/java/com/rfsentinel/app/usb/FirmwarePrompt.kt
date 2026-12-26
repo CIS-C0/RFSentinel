@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * FOSS build, and in both builds a chip the app carries no firmware for (RTL8821CU): asks before downloading a USB WiFi or Bluetooth chip's non-free firmware ([Firmware]). A notification
+ * FOSS build, and in both builds a chip the app carries no firmware for (RTL8821CU, RTL8822CU): asks before downloading a USB WiFi or Bluetooth chip's non-free firmware ([Firmware]). A notification
  * when the adapter is plugged in; tapping it (or the adapter line in Settings) opens Settings with the question.
  */
 object FirmwarePrompt {
