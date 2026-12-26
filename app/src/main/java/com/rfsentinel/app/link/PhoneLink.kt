@@ -60,6 +60,8 @@ object PhoneLink {
     const val COMPANY = 0xFFFF
     private const val AD_MEMBER = 0xA1
     private const val AD_PAIR = 0xA2
+    /** The name of a phone waiting to be linked, in its scan response: another unassigned id, so older versions still read [AD_PAIR]. */
+    private const val NAME_COMPANY = 0xFFFE
 
     private const val MTU = 517
     /** Longest value one write or notification can carry, whatever the MTU (Android refuses longer ones). */
@@ -83,7 +85,7 @@ object PhoneLink {
     /** More waiting than this and the link is too slow: new batches skip it rather than pile up. */
     private const val MAX_QUEUED_BYTES = 256 * 1024
     private const val PAIR_TIMEOUT_MS = 3 * 60_000L
-    private const val PAIR_PICK_MS = 2_500L
+    private const val PAIR_LIST_MS = 1_000L
     private const val ADVERT_RECHECK_MS = 5_000L
     private const val TICK_MS = 5_000L
     private const val MESH_MAX_SKEW_MS = 15 * 60_000L
@@ -501,7 +503,7 @@ object PhoneLink {
         val now = System.currentTimeMillis()
         val want: Pair<String, ByteArray>? = when {
             server == null || !serverReady -> null
-            pairing?.host == true -> "pair" to (byteArrayOf(AD_PAIR.toByte()) + pairTag)
+            hosting() -> "pair" to (byteArrayOf(AD_PAIR.toByte()) + pairTag)
             sharing && gk != null -> {
                 val slot = LinkCrypto.slot(now)
                 "member $slot" to (byteArrayOf(AD_MEMBER.toByte()) + LinkCrypto.groupTag(gk, slot) + LinkCrypto.nodeTag(gk, slot, myId))
@@ -510,17 +512,20 @@ object PhoneLink {
         }
         if (want?.first == advertised) return
         stopAdvert()
-        if (want == null || (pairing?.host != true && SystemClock.elapsedRealtime() < advertRetryAt)) return
+        if (want == null || (!hosting() && SystemClock.elapsedRealtime() < advertRetryAt)) return
         val advertiser = runCatching { adapter()?.bluetoothLeAdvertiser }.getOrNull() ?: return
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(if (pairing?.host == true) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+            .setAdvertiseMode(if (hosting()) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(true)
             .setTimeout(0)
             .build()
-        // No name, no services: only the tag, meaningless without the group key.
+        // No name, no services: only the tag, meaningless without the group key. While its owner lets a phone join, the name
+        // given here goes in the answer to a scan, for the other phone's list.
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).setIncludeTxPowerLevel(false)
             .addManufacturerData(COMPANY, want.second).build()
+        val name = ctx?.takeIf { hosting() }?.let { MeshCodec.utf8(LinkStore.myName(it), PairList.NAME_MAX) }
+            ?.let { AdvertiseData.Builder().addManufacturerData(NAME_COMPANY, it).build() }
         val cb = object : AdvertiseCallback() {
             override fun onStartFailure(errorCode: Int) {
                 h.post {
@@ -529,7 +534,7 @@ object PhoneLink {
                     com.rfsentinel.app.util.HwLogs.link.log("Sentinel Link: Bluetooth advertising failed ($errorCode)")
                     advertised = null; advertCallback = null
                     advertRetryAt = SystemClock.elapsedRealtime() + ADVERT_RETRY_MS
-                    pairing?.takeIf { it.host }?.let { endPairing(it, "This phone can't advertise over Bluetooth ($errorCode)"); return@post }
+                    pairing?.takeIf { hosting() }?.let { endPairing(it, "This phone can't advertise over Bluetooth ($errorCode)"); return@post }
                     problem = "this phone can't be found by other Sentinels (advertising failed), turn Bluetooth off and on"
                     updateStatus()
                 }
@@ -539,7 +544,7 @@ object PhoneLink {
             }
         }
         try {
-            advertiser.startAdvertising(settings, data, cb)
+            advertiser.startAdvertising(settings, data, name, cb)
             advertCallback = cb
             advertised = want.first
         } catch (e: Exception) {
@@ -547,6 +552,9 @@ object PhoneLink {
             log("Bluetooth advertising unavailable: ${e.javaClass.simpleName}")
         }
     }
+
+    /** Waiting for a phone to join: only then does this one show up in "Join a Sentinel" lists. */
+    private fun hosting() = pairing?.let { it.host && it.link == null } == true
 
     private fun stopAdvert() {
         val cb = advertCallback ?: return
@@ -1027,11 +1035,16 @@ object PhoneLink {
     /** Tells the Sentinel Link screen how linking goes; called on the main thread. */
     interface PairListener {
         fun onStatus(text: String)
+        /** Joining: the phones waiting nearby, each time that changes; tapped, one goes to [pick]. */
+        fun onPhones(list: List<Nearby>)
         /** The 6 digits to compare with the other phone; [old]: it linked the older, weaker way ([PairExchange.old]). */
         fun onCode(code: String, old: Boolean)
         fun onLinked(name: String)
         fun onEnded(message: String)
     }
+
+    /** A phone nearby waiting to be linked. [name]: "" from an older version. */
+    data class Nearby(val tag: Int, val name: String, val rssi: Int)
 
     private class Pairing(val host: Boolean, val listener: PairListener) {
         val exchange = PairExchange(host)
@@ -1040,8 +1053,8 @@ object PhoneLink {
         var peer: LinkCodec.Member? = null
         var done = false
         var scan: ScanCallback? = null
-        val found = HashMap<String, Pair<BluetoothDevice, Int>>()
-        var picking = false
+        val found = PairList<BluetoothDevice>()
+        var shown = emptyList<Nearby>()
     }
 
     private fun tell(p: Pairing, block: PairListener.() -> Unit) = main.post { p.listener.block() }
@@ -1062,10 +1075,10 @@ object PhoneLink {
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No phone joined in time") }, PAIR_TIMEOUT_MS)
         log("linking a phone: waiting for it")
-        tell(p) { onStatus("On the other phone, tap \"Join a Sentinel\"…") }
+        tell(p) { onStatus("On the other phone, tap \"Join a Sentinel\", then \"${LinkStore.myName(context)}\" in its list. Phones nearby can read that name while this stays open.") }
     }
 
-    /** Joins the group of a phone that's hosting ("Link up a Sentinel") nearby. */
+    /** Lists the phones hosting ("Link up a Sentinel") nearby; [pick] joins the group of one. */
     fun join(context: Context, listener: PairListener) = h.post {
         ctx = context.applicationContext
         pairing?.let { endPairing(it, null) }
@@ -1077,7 +1090,11 @@ object PhoneLink {
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 val d = r.scanRecord?.getManufacturerSpecificData(COMPANY) ?: return
-                if (d.size == 5 && (d[0].toInt() and 0xFF) == AD_PAIR) h.post { joinerFound(p, r.device, r.rssi) }
+                val name = r.scanRecord?.getManufacturerSpecificData(NAME_COMPANY)?.let { String(it, Charsets.UTF_8) }
+                if (d.size == 5 && (d[0].toInt() and 0xFF) == AD_PAIR) h.post {
+                    if (pairing === p && p.link == null)
+                        p.found.heard(java.nio.ByteBuffer.wrap(d, 1, 4).int, r.device, name, r.rssi, SystemClock.elapsedRealtime())
+                }
             }
             override fun onScanFailed(errorCode: Int) { h.post { if (pairing === p) endPairing(p, "Bluetooth search failed ($errorCode)") } }
         }
@@ -1089,8 +1106,11 @@ object PhoneLink {
         startTicking()
         h.postDelayed({ if (pairing === p && !p.done) endPairing(p, "No Sentinel found - tap \"Link up a Sentinel\" on the other phone") }, PAIR_TIMEOUT_MS)
         log("linking a phone: looking for it")
-        tell(p) { onStatus("Looking for the other phone…") }
+        listPhones(p)
     }
+
+    /** The screen was left before a phone answered: it must not stay findable, or go on searching, behind the user's back. */
+    fun screenLeft() = h.post { pairing?.takeIf { it.link == null }?.let { endPairing(it, "Linking stopped: the screen was closed") } }
 
     /** This phone's user saw the same code on both screens. */
     fun confirmCode() = h.post {
@@ -1131,22 +1151,29 @@ object PhoneLink {
         if (!wasDone && message != null) main.post { p.listener.onEnded(message) }
     }
 
-    private fun joinerFound(p: Pairing, device: BluetoothDevice, rssi: Int) {
+    /** Once a second, so a signal that jumps about doesn't redraw the list at every advert. */
+    private fun listPhones(p: Pairing) {
         if (pairing !== p || p.link != null) return
-        p.found[device.address] = device to rssi
-        if (p.picking) return
-        p.picking = true
-        // Gather for a moment, then take the nearest phone that's hosting.
-        h.postDelayed({
-            if (pairing !== p || p.link != null) return@postDelayed
-            p.scan?.let { cb -> runCatching { adapter()?.bluetoothLeScanner?.stopScan(cb) } }
-            p.scan = null
-            val best = p.found.values.maxBy { it.second }.first
-            val l = connect(best, pairing = true)
-            if (l == null) { endPairing(p, "Couldn't connect to the other phone"); return@postDelayed }
-            p.link = l
-            tell(p) { onStatus("Found it - connecting…") }
-        }, PAIR_PICK_MS)
+        val now = p.found.now(SystemClock.elapsedRealtime()).map { Nearby(it.tag, it.name, it.rssi) }
+        if (now != p.shown) {
+            if (now.size != p.shown.size) log("linking a phone: ${now.size} waiting nearby")
+            p.shown = now
+            tell(p) { onPhones(now) }
+        }
+        h.postDelayed({ listPhones(p) }, PAIR_LIST_MS)
+    }
+
+    /** This phone's user tapped a phone of the list: connects to it, then both show the code. */
+    fun pick(tag: Int) = h.post {
+        val p = pairing?.takeIf { !it.host && it.link == null } ?: return@post
+        val device = p.found.find(tag)?.device ?: return@post
+        p.scan?.let { cb -> runCatching { adapter()?.bluetoothLeScanner?.stopScan(cb) } }
+        p.scan = null
+        val l = connect(device, pairing = true)
+        if (l == null) { endPairing(p, "Couldn't connect to the other phone"); return@post }
+        p.link = l
+        log("linking a phone: one picked, connecting")
+        tell(p) { onStatus("Connecting…") }
     }
 
     private fun joinerOpen(l: ClientLink) {
@@ -1163,6 +1190,7 @@ object PhoneLink {
         val answer = p.exchange.take(m)
         l.pairing = true
         p.link = l
+        refreshAdvert() // taken: off the other phones' lists
         answer?.let { send(l, it) }
         showCode(p)
     }

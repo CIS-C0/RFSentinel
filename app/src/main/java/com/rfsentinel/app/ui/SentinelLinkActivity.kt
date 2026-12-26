@@ -9,6 +9,7 @@ import com.rfsentinel.app.util.Prefs
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ListView
@@ -43,6 +44,8 @@ class SentinelLinkActivity : AppCompatActivity() {
         private const val INTRO_LINKED = "Linked phones show the same devices on their list, radar and map, with what any phone's external " +
             "hardware hears, whichever phone heard them first. They share while they scan. A Meshtastic node and an internet relay below " +
             "reach Sentinels further away, each on its own switch, with Bluetooth sharing on or off."
+        private const val LOOKING = "Looking for phones… On the other one, open Sentinel Link and tap \"Link up a Sentinel\". It shows up here while that stays open."
+        private const val PICK = "Tap the phone to link with. Both then show 6 digits to compare: anyone can use any name, so the digits decide."
         /** Opened from the "Pair your Meshtastic node" notification: pair now. */
         const val EXTRA_PAIR = "pair_mesh_node"
     }
@@ -184,6 +187,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         PhoneLink.removeListener(onLinkChanged)
         MeshNode.removeListener(onLinkChanged)
         MqttRelay.removeListener(onLinkChanged)
+        PhoneLink.screenLeft()
         super.onStop()
     }
 
@@ -767,9 +771,24 @@ class SentinelLinkActivity : AppCompatActivity() {
             setPadding(pad(24), pad(16), pad(24), 0)
             addView(codeView); addView(messageView)
         }
+        // Joining: the phones waiting nearby, under the same text the code shows in, in the look of the board chooser.
+        val phones = object : ArrayAdapter<PhoneLink.Nearby>(this, android.R.layout.simple_list_item_1) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    val p = getItem(position)!!
+                    text = BoardPicker.twoLines(p.name.ifEmpty { "RF Sentinel phone" }, "waiting to be linked · ${p.rssi} dBm")
+                    BoardPicker.asRow(this)
+                }
+        }
+        val view = if (host) body else ListView(this).apply {
+            addHeaderView(body, null, false)
+            adapter = phones
+            setOnItemClickListener { _, _, i, _ -> phones.getItem(i - headerViewsCount)?.let { PhoneLink.pick(it.tag) } }
+        }
+        if (!host) messageView.text = LOOKING
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (host) "Link up a Sentinel" else "Join a Sentinel")
-            .setView(body)
+            .setView(view)
             .setPositiveButton("Confirm", null)
             .setNegativeButton("Cancel") { _, _ -> PhoneLink.cancelPairing() }
             .setCancelable(false)
@@ -787,7 +806,14 @@ class SentinelLinkActivity : AppCompatActivity() {
         pairDialog = dialog
 
         val listener = object : PhoneLink.PairListener {
-            override fun onStatus(text: String) { messageView.text = text }
+            // Any news but the list means a phone was picked.
+            override fun onStatus(text: String) { messageView.text = text; phones.clear() }
+            override fun onPhones(list: List<PhoneLink.Nearby>) {
+                messageView.text = if (list.isEmpty()) LOOKING else PICK
+                phones.setNotifyOnChange(false)
+                phones.clear(); phones.addAll(list)
+                phones.notifyDataSetChanged()
+            }
             override fun onCode(code: String, old: Boolean) {
                 codeView.text = code.substring(0, 3) + " " + code.substring(3)
                 codeView.visibility = View.VISIBLE

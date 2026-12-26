@@ -937,7 +937,10 @@ alerts say *via NAME*. The **Sentinels** filter chip shows only those.
 1. On both phones: Settings → **Sentinel Link** → *Open Sentinel Link*, and
    give each phone a name (*This phone's name*).
 2. Keep the phones close. Tap **Link up a Sentinel** on one and **Join a
-   Sentinel** on the other, and allow *Nearby devices* if asked.
+   Sentinel** on the other, and allow *Nearby devices* if asked. The other one
+   lists the phones waiting nearby, with their signal: tap yours. A phone is on
+   that list, with the name you gave it, only while *Link up a Sentinel* is open
+   on it.
 3. Both phones show a 6-digit code. If the codes are the same, tap **Confirm**
    on both. Different codes: tap *Cancel* (another phone answered).
 4. To add a third phone, tap *Link up a Sentinel* on any phone of the group
