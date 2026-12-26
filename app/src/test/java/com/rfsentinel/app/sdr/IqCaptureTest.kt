@@ -88,7 +88,7 @@ class IqCaptureTest {
         assertEquals(listOf("iq_20260101_000002_852000000hz_p25.wav"), IqCapture.toDrop(files, budget = 7_600))
         val all = IqCapture.toDrop(files, budget = 0)
         assertTrue(all.all { "_p25.wav" in it || "_burst.wav" in it })
-        assertEquals(3, all.size) // the newest is never the one to go
+        assertEquals(3, all.size) // one is always left
     }
 
     private fun shot(time: Long = 1_760_000_000_000L) = IqCapture.Shot(
@@ -105,8 +105,8 @@ class IqCaptureTest {
         assertEquals("ci16_le", g.getString("core:datatype")); assertEquals(256_000, g.getInt("core:sample_rate"))
         assertEquals("RTL-SDR", g.getString("core:hw")); assertEquals("a \"burst\"", g.getString("core:description"))
         assertEquals(38.6, g.getDouble("rfs:gain_db"), 0.0); assertEquals(-1.5, g.getDouble("rfs:ppm"), 0.0)
-        // 100 of 127.5: about 2 dB under full scale, less what mixing leaves room for.
-        assertEquals(-2.1, g.getDouble("rfs:level_median_dbfs"), 1.5)
+        // 100 of the 180 a sample can reach once mixed.
+        assertEquals(-5.1, g.getDouble("rfs:level_median_dbfs"), 0.2)
         val c = o.getJSONArray("captures").getJSONObject(0)
         assertEquals(433_920_000L, c.getLong("core:frequency")); assertEquals("2025-10-09T08:53:20Z", c.getString("core:datetime"))
         val a = o.getJSONArray("annotations").getJSONObject(0)
