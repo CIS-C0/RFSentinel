@@ -87,6 +87,8 @@ class ScanForegroundService : Service() {
         private const val P25_NEARBY_GAP_MS = 2 * 60_000L
         /** A port holds hundreds of ships. */
         private const val SHIPS_LISTED = 20
+        /** A weather radio test or storm warning: in the history, never an alert. */
+        private const val SAME_ROUTINE_CONFIDENCE = 10
         /** Tire sensors that follow you within this of the first one are your own car's, learned instead of alerted. */
         private const val TPMS_LEARN_MS = 60 * 60_000L
         /** One tire-sensor follow alert this often: a car has four sensors. */
@@ -597,7 +599,8 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.sdr.SdrRadio.Mode.SMARTNET.takeIf { radioOn && Prefs.sdrSmartNet(this) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.UAT.takeIf { Prefs.sdrUat(this) && Prefs.categoryEnabled(this, Category.AIRCRAFT) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.AIS.takeIf { radioOn && Prefs.sdrAis(this) },
-            com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND.takeIf { radioOn && Prefs.sdrAirband(this) }
+            com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND.takeIf { radioOn && Prefs.sdrAirband(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER.takeIf { radioOn && Prefs.sdrWeather(this) }
         ).toSet()
         com.rfsentinel.app.sdr.SdrRadio.modes = sdrModes
         com.rfsentinel.app.sdr.SdrRadio.turnMs = com.rfsentinel.app.sdr.SdrRadio.Mode.entries.associateWith { Prefs.sdrTurnS(this, it) * 1000L }
@@ -621,6 +624,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> pipeline.post { onP25Nearby(msg, snr, tg) } }
         com.rfsentinel.app.sdr.SdrRadio.onRadioPosition = { p -> pipeline.post { onRadioPosition(p) } }
         com.rfsentinel.app.sdr.SdrRadio.onShip = { s -> pipeline.post { onShip(s) } }
+        com.rfsentinel.app.sdr.SdrRadio.onWeather = { a -> pipeline.post { onWeather(a) } }
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
@@ -2586,6 +2590,16 @@ class ScanForegroundService : Service() {
             "AIS position report")
         radioDetection(hit, "AIS ship ${s.mmsi}", 0, now, key, s.kind.label + far,
             m != null && confidence >= Prefs.alertThreshold(this, Category.RADIO), at = lat to lon)
+    }
+
+    /** A weather radio alert: every one is listed, law enforcement, civil and child abduction ones alert. */
+    private fun onWeather(a: com.rfsentinel.app.sdr.Same.Alert) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val confidence = if (a.urgent) P25_CONFIDENCE else SAME_ROUTINE_CONFIDENCE
+        val hit = Hit(Category.RADIO, a.name, confidence, "${a.words}. Sent on weather radio; the areas may not include where you are.",
+            "Weather radio alert (SAME)")
+        radioDetection(hit, "SAME ${a.event}", 0, System.currentTimeMillis(), "same:${a.event}", a.words,
+            a.urgent && confidence >= Prefs.alertThreshold(this, Category.RADIO))
     }
 
     /** Everything heard along your way, to recognise one vehicle from what it carries (memory only). */

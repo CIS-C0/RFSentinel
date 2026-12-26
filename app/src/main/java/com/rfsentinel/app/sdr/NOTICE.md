@@ -47,6 +47,7 @@ IMBE is a voice coding method of Digital Voice Systems, Inc. (DVSI); the P25 sta
 |---|---|---|
 | Automatic frequency correction (`FreqCorrection.kt`): correct the tuner by the error a decoder measures on a channel of known frequency | Idea from [SDRTrunk](https://github.com/DSheirer/sdrtrunk) `TunerFrequencyErrorManager` (C) 2014-2026 Dennis Sheirer; written anew | GPL-3.0-or-later |
 | SmartNet control channel (`SmartNet.kt`): framing, interleave, error correction, CRC, message meanings and band plans | Port of [OP25](https://github.com/boatbod/op25) `rx_smartnet.cc` and `tk_smartnet.py`, Copyright 2020 Graham J. Norbury; sync word from the OP25 code in [trunk-recorder](https://github.com/robotastic/trunk-recorder) | GPL-3.0-or-later |
+| Weather radio SAME alerts (`Same.kt`) | Written from 47 CFR 11.31 and NWS Instruction 10-1712 | GPL-3.0-or-later |
 | UAT 978 MHz aircraft (`Uat.kt`): demodulator and message fields | Port of [dump978](https://github.com/mutability/dump978), Copyright 2015 Oliver Jowett | GPL-2.0-or-later |
 | Bias-tee on GPIO 0 (`RtlSdr.setBiasTee`) | [rtl-sdr-blog](https://github.com/rtlsdrblog/rtl-sdr-blog) librtlsdr `rtlsdr_set_bias_tee` | GPL-2.0-or-later |
 | ADS-B demodulator at 2.4 MS/s (`ModeS.Demod`): preamble match at five sample phases, phase-aware bit slicing, best-scoring phase kept | Port of [dump1090-fa](https://github.com/flightaware/dump1090) `demod_2400.c`, Copyright (c) 2014, 2015 Oliver Jowett | GPL-2.0-or-later |
