@@ -685,9 +685,9 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.sdr.SdrRadio.status.takeIf { it.isNotBlank() }?.let {
                 // One counter for every scan (only the one whose turn it is grows), so a change of turn isn't a jump.
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, {
-                    com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages }
+                    com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages + aisMessages }
                 }, " msg/s", phase = { com.rfsentinel.app.sdr.SdrRadio.mode?.let { m -> com.rfsentinel.app.ui.StatusPanel.Phase(
-                    m.short, m.color, counts = m != com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP) } }, onTap = tap(it), button = button(it))
+                    m.short, m.color, counts = m != com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP && m != com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND) } }, onTap = tap(it), button = button(it))
             },
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
                 ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
@@ -1442,7 +1442,7 @@ class MainActivity : AppCompatActivity() {
             .sortedBy { it.value.metres ?: Double.MAX_VALUE }
             .mapNotNull { (key, s) ->
                 val f = s.fix
-                val title = "${f.system} radio ${f.radio ?: ""}".trimEnd() + " · GPS position"
+                val title = f.label ?: ("${f.system} radio ${f.radio ?: ""}".trimEnd() + " · GPS position")
                 if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
                 val ago = (now - s.lastSeen) / 1000
                 DeviceRow(
@@ -1455,7 +1455,7 @@ class MainActivity : AppCompatActivity() {
                         "tap for the map"
                     ).joinToString(" · "),
                     meta = if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}",
-                    tag = "RADIO GPS",
+                    tag = if (f.system == "AIS") "AIS" else "RADIO GPS",
                     tagColor = color,
                     highlight = null,
                     flashing = false,

@@ -2364,15 +2364,40 @@ class SettingsActivity : AppCompatActivity() {
             "links key fobs to the cars around you, and warns when a band is drowned out the way a key-fob jammer does. " +
             "Sensor IDs stay on this phone, out of logs and backups, except a following car's in its alert. Needs Two-way radio " +
             "turned on.") { Prefs.setSdrTpms(this, it) }
+        val smartNetBox = scan("SmartNet control channel", Prefs.sdrSmartNet(this),
+            "Experimental. The Motorola trunked radio system before P25 (SmartNet and SmartZone), still used in the United States and Canada " +
+            "on 800 and 900 MHz. Finds its control channel and follows it: its talkgroups show in Tools › P25 talkgroups, and Watch " +
+            "these talkgroups, Hold and Listen to P25 voice work for its calls too, analog and digital. " +
+            "Needs Two-way radio turned on. Receiving radio signalling is legal in many places but not all: check " +
+            "the law where you are.") { Prefs.setSdrSmartNet(this, it) }
+        val uatBox = scan("UAT aircraft receiver", Prefs.sdrUat(this),
+            "Experimental, United States only. Listens on 978 MHz for the small aircraft and helicopters that don't show on 1090 MHz. " +
+            "They join the aircraft ADS-B finds: same list, map and police aircraft check. Needs Police aircraft turned on.") { Prefs.setSdrUat(this, it) }
+        val aisBox = scan("AIS ships", Prefs.sdrAis(this),
+            "Experimental. Listens on 162 MHz for the position reports of ships and boats, near the sea, big rivers and lakes. Lists " +
+            "police, rescue and other ships with their distance, and alerts for police and rescue boats close to you. Many patrol boats " +
+            "don't send one. Needs Two-way radio turned on.") { Prefs.setSdrAis(this, it) }
+        val airbandBox = scan("Airband listening", Prefs.sdrAirband(this),
+            "Experimental. Plays aircraft radio between 118 and 137 MHz, AM, one transmission after the other: police and rescue " +
+            "helicopters talk there to each other and to the tower. Channels that never stop, like recorded weather, are skipped for " +
+            "10 minutes. Save played calls keeps them. Needs Two-way radio turned on. Listening to aircraft is not allowed everywhere: " +
+            "check the law where you are.") { Prefs.setSdrAirband(this, it) }
+        val airbandAt = box.childCount
+        lines("Airband frequencies", "123.025 Helicopters", Prefs.airbandFreqs(this),
+            "Leave empty to look through the whole band. If you know the ones you want, enter them in MHz with an optional name, one per " +
+            "line: only those are played.") { Prefs.setAirbandFreqs(this, it) }
+        val airbandViews = (airbandAt until box.childCount).map { box.getChildAt(it) }
         scan("Stay on activity", Prefs.sdrStay(this),
             "With more than one scan ticked, a scan that hears something keeps the SDR instead of handing it to the next one: " +
-            "P25 calls or radios, a police aircraft in alert range, a page, a car following you, or a P25 radio found by the sweep. " +
+            "P25 or SmartNet calls, aircraft radio, a police aircraft in alert range, a page, a car following you, or a P25 radio found by the sweep. " +
             "It moves on 30 s after it goes quiet, and after 10 min at most so the other scans still get a turn.") { Prefs.setSdrStay(this, it) }
         val stayRow = box.getChildAt(box.childCount - 1)
         // Each ticked scan's own turn length, shown while it shares the SDR.
         val turnViews = listOf(sweepBox to com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP, adsbBox to com.rfsentinel.app.sdr.SdrRadio.Mode.ADSB,
             p25Box to com.rfsentinel.app.sdr.SdrRadio.Mode.P25, pagerBox to com.rfsentinel.app.sdr.SdrRadio.Mode.PAGER,
-            tpmsBox to com.rfsentinel.app.sdr.SdrRadio.Mode.TPMS).map { (ticked, m) ->
+            tpmsBox to com.rfsentinel.app.sdr.SdrRadio.Mode.TPMS, smartNetBox to com.rfsentinel.app.sdr.SdrRadio.Mode.SMARTNET,
+            uatBox to com.rfsentinel.app.sdr.SdrRadio.Mode.UAT, aisBox to com.rfsentinel.app.sdr.SdrRadio.Mode.AIS,
+            airbandBox to com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND).map { (ticked, m) ->
             slider(30, 300, Prefs.sdrTurnS(this, m), { "Time for ${m.label}: $it s" }) { Prefs.setSdrTurnS(this, m, it) }
             info(box.getChildAt(box.childCount - 2), "With more than one scan ticked, the SDR gives ${m.label} this long before the next scan takes " +
                 "its turn. Longer misses less of it; shorter comes back to the other scans sooner.",
@@ -2623,12 +2648,13 @@ class SettingsActivity : AppCompatActivity() {
             "Off: the alert only says a page matched, and you read it in Tools › Pager messages. On: the page's text is also on the " +
             "notification, and in Android Auto when connected. It is still never saved or spoken.") { Prefs.setPagerAlertText(this, it) }
         showSdrOptions = {
-            val ticked = listOf(sweepBox, adsbBox, p25Box, pagerBox, tpmsBox).count { it.isChecked }
+            val ticked = listOf(sweepBox, adsbBox, p25Box, pagerBox, tpmsBox, smartNetBox, uatBox, aisBox, airbandBox).count { it.isChecked }
             turnViews.forEach { (scan, views) -> views.forEach { it.shownIf(ticked > 1 && scan.isChecked) } }
             stayRow.shownIf(ticked > 1)
             sweepGroup.shownIf(sweepBox.isChecked)
-            p25Group.shownIf(p25Box.isChecked)
-            voiceGroup.shownIf(sweepBox.isChecked || p25Box.isChecked)
+            p25Group.shownIf(p25Box.isChecked || smartNetBox.isChecked)
+            voiceGroup.shownIf(sweepBox.isChecked || p25Box.isChecked || smartNetBox.isChecked || airbandBox.isChecked)
+            airbandViews.forEach { it.shownIf(airbandBox.isChecked) }
             pagerGroup.shownIf(pagerBox.isChecked)
         }
         showSdrOptions()

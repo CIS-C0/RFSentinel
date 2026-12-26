@@ -112,7 +112,7 @@ class AircraftActivity : AppCompatActivity() {
                 (if (linked > 0) " · other Sentinels: $linked" else "") +
                 if (list.any { it.distanceKm == null }) " · ${list.count { it.distanceKm == null }} not placed (no position yet)" else ""
             // The RTL-SDR's receiver: messages decoded per second over the last minute.
-            val adsb = SdrRadio.mode == SdrRadio.Mode.ADSB
+            val adsb = SdrRadio.mode == SdrRadio.Mode.ADSB || SdrRadio.mode == SdrRadio.Mode.UAT
             rateCard.visibility = if (adsb) View.VISIBLE else View.GONE
             if (adsb) {
                 val n = SdrRadio.adsbMessages

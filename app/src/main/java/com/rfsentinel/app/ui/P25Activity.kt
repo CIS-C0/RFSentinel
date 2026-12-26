@@ -379,7 +379,7 @@ class P25Activity : AppCompatActivity() {
             s.site?.let { noList(listOf("%03X".format(it.sysId))) }
         ).joinToString("\n")
         adapter.notifyDataSetChanged()
-        val p25Off = SdrRadio.Mode.P25 !in SdrRadio.modes
+        val p25Off = SdrRadio.Mode.P25 !in SdrRadio.modes && SdrRadio.Mode.SMARTNET !in SdrRadio.modes
         val empty = when {
             rows.isNotEmpty() -> null
             q.isNotEmpty() -> "Nothing matches."

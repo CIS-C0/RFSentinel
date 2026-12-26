@@ -15,7 +15,8 @@ class SdrSettingsLayoutTest {
     private val radio = source.substring(source.indexOf("private fun setupRadioSection()")).let { it.substring(0, it.indexOf("\n    }\n")) }
 
     private val sdrSetters = listOf(
-        "setSdrSweep", "setSdrAdsb", "setSdrP25", "setSdrPager", "setSdrTpms", "setP25Bands", "setSdrTurnS",
+        "setSdrSweep", "setSdrAdsb", "setSdrP25", "setSdrPager", "setSdrTpms",
+        "setSdrSmartNet", "setSdrUat", "setSdrAis", "setSdrAirband", "setAirbandFreqs", "setP25Bands", "setSdrTurnS",
         "setRadioMinSnr", "setRadioBandsOff", "setRadioCustomBands", "setRadioExcluded", "setRadioTargets",
         "setRadioSpeakFreq", "setRadioRecord", "setP25SaveCalls", "setRadioCellOn", "setRadioTetraOn", "setRadioDmrOn", "setRadioTrendDb", "setRadioMatchKhz",
         "setP25Talkgroups", "setP25AlertsOff", "setP25LogDays", "setP25Unusual", "setP25Inputs", "setP25Record", "setP25Listen",
