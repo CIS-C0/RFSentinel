@@ -3034,7 +3034,7 @@ A:
 Q: Is the APK safe?
 A:
 
-RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with ./gradlew assembleDebug. The app requests no contacts, storage or microphone permissions; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the -foss.apk has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.
+RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with ./gradlew assembleDebug. The app requests no contacts or storage permissions, and the microphone only when you turn on voice transcription or push to talk; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the -foss.apk has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.
 
 Q: How do I update?
 A:
@@ -3461,7 +3461,7 @@ Listen to P25 voice: Off, Watched talkgroups, or All clear calls. Clear (not enc
 
 Save played calls (on by default) keeps the sound of every call played, and of every transmission Play voice transmissions plays, on the phone only. Listen again on the P25 talkgroups screen → menu → Played calls: tap one to hear it, Share sends them as WAV files. The last 200 are kept, about 1 MB per minute of P25 voice (walkie-talkies take about 4 MB per minute).
 
-Transcribe P25 calls (experimental, Android 13+, off by default): each saved call is turned into text by Android's own on-device speech recognition and shown under the call in Played calls. Nothing leaves the phone. Android allows its speech recognition only with the microphone permission, so it is asked when you turn this on; the microphone is never opened. For other languages, download them for offline speech in Android's settings.
+Transcribe P25 calls (experimental, Android 13+, off by default): each saved call is turned into text by Android's own on-device speech recognition and shown under the call in Played calls. Nothing leaves the phone. Android allows its speech recognition only with the microphone permission, so it is asked when you turn this on; transcription never opens the microphone. For other languages, download them for offline speech in Android's settings.
 
 A call that sounds wrong? Tick Record P25 voice calls: the next clear calls are saved as raw radio files (about 1 MB each, the last ones kept), and Share P25 recordings sends them to the developer to fix the decoder.
 

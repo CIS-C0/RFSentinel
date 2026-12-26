@@ -598,7 +598,7 @@
 <details class="faq" id="apk-safe">
 <summary>Is the APK safe?</summary>
 <div>
-<p>RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with <code>./gradlew assembleDebug</code>. The app requests no contacts, storage or microphone permissions; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the <code>-foss.apk</code> has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.</p>
+<p>RF Sentinel's full source is public, every release is signed with the same release key (Android refuses an update signed with a different key), and you can build it yourself with <code>./gradlew assembleDebug</code>. The app requests no contacts or storage permissions, and the microphone only when you turn on voice transcription or push to talk; the normal build asks for the camera only when you open Locate's camera view (which runs on Google Play Services for AR), and the <code>-foss.apk</code> has no camera permission at all. Play Protect may warn about any app installed outside Google Play; that warning is about the install source, not a scan result.</p>
 </div>
 </details>
 
