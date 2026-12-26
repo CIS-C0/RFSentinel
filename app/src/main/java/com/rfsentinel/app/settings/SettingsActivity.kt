@@ -2748,7 +2748,7 @@ class SettingsActivity : AppCompatActivity() {
             "follows, at most ${com.rfsentinel.app.sdr.P25Record.RAW_MAX_S} s and 6 MB each, and once a minute at most a signal " +
             "nothing here could name, from the sweep, the waterfall's Listen, or a burst on the tire sensor and remote bands. A " +
             "WAV with the signal at 0 Hz, I left and Q right, 48 kHz or wider, and a small text file with the time, frequency, " +
-            "gain, level and what the decoders said, never where you were. A recording can hold voices, radio numbers or a " +
+            "gain, level and what the decoders said, talkgroup and radio numbers included, never where you were. A recording can hold voices, radio numbers or a " +
             "car sensor's number. The newest ${com.rfsentinel.app.sdr.IqCapture.PER_CHANNEL} of each kind on each channel are " +
             "kept, ${com.rfsentinel.app.sdr.IqCapture.BUDGET shr 20} MB in all at most; recordings from older versions are never removed. " +
             "Each file is named with its frequency.") { Prefs.setSdrLogAll(this, it) }
