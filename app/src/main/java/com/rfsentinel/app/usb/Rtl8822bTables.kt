@@ -16,13 +16,18 @@ import java.io.IOException
 
 object Rtl8822bTables {
 
-    class Data(val firmware: ByteArray, val phyReg: IntArray, val agcTab: IntArray, val radioA: IntArray, val radioB: IntArray)
+    /** [mac] and [agcBtg] (the gain table for boards whose 2.4 GHz comes through the Bluetooth side) are the RTL8821C's. */
+    class Data(val firmware: ByteArray, val phyReg: IntArray, val agcTab: IntArray, val radioA: IntArray, val radioB: IntArray,
+               val mac: IntArray = IntArray(0), val agcBtg: IntArray = IntArray(0))
 
-    fun load(ctx: Context): Data {
-        fun words(name: String) = parseTable(Firmware.read(ctx, "rtl8822b_$name.txt").decodeToString(), "rtl8822b_$name.txt")
-        val fw = Firmware.read(ctx, "rtl8822b_fw.bin")
+    /** The RTL8822B's files, or the RTL8821C's ([is21c]; its tables are from Linux rtw88's rtw8821c_table.c). */
+    fun load(ctx: Context, is21c: Boolean = false): Data {
+        val chip = if (is21c) "rtl8821c" else "rtl8822b"
+        fun words(name: String) = parseTable(Firmware.read(ctx, "${chip}_$name.txt").decodeToString(), "${chip}_$name.txt")
+        val fw = Firmware.read(ctx, "${chip}_fw.bin")
         checkFirmware(fw)
-        return Data(fw, words("phy_reg"), words("agc_tab"), words("radioa"), words("radiob"))
+        return if (is21c) Data(fw, words("phy_reg"), words("agc_tab"), words("radioa"), IntArray(0), words("mac"), words("agc_btg2"))
+        else Data(fw, words("phy_reg"), words("agc_tab"), words("radioa"), words("radiob"))
     }
 
     private val WHITESPACE = Regex("\\s+")
@@ -59,7 +64,7 @@ object Rtl8822bTables {
     /** The image's declared section sizes must add up to its length (HalMAC chk_fw_size). */
     fun checkFirmware(fw: ByteArray) {
         if (fw.size < FW_HDR_SIZE || FW_HDR_SIZE + dmemSize(fw) + imemSize(fw) + ememSize(fw) != fw.size)
-            throw IOException("RTL8822B firmware image is damaged")
+            throw IOException("the adapter's firmware image is damaged")
     }
 
     // --- Power sequences: {offset, command, mask, value} (halmac_pwr_seq_8822b.c, USB + all-interface rows) ---
@@ -100,12 +105,11 @@ object Rtl8822bTables {
     private const val ITRF_USB = 0x02
     private const val PLATFORM_CE = 0x04
 
-    /** Whether a conditional block's selector [c1] matches this chip's cut and RFE type. */
-    fun checkPositive(c1: Int, cut: Int, rfe: Int): Boolean {
+    /** Whether a conditional block's selector [c1] matches this chip's cut, RFE type and package ([pkg], 15 = unknown). */
+    fun checkPositive(c1: Int, cut: Int, rfe: Int, pkg: Int = 15): Boolean {
         val cutForPara = if (cut == 0) 15 else cut
-        val pkgForPara = 15 // package type unknown
         val driver1 = (cutForPara shl 24) or ((ITRF_USB and 0xF0) shl 16) or (PLATFORM_CE shl 16) or
-            (pkgForPara shl 12) or ((ITRF_USB and 0x0F) shl 8) or (rfe and 0xff)
+            (pkg shl 12) or ((ITRF_USB and 0x0F) shl 8) or (rfe and 0xff)
         if (c1 and 0x0F000000 != 0 && c1 and 0x0F000000 != driver1 and 0x0F000000) return false
         if (c1 and 0x0000F000 != 0 && c1 and 0x0000F000 != driver1 and 0x0000F000) return false
         if (c1 and 0x00000F00 != 0 && c1 and 0x00000F00 != driver1 and 0x00000F00) return false
@@ -113,7 +117,7 @@ object Rtl8822bTables {
     }
 
     /** Calls [write] for every (address, value) pair of [table] that applies to this chip. */
-    inline fun walk(table: IntArray, cut: Int, rfe: Int, write: (Int, Int) -> Unit) {
+    inline fun walk(table: IntArray, cut: Int, rfe: Int, pkg: Int = 15, write: (Int, Int) -> Unit) {
         var matched = true; var skipped = false; var preV1 = 0
         var i = 0
         while (i + 1 < table.size) {
@@ -127,7 +131,7 @@ object Rtl8822bTables {
                     }
                 } else { // negative half completes an IF / ELSE_IF
                     if (!skipped) {
-                        if (checkPositive(preV1, cut, rfe)) { matched = true; skipped = true } else { matched = false }
+                        if (checkPositive(preV1, cut, rfe, pkg)) { matched = true; skipped = true } else { matched = false }
                     } else matched = false
                 }
             } else if (matched) write(v1, v2)

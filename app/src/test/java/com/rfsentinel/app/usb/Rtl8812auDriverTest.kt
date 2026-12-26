@@ -167,7 +167,7 @@ class Rtl8812auDriverTest {
         assertEquals(UsbWifi.Driver.RTL88XXAU, UsbWifi.chipOf(0x0bda, 0x0811)!!.driver)
         assertEquals(UsbWifi.Driver.RTL8814AU, UsbWifi.chipOf(0x0bda, 0x8813)!!.driver)
         assertEquals(UsbWifi.Driver.RTL88X2BU, UsbWifi.chipOf(0x0bda, 0xb812)!!.driver)
-        assertNull(UsbWifi.chipOf(0x0bda, 0xc811))
+        assertEquals(UsbWifi.Driver.RTL8821CU, UsbWifi.chipOf(0x0bda, 0xc811)!!.driver)
     }
 
     /** An efuse behind its registers (0x30: data, 0x31-0x32: address, 0x33 bit 7: ready), recording the writes. */

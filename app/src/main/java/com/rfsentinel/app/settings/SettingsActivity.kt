@@ -1901,7 +1901,7 @@ class SettingsActivity : AppCompatActivity() {
             "often and short-lived devices are caught sooner. What each phone hears still shows on all of them. 5 GHz goes " +
             "only to adapters that tune it. Turn it on on every phone in the group. A phone whose adapter stops or that goes " +
             "out of reach for 5 minutes gives its channels back.")
-        info(binding.usbV2xSwitch, "For RTL8812BU / RTL8822BU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
+        info(binding.usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
             "channels: emergency vehicles, road works and traffic lights that announce themselves, mostly in Europe. Newer US and Chinese cars use a " +
             "cellular radio (C-V2X) no WiFi adapter can hear. Experimental, not tried on a real adapter yet.")
         info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")

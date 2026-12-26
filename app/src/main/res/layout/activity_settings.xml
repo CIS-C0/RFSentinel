@@ -1057,7 +1057,7 @@
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/usbV2xSwitch"
-                android:text="RTL8812BU: listen for V2X" />
+                android:text="RTL8812BU, 8821CU: listen for V2X" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"

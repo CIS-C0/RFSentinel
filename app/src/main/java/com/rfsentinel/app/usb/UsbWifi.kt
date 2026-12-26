@@ -63,7 +63,7 @@ object UsbWifi {
     internal const val ACTION_PERMISSION = "com.rfsentinel.app.USB_WIFI_PERMISSION"
 
     /** Driver families. */
-    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU }
+    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU, RTL8821CU }
 
     /** A supported adapter: the chip name shown to the user and the driver that runs it. */
     data class Chip(val name: String, val driver: Driver)
@@ -71,6 +71,7 @@ object UsbWifi {
     private val AU = Chip("RTL8811AU / 8821AU", Driver.RTL88XXAU)
     private val AU12 = Chip("RTL8812AU", Driver.RTL8812AU)
     private val BU = Chip("RTL8812BU / 8822BU", Driver.RTL88X2BU)
+    private val CU = Chip("RTL8811CU / 8821CU", Driver.RTL8821CU)
     private val L8187 = Chip("RTL8187L", Driver.RTL8187)
     private val B8187 = Chip("RTL8187B", Driver.RTL8187)
     private val RT3070 = Chip("RT3070", Driver.RT3070)
@@ -83,7 +84,7 @@ object UsbWifi {
     private val AX52 = Chip("RTL8832AU / 8852AU", Driver.RTL8852AU)
 
     /**
-     * USB IDs with a working driver: vendor:product -> chip. 88x2bu and 8814au IDs from the
+     * USB IDs with a working driver: vendor:product -> chip. 88x2bu, 8821cu and 8814au IDs from the
      * Linux rtw88 driver, RTL8187 IDs from rtl8187, RT3070 IDs from rt2800usb (the RT3070
      * driver checks the chip and declines other Ralink chips sharing an ID), MT76x2U IDs from
      * mt76x2u, MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), AR9271 IDs
@@ -125,6 +126,10 @@ object UsbWifi {
         (0x20f4 to 0x808a) to BU, (0x20f4 to 0x805a) to BU, // TRENDnet
         (0x056e to 0x4011) to BU, (0x2c4e to 0x0107) to BU, (0x2c4e to 0x010a) to BU,
         (0x0411 to 0x03d1) to BU, (0x0411 to 0x03d0) to BU, // Buffalo
+        (0x0bda to 0x2006) to CU, (0x0bda to 0x8731) to CU, (0x0bda to 0x8811) to CU, (0x0bda to 0xb820) to CU, // rtw8821cu.c
+        (0x0bda to 0xb82b) to CU, (0x0bda to 0xc80c) to CU, (0x0bda to 0xc811) to CU, (0x0bda to 0xc820) to CU,
+        (0x0bda to 0xc821) to CU, (0x0bda to 0xc82a) to CU, (0x0bda to 0xc82b) to CU,
+        (0x2001 to 0x331d) to CU, (0x7392 to 0xc811) to CU, (0x7392 to 0xd811) to CU, (0x2c4e to 0x0105) to CU, // D-Link, Edimax, Mercusys
         (0x0bda to 0x8187) to L8187, // ALFA AWUS036H and other RTL8187L dongles
         (0x0b05 to 0x171d) to L8187, (0x0769 to 0x11f2) to L8187, (0x0789 to 0x010c) to L8187,
         (0x0846 to 0x6100) to L8187, (0x0846 to 0x6a00) to L8187, (0x03f0 to 0xca02) to L8187, // Netgear WG111v2, HP
@@ -176,7 +181,7 @@ object UsbWifi {
     )
     /** Known monitor-mode chips without a driver here yet (named in the status so users know why). */
     private val KNOWN = mapOf(
-        (0x0bda to 0xc811) to "RTL8811CU / 8821CU", (0x0bda to 0xc820) to "RTL8821CU", (0x0bda to 0xc812) to "RTL8812CU",
+        (0x0bda to 0xc812) to "RTL8812CU",
         (0x0cf3 to 0x7010) to "AR7010", (0x0cf3 to 0x7015) to "AR7010",
         (0x148f to 0x3071) to "RT3071", (0x148f to 0x3072) to "RT3072"
     )
@@ -642,6 +647,10 @@ object UsbWifi {
                     Driver.RTL88X2BU -> {
                         Rtl8822buMonitor.v2xOn = com.rfsentinel.app.util.Prefs.usbV2x(context)
                         Rtl8822buMonitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
+                    }
+                    Driver.RTL8821CU -> {
+                        Rtl8822buMonitor.v2xOn = com.rfsentinel.app.util.Prefs.usbV2x(context)
+                        Rtl8822buMonitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames, cu = true) } }
                     }
                     Driver.RTL8187 -> Rtl8187Monitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
                     Driver.RT3070 -> Rt3070Monitor().let { m -> go(m::abort) { m.run(context, d, chip.name, onStatus, onFrames) } }
