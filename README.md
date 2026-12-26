@@ -319,6 +319,7 @@ Everything the app does, grouped by area.
 
 - **Phones that share:** link RF Sentinel phones near each other over Bluetooth with a 6-digit code; each one shows what the others detect (their external hardware too) on its list, radar and map, marked **VIA** with the phone's name, with full alerts. [How to](#sentinel-link-phones-that-share)
 - **Push to talk:** hold a button, speak for up to 10 seconds, and the linked phones hear it once their alerts are done speaking; over Bluetooth and the internet relay, encrypted, off until you turn it on
+- **On satellite data:** on phone plans that offer it, only what Sentinel Link sends over your internet relay goes out; maps, cameras, aircraft and Waze wait for a normal network. Not yet tested on a real satellite network
 - **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Not yet tested on real hardware. [How to](#over-meshtastic-lora)
 
 </details>

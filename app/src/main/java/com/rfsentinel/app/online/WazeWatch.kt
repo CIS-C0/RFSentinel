@@ -132,6 +132,13 @@ class WazeWatch(
                     delay(1_000)
                     continue
                 }
+                if (com.rfsentinel.app.util.Satellite.on) {
+                    OnlineWatch.wazeStatus = "On satellite: waiting for a normal network"
+                    WazeStatus.nextCheckAt = 0L
+                    evaluate(now, publish = false)
+                    delay(1_000)
+                    continue
+                }
                 val every = effectiveS(now)
                 WazeStatus.direct = direct
                 val sinceStart = now - lastStart

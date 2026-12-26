@@ -35,11 +35,14 @@ object Online {
 
     fun allowed(s: Service) = s in ok
 
+    /** Allowed, and the network is fit for it: not while on [Satellite]. For fetches that run by themselves. */
+    fun ready(s: Service) = s in ok && !Satellite.on
+
     /** Tests only: what is allowed, without a Context. */
     internal fun setForTest(s: Set<Service>) { ok = s }
 
     /** Throws [Blocked] while [s] isn't allowed: the first line of every fetch it covers. */
-    fun require(s: Service) { if (s !in ok) throw Blocked(s) }
+    fun require(s: Service) { if (s !in ok) throw Blocked(s); if (Satellite.on) throw Satellite.Waiting() }
 
     fun set(context: Context, s: Service, v: Boolean) {
         Prefs.setOnlineAllowed(context, s.key, v)

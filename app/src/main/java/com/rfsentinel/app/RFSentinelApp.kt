@@ -97,6 +97,7 @@ class RFSentinelApp : Application() {
         com.rfsentinel.app.util.HwLog.init(this)
         com.rfsentinel.app.sdr.SignalLog.init(this)
         com.rfsentinel.app.util.Online.init(this)
+        com.rfsentinel.app.util.Satellite.watch(this)
         com.rfsentinel.app.service.SdrTrack.init(this)
         com.rfsentinel.app.util.HwLogs.sdr.onLine = { com.rfsentinel.app.service.SdrTrack.add(it) }
         com.rfsentinel.app.util.HwLogs.usbWifi.onLine = { com.rfsentinel.app.service.SdrTrack.add("USB WiFi: $it") }

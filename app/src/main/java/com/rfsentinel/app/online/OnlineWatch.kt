@@ -81,6 +81,7 @@ class OnlineWatch(
         if (!com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.AIRCRAFT)) {
             aircraftStatus = "Off: allow aircraft overhead in Settings › Data & privacy › Online services"; return
         }
+        if (com.rfsentinel.app.util.Satellite.on) { aircraftStatus = "On satellite: waiting for a normal network"; return }
         val me = location() ?: run { aircraftStatus = "Waiting for a GPS fix"; return }
         val registry = PoliceAircraft.load(context)
         var lastError: String? = null

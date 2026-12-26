@@ -79,6 +79,7 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
         /** MapLibre's one-time set-up, with the renderer [MapSafety] allows: Vulkan where the phone has it, else OpenGL. */
         internal fun start(context: Context) {
             MapLibre.getInstance(context.applicationContext, null, WellKnownTileServer.MapLibre, MapSafety.renderer(context))
+            if (com.rfsentinel.app.util.Satellite.on) com.rfsentinel.app.util.Satellite.applyToMap()
             runCatching { org.maplibre.android.offline.OfflineManager.getInstance(context.applicationContext).setMaximumAmbientCacheSize(MapEngine.TILE_CACHE_BYTES, null) }
         }
 

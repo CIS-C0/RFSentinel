@@ -96,7 +96,7 @@ object UpdateChecker {
     fun checkOnStartup(activity: AppCompatActivity) {
         // Already turned on (setup wizard or Settings, before this question existed) counts as a yes.
         if (!Prefs.updateCheckAsked(activity) && !Prefs.autoUpdateCheck(activity)) { ask(activity); return }
-        if (!Prefs.autoUpdateCheck(activity) || checking) return
+        if (!Prefs.autoUpdateCheck(activity) || checking || Satellite.on) return
         if (!due(Prefs.lastUpdateCheck(activity), System.currentTimeMillis())) return
         check(activity, silent = true)
     }
