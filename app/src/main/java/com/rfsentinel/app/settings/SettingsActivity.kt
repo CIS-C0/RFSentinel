@@ -2383,6 +2383,9 @@ class SettingsActivity : AppCompatActivity() {
             "Experimental, United States and Canada. Waits on the seven weather radio channels around 162 MHz for alerts: law enforcement, " +
             "civil emergency and child abduction ones alert you, the others are only kept in the history. Each shows in Tools › Pager " +
             "messages. You need to be in range of a weather transmitter. Needs Two-way radio turned on.") { Prefs.setSdrWeather(this, it) }
+        val aprsBox = scan("APRS positions", Prefs.sdrAprs(this),
+            "Experimental. Listens on 144.390 MHz in North America or 144.800 MHz in Europe, by your region, for the positions amateur " +
+            "radio stations send, and lists the nearest with a place on the map. Needs Two-way radio turned on.") { Prefs.setSdrAprs(this, it) }
         val airbandAt = box.childCount
         lines("Airband frequencies", "123.025 Helicopters", Prefs.airbandFreqs(this),
             "Leave empty to look through the whole band. If you know the ones you want, enter them in MHz with an optional name, one per " +
@@ -2398,7 +2401,8 @@ class SettingsActivity : AppCompatActivity() {
             p25Box to com.rfsentinel.app.sdr.SdrRadio.Mode.P25, pagerBox to com.rfsentinel.app.sdr.SdrRadio.Mode.PAGER,
             tpmsBox to com.rfsentinel.app.sdr.SdrRadio.Mode.TPMS, smartNetBox to com.rfsentinel.app.sdr.SdrRadio.Mode.SMARTNET,
             uatBox to com.rfsentinel.app.sdr.SdrRadio.Mode.UAT, aisBox to com.rfsentinel.app.sdr.SdrRadio.Mode.AIS,
-            airbandBox to com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND, weatherBox to com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER).map { (ticked, m) ->
+            airbandBox to com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND, weatherBox to com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER,
+            aprsBox to com.rfsentinel.app.sdr.SdrRadio.Mode.APRS).map { (ticked, m) ->
             slider(30, 300, Prefs.sdrTurnS(this, m), { "Time for ${m.label}: $it s" }) { Prefs.setSdrTurnS(this, m, it) }
             info(box.getChildAt(box.childCount - 2), "With more than one scan ticked, the SDR gives ${m.label} this long before the next scan takes " +
                 "its turn. Longer misses less of it; shorter comes back to the other scans sooner.",
@@ -2649,7 +2653,7 @@ class SettingsActivity : AppCompatActivity() {
             "Off: the alert only says a page matched, and you read it in Tools › Pager messages. On: the page's text is also on the " +
             "notification, and in Android Auto when connected. It is still never saved or spoken.") { Prefs.setPagerAlertText(this, it) }
         showSdrOptions = {
-            val ticked = listOf(sweepBox, adsbBox, p25Box, pagerBox, tpmsBox, smartNetBox, uatBox, aisBox, airbandBox, weatherBox).count { it.isChecked }
+            val ticked = listOf(sweepBox, adsbBox, p25Box, pagerBox, tpmsBox, smartNetBox, uatBox, aisBox, airbandBox, weatherBox, aprsBox).count { it.isChecked }
             turnViews.forEach { (scan, views) -> views.forEach { it.shownIf(ticked > 1 && scan.isChecked) } }
             stayRow.shownIf(ticked > 1)
             sweepGroup.shownIf(sweepBox.isChecked)

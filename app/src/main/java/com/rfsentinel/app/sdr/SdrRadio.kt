@@ -163,7 +163,7 @@ object SdrRadio {
         TPMS("tire sensors", "TPMS", 0xFFD06BA0.toInt()), SMARTNET("SmartNet", "SmartNet", 0xFF6F7BE0.toInt()),
         UAT("UAT aircraft", "UAT", 0xFFC98A1B.toInt()), AIS("AIS ships", "AIS", 0xFF3FA0C8.toInt()),
         AIRBAND("airband", "Airband", 0xFF6FA84B.toInt()),
-        WEATHER("weather alerts", "Weather", 0xFFE06A4A.toInt())
+        WEATHER("weather alerts", "Weather", 0xFFE06A4A.toInt()), APRS("APRS", "APRS", 0xFF8C9A3D.toInt())
     }
     /** What the SDR does (Settings > RTL-SDR radio); with more than one it takes turns ([turnMs]). */
     @Volatile var modes: Set<Mode> = setOf(Mode.SWEEP)
@@ -333,6 +333,12 @@ object SdrRadio {
     @Volatile var onShip: ((Ais.Ship) -> Unit)? = null
     /** A weather radio alert header came through. */
     @Volatile var onWeather: ((Same.Alert) -> Unit)? = null
+    /** An APRS station said where it is. */
+    @Volatile var onAprs: ((Aprs.Position) -> Unit)? = null
+    /** APRS frames heard since start. */
+    @Volatile var aprsMessages = 0L; private set
+    /** The APRS channel where you are (the service sets it from the app's region). */
+    @Volatile var aprsHz = Aprs.NORTH_AMERICA_HZ
     /** What each aircraft receiver heard last, and when: one's turn doesn't wipe the other's list. */
     private val aircraftHeard = HashMap<Mode, Triple<Long, List<com.rfsentinel.app.online.PoliceAircraft.Plane>, List<String>>>()
     /** Pages heard, in memory only (the Pager messages screen). */
@@ -934,6 +940,7 @@ object SdrRadio {
                     pagerLog.add(PagerLog.Page("SAME", 0, PagerLog.Kind.ALPHA, a.words, title = a.name), hz, System.currentTimeMillis())
                     activity(m); onWeather?.invoke(a)
                 }.run()
+                Mode.APRS -> AprsWatch(turn(sdr, name, m), aprsHz, { aprsMessages++ }) { onAprs?.invoke(it) }.run()
             }
         }
         if (sdr.lost) com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: the dongle stopped answering (unplugged?)")

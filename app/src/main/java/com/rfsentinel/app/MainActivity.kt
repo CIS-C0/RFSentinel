@@ -685,7 +685,7 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.sdr.SdrRadio.status.takeIf { it.isNotBlank() }?.let {
                 // One counter for every scan (only the one whose turn it is grows), so a change of turn isn't a jump.
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, {
-                    com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages + aisMessages }
+                    com.rfsentinel.app.sdr.SdrRadio.run { adsbMessages + p25Messages + pagerLog.total + tpmsMessages + aisMessages + aprsMessages }
                 }, " msg/s", phase = { com.rfsentinel.app.sdr.SdrRadio.mode?.let { m -> com.rfsentinel.app.ui.StatusPanel.Phase(
                     m.short, m.color, counts = m != com.rfsentinel.app.sdr.SdrRadio.Mode.SWEEP && m != com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND) } }, onTap = tap(it), button = button(it))
             },
@@ -1455,7 +1455,7 @@ class MainActivity : AppCompatActivity() {
                         "tap for the map"
                     ).joinToString(" · "),
                     meta = if (ago < 3) "Heard now" else "Last heard ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}",
-                    tag = if (f.system == "AIS") "AIS" else "RADIO GPS",
+                    tag = if (f.system == "AIS" || f.system == "APRS") f.system else "RADIO GPS",
                     tagColor = color,
                     highlight = null,
                     flashing = false,

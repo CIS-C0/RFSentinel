@@ -902,6 +902,9 @@ object Prefs {
     /** The SDR waits for weather radio alerts. Off by default. */
     fun sdrWeather(context: Context): Boolean = bool(context, "sdr_weather", false)
     fun setSdrWeather(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_weather", v) }
+    /** The SDR lists APRS positions. Off by default. */
+    fun sdrAprs(context: Context): Boolean = bool(context, "sdr_aprs", false)
+    fun setSdrAprs(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_aprs", v) }
     /** The SDR plays aircraft radio. Off by default. */
     fun sdrAirband(context: Context): Boolean = bool(context, "sdr_airband", false)
     fun setSdrAirband(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_airband", v) }

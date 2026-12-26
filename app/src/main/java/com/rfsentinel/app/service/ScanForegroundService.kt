@@ -600,7 +600,8 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.sdr.SdrRadio.Mode.UAT.takeIf { Prefs.sdrUat(this) && Prefs.categoryEnabled(this, Category.AIRCRAFT) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.AIS.takeIf { radioOn && Prefs.sdrAis(this) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND.takeIf { radioOn && Prefs.sdrAirband(this) },
-            com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER.takeIf { radioOn && Prefs.sdrWeather(this) }
+            com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER.takeIf { radioOn && Prefs.sdrWeather(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.APRS.takeIf { radioOn && Prefs.sdrAprs(this) }
         ).toSet()
         com.rfsentinel.app.sdr.SdrRadio.modes = sdrModes
         com.rfsentinel.app.sdr.SdrRadio.turnMs = com.rfsentinel.app.sdr.SdrRadio.Mode.entries.associateWith { Prefs.sdrTurnS(this, it) * 1000L }
@@ -625,6 +626,9 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onRadioPosition = { p -> pipeline.post { onRadioPosition(p) } }
         com.rfsentinel.app.sdr.SdrRadio.onShip = { s -> pipeline.post { onShip(s) } }
         com.rfsentinel.app.sdr.SdrRadio.onWeather = { a -> pipeline.post { onWeather(a) } }
+        com.rfsentinel.app.sdr.SdrRadio.onAprs = { p -> pipeline.post { onAprs(p) } }
+        com.rfsentinel.app.sdr.SdrRadio.aprsHz = com.rfsentinel.app.sdr.Aprs.frequency(
+            com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(this), java.util.Locale.getDefault().country)
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
         com.rfsentinel.app.sdr.SdrRadio.onJammer = { mhz, db -> pipeline.post { onJammer(mhz, db) } }
@@ -2590,6 +2594,19 @@ class ScanForegroundService : Service() {
             "AIS position report")
         radioDetection(hit, "AIS ship ${s.mmsi}", 0, now, key, s.kind.label + far,
             m != null && confidence >= Prefs.alertThreshold(this, Category.RADIO), at = lat to lon)
+    }
+
+    /** A station said over APRS where it is: a row at that spot, the nearest [SHIPS_LISTED] of them. */
+    private fun onAprs(p: com.rfsentinel.app.sdr.Aprs.Position) {
+        if (!Prefs.categoryEnabled(this, Category.RADIO)) return
+        val now = System.currentTimeMillis()
+        val m = lastLocation?.let { FloatArray(1).also { r -> Location.distanceBetween(it.latitude, it.longitude, p.lat, p.lon, r) }[0].toDouble() }
+        val sdr = com.rfsentinel.app.sdr.SdrRadio
+        val fix = com.rfsentinel.app.sdr.SdrRadio.RadioFix("APRS", p.call.hashCode(), p.lat, p.lon, null, label = "APRS · ${p.call}")
+        sdr.radioFixes[sdr.radioFixKey(fix)] = com.rfsentinel.app.sdr.SdrRadio.FixSeen(fix, m, now)
+        sdr.radioFixes.values.removeIf { now - it.lastSeen > com.rfsentinel.app.sdr.SdrRadio.TPMS_LIST_MS }
+        sdr.radioFixes.entries.filter { it.value.fix.system == "APRS" }.sortedBy { it.value.metres ?: 0.0 }.drop(SHIPS_LISTED)
+            .forEach { sdr.radioFixes.remove(it.key) }
     }
 
     /** A weather radio alert: every one is listed, law enforcement, civil and child abduction ones alert. */
