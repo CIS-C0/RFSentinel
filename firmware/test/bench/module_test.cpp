@@ -611,6 +611,7 @@ static const Test TESTS[] = {
     {"power saving: a quarter of the time alone, all of it with a phone", powerSaving},
     {"home WiFi: joins, sends without LoRa, listens again", homeWifi},
     {"home WiFi: every failure and every interruption gives the radio back", wifiTrouble},
+    {"home WiFi: a sign-in page is found and its address reaches the phone", signInPage},
     {"home WiFi: 100 visits take no memory", hundredVisits},
     {"hostile input on every interface (60000 rounds)", hostile},
     {"three tasks at once", threeTasks},

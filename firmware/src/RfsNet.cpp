@@ -27,6 +27,8 @@ namespace
 constexpr size_t MAX_SETUP = 399;
 constexpr const char *FILE_NAME = "/prefs/rfsnet.bin";
 constexpr uint32_t JOIN_MS = 15000, REPLY_MS = 8000;
+constexpr size_t ADDRESS_MAX = 512; // a longer sign-in address is not passed on
+constexpr const char *TEST_URL = "http://connectivitycheck.gstatic.com/generate_204"; // answers 204 when nothing is in the way
 constexpr uint32_t MATCH_MS = 60000, EVERY_MS = 5 * 60000, MAX_WAIT_MS = 30 * 60000;
 
 struct Conf {
@@ -40,6 +42,8 @@ struct Job {
     Conf conf;
     Packet packets[MAX_PACKETS];
     int count;
+    bool look;                                   // only looks for a sign-in page, sends nothing
+    char link[ADDRESS_MAX + 1], next[ADDRESS_MAX + 1]; // the sign-in page's address, "" = none
     const char *result;
     std::atomic<bool> cancel, done;
 };
@@ -47,6 +51,9 @@ struct Job {
 Conf *conf;                       // main loop only, null: off
 Job *job;                         // main loop only
 uint32_t lastMs, fails;
+char *signIn;                     // main loop only: the last sign-in address, null: none
+bool answered;                    // main loop only: a look() ended and the app doesn't know yet
+std::atomic<bool> lookNow;
 std::atomic<uint32_t> hash;       // these two are read by the Bluetooth task as well
 std::atomic<const char *> word{"wait"};
 concurrency::Lock lock;           // [incoming]
@@ -105,6 +112,8 @@ bool use(const uint8_t *b, size_t n)
     hash = fresh ? rfsalone::fnv(b, n) : 0;
     word = "wait";
     fails = 0;
+    free(signIn);
+    signIn = nullptr;
     return true;
 }
 
@@ -261,23 +270,110 @@ const char *publish(const Job &j, WiFiClient &c)
     return "ok";
 }
 
-const char *visit(const Job &j)
+bool resolve(const char *host, uint32_t &ip)
 {
-    if (const char *trouble = join(j))
-        return trouble;
+    addrinfo hints = {}, *found = nullptr;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, nullptr, &hints, &found) || !found)
+        return false;
+    ip = ((sockaddr_in *)found->ai_addr)->sin_addr.s_addr;
+    freeaddrinfo(found);
+    return true;
+}
+
+// A line of a web answer, cut to what fits; in a page ([tags]) each tag ends one. False when nothing more came.
+bool line(const Job &j, WiFiClient &c, char *to, size_t cap, bool tags, uint32_t from)
+{
+    size_t n = 0;
+    uint8_t b;
+    bool any = false;
+    while (millis() - from < REPLY_MS && get(j, c, &b, 1)) {
+        any = true;
+        if (b == '\n' || (tags && b == '>'))
+            break;
+        if (b != '\r' && b && n + 1 < cap)
+            to[n++] = b;
+    }
+    to[n] = 0;
+    return any;
+}
+
+// Where the page [j.link] sends a browser next, into [j.next]; "" when nowhere the phone could follow.
+void redirect(Job &j, const char *to)
+{
+    j.next[0] = 0;
+    to += strspn(to, " \t'\"");
+    size_t n = strcspn(to, " \t'\""), at = 0;
+    if (to[0] == '/') // on the same server, or ("//") only the same scheme
+        at = to[1] == '/' ? 5 : 7 + strcspn(j.link + 7, "/?#");
+    else if (strncasecmp(to, "http://", 7) && strncasecmp(to, "https://", 8))
+        return;
+    if (at + n > ADDRESS_MAX)
+        return;
+    memcpy(j.next, j.link, at);
+    memcpy(j.next + at, to, n);
+    j.next[at + n] = 0;
+}
+
+// "open": the internet answers. "portal": the network answered itself, its page's address is in [j.link] ("" = it gave none).
+// "noweb": nobody answered. Pages on plain HTTP are followed, since the first may only exist inside that network.
+const char *portal(Job &j)
+{
+    strcpy(j.link, TEST_URL);
+    for (int hop = 0; hop < 5 && !strncasecmp(j.link, "http://", 7) && !j.cancel; hop++) {
+        const char *h = j.link + 7, *path = h + strcspn(h, "/?#");
+        size_t n = strcspn(h, ":/?#");
+        char host[65], text[ADDRESS_MAX + 120];
+        uint32_t ip;
+        int port = h[n] == ':' ? atoi(h + n + 1) : 80, code = 0;
+        WiFiClient c;
+        if (n && n < sizeof host && port > 0 && port < 65536) {
+            memcpy(host, h, n);
+            host[n] = 0;
+            if (resolve(host, ip) && !j.cancel && c.connect(IPAddress(ip), port, 5000)) {
+                int len = snprintf(text, sizeof text, "GET %s%.*s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n",
+                                   path[0] == '/' ? "" : "/", (int)strcspn(path, "#"), path, (int)(path - h), h);
+                uint32_t from = millis();
+                if (len < (int)sizeof text && c.write((const uint8_t *)text, len) == (size_t)len &&
+                    line(j, c, text, sizeof text, false, from) && !strncmp(text, "HTTP/", 5))
+                    code = atoi(text + strcspn(text, " "));
+                j.next[0] = 0;
+                while (code && line(j, c, text, sizeof text, false, from) && text[0])
+                    if (!strncasecmp(text, "location:", 9))
+                        redirect(j, text + 9);
+                for (int tag = 0; code == 200 && !j.next[0] && tag < 200 && line(j, c, text, sizeof text, true, from); tag++) {
+                    const char *url = strcasestr(text, "refresh") ? strcasestr(text, "url=") : nullptr;
+                    if (url)
+                        redirect(j, url + 4);
+                }
+            }
+        }
+        c.stop();
+        if (!hop && (!code || code == 204)) {
+            j.link[0] = 0;
+            return code ? "open" : "noweb";
+        }
+        if (!code || !j.next[0]) { // this is the page, or only the phone can reach it
+            if (!hop)
+                j.link[0] = 0;
+            break;
+        }
+        strcpy(j.link, j.next);
+    }
+    return "portal";
+}
+
+const char *deliver(const Job &j)
+{
     // What a TLS session takes at its peak (two 16 KB buffers and the handshake). Meshtastic restarts when it runs out.
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 60000u : 16000u) ||
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 18000u : 4000u))
         return "nomemory";
-    addrinfo hints = {}, *found = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(j.conf.host, nullptr, &hints, &found) || !found)
+    uint32_t addr;
+    if (!resolve(j.conf.host, addr) || j.cancel)
         return "nobroker";
-    IPAddress ip(((sockaddr_in *)found->ai_addr)->sin_addr.s_addr);
-    freeaddrinfo(found);
-    if (j.cancel)
-        return "nobroker";
+    IPAddress ip(addr);
     const char *r = "nobroker";
     if (j.conf.tls) {
         WiFiClientSecure c;
@@ -296,6 +392,19 @@ const char *visit(const Job &j)
     return r;
 }
 
+const char *visit(Job &j)
+{
+    if (const char *trouble = join(j))
+        return trouble;
+    const char *sent = j.look ? "nobroker" : deliver(j);
+    if (strcmp(sent, "nobroker") || j.cancel)
+        return sent;
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 16000u)
+        return "nomemory";
+    const char *web = portal(j);
+    return j.look || !strcmp(web, "portal") ? web : sent;
+}
+
 void task(void *p)
 {
     Job *j = (Job *)p;
@@ -303,6 +412,14 @@ void task(void *p)
     leave();
     j->done = true; // the main loop frees it: not touched after this
     vTaskDelete(nullptr);
+}
+
+// The main loop hands [job] to a task of its own.
+bool start(void (*freeRadio)())
+{
+    job->conf = *conf;
+    freeRadio();
+    return xTaskCreate(task, "rfs-net", job->conf.tls ? 10240 : 6144, job, 1, nullptr) == pdPASS;
 }
 
 } // namespace
@@ -342,12 +459,25 @@ size_t info(char *text, size_t cap, bool radioBusy)
     return snprintf(text, cap, "net=%x;netst=%s;", (unsigned)hash, !hash ? "off" : radioBusy ? "busy" : word.load());
 }
 
+void look()
+{
+    lookNow = true;
+}
+
+const char *answer()
+{
+    if (!answered)
+        return nullptr;
+    answered = false;
+    return signIn ? signIn : "";
+}
+
 bool busy()
 {
     return job;
 }
 
-bool loop(bool mayRun, bool radioFree, void (*freeRadio)())
+bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
 {
     uint8_t *b;
     size_t n;
@@ -368,20 +498,44 @@ bool loop(bool mayRun, bool radioFree, void (*freeRadio)())
     }
     uint32_t now = millis();
     if (job) {
-        if (!mayRun)
+        if (!(job->look ? mayLook : mayRun))
             job->cancel = true;
         if (!job->done)
             return false;
-        bool ok = !strcmp(job->result, "ok");
-        rfsalone::netSent(ok);
+        bool ok = !strcmp(job->result, "ok") || !strcmp(job->result, "open");
+        if (job->look)
+            answered = true;
+        else
+            rfsalone::netSent(ok);
         if (ok || !job->cancel) {
-            fails = ok ? 0 : fails + 1;
+            fails = ok ? 0 : job->look ? fails : fails + 1;
+            if (ok || !strcmp(job->result, "portal")) { // any other trouble says nothing about the page seen before
+                free(signIn);
+                signIn = job->link[0] ? strdup(job->link) : nullptr;
+            }
             word = job->result;
             LOG_INFO("RFSentinel: over WiFi: %s", job->result); // never names, hosts or addresses
         }
         delete job;
         job = nullptr;
         lastMs = now;
+        return true;
+    }
+    if (mayLook && lookNow.exchange(false)) {
+        answered = true;
+        if (!conf || !radioFree)
+            return false;
+        lastMs = now;
+        if ((job = new (std::nothrow) Job())) {
+            job->look = true;
+            answered = false;
+            if (start(freeRadio))
+                return false;
+        }
+        delete job;
+        job = nullptr;
+        answered = true;
+        word = "nomemory";
         return true;
     }
     if (!conf || !mayRun || !radioFree)
@@ -394,9 +548,7 @@ bool loop(bool mayRun, bool radioFree, void (*freeRadio)())
     lastMs = now;
     job = new (std::nothrow) Job();
     if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS))) {
-        job->conf = *conf;
-        freeRadio();
-        if (xTaskCreate(task, "rfs-net", job->conf.tls ? 10240 : 6144, job, 1, nullptr) == pdPASS)
+        if (start(freeRadio))
             return false;
         rfsalone::netSent(false);
     } else if (job) {

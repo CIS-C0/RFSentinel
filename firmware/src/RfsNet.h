@@ -2,6 +2,10 @@
 // Off until the app sends a setup (CMD_NET). One radio: the board stops listening on WiFi, joins, sends, leaves, listens again.
 // SPDX-License-Identifier: GPL-3.0-only
 //
+// A network with a sign-in page lets nothing out until someone signs in. When the broker can't be reached, the board asks
+// Android's own test address over plain HTTP: such a network answers with its page's address. The app opens that page on the
+// phone; what is typed there never reaches the board. The page knows the board by what the network put in the address.
+//
 // Setup (CMD_NET, after the command byte): [version u8 = 1][on u8] then, when on: [network][its password][tls u8][host]
 //   [port u16 LE][user][password] (each text: [len u8][UTF-8], at most 32, 63, 64, 64, 64)[topic 8 bytes]
 #pragma once
@@ -20,6 +24,9 @@ void begin();                                    // main loop, once: loads the s
 void setup(const uint8_t *b, size_t n);          // a CMD_NET payload (after the command byte), from any task
 bool on();                                       // a setup is saved
 size_t info(char *text, size_t cap, bool radioBusy); // "net=<hash hex>|0;netst=<word>;"
+void look();                                     // CMD_LOOK, from any task: join now, only to look for a sign-in page
+const char *answer();                            // main loop: null, or once per look() the page's address ("" = none)
 bool busy();                                     // the WiFi radio is ours: nobody else may start, stop or tune it
-bool loop(bool mayRun, bool radioFree, void (*freeRadio)()); // main loop; true when the radio was just given back
+// Main loop; true when the radio was just given back. [mayLook]: a look() may run, also while a phone is linked.
+bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)());
 } // namespace rfsnet

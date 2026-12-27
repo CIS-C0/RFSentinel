@@ -487,6 +487,10 @@ void command(const uint8_t *b, size_t n, bool usb)
         if (usb || !noPin())
             rfsnet::setup(b + 1, n - 1);
         break;
+    case CMD_LOOK:
+        if (usb || !noPin())
+            rfsnet::look();
+        break;
     }
 }
 
@@ -554,7 +558,7 @@ int32_t RFSentinelModule::runOnce()
     bool answerInfo = infoNow.exchange(false); // before the loop below, so the answer shows what the command changed
     if (rfsalone::loop(linked))
         configDirty = true;
-    if (rfsnet::loop(alone(linked), !config.network.wifi_enabled && !moduleConfig.paxcounter.enabled, [] {
+    if (rfsnet::loop(alone(linked), !shut, !config.network.wifi_enabled && !moduleConfig.paxcounter.enabled, [] {
             if (wifiOn)
                 stopWifi();
         }))
@@ -570,9 +574,20 @@ int32_t RFSentinelModule::runOnce()
     } else {
         maxRecord = MAX_FRAME; // USB, or the board's own matching
     }
-    if (answerInfo && linked) {
+    const char *link = linked ? rfsnet::answer() : nullptr;
+    if ((answerInfo || link) && linked) {
         char text[INFO_MAX];
         push(REC_INFO, (const uint8_t *)text, infoText(text, sizeof text, ble && noPin()), nullptr, 0);
+    }
+    if (link) {
+        size_t n = strlen(link), piece = maxRecord > 205 ? 200 : maxRecord - 5;
+        uint8_t part[2] = {0, (uint8_t)(n ? (n + piece - 1) / piece : 1)};
+        for (; part[0] < part[1]; part[0]++) {
+            size_t now = n < piece ? n : piece;
+            push(REC_LINK, part, 2, (const uint8_t *)link, now);
+            link += now;
+            n -= now;
+        }
     }
     if (!linked && linkedBefore) {
         stopAll(); // the phone left: stop listening, keep nothing

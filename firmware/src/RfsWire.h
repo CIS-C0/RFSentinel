@@ -17,7 +17,7 @@ namespace rfs
 #define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below, up to 512 bytes
 #define RFS_FRAMES_UUID "e5f0b003-5246-5345-4e54-494e454c0000"  // notify: records below
 
-static const char *const FW_VERSION = "0.5.1";
+static const char *const FW_VERSION = "0.5.2";
 static const uint8_t PROTOCOL = 1;
 
 // Each notification holds whole records: [type u8][length u16 LE][payload].
@@ -27,6 +27,7 @@ enum RecordType {
     REC_STATUS = 0x03, // see Status below, little endian
     REC_NOTE = 0x04,   // short ASCII line for the app's hardware log (never addresses or names)
     REC_INFO = 0x05,   // the INFO characteristic's text, answering CMD_INFO (USB has no characteristics)
+    REC_LINK = 0x07,   // answers CMD_LOOK, after an info record: [part u8, from 0][parts u8][a piece of the sign-in page's address], "" = none
     REC_SUBGHZ = 0x06, // [signals on 315 MHz u32][on 433.92 MHz u32] since the board started (ESP32-DIV); older apps skip it
 };
 
@@ -62,6 +63,7 @@ enum Command {
     CMD_FLASH = 0x06,  // the app raised an alert on something the board heard: flash the board's LEDs
     CMD_CONTROL = 0x07, // Meshtastic boards: [command u8] (RfsAlone.h); answered with an info record
     CMD_NET = 0x08,    // Meshtastic boards: the "send over the home WiFi" setup (RfsNet.h); not over Bluetooth without a PIN
+    CMD_LOOK = 0x09,   // join that WiFi now and look for a sign-in page; same rule. Answered with an info and a link record
 };
 
 // USB serial: each command and each batch of records is framed [0x94][0xc5][length u16 BE][...], Meshtastic's own

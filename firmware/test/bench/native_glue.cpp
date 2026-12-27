@@ -13,8 +13,10 @@ void begin() {}
 void setup(const uint8_t *, size_t) {}
 bool on() { return false; }
 size_t info(char *text, size_t cap, bool) { return snprintf(text, cap, "net=0;netst=off;"); }
+void look() {}
+const char *answer() { return nullptr; }
 bool busy() { return false; }
-bool loop(bool, bool, void (*)()) { return false; }
+bool loop(bool, bool, bool, void (*)()) { return false; }
 } // namespace rfsnet
 
 static void air(int devices, int first)

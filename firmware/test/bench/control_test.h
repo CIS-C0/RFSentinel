@@ -277,6 +277,101 @@ static bool wifiTrouble()
     });
 }
 
+// A network with a sign-in page: found while alone, looked for again when the app asks, sent to the phone.
+static const char *const TEST_PAGE = "connectivitycheck.gstatic.com/generate_204";
+static Bytes moved(const Bytes &to) { return "HTTP/1.1 302 Found\r\nServer: x\r\nlocation:  " + to + "\r\nContent-Length: 0\r\n\r\n"; }
+static bool look(Bytes &link) // false: no whole answer within a minute
+{
+    got.clear();
+    write(Bytes(1, (char)CMD_LOOK));
+    for (uint32_t from = emuNow; emuNow - from < 60000; turn()) {
+        size_t parts = 0, seen = 0, info = 0;
+        link = "";
+        for (auto &r : got) {
+            info += r[0] == REC_INFO && !seen;
+            if (r[0] != REC_LINK) continue;
+            CHECK((size_t)r[3] == seen);
+            seen++;
+            parts = r[4];
+            link += r.substr(5);
+        }
+        if (parts && seen == parts) { CHECK(info); return true; }
+    }
+    return false;
+}
+static bool signInPage()
+{
+    const Bytes page = "https://login.test/start?mac=02:01:02:03:04:05&h=" + Bytes(300, 'a') + ";b=1#x";
+    bool ok = power([&] {
+        Bytes link;
+        boot(); connect(); giveSetup(setup(RULES)); run(300);
+        CHECK(look(link) && link.empty() && has(info(), "netst=off;") && !emuTask.made); // no WiFi given
+        giveNet(netSetup()); run(300); leave(); run(300);
+        emuNet.broker = NO_TCP;
+        emuNet.internet = false;
+        emuNet.web = {{TEST_PAGE, moved("http://10.0.0.1:8080/go")}, {"10.0.0.1:8080/go", moved("/in?a=1#t")}, {"10.0.0.1:8080/in?a=1", moved(page)}};
+        for (int i = 0; i < 100; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
+        CHECK(has(info(), "netst=portal;") && emuNet.pages.size() == 3 && listening());
+        got.clear(); connect(); run(500);
+        CHECK(!count(REC_LINK) && listening()); // only when asked
+        CHECK(look(link) && link == page);
+        run(500);
+        CHECK(listening() && info().size() <= INFO_MAX);
+        emuNet.exists = false; // out of reach now: the page seen before is still the best answer
+        CHECK(look(link) && link == page && has(info(), "netst=nonet;"));
+        emuNet = EmuNet(); // someone signed in
+        CHECK(look(link) && link.empty() && has(info(), "netst=open;"));
+        leave();
+        for (int i = 0; i < 100; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
+        CHECK(has(info(), "netst=ok;") && !emuNet.published.empty());
+        connect(); run(300);
+        emuTask.noRoom = true;
+        CHECK(look(link) && link.empty() && has(info(), "netst=nomemory;"));
+        emuTask.noRoom = false; run(300);
+        CHECK(listening());
+        config.bluetooth.mode = meshtastic_Config_BluetoothConfig_PairingMode_NO_PIN;
+        int was = emuTask.made;
+        CHECK(!look(link) && emuTask.made == was);
+    });
+    const Bytes html = "HTTP/1.1 200 OK\r\n\r\n<html><head><title>Hi</title>";
+    struct T { Bytes answer, word, link; };
+    const T odd[] = {{html + "<META HTTP-EQUIV='refresh' content='0; URL=https://login.test/a?b=1'></head>", "portal", "https://login.test/a?b=1"},
+                     {html + "<form>", "portal", ""}, {moved("//login.test/x"), "portal", "http://login.test/x"},
+                     {moved("https://login.test/" + Bytes(600, 'a')), "portal", ""}, {moved("ftp://login.test/"), "portal", ""}, {moved(""), "portal", ""},
+                     {moved("http://"), "portal", "http://"}, {moved(Bytes("http://") + TEST_PAGE), "portal", Bytes("http://") + TEST_PAGE}, // round and round
+                     {Bytes(5000, 'x'), "noweb", ""}, {Bytes(3, '\0'), "noweb", ""}, {"HTTP/1.1", "noweb", ""}, {"HTTP/1.1 200", "portal", ""},
+                     {"HTTP/1.1 511 Sign in\r\n\r\n", "portal", ""}, {html + Bytes(100000, '<'), "portal", ""}};
+    ok &= power([&] {
+        Bytes link;
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); run(300);
+        emuNet.internet = false;
+        CHECK(look(link) && link.empty() && has(info(), "netst=noweb;"));
+        for (const T &t : odd) {
+            emuNet = EmuNet(); // forgets the page before: one seen stays the answer while nobody answers
+            CHECK(look(link) && link.empty());
+            emuNet.internet = false;
+            emuNet.web = {{TEST_PAGE, t.answer}};
+            CHECK(look(link) && link == t.link && has(info(), "netst=" + t.word + ";"));
+            if (link != t.link) printf("    %s\n", t.answer.substr(0, 80).c_str());
+        }
+    });
+    for (int stage = 0; stage < 40; stage++) // the phone goes, or Bluetooth does, in the middle of it
+        ok &= power([&] {
+            boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); run(300);
+            emuNet.web = {{TEST_PAGE, moved(page)}};
+            write(Bytes(1, (char)CMD_LOOK));
+            for (int i = 0; i < stage / 2; i++) turn();
+            if (stage % 2) {
+                rfsentinelBleTeardown(); emuBle.up = false; run(5000);
+                CHECK(!emuWifi.init && !emuTask.alive);
+                return;
+            }
+            leave(); run(20000);
+            CHECK(listening() && (!stage || has(info(), "netst=portal;")));
+        });
+    return ok;
+}
+
 extern "C" size_t __sanitizer_get_current_allocated_bytes();
 static bool hundredVisits()
 {

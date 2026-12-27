@@ -3,6 +3,7 @@
 #pragma once
 #include "esp_fakes.h"
 #include <condition_variable>
+#include <map>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <thread>
@@ -60,7 +61,9 @@ struct EmuNet {
     Broker broker = ANSWERS;
     int logins = 0, authmode = -1, port = 0;
     std::string ssid, wifiPass, host, login, topic;
-    std::vector<std::string> published;
+    std::vector<std::string> published, pages; // pages asked for: "host[:port]/path"
+    std::map<std::string, std::string> web;    // their answers; any other page says 204, or nothing without [internet]
+    bool internet = true;
 };
 inline EmuNet emuNet;
 
@@ -139,7 +142,7 @@ struct WiFiClient {
     int open(int port)
     {
         emuNet.port = port;
-        if (!emuWifi.joined || emuNet.broker == NO_TCP) {
+        if (!emuWifi.joined || (port == 1883 ? emuNet.broker == NO_TCP : !emuNet.internet && emuNet.web.empty())) {
             vTaskDelay(5000);
             return 0;
         }
@@ -155,8 +158,22 @@ struct WiFiClient {
     {
         if (!connected()) return 0;
         in.append((const char *)b, n);
-        while (serve()) {}
+        if (in[0] == 'G')
+            page();
+        else
+            while (serve()) {}
         return n;
+    }
+    void page()
+    {
+        if (in.size() < 4 || in.compare(in.size() - 4, 4, "\r\n\r\n")) return;
+        size_t end = in.find(" HTTP/1.1\r\n"), host = in.find("\r\nHost: ");
+        if (in.compare(0, 5, "GET /") || end == std::string::npos || host == std::string::npos) EMU_DIE("not a web request: %s", in.c_str());
+        std::string at = in.substr(host + 8, in.find('\r', host + 8) - host - 8) + in.substr(4, end - 4);
+        emuNet.pages.push_back(at);
+        out += emuNet.web.count(at) ? emuNet.web[at] : emuNet.internet ? "HTTP/1.1 204 No Content\r\n\r\n" : "";
+        in.clear();
+        up = false; // Connection: close
     }
     std::string str(size_t &p)
     {
