@@ -1,6 +1,9 @@
-- MT7921AU adapters: recover from hangs caused by raw 2.4 GHz captures
-- Boards: pick the WiFi from a list, see the password, exact reason when it can't join
-- Push to talk: button on the main screen, over Meshtastic, clips held until tapped; all off by default
+- Radar detectors: Uniden R4/R8/R9, Radenso DS1, older Cobra iRadar, next to the Valentine One
+- Uniden scanners on USB: calls in the list
+- List pictures say what a device is
+- MT7921AU: recovers from hangs caused by raw 2.4 GHz captures
+- Boards: pick the WiFi, sign in to public WiFi
+- Push to talk, also over Meshtastic; off by default
 - Sentinel Link group with one phone
 - Locate a flagged device from three Sentinels
 - Your own photo on a device
