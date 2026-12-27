@@ -1,7 +1,6 @@
 package com.rfsentinel.app.ui
 
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -9,8 +8,6 @@ import android.text.InputType
 import com.rfsentinel.app.util.Prefs
 import android.text.format.DateUtils
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -24,7 +21,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -66,7 +62,10 @@ class SentinelLinkActivity : AppCompatActivity() {
     /** Draws the other Sentinels' hardware cards the way the main screen draws this phone's. */
     private val hardwareCards by lazy { StatusPanel(this) }
     private lateinit var leave: MaterialButton
+    private lateinit var aloneButton: MaterialButton
     private lateinit var talkSection: LinearLayout
+    private lateinit var talkOptions: LinearLayout
+    private lateinit var talkMesh: SwitchMaterial
     private lateinit var talkButton: MaterialButton
     private lateinit var talkState: TextView
     private lateinit var talkClips: LinearLayout
@@ -149,6 +148,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
         val hostButton = button("Link up a Sentinel") { pair(host = true) }
         val joinButton = button("Join a Sentinel") { pair(host = false) }
+        aloneButton = button("Start a group with this phone only") { startAlone() }
         val listHeader = TextView(this).apply {
             textSize = 16f; setTypeface(typeface, Typeface.BOLD); text = "Sentinels"; setPadding(0, pad(20), 0, pad(4))
         }
@@ -181,7 +181,7 @@ class SentinelLinkActivity : AppCompatActivity() {
             setPadding(pad(16), pad(16), pad(16), pad(16))
             addView(intro); addView(status); addView(nameLabel); addView(name); addView(share); addView(alertSwitch(PhoneLink.Path.BLUETOOTH))
             addView(watchOnlyBox)
-            addView(hostButton); addView(joinButton); addView(listHeader); addView(list); addView(hardwareAlertRow); addView(talkSection); addView(meshSection); addView(mqttSection); addView(takSection()); addView(leave)
+            addView(hostButton); addView(joinButton); addView(aloneButton); addView(listHeader); addView(list); addView(hardwareAlertRow); addView(talkSection); addView(meshSection); addView(mqttSection); addView(takSection()); addView(leave)
         }
         val scroll = ScrollView(this).apply { addView(column) }
         setContentView(scroll)
@@ -230,10 +230,10 @@ class SentinelLinkActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(switch, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(infoIcon(this@SentinelLinkActivity, "Uses this phone's microphone and sends your voice to every phone of the group.\n\n" +
-                "It records only while you hold the button on this screen, 10 seconds at most. Let go to send. A call or leaving the " +
+                "It records only while you hold the button, 10 seconds at most. Let go to send. A call or leaving the " +
                 "screen stops it and nothing is sent.\n\nIt travels over Bluetooth to the phones close by, and through the internet relay when " +
-                "you have it on. Both are encrypted with the group's key: a broker sees that something was sent, not what. It doesn't go over " +
-                "Meshtastic: LoRa is too slow for a voice.\n\nThe others hear it once their alerts are done speaking, if they " +
+                "you have it on. Both are encrypted with the group's key: a broker sees that something was sent, not what. It goes over " +
+                "Meshtastic only if you turn that on below.\n\nThe others hear it once their alerts are done speaking, if they " +
                 "have this on too and a recent version. Muting alerts mutes it. The last 5 clips can be played again; they stay in memory only, " +
                 "nothing is saved.") { switch.text.toString() })
         }
@@ -241,52 +241,32 @@ class SentinelLinkActivity : AppCompatActivity() {
             minHeight = pad(72)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = pad(8) }
-            holdToTalk(this)
+            TalkButton.hold(this@SentinelLinkActivity, this) { refresh() }
         }
         talkState = TextView(this).apply { textSize = 14f; setPadding(0, pad(4), 0, pad(4)) }
+        fun option(label: String, about: String, on: Boolean, set: (Boolean) -> Unit): Pair<SwitchMaterial, LinearLayout> {
+            val s = SwitchMaterial(this).apply { text = label; isChecked = on; setOnCheckedChangeListener { _, v -> set(v); refresh() } }
+            return s to LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(s, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(infoIcon(this@SentinelLinkActivity, about) { label })
+            }
+        }
+        val onMain = option("Button on the main screen", "The hold to talk button shows on the main screen too, while another phone, the relay or, " +
+            "if you talk over it, the mesh is in reach. With nobody in reach it's hidden.", LinkStore.talkOnMain(this)) { LinkStore.setTalkOnMain(this, it) }
+        val held = option("Play clips only when tapped", "A clip that comes in waits, without a sound, until you tap it here or on the main screen. " +
+            "Off, it plays by itself once your alerts are done speaking.", LinkStore.talkHeld(this)) { LinkStore.setTalkHeld(this, it) }
+        val mesh = option("Talk over Meshtastic", "Sends your voice through your Meshtastic node too, for phones out of Bluetooth's and the relay's reach. " +
+            "Clips are then 5 seconds at most.\n\nThe voice is squeezed a lot, so it sounds like a robot. A clip takes 10 seconds or more to arrive on the usual " +
+            "LongFast setting, and other packets, detections too, wait meanwhile. Everyone needs a recent version to hear it.",
+            LinkStore.talkMesh(this)) { LinkStore.setTalkMesh(this, it) }
+        talkMesh = mesh.first
+        talkOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(onMain.second); addView(held.second); addView(mesh.second) }
         talkClips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(header); addView(row); addView(talkButton); addView(talkState); addView(talkClips)
-        }
-    }
-
-    /** Records while [b] is held: red, with the seconds, until the finger lifts. */
-    @android.annotation.SuppressLint("ClickableViewAccessibility") // a click can't hold; TalkBack's double tap and hold gets here
-    private fun holdToTalk(b: MaterialButton) {
-        val tint = b.backgroundTintList
-        val ink = b.textColors
-        val show = object : Runnable {
-            override fun run() {
-                val since = PushToTalk.recordingSince
-                if (since == 0L) return
-                b.text = "Recording, ${(android.os.SystemClock.elapsedRealtime() - since) / 1000} s. Let go to send"
-                b.postDelayed(this, 200)
-            }
-        }
-        b.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.parent.requestDisallowInterceptTouchEvent(true) // else a finger that slips scrolls the page and ends it
-                    PushToTalk.hold(this) { said ->
-                        b.removeCallbacks(show)
-                        b.backgroundTintList = tint
-                        b.setTextColor(ink)
-                        if (isDestroyed) return@hold
-                        said?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
-                        refresh()
-                    }
-                    if (PushToTalk.recordingSince != 0L) {
-                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        b.backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(b, androidx.appcompat.R.attr.colorError))
-                        b.setTextColor(MaterialColors.getColor(b, com.google.android.material.R.attr.colorOnError))
-                        show.run()
-                    }
-                }
-                MotionEvent.ACTION_UP -> PushToTalk.release(send = true)
-                MotionEvent.ACTION_CANCEL -> PushToTalk.release(send = false)
-            }
-            true
+            addView(header); addView(row); addView(talkButton); addView(talkState); addView(talkClips); addView(talkOptions)
         }
     }
 
@@ -294,8 +274,9 @@ class SentinelLinkActivity : AppCompatActivity() {
         // A button that is being held stays as it is: disabled or hidden, it would miss the finger lifting.
         if (PushToTalk.recordingSince != 0L) return
         val on = LinkStore.talkOn(this)
-        val near = PhoneLink.linked.size
-        val ways = listOfNotNull("$near phone${if (near == 1) "" else "s"} over Bluetooth".takeIf { near > 0 }, "the internet relay".takeIf { MqttRelay.ready })
+        val ways = PushToTalk.ways(this)
+        talkOptions.visibility = if (on) View.VISIBLE else View.GONE
+        (talkMesh.parent as View).visibility = if (LinkStore.meshOn(this)) View.VISIBLE else View.GONE
         val mic = PushToTalk.micAllowed(this)
         talkButton.visibility = if (on) View.VISIBLE else View.GONE
         talkButton.isEnabled = mic && ways.isNotEmpty()
@@ -305,12 +286,12 @@ class SentinelLinkActivity : AppCompatActivity() {
             !mic -> "The microphone isn't allowed: you hear the others but can't talk. To allow it, turn this off and on, or use Android's settings for this app"
             !scanning -> "Works while scanning"
             ways.isEmpty() -> "No phone in reach"
-            else -> "Goes to " + ways.joinToString(" and ")
+            else -> "Goes to " + ways.joinToString(" and ") + ", ${PushToTalk.maxMs(this) / 1000} s at most"
         }
         talkClips.removeAllViews()
         if (on) for (h in PushToTalk.clips) talkClips.addView(MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
             val at = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(h.at))
-            text = "Play ${h.name}, $at, ${(h.clip.ms + 500) / 1000} s" + if (h.clip.complete) "" else ", parts missing"
+            text = "${if (h.played) "Play again" else "Play"} ${h.name}, $at, ${(h.clip.ms + 500) / 1000} s" + if (h.clip.complete) "" else ", parts missing"
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setOnClickListener { PushToTalk.play(context, h, asked = true) }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -668,6 +649,16 @@ class SentinelLinkActivity : AppCompatActivity() {
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
 
+    /** A group of one: enough for boards that watch by themselves, a mesh node or the relay. Phones can join later. */
+    private fun startAlone() {
+        if (!LinkStore.hasGroup(this)) {
+            LinkStore.createGroup(this)
+            PhoneLink.groupChanged()
+            ScanForegroundService.refreshLink(this)
+        }
+        refresh()
+    }
+
     private fun saveName(text: String) {
         if (text.trim() == LinkStore.myName(this)) return
         LinkStore.setMyName(this, text)
@@ -691,6 +682,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         share.visibility = if (grouped) View.VISIBLE else View.GONE
         watchOnlyBox.visibility = if (grouped) View.VISIBLE else View.GONE
         leave.visibility = if (grouped) View.VISIBLE else View.GONE
+        aloneButton.visibility = if (grouped) View.GONE else View.VISIBLE
         hardwareAlertRow.visibility = if (grouped) View.VISIBLE else View.GONE
         talkSection.visibility = if (grouped) View.VISIBLE else View.GONE
         refreshTalk(scanning)
@@ -722,7 +714,9 @@ class SentinelLinkActivity : AppCompatActivity() {
         if (members.isEmpty()) {
             list.addView(TextView(this).apply {
                 textSize = 14f
-                text = "None yet. On two phones near each other, tap \"Link up a Sentinel\" on one and \"Join a Sentinel\" on the other."
+                text = if (grouped) "Only this phone so far. Boards you let watch without the phone show up here once they send something. " +
+                    "To add a phone, tap \"Link up a Sentinel\" here and \"Join a Sentinel\" on it."
+                else "None yet. On two phones near each other, tap \"Link up a Sentinel\" on one and \"Join a Sentinel\" on the other."
             })
             return
         }
@@ -791,8 +785,19 @@ class SentinelLinkActivity : AppCompatActivity() {
             hint = "WiFi password"; setSingleLine(true); setText(LinkStore.boardWifiPassword(this@SentinelLinkActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+        val pick = MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Choose a network nearby"
+            setOnClickListener { pickWifi { name.setText(it); name.error = null; password.requestFocus() } }
+        }
+        val see = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
+            text = "Show password"
+            setOnCheckedChangeListener { _, on ->
+                password.transformationMethod = if (on) null else android.text.method.PasswordTransformationMethod.getInstance()
+                password.setSelection(password.text.length)
+            }
+        }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(name); addView(password)
+            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see)
         }
         fun save(on: Boolean) {
             LinkStore.setBoardNetOn(this, on)
@@ -807,7 +812,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
                 "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
                 "could read them. A guest network is a good choice, but not one with a sign-in page (hotel, café, airport): the board " +
-                "can't get past it.\n\nNot yet tested on a real board." +
+                "can't get past it.\n\nTo check that it works, take the phone out of the board's reach for a few minutes, then come back: this screen " +
+                "says how its last try went. Not yet tested on a real board." +
                 com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }?.takeIf { LinkStore.boardNetOn(this) }?.let { "\n\nBoard: $it" }.orEmpty())
             .setView(box)
             .setPositiveButton("Turn on", null)
@@ -838,6 +844,20 @@ class SentinelLinkActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** The 2.4 GHz networks this phone's last scan saw. */
+    @android.annotation.SuppressLint("MissingPermission") // refused: an empty list, and the text says why
+    private fun pickWifi(picked: (String) -> Unit) {
+        val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        @Suppress("DEPRECATION")
+        val names = com.rfsentinel.app.esp.BoardNet.choices(runCatching { wifi.scanResults }.getOrNull().orEmpty().map {
+            com.rfsentinel.app.esp.BoardNet.Seen(it.SSID?.removeSurrounding("\"").orEmpty(), it.frequency, it.level, it.capabilities.orEmpty())
+        })
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("2.4 GHz networks nearby").setNegativeButton("Cancel", null)
+        if (names.isEmpty()) dialog.setMessage("None seen. Start scanning with WiFi and location on, then try again, or type the name.")
+        else dialog.setItems(names.toTypedArray()) { _, i -> picked(names[i]) }
+        dialog.show()
     }
 
     private fun boardWifiLabel() = "Board sends over your WiFi: " + if (LinkStore.boardNetOn(this)) "on" else "off"

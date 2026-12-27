@@ -60,10 +60,18 @@ class TalkScreenTest {
         val part = ByteArray(TalkCodec.PART_BYTES).also { for (i in it.indices step TalkCodec.FRAME) it[i] = 0x14 }
         PushToTalk.received(ctx, "Tablet", TalkClip(5, 0, listOf(part, null, part)))
         shadowOf(Looper.getMainLooper()).idle()
-        val clip = all().filterIsInstance<TextView>().single { it.text.startsWith("Play Tablet") }
+        val clip = all().filterIsInstance<TextView>().single { it.text.contains("Tablet, ") }
         assertTrue(clip.text.toString(), clip.text.endsWith("2 s, parts missing"))
         // Neither text is cut off.
         for (v in listOf(button, clip)) assertTrue("${v.text}", v.width <= 320 && v.height >= v.layout.height)
+
+        // Held back: it stays unheard until it's tapped.
+        assertNull(PushToTalk.unheard)
+        LinkStore.setTalkHeld(ctx, true)
+        PushToTalk.received(ctx, "Tablet", TalkClip(5, 1, listOf(part)))
+        assertEquals(1L, PushToTalk.unheard!!.clip.time)
+        PushToTalk.play(ctx, PushToTalk.unheard!!, asked = true)
+        assertNull(PushToTalk.unheard)
 
         switch.isChecked = false
         shadowOf(Looper.getMainLooper()).idle()

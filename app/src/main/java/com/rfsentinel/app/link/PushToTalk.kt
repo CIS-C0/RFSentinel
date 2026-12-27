@@ -26,10 +26,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Push to talk between linked phones ([LinkStore.talkOn], off until turned on): while the button on the Sentinel Link
- * screen is held, the microphone records up to 10 s; let go, the clip goes to the group, sealed, over Bluetooth
- * ([PhoneLink.sendVoice]) and the internet relay. The microphone is never open any other way. Not over Meshtastic: LoRa
- * needs a codec ten times smaller than any Android has. Clips are kept in memory only, the last few.
+ * Push to talk between linked phones ([LinkStore.talkOn], off until turned on): while its button on the Sentinel Link
+ * screen or the main screen is held, the microphone records up to 10 s; let go, the clip goes to the group, sealed, over
+ * Bluetooth ([PhoneLink.sendVoice]) and the internet relay, and over Meshtastic when asked ([LinkStore.talkMesh]): up to
+ * 5 s then, as [MeshVoice]. The microphone is never open any other way. Clips are kept in memory only, the last few.
  */
 object PushToTalk {
     /** Shorter is a tap, not speech. */
@@ -42,7 +42,24 @@ object PushToTalk {
     private const val CODEC_TIMEOUT_MS = 10_000L
     private const val TYPE = MediaFormat.MIMETYPE_AUDIO_AMR_WB
 
-    class Heard(val name: String, val at: Long, val clip: TalkClip)
+    class Heard(val name: String, val at: Long, val clip: TalkClip) {
+        /** Played, or started to: a clip held back is offered until then. */
+        @Volatile var played = false
+    }
+
+    /** The oldest clip held back and not heard yet: what the main screen offers. */
+    val unheard: Heard? get() = clips.lastOrNull { !it.played }
+
+    /** Over the mesh as well: asked for, and the node would take it. */
+    fun overMesh(c: Context) = LinkStore.talkMesh(c) && LinkStore.meshOn(c) && MeshNode.canSend
+
+    /** The ways a clip would go now, in words; empty: nobody in reach. */
+    fun ways(c: Context): List<String> {
+        val near = PhoneLink.linked.size
+        return listOfNotNull("$near phone${if (near == 1) "" else "s"} over Bluetooth".takeIf { near > 0 },
+            "the internet relay".takeIf { MqttRelay.ready }, "the mesh".takeIf { overMesh(c) })
+    }
+    fun maxMs(c: Context) = if (overMesh(c)) TalkCodec.MESH_MS else TalkCodec.MAX_MS
 
     /** The last clips heard, newest first. */
     @Volatile var clips: List<Heard> = emptyList()
@@ -77,7 +94,7 @@ object PushToTalk {
 
     // ---------------------------------------------------------------- talking
 
-    /** Records until [release], 10 s, or a call; [done] (main thread) then gets what to tell, null when it went out. */
+    /** Records until [release], [maxMs], or a call; [done] (main thread) then gets what to tell, null when it went out. */
     fun hold(context: Context, done: (String?) -> Unit) {
         val c = context.applicationContext
         if (take != null || !LinkStore.talkOn(c) || !micAllowed(c)) return
@@ -102,6 +119,7 @@ object PushToTalk {
     private fun record(c: Context, t: Take): ByteArray {
         val am = c.getSystemService(AudioManager::class.java)
         val out = ByteArrayOutputStream()
+        val most = maxMs(c) / TalkCodec.FRAME_MS * TalkCodec.PCM_FRAME
         val buf = ByteArray(TalkCodec.PCM_FRAME)
         val r = AudioRecord(MediaRecorder.AudioSource.MIC, TalkCodec.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
             maxOf(AudioRecord.getMinBufferSize(TalkCodec.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), buf.size * 10))
@@ -117,7 +135,7 @@ object PushToTalk {
                 check(n > 0) { "the microphone stopped, $n" }
                 out.write(buf, 0, n)
                 if (inCall(am)) t.end(false, "Not sent: a call came in")
-                if (out.size() >= TalkCodec.MAX_MS / TalkCodec.FRAME_MS * TalkCodec.PCM_FRAME) t.end(true)
+                if (out.size() >= most) t.end(true)
             }
         } finally {
             runCatching { r.stop() }
@@ -134,19 +152,24 @@ object PushToTalk {
         // Android hands out silence when its microphone switch is off.
         if (pcm.all { it.toInt() == 0 }) { log("only silence came from the microphone"); return "Nothing heard: is the phone's microphone switched off?" }
         val key = LinkStore.groupKey(c) ?: return "Not linked"
-        val parts = TalkCodec.parts(encode(pcm))
-        if (parts == null) { log("the encoder gave another format"); return "This phone's encoder didn't work, nothing was sent" }
+        val mesh = overMesh(c)
+        val near = PhoneLink.linked.size
+        val parts = if (near == 0 && !MqttRelay.ready) emptyList() else TalkCodec.parts(encode(pcm))
+        if (parts == null) log("the encoder gave another format")
+        if (parts == null && !mesh) return "This phone's encoder didn't work, nothing was sent"
         val now = System.currentTimeMillis()
         val clip = LinkCrypto.randomId().toInt()
         val me = LinkStore.myId(c)
-        val packets = parts.mapIndexed { i, p ->
-            MeshCodec.sealVoice(MeshCodec.messageKey(key), TalkPart(me, LinkStore.nextMeshCounter(c), now, clip, i, parts.size, p))
+        fun seal(l: List<ByteArray>, small: Boolean) = l.mapIndexed { i, p ->
+            MeshCodec.sealVoice(MeshCodec.messageKey(key), TalkPart(me, LinkStore.nextMeshCounter(c), now, clip, i, l.size, p, small))
         }
-        val near = PhoneLink.linked.size
+        val packets = seal(parts.orEmpty(), false)
+        // The same clip number both ways: a phone reached twice plays it once.
+        val meshed = if (mesh) seal(TalkCodec.meshParts(MeshVoice.encode(pcm)), true).count { MeshNode.send(it, urgent = true) } else 0
         if (near > 0) PhoneLink.sendVoice(packets)
         val relayed = packets.count { MqttRelay.send(it) }
-        log("$ms ms in ${packets.size} parts, ${packets.sumOf { it.size }} bytes: to $near over Bluetooth, $relayed parts through the internet relay")
-        return if (near == 0 && relayed == 0) "No phone in reach, nothing was sent" else null
+        log("$ms ms in ${packets.size} parts, ${packets.sumOf { it.size }} bytes: to $near over Bluetooth, $relayed parts through the internet relay, $meshed packets over the mesh")
+        return if (near == 0 && relayed == 0 && meshed == 0) "No phone in reach, nothing was sent" else null
     }
 
     // ---------------------------------------------------------------- hearing
@@ -157,13 +180,15 @@ object PushToTalk {
         val h = Heard(name, System.currentTimeMillis(), clip)
         synchronized(this) { clips = (listOf(h) + clips).take(KEEP) }
         PhoneLink.boardChanged()
-        play(c, h, asked = false)
+        if (LinkStore.talkHeld(c)) log("a clip waits for a tap") else play(c, h, asked = false)
     }
 
     /** Plays [h] once nothing else speaks. [asked]: tapped on the screen, so it plays though alerts are muted. */
     fun play(context: Context, h: Heard, asked: Boolean) {
         val c = context.applicationContext
         if (waiting.get() >= MAX_WAITING) { log("a clip not played: $MAX_WAITING are waiting"); return }
+        h.played = true
+        PhoneLink.boardChanged()
         waiting.incrementAndGet()
         player.execute {
             try { playNow(c, h.clip, asked) } catch (e: Exception) { log("playing failed: ${HwLog.describe(e)}") } finally { waiting.decrementAndGet() }
@@ -174,7 +199,7 @@ object PushToTalk {
         fun off() = !LinkStore.talkOn(c) || (!asked && Prefs.alertsSilenced(c))
         if (off()) { log("a clip not played: muted"); return }
         val am = c.getSystemService(AudioManager::class.java)
-        val pcm = TalkCodec.withGaps(decode(clip.frames()), clip.parts)
+        val pcm = TalkCodec.withGaps(if (clip.mesh) MeshVoice.decode(clip.frames()) else decode(clip.frames()), clip.parts, clip.mesh)
         if (!awaitQuiet(am)) { log("a clip not played: something else kept speaking"); return }
         if (off()) { log("a clip not played: muted"); return }
         val attrs = AlertPlayer.alertSpeech(c)

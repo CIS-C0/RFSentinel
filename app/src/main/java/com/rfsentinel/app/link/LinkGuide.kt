@@ -7,7 +7,8 @@ object LinkGuide {
         "2. Tap \"Link up a Sentinel\" on one and \"Join a Sentinel\" on the other, then the first phone's name in the list.\n" +
         "3. Check that both show the same 6-digit code, then confirm.\n\n" +
         "Close together they share over Bluetooth. Far apart they need a LoRa board on each phone, or an internet relay: " +
-        "both are set up here after linking. Without linking, phones share nothing, even with Meshtastic boards."
+        "both are set up here after linking. Without linking, phones share nothing, even with Meshtastic boards.\n\n" +
+        "Only one phone, with ESP32 boards that watch by themselves? Start a group with this phone only."
 
     /** [members]: other phones in the group; [near]: those linked over Bluetooth now. */
     fun phones(members: Int, near: Int): String = when {

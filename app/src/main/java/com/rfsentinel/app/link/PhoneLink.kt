@@ -276,8 +276,8 @@ object PhoneLink {
         pump(l)
     }
 
-    /** A part of a clip, over Bluetooth ([from]) or the internet relay: passed on once to the others linked here, then put together. */
-    private fun voiceIn(packet: ByteArray, from: Link?) {
+    /** A part of a clip, over Bluetooth ([from]), the internet relay ([viaNet]) or the mesh: passed on once to the others linked here, then put together. */
+    private fun voiceIn(packet: ByteArray, from: Link?, viaNet: Boolean = false) {
         val c = ctx ?: return
         val p = meshKey?.let { MeshCodec.openVoice(it, packet) } ?: run {
             if (badVoice++ % 100 == 0) log("a voice packet of another group or version ($badVoice so far)")
@@ -291,7 +291,7 @@ object PhoneLink {
         }
         if (!seenVoice.first(p.origin, p.counter)) return
         lastHeard[p.origin] = now
-        if (from == null) lastHeardNet[p.origin] = now
+        if (from == null) (if (viaNet) lastHeardNet else lastHeardMesh)[p.origin] = now
         links.filter { it !== from && it.ready && it.peer?.id != p.origin }.forEach { talk(it, packet) }
         if (!LinkStore.talkOn(c)) {
             if (!talkOffLogged) log("voice came in, but push to talk is off here")
@@ -301,7 +301,7 @@ object PhoneLink {
         talkOffLogged = false
         val clip = talkIn.add(p, SystemClock.elapsedRealtime())
         if (clip != null) { log("a voice clip came in whole, ${clip.ms} ms"); PushToTalk.received(c, nameOf(clip.origin), clip) }
-        else h.postDelayed(::lateVoice, TalkInbox.WAIT_MS + 100L)
+        else h.postDelayed(::lateVoice, TalkInbox.waitMs(p.mesh) + 100L)
     }
 
     /** Clips whose last parts never came: played as they are when enough did. */
@@ -1037,7 +1037,7 @@ object PhoneLink {
     private fun meshTake(payload: ByteArray, viaNet: Boolean) {
         if (onBatch == null) return
         val key = meshKey ?: return
-        if (viaNet && MeshCodec.isVoice(payload)) { voiceIn(payload, null); return }
+        if (MeshCodec.isVoice(payload)) { voiceIn(payload, null, viaNet); return }
         val got = MeshCodec.open(key, payload) ?: run {
             if (meshForeign++ % 100 == 0) log("a mesh or relay packet of another group or version ($meshForeign so far)")
             changed()

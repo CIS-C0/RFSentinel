@@ -118,6 +118,15 @@ object LinkStore {
     /** [PushToTalk]: talk to the group and hear it (off until turned on). */
     fun talkOn(c: Context) = sp(c).getBoolean("talk_on", false)
     fun setTalkOn(c: Context, on: Boolean) = sp(c).edit { putBoolean("talk_on", on) }
+    /** Its button on the main screen too, while someone is in reach. */
+    fun talkOnMain(c: Context) = sp(c).getBoolean("talk_main", false)
+    fun setTalkOnMain(c: Context, on: Boolean) = sp(c).edit { putBoolean("talk_main", on) }
+    /** Clips wait until they're tapped instead of playing by themselves. */
+    fun talkHeld(c: Context) = sp(c).getBoolean("talk_held", false)
+    fun setTalkHeld(c: Context, on: Boolean) = sp(c).edit { putBoolean("talk_held", on) }
+    /** Over the Meshtastic node too, as [MeshVoice]. */
+    fun talkMesh(c: Context) = sp(c).getBoolean("talk_mesh", false)
+    fun setTalkMesh(c: Context, on: Boolean) = sp(c).edit { putBoolean("talk_mesh", on) }
 
     // ---- Meshtastic node
 

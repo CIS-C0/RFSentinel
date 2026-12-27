@@ -21,8 +21,8 @@ import javax.crypto.spec.SecretKeySpec
  * [HARDWARE], also dropped by older versions) has no position or name, only [LinkHardware]'s records. A place packet
  * (version [PLACE], dropped by older versions) has Watch this place's reports ([PlaceNote]) instead of devices. A live
  * packet (version [LIVE], from an RFS-32 0.4.0 board alone, also dropped by older versions) has only the [shortId] and
- * signal of devices sent in full before ([LiveRefs]). A voice packet ([VOICE], [sealVoice]) is longer than a LoRa packet and
- * never goes over the mesh, only over Bluetooth and the internet relay.
+ * signal of devices sent in full before ([LiveRefs]). A voice packet ([VOICE], [sealVoice]) fits a LoRa packet only with
+ * [MeshVoice]'s frames; with AMR-WB's it goes over Bluetooth and the internet relay.
  */
 object MeshCodec {
     /** The Meshtastic channel RF Sentinel adds to the node; its key comes from the group key. */
@@ -221,11 +221,12 @@ object MeshCodec {
     /** One part of a clip: clip number, codec, which part of how many, then its frames. */
     fun sealVoice(key: ByteArray, p: TalkPart): ByteArray {
         val body = base(p.time, Double.NaN, Double.NaN, null)
-        body.write(ByteBuffer.allocate(VOICE_HEAD).putInt(p.clip).put(CODEC_AMR_WB).put(p.index.toByte()).put(p.count.toByte()).array())
+        body.write(ByteBuffer.allocate(VOICE_HEAD).putInt(p.clip).put(if (p.mesh) CODEC_MESH else CODEC_AMR_WB).put(p.index.toByte()).put(p.count.toByte()).array())
         body.write(p.frames)
         return close(key, VOICE, p.origin, p.counter, body)
     }
     private const val CODEC_AMR_WB: Byte = 1
+    private const val CODEC_MESH: Byte = 2
 
     fun isVoice(bytes: ByteArray) = bytes.size in HEADER + GCM_TAG..MAX_VOICE && bytes[0].toInt() == MAGIC && bytes[1].toInt() == VOICE
 
@@ -237,11 +238,12 @@ object MeshCodec {
         body.get()
         val time = (body.int.toLong() and 0xFFFFFFFFL) * 1000
         val clip = body.int
-        if (body.get() != CODEC_AMR_WB) return null
+        val codec = body.get()
+        if (codec != CODEC_AMR_WB && codec != CODEC_MESH) return null
         val index = body.get().toInt()
         val count = body.get().toInt()
         val hb = ByteBuffer.wrap(header, 6, 12)
-        TalkPart(hb.long, hb.int, time, clip, index, count, ByteArray(body.remaining()).also { body.get(it) })
+        TalkPart(hb.long, hb.int, time, clip, index, count, ByteArray(body.remaining()).also { body.get(it) }, codec == CODEC_MESH)
     }.getOrNull()
 
     /** Flags, time, position and name: how every body starts. */

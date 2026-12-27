@@ -169,4 +169,45 @@ class TalkTest {
         val clips = a.zip(b).flatMap { listOf(it.first, it.second) }.mapNotNull { inbox.add(it, 0) }
         assertEquals(listOf(5L, 6L), clips.map { it.origin })
     }
+
+    // ---- over the mesh
+
+    private fun meshVoice(ms: Int) = ByteArray(ms / MeshVoice.FRAME_MS * MeshVoice.FRAME).also { Random(4).nextBytes(it) }
+    private fun meshParts(ms: Int, clip: Int = 1) = TalkCodec.meshParts(meshVoice(ms)).let { l -> l.mapIndexed { i, p -> TalkPart(5, 100 + i, now, clip, i, l.size, p, mesh = true) } }
+
+    @Test
+    fun fiveSecondsAreFivePacketsThatFitLoRa() {
+        val all = meshParts(9_000)
+        assertEquals(5, all.size)
+        val inbox = TalkInbox()
+        val clip = all.mapNotNull { p ->
+            val sealed = MeshCodec.sealVoice(key, p)
+            assertTrue("${sealed.size}", sealed.size <= MeshProto.MAX_PAYLOAD && MeshCodec.isVoice(sealed))
+            assertNull(MeshCodec.open(key, sealed))
+            inbox.add(MeshCodec.openVoice(key, sealed)!!, 0)
+        }.single()
+        assertTrue(clip.mesh); assertEquals(5_000, clip.ms)
+        assertArrayEquals(meshVoice(9_000).copyOf(clip.frames().size), clip.frames())
+        assertEquals(clip.ms * 32, MeshVoice.decode(clip.frames()).size)
+    }
+
+    @Test
+    fun aClipComingBothWaysIsHeardOnce() {
+        val inbox = TalkInbox()
+        // A mesh packet first, then all of Bluetooth's, then the mesh's rest: one clip, the better one.
+        assertNull(inbox.add(meshParts(3_000)[0], 0))
+        val got = (parts(150) + meshParts(3_000)).mapNotNull { inbox.add(it, 0) }
+        assertEquals(1, got.size); assertFalse(got[0].mesh)
+        assertEquals(0, inbox.waiting); assertTrue(inbox.late(1_000_000).isEmpty())
+    }
+
+    @Test
+    fun aMeshClipIsWaitedForLonger() {
+        val inbox = TalkInbox()
+        meshParts(4_000).drop(1).forEach { inbox.add(it, 0) }
+        assertTrue(inbox.late(TalkInbox.WAIT_MS).isEmpty())
+        val (clip, enough) = inbox.late(TalkInbox.MESH_WAIT_MS).single()
+        assertTrue(enough); assertEquals(4_000, clip.ms)
+        assertEquals(4_000 * 32, TalkCodec.withGaps(MeshVoice.decode(clip.frames()), clip.parts, true).size)
+    }
 }
