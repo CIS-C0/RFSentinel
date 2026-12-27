@@ -68,10 +68,17 @@ class UsbWifiShareTest {
     }
 
     @Test
-    fun anAdapterThatStopsByItselfIsTriedThreeTimesThenLeft() {
+    fun anAdapterThatStopsByItselfIsTriedQuicklyThenEveryTwoMinutes() {
         var n = 0
-        val waits = List(5) { n = UsbWifi.failuresNow(n, 5_000); UsbWifi.RETRY_WAITS_MS.getOrNull(n - 1) }
-        assertEquals(listOf(3_000L, 10_000L, 30_000L, null, null), waits)
+        val waits = List(5) { n = UsbWifi.failuresNow(n, 5_000); UsbWifi.retryWaitMs(n) }
+        assertEquals(listOf(3_000L, 10_000L, 30_000L, 120_000L, 120_000L), waits)
         assertEquals(1, UsbWifi.failuresNow(n, 61_000)) // it held a minute: the count starts over
+    }
+
+    @Test
+    fun aSilentRadioIsRestartedTwiceThenEveryFiveMinutes() {
+        assertTrue(Mt7921uMonitor.mayRestart(0, 0) && Mt7921uMonitor.mayRestart(1, 60_000))
+        assertTrue(!Mt7921uMonitor.mayRestart(2, 60_000))
+        assertTrue(Mt7921uMonitor.mayRestart(7, Mt7921uMonitor.RESTART_AGAIN_MS))
     }
 }

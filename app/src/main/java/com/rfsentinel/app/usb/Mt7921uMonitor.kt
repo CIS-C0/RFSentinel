@@ -127,9 +127,9 @@ class Mt7921uMonitor {
                 }
                 // The radio heard only faint signals ([rxLoop]): start it again from scratch (bringUp resets it first).
                 if (stop || !restartRadio) break
-                restartRadio = false; radioRestarts++
+                restartRadio = false; radioRestarts++; restartedAt = System.currentTimeMillis()
                 if (fastHop) { fastHop = false; UsbWifi.log("MT7921AU: hopping with full calibration from now on") }
-                UsbWifi.log("MT7921AU: restarting the radio, try $radioRestarts of $MAX_RESTARTS")
+                UsbWifi.log("MT7921AU: restarting the radio, number $radioRestarts of this session")
                 t0 = System.currentTimeMillis()
                 onStatus("$chipName · restarting the radio…")
             }
@@ -155,6 +155,7 @@ class Mt7921uMonitor {
     /** [rxLoop] asks [run] to start the radio again from scratch; how often it did this session. */
     @Volatile private var restartRadio = false
     private var radioRestarts = 0
+    private var restartedAt = 0L
 
     /**
      * Monitor: receive everything (other networks, control frames), sniffer on, then (__mt7921_start) the receive
@@ -487,9 +488,12 @@ class Mt7921uMonitor {
                         "USB errors %d%s) - monitor mode on again, try %d of %d").format((now - st.lastFrameAt) / 1000,
                         rr(CONN_ON_MISC), rr(UDMA_WLCFG_0), ctlErrors, if (sdr) ", an SDR is running too" else "", st.deafTries, DEAF_TRIES))
                     runCatching { monitorOn(wait = false) }
-                    if (st.deafTries == DEAF_TRIES && sdr && radioRestarts < MAX_RESTARTS) restartRadio = true
-                    else if (st.deafTries == DEAF_TRIES) onStatus("$chipName · live but hearing nothing" +
+                    if (st.deafTries == DEAF_TRIES && !mayRestart(radioRestarts, now - restartedAt)) onStatus("$chipName · live but hearing nothing" +
                         if (sdr) " - with the SDR on the same USB port, try a powered USB hub" else "")
+                } else if (st.deafTries >= DEAF_TRIES && now - st.lastFrameAt > DEAF_MS * (DEAF_TRIES + 1) && mayRestart(radioRestarts, now - restartedAt)) {
+                    // Monitor mode didn't bring it back: from scratch, SDR or not. Unplugging it by hand did just that.
+                    UsbWifi.log("MT7921AU: still no frames after ${(now - st.lastFrameAt) / 1000} s")
+                    restartRadio = true
                 }
             }
             frames.report(freshMs(st.plan.size), now, onFrame)
@@ -504,7 +508,7 @@ class Mt7921uMonitor {
                     val chip = rrChecked(HW_CHIPID)
                     UsbWifi.log("MT7921AU: $SILENT_SWITCHES channel switches in a row not confirmed (chip ${chip?.let { "0x%04x".format(it and 0xffff) } ?: "doesn't answer"})")
                     if (chip == null) ctlFailRun = HUNG_AFTER
-                    else if (radioRestarts < MAX_RESTARTS) restartRadio = true
+                    else if (mayRestart(radioRestarts, now - restartedAt)) restartRadio = true
                 }
             }
             // Antenna check: hold the reference's channel (once the firmware confirms the switch).
@@ -915,8 +919,10 @@ class Mt7921uMonitor {
         /** A window ([WEAK_WINDOW_MS]) whose strongest frame is fainter than this: the adapter hears badly. */
         private const val WEAK_DBM = -80
         private const val WEAK_WINDOW_MS = 30_000L
-        /** Radio restarts per session for faint signals next to an SDR. */
+        /** Radio restarts one after the other; then one every [RESTART_AGAIN_MS] for a radio that stays silent. */
         private const val MAX_RESTARTS = 2
+        internal const val RESTART_AGAIN_MS = 5 * 60_000L
+        internal fun mayRestart(restarts: Int, sinceLastMs: Long) = restarts < MAX_RESTARTS || sinceLastMs >= RESTART_AGAIN_MS
         /** A full round of [hops] (at least every channel once), allowing ~150 ms per channel switch on top of the dwell. */
         private fun freshMs(hops: Int) = (maxOf(HOP.size, hops) * (DWELL_MS + 150) * 9 / 5).coerceAtLeast(3000L)
 

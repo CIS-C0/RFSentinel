@@ -698,18 +698,20 @@ object UsbWifi {
     /** How often each device (by path) stopped by itself in a row. */
     private val failures = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** [d]'s session ended by itself after [ranMs]: how long to wait before the next try; null: unplugged, or tried enough. */
+    /** [d]'s session ended by itself after [ranMs]: how long to wait before the next try; null: unplugged. */
     private fun retryWait(context: Context, d: UsbDevice, ranMs: Long): Long? {
         val there = runCatching { context.getSystemService(UsbManager::class.java).deviceList.containsKey(d.deviceName) }.getOrDefault(false)
         if (!there) return null
         val n = failuresNow(failures[d.deviceName] ?: 0, ranMs)
         failures[d.deviceName] = n
-        return RETRY_WAITS_MS.getOrNull(n - 1)
+        return retryWaitMs(n)
     }
     /** A session that held for a minute starts the count over. */
     internal fun failuresNow(before: Int, ranMs: Long) = if (ranMs > 60_000) 1 else before + 1
     private const val DROP_SETTLE_MS = 1_500L
-    internal val RETRY_WAITS_MS = longArrayOf(3_000, 10_000, 30_000)
+    private val RETRY_WAITS_MS = longArrayOf(3_000, 10_000, 30_000)
+    /** After the quick tries, every 2 minutes as long as it is plugged in: nobody should have to replug it on the road. */
+    internal fun retryWaitMs(failures: Int) = RETRY_WAITS_MS.getOrElse(failures - 1) { 120_000L }
 
     /** Stops the adapter [device], or all of them (null); [newStatus] shows once none is left. */
     @Synchronized
