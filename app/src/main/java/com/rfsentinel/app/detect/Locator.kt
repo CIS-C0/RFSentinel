@@ -266,5 +266,5 @@ object Locator {
 
     /** "±12 m from 18 spots" */
     fun describe(e: Estimate): String = "±${DeviceIntel.length(e.radiusM)} from " +
-        if (e.posts > 0) "${e.posts} Sentinels hearing it at once" else "${e.spots} spots you passed"
+        if (e.posts > 0) "${e.posts} Sentinels hearing it" else "${e.spots} spots you passed"
 }

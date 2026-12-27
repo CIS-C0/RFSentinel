@@ -215,7 +215,7 @@ class LocatorTest {
     fun aStrongReadingPullsItCloseToThatReceiver() {
         val e = Locator.fromPosts(listOf(post(0.0, 0.0, -48), post(100.0, 0.0, -92), post(0.0, 100.0, -92)), wifi = false)!!
         assertTrue("${errorM(e, 0.0, 0.0)}", errorM(e, 0.0, 0.0) < 25 && e.radiusM < 60)
-        assertTrue(Locator.describe(e).endsWith("3 Sentinels hearing it at once"))
+        assertTrue(Locator.describe(e).endsWith("3 Sentinels hearing it"))
     }
 
     @Test
