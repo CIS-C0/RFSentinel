@@ -967,9 +967,11 @@ through the internet.
 hear): hold the button on the Sentinel Link screen, speak for up to 10 seconds,
 let go, and the clip plays on the other phones of the group once their alerts are
 done speaking. It goes over Bluetooth to the phones close by, and through the
-internet relay when that is on, encrypted with the group's key either way. Not over
-Meshtastic: LoRa is too slow for it. The last 5 clips can be played again; they
-are kept in memory only.
+internet relay when that is on, encrypted with the group's key either way. The last
+5 clips can be played again; they are kept in memory only. Three options, each off
+until you turn it on: the button on the main screen too, clips that wait until you
+tap them, and talking over Meshtastic, for 5 seconds at most and with a rough,
+heavily compressed voice (not yet tested on real nodes).
 
 ### Over Meshtastic (LoRa)
 
