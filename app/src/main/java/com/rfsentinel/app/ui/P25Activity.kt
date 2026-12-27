@@ -376,6 +376,7 @@ class P25Activity : AppCompatActivity() {
                     site.rfss?.let { rfss -> "site $rfss-${site.site}" }).joinToString(" · ")
             },
             if (s.messages > 0) "${s.messages} messages · ${s.registrations} radios registered" else null,
+            SdrRadio.p25Missed.line(System.currentTimeMillis()),
             s.site?.let { noList(listOf("%03X".format(it.sysId))) }
         ).joinToString("\n")
         adapter.notifyDataSetChanged()

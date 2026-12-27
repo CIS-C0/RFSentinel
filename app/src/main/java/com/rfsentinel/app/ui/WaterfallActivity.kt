@@ -208,6 +208,19 @@ class WaterfallActivity : AppCompatActivity() {
             .show()
     }
 
+    /** What is missing for the waterfall: "plug one in" next to an SDR already plugged in sent people looking for a broken dongle. */
+    private fun notRunning(): String {
+        val plugged = runCatching { getSystemService(android.hardware.usb.UsbManager::class.java).deviceList.values.firstOrNull(SdrRadio::isSdr) }.getOrNull()
+            ?: return "Plug in an RTL-SDR or HackRF and start scanning to see the radio bands live."
+        val name = SdrRadio.labelOf(plugged)
+        return when {
+            !com.rfsentinel.app.service.ScanForegroundService.isRunning -> "The $name is plugged in. Start scanning on the main screen to see the radio bands live."
+            SdrRadio.status.isBlank() -> "The $name is plugged in but nothing uses it. Tick a scan in Settings › Hardware › RTL-SDR radio, such as Radio sweep."
+            else -> "The $name is plugged in but not running yet; the line above says why. If it stays like this, unplug it, close other SDR apps, " +
+                "plug it back in and allow USB access. Settings › External hardware › Export a hardware log shows where it stops."
+        }
+    }
+
     private fun refresh() {
         val tuned = tuneHz
         if (showingTuned != (tuned != null)) {
@@ -225,7 +238,7 @@ class WaterfallActivity : AppCompatActivity() {
             else -> status
         }
         binding.hintText.text = when {
-            !running -> "Plug in an RTL-SDR or HackRF and start scanning to see the radio bands live."
+            !running -> notRunning()
             tuned != null -> (PRESETS.firstOrNull { it.hz == tuned }?.look ?: "Zoomed in on about 2 MHz.") +
                 " Pinch to zoom; tap or use the arrow keys to move; Tune › Listen plays it; Back to sweep starts the radio sweep again."
             espOnly -> "2400 to 2484 MHz from the ESP32, a row per sweep. Wide blocks are Wi-Fi, scattered dots Bluetooth, " +

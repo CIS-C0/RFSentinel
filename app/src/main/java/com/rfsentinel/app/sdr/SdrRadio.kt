@@ -326,6 +326,8 @@ object SdrRadio {
     private var p25Nac: Int? = null
     /** Control-channel messages decoded since the app started. */
     @Volatile var p25Messages = 0L; private set
+    /** Why calls weren't played (the P25 screen). */
+    val p25Missed = P25Missed()
     /** Talkgroups and calls heard on the current control channel (the P25 screen). */
     val p25Log: P25Log get() = if (trunkMode == Mode.SMARTNET) smartNetLog else p25OwnLog
     private val p25OwnLog = P25Log()
@@ -1577,6 +1579,7 @@ object SdrRadio {
                 (if (logAll) " ($where)" else ""))
             p25Lock = lock
             if (known == null) rememberLock(lock)
+            if (known == null) p25Missed.start(System.currentTimeMillis())
             if (lock.nac != p25Nac) { p25Log.clear(System.currentTimeMillis()); p25Nac = lock.nac } // another system: a new list
             status = "$deviceLabel · P25 · control channel $where" + turnNote()
             var messages = 0; var lastStatus = 0L
@@ -1587,7 +1590,10 @@ object SdrRadio {
             // A call's input: once it's on the air, tune there for a moment and measure it (the control channel comes back after).
             // A call to play goes first, for as long as it lasts; then a call to record, its voice channel for a few seconds.
             val detour = detour@{
-                toFollow?.let { call -> toFollow = null; if (followCall(sdr, call, stop)) followed++; return@detour true }
+                toFollow?.let { call -> toFollow = null
+                    val from = System.currentTimeMillis()
+                    if (followCall(sdr, call, stop)) followed++
+                    p25Missed.away(System.currentTimeMillis() - from); return@detour true }
                 toRecord?.let { call -> toRecord = null; if (recordCall(sdr, call)) recorded++; return@detour true }
                 if (inboundDue(lastInbound)) {
                     lastInbound = System.currentTimeMillis()
@@ -1658,6 +1664,8 @@ object SdrRadio {
                 // A second SDR plays it: the first stays here.
                 var handed: P25History.Call? = null
                 if (voice) toFollow?.let { c -> toFollow = null; if (voiceNext.compareAndSet(null, c)) handed = c }
+                if (listen != Listen.OFF && hold == null && !p25Mute) p25Missed.calls(
+                    calls.filter { !p25LockedOut(it.tg) && (listen == Listen.ALL || p25IsWatched(it.tg) || p25IsPriority(it.tg)) }, handed ?: toFollow)
                 if (p25Record && hold == null && toRecord == null && now - lastRecord >= RECORD_GAP_MS) {
                     calls.lastOrNull { !it.encrypted && !it.phase2 && it.hz != null && it !== toFollow && it !== handed }?.let { toRecord = it; lastRecord = now }
                 }
