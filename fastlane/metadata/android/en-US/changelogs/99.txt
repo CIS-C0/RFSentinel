@@ -1,0 +1,7 @@
+- MT7921AU adapters: recover from hangs caused by raw 2.4 GHz captures
+- Boards: pick the WiFi from a list, see the password, exact reason when it can't join
+- Push to talk: button on the main screen, over Meshtastic, clips held until tapped; all off by default
+- Sentinel Link group with one phone
+- Locate a flagged device from three Sentinels at once
+- Your own photo on a device
+- P25: why calls weren't played
