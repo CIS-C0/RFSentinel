@@ -84,6 +84,14 @@ internal class DropGuard {
                 if (channel in skipped(all, now)) " - leaving that channel out from now on" else "")
         }
 
+        /** A raw capture hung the adapter until it was unplugged: when. */
+        fun rawHung(c: Context) = sp(c).edit().putLong("raw_hung", System.currentTimeMillis()).apply()
+        fun rawHungAt(c: Context) = sp(c).getLong("raw_hung", 0L)
+        /** On Auto, raw captures rest for a day after one hung the adapter. Someone who chose raw signals keeps them. */
+        internal fun rawRests(mode: com.rfsentinel.app.util.Prefs.WifiRaw, hungAt: Long, now: Long) =
+            mode == com.rfsentinel.app.util.Prefs.WifiRaw.AUTO && hungAt > 0 && now - hungAt in 0..RAW_REST_MS
+        internal const val RAW_REST_MS = 24 * 60 * 60_000L
+
         fun names(channels: Set<Pair<Int, Int>>) = channels.sortedWith(compareBy({ it.first }, { it.second }))
             .joinToString { "${listOf("2.4", "5", "6")[it.first]} GHz ch ${it.second}" }
     }

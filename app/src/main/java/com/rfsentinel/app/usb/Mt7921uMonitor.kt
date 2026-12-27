@@ -89,7 +89,9 @@ class Mt7921uMonitor {
             val patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
             val stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
             // Raw signals: MediaTek's firmware with Mtk79ICAP's I/Q patch, made in memory from the checked file.
-            val iqRam = if (UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
+            val rest = DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), System.currentTimeMillis())
+            if (rest) UsbWifi.log("MT7921AU: raw signals paused for a day - the adapter hung right after a raw capture; WiFi scanning carries on")
+            val iqRam = if (rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
                 UsbWifi.log("MT7921AU: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
             }
             var ram = iqRam ?: stockRam
@@ -122,14 +124,18 @@ class Mt7921uMonitor {
                 val unplugged = mgr.deviceList.values.none { it.deviceName == device.deviceName }
                 if (unplugged) drops.dropped()?.let { DropGuard.note(device, it) }
                 if (hung && !stop && !unplugged) {
-                    UsbWifi.log("MT7921AU: the adapter hangs (register reads fail) - opening it again")
+                    val afterRaw = System.currentTimeMillis() - iq.badStopAt < RAW_HANG_MS
+                    if (afterRaw) DropGuard.rawHung(ctx)
+                    UsbWifi.log("MT7921AU: the adapter hangs (register reads fail${if (afterRaw) ", right after a raw capture" else ""}) - opening it again")
                     reopen = true; onStatus("$chipName: the adapter stopped answering - unplug it and plug it back in"); return
                 }
                 // The radio heard only faint signals ([rxLoop]): start it again from scratch (bringUp resets it first).
                 if (stop || !restartRadio) break
-                restartRadio = false; radioRestarts++; restartedAt = System.currentTimeMillis()
-                if (fastHop) { fastHop = false; UsbWifi.log("MT7921AU: hopping with full calibration from now on") }
-                UsbWifi.log("MT7921AU: restarting the radio, number $radioRestarts of this session")
+                val afterRaw = System.currentTimeMillis() - iq.badStopAt < RAW_HANG_MS
+                restartRadio = false
+                if (!afterRaw) { radioRestarts++; restartedAt = System.currentTimeMillis() }
+                if (fastHop && !afterRaw) { fastHop = false; UsbWifi.log("MT7921AU: hopping with full calibration from now on") }
+                UsbWifi.log("MT7921AU: restarting the radio" + if (afterRaw) " after a raw capture that didn't stop" else ", number $radioRestarts of this session")
                 t0 = System.currentTimeMillis()
                 onStatus("$chipName · restarting the radio…")
             }
@@ -557,7 +563,7 @@ class Mt7921uMonitor {
         var blocks = 0L; var malformed = 0; var stale = 0; var garbage = 0L; var late = 0L
         var statusAt = 0L
         /** Stopping: when it was asked, and the last look at the answer. Stops in a row the firmware never confirmed. */
-        var polledAt = 0L; var stopFails = 0; var pausedUntil = 0L
+        var polledAt = 0L; var stopFails = 0; var pausedUntil = 0L; var badStopAt = 0L
         /** Narrow signals that stayed on one channel for a while, since the last log line ([Mt7921Iq.Burst]). */
         val long = ArrayList<Mt7921Iq.Burst>(); var longLogAt = 0L
         val sweepBursts = ArrayList<Mt7921Iq.Burst>(); val sweepWide = ArrayList<Long>()
@@ -644,7 +650,7 @@ class Mt7921uMonitor {
                 val d = iq.dwell; iq.dwell = null
                 iq.state = IQ_IDLE; iq.hopsSince = 0; iq.dwells++
                 if (acked) iq.stopFails = 0
-                else if (++iq.stopFails >= IQ_MAX_FAILS) { iqOff("the firmware didn't confirm $IQ_MAX_FAILS stops in a row", chipName, onStatus); st.hopAt = 0L; return false }
+                else if (++iq.stopFails >= IQ_MAX_FAILS) iqOff("the firmware didn't confirm $IQ_MAX_FAILS stops in a row", chipName, onStatus)
                 else iq.pausedUntil = now + IQ_PAUSE_MS // its samples are good all the same: used below
                 d?.let { iq.garbage += it.garbage }
                 val seg = d?.finish()
@@ -654,6 +660,15 @@ class Mt7921uMonitor {
                 iq.look = (iq.look + 1) % Mt7921Iq.LOOKS.size
                 if (iq.look == 0) iqSweepDone(now, chipName, onStatus)
                 st.hopAt = 0L
+                if (!acked) {
+                    // Every hang in a week of logs came within 3 s of such a stop, and only unplugging helped then:
+                    // reset the WiFi subsystem now, while the adapter still answers.
+                    iq.badStopAt = System.currentTimeMillis()
+                    val chip = rrChecked(HW_CHIPID)
+                    UsbWifi.log("MT7921AU: after the unconfirmed stop the chip ${if (chip != null) "still answers" else "doesn't answer"}")
+                    if (chip == null) ctlFailRun = HUNG_AFTER else restartRadio = true
+                    return true
+                }
                 // Dedicated: straight on to the next dwell, no WiFi hop in between.
                 return UsbWifi.rawDedicated()
             }
@@ -774,11 +789,17 @@ class Mt7921uMonitor {
 
     /** mt7921_iqs_builder_stop + fw_stop once the firmware confirmed the stop ([acked]) or the wait ran out: register writes first. */
     private fun iqStopped(acked: Boolean) {
+        if (!acked) {
+            // The firmware may still be streaming: its capture registers are left alone, the radio restart resets them.
+            wr(Mt7921Iq.IQ_MODE, 0)
+            UsbWifi.log("MT7921AU: the firmware didn't confirm the stream stop within ${IQ_STOP_TIMEOUT_MS / 1000} s")
+            return
+        }
         rrChecked(Mt7921Iq.IQ_CTL_LATE)?.let { iq.late += it.toLong() and 0xffffffffL }
         wr(Mt7921Iq.IQ_MODE, 0)
         wr(Mt7921Iq.IQ_SER_ENABLE, iq.saved[SAVE_SER]); wr(Mt7921Iq.IQ_ICAP_PACK, iq.saved[SAVE_PACK])
         if (!tx0Idle()) UsbWifi.log("MT7921AU: firmware TX ring not back in its boot state after the raw dwell")
-        if (acked) iqDisarm() else UsbWifi.log("MT7921AU: the firmware didn't confirm the stream stop within ${IQ_STOP_TIMEOUT_MS / 1000} s")
+        iqDisarm()
         iqRestore()
     }
 
@@ -921,6 +942,8 @@ class Mt7921uMonitor {
         private const val WEAK_WINDOW_MS = 30_000L
         /** Radio restarts one after the other; then one every [RESTART_AGAIN_MS] for a radio that stays silent. */
         private const val MAX_RESTARTS = 2
+        /** A hang or restart this soon after a raw capture that did not stop is blamed on it. */
+        private const val RAW_HANG_MS = 15_000L
         internal const val RESTART_AGAIN_MS = 5 * 60_000L
         internal fun mayRestart(restarts: Int, sinceLastMs: Long) = restarts < MAX_RESTARTS || sinceLastMs >= RESTART_AGAIN_MS
         /** A full round of [hops] (at least every channel once), allowing ~150 ms per channel switch on top of the dwell. */

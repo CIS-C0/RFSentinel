@@ -81,4 +81,13 @@ class UsbWifiShareTest {
         assertTrue(!Mt7921uMonitor.mayRestart(2, 60_000))
         assertTrue(Mt7921uMonitor.mayRestart(7, Mt7921uMonitor.RESTART_AGAIN_MS))
     }
+
+    @Test
+    fun rawCapturesRestForADayAfterAHangUnlessChosen() {
+        val auto = com.rfsentinel.app.util.Prefs.WifiRaw.AUTO
+        assertTrue(!DropGuard.rawRests(auto, 0L, 1_000L))
+        assertTrue(DropGuard.rawRests(auto, 1_000L, 2_000L))
+        assertTrue(!DropGuard.rawRests(auto, 1_000L, 1_001L + DropGuard.RAW_REST_MS))
+        assertTrue(!DropGuard.rawRests(com.rfsentinel.app.util.Prefs.WifiRaw.MIX, 1_000L, 2_000L))
+    }
 }
