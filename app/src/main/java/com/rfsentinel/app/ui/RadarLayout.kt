@@ -1,6 +1,7 @@
 package com.rfsentinel.app.ui
 
 import android.graphics.RectF
+import com.rfsentinel.app.esp.V1Protocol.Arrow
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -8,9 +9,23 @@ import kotlin.math.sin
 /** Where the radar puts what it draws: distances, made-up angles that keep dots apart, and labels that don't collide. */
 object RadarLayout {
     private const val STEP_DEG = 11f
+    private val FAN = floatArrayOf(0f, 25f, -25f)
 
     /** Maps RSSI (-30 strong ... -100 weak) to 0.08..0.96 of the radius. */
     fun fraction(rssi: Int): Float = 0.08f + (((-30 - rssi).coerceIn(0, 70)) / 70f) * 0.88f
+
+    /**
+     * Where a radar detector's [arrows] go, degrees clockwise from the car's front: "to the side" is both sides, the detector
+     * can't tell which. [nth]: how many are already on that side; the next ones fan out so their names don't cover each other.
+     */
+    fun sideAngles(arrows: Set<Arrow>, nth: Int): List<Float> {
+        val fan = FAN[nth % FAN.size]
+        return Arrow.entries.filter { it in arrows }.flatMap { when (it) {
+            Arrow.FRONT -> listOf(fan)
+            Arrow.SIDE -> listOf(90f + fan, -90f - fan)
+            Arrow.REAR -> listOf(180f + fan)
+        } }
+    }
 
     /** The address's own angle, degrees: the same device starts from the same place each time. */
     fun startAngle(mac: String): Float = ((mac.hashCode() and 0x7fffffff) % 3600) / 10f

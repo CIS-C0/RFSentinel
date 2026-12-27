@@ -73,6 +73,37 @@ class RadarLayoutTest {
     fun aLabelKeepsItsSide() =
         assertEquals(2, RadarLayout.label(150f, 150f, 90f, 30f, 11f, 2, RectF(0f, 0f, 300f, 300f), emptyList(), 0, RectF()))
 
+    @Test
+    fun aRadarDetectorsArrowsGoToTheirSideOfTheCar() {
+        val f = com.rfsentinel.app.esp.V1Protocol.Arrow.FRONT; val s = com.rfsentinel.app.esp.V1Protocol.Arrow.SIDE; val r = com.rfsentinel.app.esp.V1Protocol.Arrow.REAR
+        assertEquals(listOf(0f), RadarLayout.sideAngles(setOf(f), 0))
+        assertEquals("which side isn't known: both", listOf(90f, -90f), RadarLayout.sideAngles(setOf(s), 0))
+        assertEquals(listOf(0f, 180f), RadarLayout.sideAngles(setOf(r, f), 0))
+        assertEquals(emptyList<Float>(), RadarLayout.sideAngles(emptySet(), 0))
+        // The next ones on the same side stay on it, apart from each other.
+        assertEquals(3, (0..2).map { RadarLayout.sideAngles(setOf(r), it).single() }.onEach { assertTrue("$it", it in 140f..220f) }.toSet().size)
+    }
+
+    /** A signal ahead is above the centre, one behind below, and "to the side" can be tapped on both sides. */
+    @Test
+    fun aRadarDetectorsSignalIsTappedOnItsSide() {
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
+        activity.setTheme(R.style.Theme_RFSentinel)
+        val radar = RadarView(activity)
+        radar.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY))
+        radar.layout(0, 0, 400, 400)
+        fun blip(a: com.rfsentinel.app.esp.V1Protocol.Arrow) = RadarView.Blip(a.name, -60, 0xFFB3261E.toInt(), true, null,
+            source = RadarView.Source.DETECTOR, sides = setOf(a), note = "strong · ${a.words}")
+        radar.setBlips(com.rfsentinel.app.esp.V1Protocol.Arrow.entries.map(::blip))
+        radar.draw(Canvas(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)))
+        var hit: String? = null
+        radar.onBlipClick = { hit = it.mac }
+        fun tap(x: Float, y: Float): String? { hit = null; radar.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, x, y, 0)); return hit }
+        val r = 180 * RadarLayout.fraction(-60)
+        assertEquals("FRONT", tap(200f, 185f - r)); assertEquals("REAR", tap(200f, 185f + r))
+        assertEquals("SIDE", tap(200f + r, 185f)); assertEquals("SIDE", tap(200f - r, 185f))
+    }
+
     /** Draws a crowd at several sizes, large text too, and a tap on an alert opens it, not an ordinary dot beside it. */
     @Test
     fun aCrowdDrawsAndAnAlertIsTappedFirst() {

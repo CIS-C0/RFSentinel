@@ -14,7 +14,9 @@ enum class HardwareHelp(val button: String) {
     CHOOSE("Choose the node"),
     BOARD("Pick your board"),
     FIRMWARE("Get its firmware"),
-    SCANS("Choose what to scan");
+    SCANS("Choose what to scan"),
+    /** The radar detector's settings: it has to be paired again. */
+    DETECTOR("Pair again");
 
     companion object {
         fun of(status: String): HardwareHelp? = status.lowercase().let { s ->
@@ -28,6 +30,7 @@ enum class HardwareHelp(val button: String) {
                 "pick yours in settings" in s -> BOARD
                 "needs its chip firmware" in s -> FIRMWARE
                 "no scan ticked" in s -> SCANS
+                "pair it again" in s -> DETECTOR
                 else -> null
             }
         }

@@ -13,6 +13,7 @@ import android.view.View
 import com.google.android.material.color.MaterialColors
 import com.rfsentinel.app.R
 import com.rfsentinel.app.detect.DeviceIntel
+import com.rfsentinel.app.esp.V1Protocol.Arrow
 import com.rfsentinel.app.service.DeviceRegistry
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -25,7 +26,8 @@ import kotlin.math.sin
  * can't measure direction: an ordinary dot sits at a made-up angle, kept clear of the others and then kept, and an alert
  * without a known side looks the same, with a line under the radar saying so. An alert whose position is known
  * ([Blip.bearing]) plots in its real direction instead, with a line from you and its distance. Heading-up from the phone's
- * compass (set right by the GPS course while driving, [HeadingFusion]), else north-up.
+ * compass (set right by the GPS course while driving, [HeadingFusion]), else north-up. A radar detector's signal
+ * ([Blip.sides]) lights the side of the car it comes from.
  */
 class RadarView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -36,17 +38,20 @@ class RadarView @JvmOverloads constructor(
         BLUETOOTH("Bluetooth", DeviceRows.BLUETOOTH_TAG_COLOR),
         WIFI("WiFi", DeviceRows.WIFI_TAG_COLOR),
         RADIO("Radio", com.rfsentinel.app.detect.Category.RADIO.colorArgb),
-        CAMERA("Camera", com.rfsentinel.app.detect.Category.ALPR.colorArgb)
+        CAMERA("Camera", com.rfsentinel.app.detect.Category.ALPR.colorArgb),
+        DETECTOR("Radar detector", com.rfsentinel.app.detect.Category.ALPR.colorArgb)
     }
 
     /**
      * [color]: an alert's own; an ordinary dot takes its [source]'s. [bearing]: compass degrees from you to the device and
      * [distanceM] how far, when its position is known. [ageMs]: since it was last heard (the blip fades). [facing]: the way
      * a camera faces, compass degrees; null when not mapped. [trend]: 1 getting closer, -1 moving away ([DeviceRows.trend]).
+     * [sides]: the side of the car a radar detector gives. [note]: replaces the line under the name.
      */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
                     val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L,
-                    val source: Source = Source.BLUETOOTH, val facing: Float? = null, val trend: Int = 0) {
+                    val source: Source = Source.BLUETOOTH, val facing: Float? = null, val trend: Int = 0,
+                    val sides: Set<Arrow> = emptySet(), val note: String? = null) {
         val camera get() = source == Source.CAMERA
     }
 
@@ -61,7 +66,7 @@ class RadarView @JvmOverloads constructor(
     private var sweepLine = true
 
     /** Drawing order (ordinary first, flagged on top) with each blip's label lines, built once per [setBlips]. */
-    private class Item(val b: Blip, val title: String?, val detail: String?)
+    private class Item(val b: Blip, val title: String?, val detail: String?, val angles: List<Float>)
     private var items: List<Item> = emptyList()
     /** What gets a name, in order: alerts, strongest first, then the nearest cameras. The first ones keep theirs when room runs out. */
     private var labelled: List<IndexedValue<Item>> = emptyList()
@@ -112,6 +117,9 @@ class RadarView @JvmOverloads constructor(
             }
         }
     }
+    /** The car's front on screen, degrees from up. Null [facing]: not known, up stands for it. */
+    private var front = 0f
+    private var facing: Float? = null
     /** Compass degrees at the top, null for north-up. */
     private var heading: Float? = null
 
@@ -191,13 +199,17 @@ class RadarView @JvmOverloads constructor(
         names = com.rfsentinel.app.util.Prefs.radarNames(context)
         sweepLine = com.rfsentinel.app.util.Prefs.radarSweepLine(context)
         still = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
+        val onSide = HashMap<Arrow, Int>()
+        val sided = list.filter { it.sides.isNotEmpty() }.associate { b ->
+            b.mac to RadarLayout.sideAngles(b.sides, onSide.merge(b.sides.min(), 1, Int::plus)!! - 1)
+        }
         items = list.sortedBy { it.flagged }.map { b ->
             // How close, its side when known, and which way it's going: what a driver acts on.
-            val detail = listOfNotNull(
+            val detail = b.note ?: listOfNotNull(
                 listOfNotNull(b.distanceM?.let { DeviceIntel.formatDistance(it.toDouble()) } ?: com.rfsentinel.app.util.ProximityUtil.band(b.rssi),
                     b.bearing?.let { Sweep.compassPoint(it) }).joinToString(" "),
                 when { b.trend > 0 -> "getting closer"; b.trend < 0 -> "moving away"; else -> null }).joinToString(" · ")
-            Item(b, b.label, detail.takeIf { b.flagged || b.camera })
+            Item(b, b.label, detail.takeIf { it.isNotEmpty() && (b.flagged || b.camera) }, sided[b.mac].orEmpty())
         }
         moving = !still && (sweepLine || items.any { it.b.flagged })
         val named = items.withIndex().filter { it.value.title != null }.sortedByDescending { it.value.b.rssi }
@@ -208,16 +220,16 @@ class RadarView @JvmOverloads constructor(
         spread()
         if (xs.size < items.size) { xs = FloatArray(items.size); ys = FloatArray(items.size) }
         directional = list.any { it.bearing != null && !it.camera }
-        // Turning finds a Bluetooth or WiFi alert's side, not an SDR's.
-        unplaced = list.any { it.flagged && it.bearing == null && it.source != Source.RADIO }
+        // Turning finds a Bluetooth or WiFi alert's side, not an SDR's or a radar detector's.
+        unplaced = list.any { it.flagged && it.bearing == null && it.source != Source.RADIO && it.source != Source.DETECTOR }
         contentDescription = "Radar: ${list.size} devices, ${list.count { it.flagged }} alerts" +
-            alerts.joinToString("") { ", ${it.value.title} ${it.value.detail}" }
+            alerts.joinToString("") { ", ${it.value.title} ${it.value.detail.orEmpty()}" }
         invalidate()
     }
 
     /** Gives each new dot without a direction its angle, alerts first, clear of the ones already there. */
     private fun spread() {
-        val loose = items.filter { it.b.bearing == null }
+        val loose = items.filter { it.b.bearing == null && it.angles.isEmpty() }
         angles.keys.retainAll(loose.mapTo(HashSet()) { it.b.mac })
         val (known, new) = loose.partition { it.b.mac in angles }
         if (new.isEmpty()) return
@@ -252,13 +264,16 @@ class RadarView @JvmOverloads constructor(
     /** Screen angle (0 = right, clockwise) of a compass bearing, with up = [heading] or north. */
     private fun screenAngle(bearing: Float) = Math.toRadians((bearing - (heading ?: 0f) - 90f).toDouble())
 
+    /** Screen angle of [deg] from the car's front, which is up, or where the car points on a north-up radar. */
+    private fun carAngle(deg: Float) = Math.toRadians((deg + front - 90f).toDouble())
+
     /** Where each blip goes now, into [xs] / [ys] (the heading turns the located ones). */
     private fun place() {
         val cx = cx(); val cy = cy(); val rad = radius()
         for ((i, it) in items.withIndex()) {
             val r = rad * RadarLayout.fraction(it.b.rssi)
             // A made-up angle: still on screen, or turned with north as if it were a bearing (same place facing north).
-            val a = it.b.bearing?.let { screenAngle(it) }
+            val a = it.b.bearing?.let { screenAngle(it) } ?: it.angles.firstOrNull()?.let(::carAngle)
                 ?: angles.getValue(it.b.mac).let { m -> if (spinDots) screenAngle(m + 90f) else Math.toRadians(m.toDouble()) }
             xs[i] = cx + (r * cos(a)).toFloat()
             ys[i] = cy + (r * sin(a)).toFloat()
@@ -279,7 +294,9 @@ class RadarView @JvmOverloads constructor(
         val now = System.currentTimeMillis()
         fusion.compass(compass.degrees)
         val facing = fusion.heading(now)
+        this.facing = facing
         heading = if (northUp) null else facing
+        front = if (heading != null) 0f else facing ?: 0f
 
         // Signal bands: Near (>= -60), Nearby (>= -80), Far.
         val near = rad * RadarLayout.fraction(-60)
@@ -316,6 +333,7 @@ class RadarView @JvmOverloads constructor(
             val own = sourceColors[b.source.ordinal]
             val color = fade(if (b.flagged || b.camera) DeviceRows.legible(context, b.color, 0.3f) else if (crowd) alpha(own, 0xB0) else own, b.ageMs)
             if (b.camera) { drawCamera(canvas, b, x, y, color); continue }
+            if (it.angles.isNotEmpty()) { drawSides(canvas, it, cx, cy, rad, color, t); continue }
             if (!b.flagged) {
                 // Very close: a steady halo. Only alerts pulse.
                 if (b.rssi >= CLOSE_RSSI) { blipPaint.color = alpha(color, 0x33); canvas.drawCircle(x, y, 10 * density, blipPaint) }
@@ -326,13 +344,7 @@ class RadarView @JvmOverloads constructor(
                 pulsePaint.color = fade(alpha(b.color, 0x99), b.ageMs)
                 canvas.drawLine(cx, cy, x, y, pulsePaint)
             }
-            val dot = 7 * density
-            pulsePaint.color = alpha(color, ((1f - t) * 200 * (color ushr 24) / 255).toInt())
-            canvas.drawCircle(x, y, dot + 14 * t * density, pulsePaint)
-            blipPaint.color = color
-            canvas.drawCircle(x, y, dot, blipPaint)
-            sourcePaint.color = fade(own, b.ageMs)
-            canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint)
+            drawAlert(canvas, x, y, color, fade(own, b.ageMs), t)
         }
         drawYou(canvas, cx, cy, if (heading != null) 0f else facing)
         placeDots()
@@ -350,12 +362,50 @@ class RadarView @JvmOverloads constructor(
         if (isShown) postDelayed(frame, if (moving) FRAME_MS else 3 * FRAME_MS)
     }
 
-    /** The source's shape: Bluetooth and WiFi a dot, told apart by colour, radio a diamond, a camera a square. */
+    /** An alert's dot, with its beat [t] (0 to 1) and the source's colour around it. */
+    private fun drawAlert(canvas: Canvas, x: Float, y: Float, color: Int, ring: Int, t: Float) {
+        val dot = 7 * density
+        pulsePaint.color = alpha(color, ((1f - t) * 200 * (color ushr 24) / 255).toInt())
+        canvas.drawCircle(x, y, dot + 14 * t * density, pulsePaint)
+        blipPaint.color = color
+        canvas.drawCircle(x, y, dot, blipPaint)
+        sourcePaint.color = ring
+        canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint)
+    }
+
+    /** A radar detector's signal: its whole side shaded, as the detector only knows the side, and a dot closer the stronger it is. */
+    private fun drawSides(canvas: Canvas, it: Item, cx: Float, cy: Float, rad: Float, color: Int, t: Float) {
+        val r = rad * RadarLayout.fraction(it.b.rssi)
+        for (deg in it.angles) {
+            // The side itself, without the fanning out of several dots on it.
+            val side = Math.round(deg / 90f) * 90f
+            drawSector(canvas, cx, cy, rad, Math.toDegrees(carAngle(side)).toFloat(), 40f, alpha(color, if (it.b.flagged) 0x66 - (0x30 * t).toInt() else 0x1C))
+            val a = carAngle(deg)
+            val x = cx + (r * cos(a)).toFloat(); val y = cy + (r * sin(a)).toFloat()
+            if (it.b.flagged) drawAlert(canvas, x, y, color, color, t) else drawDot(canvas, it.b.source, x, y, 5 * density, color)
+        }
+    }
+
+    /** A slice of [half] degrees each side of the screen angle [mid]. */
+    private fun drawSector(canvas: Canvas, x: Float, y: Float, r: Float, mid: Float, half: Float, color: Int) {
+        coneBox.set(x - r, y - r, x + r, y + r)
+        cone.reset(); cone.moveTo(x, y)
+        cone.arcTo(coneBox, mid - half, 2 * half)
+        cone.close()
+        conePaint.color = color
+        canvas.drawPath(cone, conePaint)
+    }
+
+    /** The source's shape: Bluetooth and WiFi a dot, told apart by colour, radio a diamond, a camera a square, a radar detector a triangle. */
     private fun drawDot(canvas: Canvas, source: Source, x: Float, y: Float, r: Float, color: Int) {
         blipPaint.color = color
         when (source) {
             Source.BLUETOOTH, Source.WIFI -> canvas.drawCircle(x, y, r, blipPaint)
             Source.CAMERA -> canvas.drawRect(x - r, y - r, x + r, y + r, blipPaint)
+            Source.DETECTOR -> {
+                cone.reset(); cone.moveTo(x, y - r); cone.lineTo(x + r, y + r); cone.lineTo(x - r, y + r); cone.close()
+                canvas.drawPath(cone, blipPaint)
+            }
             Source.RADIO -> {
                 canvas.save(); canvas.rotate(45f, x, y)
                 canvas.drawRect(x - r, y - r, x + r, y + r, blipPaint)
@@ -392,13 +442,7 @@ class RadarView @JvmOverloads constructor(
     /** A known camera: a small square, with a 60° cone the way it faces when that's mapped. */
     private fun drawCamera(canvas: Canvas, b: Blip, x: Float, y: Float, color: Int) {
         b.facing?.let { f ->
-            val r = 22 * density
-            coneBox.set(x - r, y - r, x + r, y + r)
-            cone.reset(); cone.moveTo(x, y)
-            cone.arcTo(coneBox, Math.toDegrees(screenAngle(f)).toFloat() - 30f, 60f)
-            cone.close()
-            conePaint.color = alpha(color, 0x44 * (color ushr 24) / 255)
-            canvas.drawPath(cone, conePaint)
+            drawSector(canvas, x, y, 22 * density, Math.toDegrees(screenAngle(f)).toFloat(), 30f, alpha(color, 0x44 * (color ushr 24) / 255))
         }
         val s = 4.5f * density
         blipPaint.color = color
@@ -454,7 +498,9 @@ class RadarView @JvmOverloads constructor(
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
             pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Data & privacy shows where alerts are", "Pinpoint off: Settings › Data & privacy")
             unplaced && compass.degrees != null -> pick("Alert side unknown: turn around slowly to find it", "Turn slowly to find its side")
-            items.any { it.b.flagged && it.b.bearing == null } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
+            items.any { it.b.flagged && it.b.bearing == null && it.angles.isEmpty() } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
+            items.any { it.angles.isNotEmpty() } -> if (facing == null) pick("No compass: for the radar detector, up is ahead of your car", "No compass: up is ahead of your car")
+                else pick("Shaded: the side your radar detector gives · closer = stronger", "Shaded: your radar detector's side")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")
             else -> pick("Closer to centre = stronger signal · angle is not direction", "Closer = stronger · angle isn't direction")
         }
@@ -471,7 +517,12 @@ class RadarView @JvmOverloads constructor(
             val reach = 28 * density
             var hit = -1; var hitD = 0f
             for (i in items.indices) {
-                val d = hypot(xs[i] - event.x, ys[i] - event.y)
+                var d = hypot(xs[i] - event.x, ys[i] - event.y)
+                // One "to the side" has a dot on each side.
+                val r = radius() * RadarLayout.fraction(items[i].b.rssi)
+                for (deg in items[i].angles.drop(1)) carAngle(deg).let { a ->
+                    d = min(d, hypot(cx() + (r * cos(a)).toFloat() - event.x, cy() + (r * sin(a)).toFloat() - event.y))
+                }
                 if (d > reach) continue
                 val better = hit < 0 || (items[i].b.flagged && !items[hit].b.flagged) ||
                     (items[i].b.flagged == items[hit].b.flagged && d < hitD)

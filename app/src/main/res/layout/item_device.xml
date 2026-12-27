@@ -87,6 +87,15 @@
                 android:textSize="@dimen/text_caption" />
         </LinearLayout>
 
+        <!-- A radar detector's signal: the side it comes from (the facts say it in words) -->
+        <com.rfsentinel.app.ui.ArrowsView
+            android:id="@+id/arrows"
+            android:layout_width="30dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="10dp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <!-- Visual style: signal bars -->
         <LinearLayout
             android:id="@+id/signalBox"

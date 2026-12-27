@@ -61,7 +61,9 @@ data class DeviceRow(
     /** Seconds since it was heard; also in [meta], from where the visual style moves it under the signal. Null: not a live device. */
     val ageSec: Long? = null,
     /** Fades the picture and the bars as it goes quiet ([DeviceRows.freshness]). */
-    val fresh: Float = 1f
+    val fresh: Float = 1f,
+    /** Which side of the car it comes from, by a radar detector: drawn as arrows. Empty: none. */
+    val arrows: Set<com.rfsentinel.app.esp.V1Protocol.Arrow> = emptySet()
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -342,6 +344,8 @@ class DeviceAdapter(
         val line = (row.line ?: conf?.div(100f))?.takeIf { it > 0f && visual && !dense }
         b.confidenceBar.visibility = if (line != null) View.VISIBLE else View.GONE
         if (line != null) b.confidenceBar.set(line, row.tagColor)
+        b.arrows.visibility = if (row.arrows.isNotEmpty()) View.VISIBLE else View.GONE
+        b.arrows.set(row.arrows)
         b.signalBox.visibility = if (visual && row.rssi != null) View.VISIBLE else View.GONE
         b.signalText.visibility = if (dense) View.GONE else View.VISIBLE
         if (visual && row.rssi != null) {

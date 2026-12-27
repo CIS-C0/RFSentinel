@@ -132,6 +132,17 @@ class StatusPanelTest {
     }
 
     @Test
+    fun aRadarDetectorInTroubleIsNotShownAsLive() {
+        assertEquals(StatusPanel.State.LIVE, StatusPanel.stateOf("Uniden R8 · live · Ka 34.700 GHz, ahead"))
+        assertEquals(StatusPanel.State.LIVE, StatusPanel.stateOf("Uniden R8 · live · no alert"))
+        assertEquals(StatusPanel.State.WAIT, StatusPanel.stateOf("Uniden R8: doesn't offer its alerts, trying again…"))
+        val unpaired = "Uniden R8: not paired with this phone. Open Bluetooth pairing in its menu, then pair it again in Settings"
+        for (s in listOf(unpaired, "Uniden R8: saved address unreadable, pair it again", "Valentine One: this device isn't a V1connection LE or a Gen2"))
+            assertEquals(s, StatusPanel.State.ERROR, StatusPanel.stateOf(s))
+        assertEquals(HardwareHelp.DETECTOR, HardwareHelp.of(unpaired))
+    }
+
+    @Test
     fun oneDeviceNeedsNoTitleLineAndKeepsItsButtons() {
         val p = StatusPanel(ctx).also { it.root.visibility = View.VISIBLE }
         val one = listOf(live[0])

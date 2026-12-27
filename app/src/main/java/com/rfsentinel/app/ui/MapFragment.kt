@@ -1444,7 +1444,7 @@ class MapFragment : Fragment() {
             return
         }
         // The main screen's order; the choice is shared with it (a trace starts on it, then keeps its own).
-        val options = if (tripId == null) DeviceFilter.MAIN_ORDER.filter { it != DeviceFilter.RADIO && it != DeviceFilter.TALKGROUPS } else DeviceFilter.SAVED_ORDER
+        val options = if (tripId == null) DeviceFilter.MAIN_ORDER.filter { it != DeviceFilter.RADIO && it != DeviceFilter.RADAR && it != DeviceFilter.TALKGROUPS } else DeviceFilter.SAVED_ORDER
         filter = DeviceFilter.parse(Prefs.mapFilter(act)).takeIf { it in options } ?: DeviceFilter.ALL
         val group = binding.mapFilterChips
         for (f in options) {

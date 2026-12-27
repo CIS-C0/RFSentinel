@@ -17,6 +17,8 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
     // Chip order: most useful first.
     ALL("All"),
     FLAGGED("Flagged"),
+    /** What a paired radar detector hears: not devices, from [com.rfsentinel.app.esp.RadarDetector] (list and radar). */
+    RADAR("Radar detector", liveOnly = true),
     TRACKERS("Trackers"),
     DRONES("Drones"),
     FAVORITES("Favorites"),
@@ -97,7 +99,7 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
             TRACKER_TYPE(s.type))
         DRONES -> s.hits.any { it.category == Category.DRONE } || s.remoteId || s.type.startsWith("Drone")
         NEW -> s.isNew
-        CELLS, WAZE, RADIO, TALKGROUPS, AIRCRAFT -> false
+        CELLS, WAZE, RADIO, RADAR, TALKGROUPS, AIRCRAFT -> false
         // The LoRa nodes a Meshtastic / MeshCore node reports have their own chip: counted here too, External would
         // only ever repeat LoRa's number on a phone whose one piece of hardware is that node.
         EXTERNAL -> (com.rfsentinel.app.esp.HeardBy.esp.recent(s.mac) || com.rfsentinel.app.esp.HeardBy.usb.recent(s.mac) ||
@@ -193,7 +195,7 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
          * The main screen's chip order: the counts worth a glance first (flagged, then what's heard on each
          * radio), so they fit without scrolling; the narrower filters after them.
          */
-        val MAIN_ORDER = listOf(ALL, FLAGGED, BLE, WIFI, CELLS, TRACKERS, DRONES, AIRCRAFT, RADIO, TALKGROUPS, WAZE, EXTERNAL, SENTINELS, MESH, LORA, FAVORITES, NEW, CAMERAS) + (KINDS - CAMERAS) + OTHER
+        val MAIN_ORDER = listOf(ALL, FLAGGED, RADAR, BLE, WIFI, CELLS, TRACKERS, DRONES, AIRCRAFT, RADIO, TALKGROUPS, WAZE, EXTERNAL, SENTINELS, MESH, LORA, FAVORITES, NEW, CAMERAS) + (KINDS - CAMERAS) + OTHER
 
         /** The chips of a saved snapshot or trace: the main screen's, less those that only mean something live. */
         val SAVED_ORDER = MAIN_ORDER.filterNot { it.liveOnly }

@@ -220,6 +220,8 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         UsbWifi.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() },
         SdrRadio.status.takeIf { it.isNotBlank() },
+        com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() },
+        com.rfsentinel.app.esp.RadarDetector.status.takeIf { it.isNotBlank() },
         OuiSpyBle.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.link.MeshNode.status.takeIf { it.isNotBlank() }

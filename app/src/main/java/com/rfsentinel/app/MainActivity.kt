@@ -243,6 +243,7 @@ class MainActivity : AppCompatActivity() {
         binding.radarView.onBlipClick = { b ->
             val at = if (b.bearing != null) DeviceRegistry.get(b.mac)?.let { s -> s.broadcast?.let { it.lat to it.lon } ?: s.located?.let { it.lat to it.lon } } else null
             when {
+                b.mac.startsWith(RADAR_ROW) -> showRadarSignal(b.mac)
                 b.mac.startsWith(RADIO_ROW) -> startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
                 b.mac.startsWith(CAMERA_BLIP) -> com.rfsentinel.app.alpr.AlprStore.cameras.firstOrNull { CAMERA_BLIP + it.osmId == b.mac }?.let { c ->
                     startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)
@@ -695,6 +696,7 @@ class MainActivity : AppCompatActivity() {
         val hardware = listOf(
             com.rfsentinel.app.esp.OuiSpyBle.status, com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
             com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status, com.rfsentinel.app.sdr.Uniden.status,
+            com.rfsentinel.app.esp.RadarDetector.status,
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }.orEmpty(),
             com.rfsentinel.app.link.PhoneLink.status, meshStatus()
         ).filter { it.isNotBlank() && needs.none { n -> n.status == it } }
@@ -742,6 +744,9 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.esp.RadarDetector.status.takeIf { it.isNotBlank() }?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: { helpHardware(com.rfsentinel.app.ui.HardwareHelp.DETECTOR) }, button = button(it))
+            },
             com.rfsentinel.app.usb.UsbWifi.status.takeIf { it.isNotBlank() }?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.MonitorFrames.frameCount.get() }, " frames/s")
             },
@@ -787,6 +792,7 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.ui.HardwareHelp.BLUETOOTH -> openBluetoothSettings()
             com.rfsentinel.app.ui.HardwareHelp.CHOOSE -> chooseNode()
             com.rfsentinel.app.ui.HardwareHelp.BOARD, com.rfsentinel.app.ui.HardwareHelp.FIRMWARE -> settings(SettingsActivity.SECTION_HARDWARE)
+            com.rfsentinel.app.ui.HardwareHelp.DETECTOR -> settings(SettingsActivity.SECTION_V1)
             com.rfsentinel.app.ui.HardwareHelp.SCANS -> settings(SettingsActivity.SECTION_RADIO)
         }
     }
@@ -1168,13 +1174,14 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size + currentScanner(now).count { scannerAlerting(it, now) } + radarSignals(now).size // Waze police reports stay under Flagged (issue #29)
                 com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) currentRadio(now).size + currentScanner(now).size else 0
                 com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> currentTalkgroups(now).size
+                com.rfsentinel.app.ui.DeviceFilter.RADAR -> radarSignals(now).size
                 else -> seen.count { f.matches(it) }
             }
             val label = if (f == com.rfsentinel.app.ui.DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
             if (chip.text != label) chip.text = label
             styleFilterChip(chip, visualChips, if (f == com.rfsentinel.app.ui.DeviceFilter.FLAGGED && n > 0) 0xFFD0503C.toInt() else null)
-            // Only the filters with something in them (and All, Flagged, the one picked): no row of empty chips to scroll past.
-            chip.visibility = if (n > 0 || f == com.rfsentinel.app.ui.DeviceFilter.ALL || f == com.rfsentinel.app.ui.DeviceFilter.FLAGGED || f == filter) View.VISIBLE else View.GONE
+            // Only the filters with something in them (and All, Flagged, the one picked, a paired radar detector's): no row of empty chips to scroll past.
+            chip.visibility = if (n > 0 || (f == com.rfsentinel.app.ui.DeviceFilter.RADAR && Prefs.radarDetector(this) != null) || f == com.rfsentinel.app.ui.DeviceFilter.ALL || f == com.rfsentinel.app.ui.DeviceFilter.FLAGGED || f == filter) View.VISIBLE else View.GONE
         }
         // A device on the edge of a band keeps its place: rows would trade places at every reading.
         bands = all.associate { it.mac to com.rfsentinel.app.ui.DeviceOrder.steadyBand(bands[it.mac], it.rssi) }
@@ -1199,7 +1206,7 @@ class MainActivity : AppCompatActivity() {
         panes.update(flagged.maxByOrNull { it.best?.confidence ?: 0 }?.let { colorFor(it) })
         var radioBlips = 0
         if (panes.radarShown) {
-            val radio = radioBlips(now, Prefs.alertThreshold(this, Category.RADIO))
+            val radio = radioBlips(now, Prefs.alertThreshold(this, Category.RADIO)) + radarBlips(now)
             radioBlips = radio.size
             val fix = if (demoMode) com.rfsentinel.app.ui.DemoData.fakeLocation else ScanForegroundService.lastFix
             // Heading-up from the compass (and the GPS course while driving), north-up without either.
@@ -1304,6 +1311,10 @@ class MainActivity : AppCompatActivity() {
                 "No Waze reports in range.\nTurn on Waze police reports in Settings and keep scanning."
             filter == com.rfsentinel.app.ui.DeviceFilter.RADIO ->
                 "No radio transmissions heard in the last 5 minutes.\nNeeds an RTL-SDR or a Uniden scanner on USB. Set it up in Settings › Hardware."
+            filter == com.rfsentinel.app.ui.DeviceFilter.RADAR && Prefs.radarDetector(this) == null ->
+                "No radar detector paired.\nPair yours in Settings › Hardware › Radar detector."
+            filter == com.rfsentinel.app.ui.DeviceFilter.RADAR ->
+                "No radar or laser signal in the last 2 minutes.\n" + com.rfsentinel.app.esp.RadarDetector.status
             filter == com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS ->
                 "No talkgroups in the last 5 minutes.\nNeeds an RTL-SDR on USB with P25 control channel on in Settings › Hardware › RTL-SDR radio."
             filter == com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT ->
@@ -1533,11 +1544,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val radarListed get() = filter == com.rfsentinel.app.ui.DeviceFilter.ALL || filter == com.rfsentinel.app.ui.DeviceFilter.FLAGGED || filter == com.rfsentinel.app.ui.DeviceFilter.RADAR
+
     private fun radarSignals(now: Long) = if (ScanForegroundService.isRunning) com.rfsentinel.app.esp.RadarDetector.signals(now) else emptyList()
 
     /** The radar detector's alerts, a row per signal for 2 minutes, with the other alerts under All and Flagged. */
     private fun radarRows(now: Long): List<DeviceRow> {
-        if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.FLAGGED) return emptyList()
+        if (!radarListed) return emptyList()
         val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.ALPR.colorArgb)
         val q = query.trim()
         return radarSignals(now).filter { q.isEmpty() || it.alert.title.contains(q, ignoreCase = true) || "radar detector".contains(q, ignoreCase = true) }.map { s ->
@@ -1556,8 +1569,21 @@ class MainActivity : AppCompatActivity() {
                 // Gone: last of the alerts, no line.
                 confidence = if (live) com.rfsentinel.app.esp.RadarAlert.headline(listOf(s.alert))?.first else 0,
                 line = if (live) s.alert.strength / 8f else 0f,
-                settled = !live
+                settled = !live,
+                arrows = if (live) s.alert.arrows else emptySet()
             )
+        }
+    }
+
+    /** The signals heard now on the radar, on the side the detector gives, closer to the centre the stronger. A muted one doesn't pulse. */
+    private fun radarBlips(now: Long): List<RadarView.Blip> {
+        if (!radarListed) return emptyList()
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.ALPR.colorArgb)
+        // Oldest first, so two on the same side keep their places.
+        return radarSignals(now).filter { it.live(now) }.sortedBy { it.since }.map { s ->
+            val a = s.alert
+            RadarView.Blip(s.key, -95 + 6 * (if (a.laser) 8 else a.strength), color, !a.muted, a.title,
+                source = RadarView.Source.DETECTOR, sides = a.arrows, note = listOfNotNull(a.level, a.where).joinToString(" · "))
         }
     }
 

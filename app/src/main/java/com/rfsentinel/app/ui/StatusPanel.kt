@@ -298,10 +298,11 @@ class StatusPanel(private val context: Context) {
             return when {
                 // Not working, but nothing to fix: grey, not the green of a running adapter.
                 "has no bluetooth" in l -> State.INFO
-                listOf("error", "couldn't", "isn't supported", "didn't lock", "failed", "isn't the", "is off", "disconnected", "unplugged")
+                listOf("error", "couldn't", "isn't supported", "didn't lock", "failed", "isn't the", "is off", "disconnected", "unplugged",
+                    "not paired with", "address unreadable", "isn't a ")
                     .any { it in l } -> State.ERROR
                 listOf("starting", "allow", "found", "needs", "learning", "connecting", "reconnecting", "setting up", "looking up", "tap ",
-                    "waiting", "listening on", "looking again", "pairing", "reading", "restarting", "adding").any { it in l } -> State.WAIT
+                    "waiting", "listening on", "looking again", "trying again", "pairing", "reading", "restarting", "adding").any { it in l } -> State.WAIT
                 else -> State.LIVE
             }
         }

@@ -293,7 +293,7 @@ Everything the app does, grouped by area.
 <details>
 <summary><b>Interface</b></summary>
 
-- Live list and radar view, filter chips with live counts (flagged, trackers, drones, favorites, new, Bluetooth, WiFi, cells, Waze, external hardware, and device kinds: vehicles, phones, computers, audio, cameras, routers, hotspots, TVs & consoles, smart home, Apple, other), sort and group by category, radio, maker or distance, search; Waze reports in range show nearest first with their exact distance and direction from you (ahead / behind / left / right while driving), and flash at the top once they reach your alert threshold; pull the list down (or use the menu) to check Waze right now, and the Waze status screen shows what is sent and when
+- Live list and radar view, filter chips with live counts (flagged, trackers, drones, favorites, new, Bluetooth, WiFi, cells, Waze, radar detector, external hardware, and device kinds: vehicles, phones, computers, audio, cameras, routers, hotspots, TVs & consoles, smart home, Apple, other), sort and group by category, radio, maker or distance, search; Waze reports in range show nearest first with their exact distance and direction from you (ahead / behind / left / right while driving), and flash at the top once they reach your alert threshold; pull the list down (or use the menu) to check Waze right now, and the Waze status screen shows what is sent and when
 - **Tools** (wrench button next to the List / Radar / Map toggle): **Cell towers** (serving and neighbour cells with network, IDs, channel and signal, plus every tower seen while scanning), **WiFi channels** and **WiFi spectrum** analyzers for 2.4 / 5 / 6 GHz
 - **Cell towers in the live list:** the serving cell and its neighbours appear under *All*, after the devices
 - **Scan watchdog:** a scanner that goes silent is restarted on its own
@@ -382,6 +382,8 @@ A threat banner, the live list of everything in range, and the radar and map vie
   put as you walk (steps, compass and GPS). **Settings → Radar**: heading-up or
   north-up, what dots without a direction do, names beside alerts, the sweep line.
   An alert with a known side has a line from you to it; without the line, only how close it is counts.
+  A paired radar detector's signal shades the side of the car it comes from: ahead, behind, or both sides
+  when the detector only says "to the side".
 - **Swipe a flagged row:** right mutes or unmutes it, left dismisses its flag (it
   stays listed as an ordinary device; Waze reports and aircraft are hidden), with
   Undo. Choose what each way does in Settings → Alerts. Hidden rows come back when
