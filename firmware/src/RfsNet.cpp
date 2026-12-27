@@ -116,37 +116,68 @@ bool pause(const Job &j, uint32_t ms)
     return !j.cancel;
 }
 
-bool join(const Job &j)
+std::atomic<uint8_t> dropped; // why the last try to join ended (wifi_err_reason_t), 0: it didn't
+
+void onDrop(void *, esp_event_base_t, int32_t, void *data)
+{
+    dropped = ((wifi_event_sta_disconnected_t *)data)->reason;
+}
+
+// Why it never joined, from the driver's last answer. The handshake ends in a timeout when the password is wrong.
+const char *joinTrouble(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND:
+        return "nonet";
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        return "badpass";
+    }
+    return "nowifi";
+}
+
+// Null when it joined, else the word for what went wrong.
+const char *join(const Job &j)
 {
     static esp_netif_t *netif; // made once and kept: the driver's own handlers point at it
     esp_netif_init();
     esp_event_loop_create_default(); // both answer "already there" from the second time on
-    if (!netif)
+    if (!netif) {
         netif = esp_netif_create_default_wifi_sta();
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onDrop, nullptr);
+    }
+    dropped = 0;
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     init.nvs_enable = 0;
     if (!netif || esp_wifi_init(&init) != ESP_OK)
-        return false;
+        return "nomemory";
     wifi_config_t w = {};
     memcpy(w.sta.ssid, j.conf.ssid, strnlen(j.conf.ssid, sizeof w.sta.ssid));
     memcpy(w.sta.password, j.conf.wifiPass, strlen(j.conf.wifiPass));
     // A network of the same name without a password never gets what was meant for the protected one.
     w.sta.threshold.authmode = j.conf.wifiPass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
     w.sta.pmf_cfg.capable = true;
+    w.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH; // some WPA3 networks take only the newer way
+    w.sta.scan_method = WIFI_ALL_CHANNEL_SCAN; // several access points of one name: the strongest, not the first
     if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK || esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
         esp_wifi_set_config(WIFI_IF_STA, &w) != ESP_OK || esp_wifi_start() != ESP_OK)
-        return false;
+        return "nowifi";
+    bool joined = false;
     for (uint32_t t = 0; t < JOIN_MS; t += 100) {
-        if (t % 5000 == 0)
+        if (t % 5000 == 0 && !joined)
             esp_wifi_connect(); // again now and then: the driver doesn't retry by itself
         if (!pause(j, 100))
-            return false;
+            return "nowifi";
         wifi_ap_record_t ap;
         esp_netif_ip_info_t ip;
-        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK && esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr)
-            return true;
+        joined = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+        if (joined && esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr)
+            return nullptr;
     }
-    return false;
+    return joined ? "noip" : joinTrouble(dropped);
 }
 
 void leave()
@@ -232,8 +263,8 @@ const char *publish(const Job &j, WiFiClient &c)
 
 const char *visit(const Job &j)
 {
-    if (!join(j))
-        return "nowifi";
+    if (const char *trouble = join(j))
+        return trouble;
     // What a TLS session takes at its peak (two 16 KB buffers and the handshake). Meshtastic restarts when it runs out.
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 60000u : 16000u) ||
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 18000u : 4000u))

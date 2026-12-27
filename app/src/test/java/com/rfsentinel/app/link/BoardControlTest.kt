@@ -91,6 +91,10 @@ class BoardControlTest {
             byteArrayOf(0xB3.toByte(), 0x22, 0, 0) + ByteArray(8) { 9 }
         assertEquals(want.toList(), s.toList())
         assertEquals("0", BoardAlone.hash(BoardNet.OFF))
+        fun seen(name: String, freq: Int, rssi: Int, how: String = "[WPA2-PSK-CCMP][ESS]") = BoardNet.Seen(name, freq, rssi, how)
+        assertEquals(listOf("home", "guest"), BoardNet.choices(listOf(seen("guest", 2412, -70, "[ESS]"), seen("home", 5180, -30), seen("home", 2437, -60),
+            seen("home", 2462, -80), seen("only5", 5200, -40), seen("", 2412, -20), seen("office", 2412, -20, "[RSN-EAP/SHA1-CCMP][ESS]"))))
+        for (word in listOf("nonet", "badpass", "noip")) assertTrue(BoardNet.stateText(word).isNotEmpty())
         assertNull(BoardNet.setup("n".repeat(33), "", b, "", "", ByteArray(8)))
         assertNull(BoardNet.setup("", "", b, "", "", ByteArray(8)))
         assertTrue(BoardNet.command(BoardNet.setup("n".repeat(32), "p".repeat(63), MqttRelay.Broker(true, "h".repeat(64), 1), "u".repeat(64), "p".repeat(64), ByteArray(8))!!).size <= 400)

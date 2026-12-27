@@ -212,7 +212,9 @@ static bool homeWifi()
 static bool wifiTrouble()
 {
     struct T { const char *word; void (*set)(); };
-    const T troubles[] = {{"nowifi", [] { emuNet.exists = false; }}, {"nobroker", [] { emuNet.dns = false; }},
+    const T troubles[] = {{"nonet", [] { emuNet.exists = false; }}, {"badpass", [] { emuNet.refusal = 15; }}, {"badpass", [] { emuNet.refusal = 204; }},
+                          {"nowifi", [] { emuNet.refusal = 203; }}, {"noip", [] { emuNet.address = false; }},
+                          {"nobroker", [] { emuNet.dns = false; }},
                           {"nobroker", [] { emuNet.broker = NO_TCP; }}, {"nobroker", [] { emuNet.broker = SILENT; }},
                           {"nobroker", [] { emuNet.broker = STOPS_READING; }}, {"refused", [] { emuNet.broker = BAD_LOGIN; }},
                           {"nomemory", [] { emuFreeHeap = emuTables + 14000; }}, {"nomemory", [] { emuTask.noRoom = true; }}};

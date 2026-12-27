@@ -55,7 +55,8 @@ inline void emuTasks()
 
 enum Broker { ANSWERS, NO_TCP, SILENT, BAD_LOGIN, STOPS_READING };
 struct EmuNet {
-    bool exists = true, dns = true, tls = false;
+    bool exists = true, dns = true, tls = false, address = true;
+    int refusal = 0; // the driver's reason for not joining, with [exists] the network is there
     Broker broker = ANSWERS;
     int logins = 0, authmode = -1, port = 0;
     std::string ssid, wifiPass, host, login, topic;
@@ -70,8 +71,16 @@ struct wifi_config_t {
         uint8_t ssid[32], password[64];
         struct { int authmode; } threshold;
         struct { bool capable; } pmf_cfg;
+        int sae_pwe_h2e, scan_method;
     } sta;
 };
+enum { WPA3_SAE_PWE_BOTH = 3, WIFI_ALL_CHANNEL_SCAN = 1, WIFI_EVENT = 0, WIFI_EVENT_STA_DISCONNECTED = 5 };
+enum { WIFI_REASON_AUTH_EXPIRE = 2, WIFI_REASON_MIC_FAILURE = 14, WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT = 15, WIFI_REASON_NO_AP_FOUND = 201,
+       WIFI_REASON_AUTH_FAIL = 202, WIFI_REASON_ASSOC_FAIL = 203, WIFI_REASON_HANDSHAKE_TIMEOUT = 204 };
+typedef int esp_event_base_t;
+struct wifi_event_sta_disconnected_t { uint8_t reason; };
+inline void (*emuDropped)(void *, esp_event_base_t, int32_t, void *);
+inline int esp_event_handler_register(int, int, void (*f)(void *, esp_event_base_t, int32_t, void *), void *) { emuDropped = f; return 0; }
 struct wifi_ap_record_t { int rssi; };
 struct esp_netif_t {};
 struct esp_netif_ip_info_t { struct { uint32_t addr; } ip; };
@@ -92,10 +101,18 @@ inline int esp_wifi_set_config(int, wifi_config_t *c)
     emuNet.authmode = c->sta.threshold.authmode;
     return 0;
 }
-inline int esp_wifi_connect() { EMU_WIFI_NEEDS(started); emuWifi.joined = emuNet.exists; return 0; }
+inline int esp_wifi_connect()
+{
+    EMU_WIFI_NEEDS(started);
+    emuWifi.joined = emuNet.exists && !emuNet.refusal;
+    wifi_event_sta_disconnected_t why = {(uint8_t)(emuNet.exists ? emuNet.refusal : WIFI_REASON_NO_AP_FOUND)};
+    if (!emuWifi.joined && emuDropped)
+        emuDropped(nullptr, 0, WIFI_EVENT_STA_DISCONNECTED, &why);
+    return 0;
+}
 inline int esp_wifi_disconnect() { EMU_WIFI_NEEDS(started); emuWifi.joined = false; return 0; }
 inline int esp_wifi_sta_get_ap_info(wifi_ap_record_t *) { EMU_WIFI_NEEDS(joined); return 0; }
-inline int esp_netif_get_ip_info(esp_netif_t *, esp_netif_ip_info_t *i) { i->ip.addr = emuWifi.joined ? 0x0100000a : 0; return 0; }
+inline int esp_netif_get_ip_info(esp_netif_t *, esp_netif_ip_info_t *i) { i->ip.addr = emuWifi.joined && emuNet.address ? 0x0100000a : 0; return 0; }
 
 inline int emuResolve(const char *h, const char *, const addrinfo *, addrinfo **out)
 {

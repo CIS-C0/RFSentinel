@@ -40,10 +40,21 @@ object BoardNet {
 
     fun command(setup: ByteArray) = byteArrayOf(CMD_NET.toByte()) + setup
 
+    /** One network the board could join, from the phone's own scan. */
+    class Seen(val name: String, val freq: Int, val rssi: Int, val capabilities: String)
+
+    /** What the board can join of [seen], strongest first, each name once: 2.4 GHz, and not a company network with a username. */
+    fun choices(seen: List<Seen>): List<String> = seen
+        .filter { it.freq in 2400..2500 && it.name.isNotBlank() && it.name.toByteArray().size <= 32 && "EAP" !in it.capabilities.replace("EAPOL", "") }
+        .sortedByDescending { it.rssi }.map { it.name }.distinct()
+
     /** The board's own word on its last try ("netst" of its details). */
     fun stateText(word: String?): String = when (word) {
         "wait" -> "nothing sent yet"
         "ok" -> "last send worked"
+        "nonet" -> "didn't find that WiFi: check its name, that it has 2.4 GHz, and that the board is close enough"
+        "badpass" -> "found the WiFi, but its password was refused"
+        "noip" -> "joined the WiFi, but got no address from the router"
         "nowifi" -> "couldn't join the WiFi: check its name and password (2.4 GHz only)"
         "nobroker" -> "joined the WiFi, couldn't reach the broker: likely a sign-in page on that network, or a wrong broker address"
         "refused" -> "the broker refused the username or password"
