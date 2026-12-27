@@ -1566,11 +1566,10 @@ class MainActivity : AppCompatActivity() {
                 highlight = color,
                 flashing = live && !s.alert.muted,
                 bold = live,
-                // Gone: last of the alerts, no line.
+                // Gone: last of the alerts, no arrow, grey.
                 confidence = if (live) com.rfsentinel.app.esp.RadarAlert.headline(listOf(s.alert))?.first else 0,
-                line = if (live) s.alert.strength / 8f else 0f,
                 settled = !live,
-                arrows = if (live) s.alert.arrows else emptySet()
+                radar = if (live) s.alert else s.alert.copy(arrows = emptySet(), strength = 0, muted = true)
             )
         }
     }
@@ -1583,7 +1582,7 @@ class MainActivity : AppCompatActivity() {
         return radarSignals(now).filter { it.live(now) }.sortedBy { it.since }.map { s ->
             val a = s.alert
             RadarView.Blip(s.key, -95 + 6 * (if (a.laser) 8 else a.strength), color, !a.muted, a.title,
-                source = RadarView.Source.DETECTOR, sides = a.arrows, note = listOfNotNull(a.level, a.where).joinToString(" · "))
+                source = RadarView.Source.DETECTOR, radar = a)
         }
     }
 
@@ -2201,7 +2200,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (ambient != null) {
-            showBanner("⚠ ${ambient.label}", when (ambient.category) {
+            val detector = ambient.label.startsWith(com.rfsentinel.app.esp.RadarAlert.HEADLINE)
+            showBanner("⚠ ${ambient.label}", if (detector) "Heard by your radar detector now" else when (ambient.category) {
                 Category.ALPR -> "A camera on the map, not heard by radio"
                 Category.AIRCRAFT -> "An aircraft overhead"
                 Category.POLICE_REPORT -> "Reported on Waze by a driver"
@@ -2210,7 +2210,8 @@ class MainActivity : AppCompatActivity() {
                 ambient.score >= 85 -> 0xFFB3261E.toInt()
                 ambient.score >= threshold -> 0xFFC8431A.toInt()
                 else -> WEAK_COLOR
-            }, onTap = if (ambient.category in PASSED_BY) ({ startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)) }) else null)
+            }, onTap = if (detector) ({ radarSignals(System.currentTimeMillis()).firstOrNull()?.let { showRadarSignal(it.key) } })
+                else if (ambient.category in PASSED_BY) ({ startActivity(Intent(this, com.rfsentinel.app.ui.MapActivity::class.java)) }) else null)
             // Its distance changes every update: TalkBack stays quiet.
             binding.bannerTitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
             return

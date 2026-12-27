@@ -64,6 +64,14 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- A radar detector's signal, in place of the title -->
+            <com.rfsentinel.app.ui.RadarDisplayView
+                android:id="@+id/radarDisplay"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="3dp"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/titleText"
                 android:layout_width="match_parent"
@@ -86,15 +94,6 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_caption" />
         </LinearLayout>
-
-        <!-- A radar detector's signal: the side it comes from (the facts say it in words) -->
-        <com.rfsentinel.app.ui.ArrowsView
-            android:id="@+id/arrows"
-            android:layout_width="30dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="10dp"
-            android:importantForAccessibility="no"
-            android:visibility="gone" />
 
         <!-- Visual style: signal bars -->
         <LinearLayout

@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
 import com.rfsentinel.app.detect.GnssAnalyzer
-import com.rfsentinel.app.esp.V1Protocol.Arrow
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
@@ -48,29 +47,6 @@ class SignalBarsView @JvmOverloads constructor(context: Context, attrs: Attribut
             paint.color = if (i < lit) color else alpha(ink, 0x30)
             canvas.drawRoundRect(rect, 1.5f * dp, 1.5f * dp, paint)
         }
-    }
-}
-
-/** Ahead, to the side and behind, stacked as on a radar detector's own display; the ones it reports are lit. */
-class ArrowsView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    private var lit: Set<Arrow> = emptySet()
-    private val ink = ChipStyle.onSurface(context)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-
-    fun set(arrows: Set<Arrow>) { if (arrows != lit) { lit = arrows; invalidate() } }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val a = h * 0.3f
-        fun triangle(arrow: Arrow, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
-            path.reset(); path.moveTo(x1, y1); path.lineTo(x2, y2); path.lineTo(x3, y3); path.close()
-            paint.color = if (arrow in lit) ink else alpha(ink, 0x30)
-            canvas.drawPath(path, paint)
-        }
-        triangle(Arrow.FRONT, w / 2, 0f, w * 0.8f, a, w * 0.2f, a)
-        triangle(Arrow.SIDE, 0f, h / 2, w * 0.38f, h / 2 - a / 2, w * 0.38f, h / 2 + a / 2)
-        triangle(Arrow.SIDE, w, h / 2, w * 0.62f, h / 2 - a / 2, w * 0.62f, h / 2 + a / 2)
-        triangle(Arrow.REAR, w / 2, h, w * 0.8f, h - a, w * 0.2f, h - a)
     }
 }
 

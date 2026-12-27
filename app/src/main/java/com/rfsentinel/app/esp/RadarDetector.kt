@@ -50,7 +50,7 @@ object RadarDetector {
         list.feed(alerts, now)
         val head = RadarAlert.headline(alerts)
         AmbientThreats.radar = head?.let { (score, label) -> now to AmbientThreats.Threat(score, label, Category.ALPR) }
-        setStatus("$name · live" + (head?.let { " · ${it.second.removePrefix("Radar detector: ")}" } ?: " · no alert"))
+        setStatus("$name · live" + (head?.let { " · ${it.second.removePrefix(RadarAlert.HEADLINE)}" } ?: " · no alert"))
     }
 
     fun kind(name: String?, v1Service: Boolean = false): Kind? = when {

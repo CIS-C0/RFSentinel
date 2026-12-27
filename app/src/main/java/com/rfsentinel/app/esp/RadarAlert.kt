@@ -25,11 +25,13 @@ data class RadarAlert(val band: String, val ghz: Double?, val arrows: Set<V1Prot
     }
 
     companion object {
+        const val HEADLINE = "Radar detector: "
+
         /** The strongest of [alerts] for the banner and the car screens, with a 40-95 score; laser first, then the first of equals. */
         fun headline(alerts: List<RadarAlert>): Pair<Int, String>? {
             val a = alerts.filter { !it.quiet }.maxWithOrNull(compareBy({ it.laser }, { !it.muted }, { it.strength })) ?: return null
             val score = (if (a.laser) 95 else 55 + a.strength.coerceIn(0, 8) * 5).coerceAtMost(95) - if (a.muted) 15 else 0
-            return score to listOfNotNull("Radar detector: " + a.title, a.where, "muted".takeIf { a.muted }).joinToString(", ")
+            return score to listOfNotNull(HEADLINE + a.title, a.where, "muted".takeIf { a.muted }).joinToString(", ")
         }
     }
 }

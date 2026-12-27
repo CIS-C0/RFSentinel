@@ -13,6 +13,7 @@ import android.view.View
 import com.google.android.material.color.MaterialColors
 import com.rfsentinel.app.R
 import com.rfsentinel.app.detect.DeviceIntel
+import com.rfsentinel.app.esp.RadarAlert
 import com.rfsentinel.app.esp.V1Protocol.Arrow
 import com.rfsentinel.app.service.DeviceRegistry
 import kotlin.math.cos
@@ -46,12 +47,13 @@ class RadarView @JvmOverloads constructor(
      * [color]: an alert's own; an ordinary dot takes its [source]'s. [bearing]: compass degrees from you to the device and
      * [distanceM] how far, when its position is known. [ageMs]: since it was last heard (the blip fades). [facing]: the way
      * a camera faces, compass degrees; null when not mapped. [trend]: 1 getting closer, -1 moving away ([DeviceRows.trend]).
-     * [sides]: the side of the car a radar detector gives. [note]: replaces the line under the name.
+     * [radar]: a radar detector's signal, placed on the side of the car it gives.
      */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
                     val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L,
                     val source: Source = Source.BLUETOOTH, val facing: Float? = null, val trend: Int = 0,
-                    val sides: Set<Arrow> = emptySet(), val note: String? = null) {
+                    val radar: RadarAlert? = null) {
+        val sides get() = radar?.arrows.orEmpty()
         val camera get() = source == Source.CAMERA
     }
 
@@ -205,14 +207,14 @@ class RadarView @JvmOverloads constructor(
         }
         items = list.sortedBy { it.flagged }.map { b ->
             // How close, its side when known, and which way it's going: what a driver acts on.
-            val detail = b.note ?: listOfNotNull(
+            val detail = b.radar?.let { a -> listOfNotNull(a.level, a.where).joinToString(" · ") } ?: listOfNotNull(
                 listOfNotNull(b.distanceM?.let { DeviceIntel.formatDistance(it.toDouble()) } ?: com.rfsentinel.app.util.ProximityUtil.band(b.rssi),
                     b.bearing?.let { Sweep.compassPoint(it) }).joinToString(" "),
                 when { b.trend > 0 -> "getting closer"; b.trend < 0 -> "moving away"; else -> null }).joinToString(" · ")
             Item(b, b.label, detail.takeIf { it.isNotEmpty() && (b.flagged || b.camera) }, sided[b.mac].orEmpty())
         }
         moving = !still && (sweepLine || items.any { it.b.flagged })
-        val named = items.withIndex().filter { it.value.title != null }.sortedByDescending { it.value.b.rssi }
+        val named = items.withIndex().filter { it.value.title != null }.sortedByDescending { if (it.value.b.radar != null) 0 else it.value.b.rssi } // a radar signal keeps its name first
         val alerts = named.filter { it.value.b.flagged }
         labelled = alerts + named.filter { it.value.b.camera && !it.value.b.flagged }.take(NAMED_CAMERAS)
         legend = Source.entries.filter { s -> items.any { it.b.source == s } }
@@ -480,9 +482,20 @@ class RadarView @JvmOverloads constructor(
             val side = RadarLayout.label(xs[i], ys[i], w, h, 11 * density, sides[it.b.mac] ?: 0, room, placed, used - 1, at)
             if (side < 0) { used--; continue }
             sides[it.b.mac] = side
+            val radar = it.b.radar
+            val plate = platePaint.color
+            if (radar != null) platePaint.color = RadarDisplayView.SCREEN
             canvas.drawRoundRect(at, 6 * density, 6 * density, platePaint)
-            labelPaint.color = fade(ink, it.b.ageMs)
-            canvas.drawText(title, 0, title.length, at.left + pad, at.top + pad + labelPaint.textSize * 0.9f, labelPaint)
+            platePaint.color = plate
+            val y = at.top + pad + labelPaint.textSize * 0.9f
+            labelPaint.color = if (radar != null) RadarDisplayView.FREQUENCY else fade(ink, it.b.ageMs)
+            canvas.drawText(title, 0, title.length, at.left + pad, y, labelPaint)
+            if (radar != null) {
+                // The band over it in its own colour, as on the detector.
+                labelPaint.color = RadarDisplayView.bandColor(radar)
+                canvas.drawText(title, 0, min(radar.band.length, title.length), at.left + pad, y, labelPaint)
+                labelPaint.color = Color.WHITE
+            }
             it.detail?.let { d ->
                 detailPaint.color = labelPaint.color
                 canvas.drawText(d, at.left + pad, at.bottom - pad - detailPaint.textSize * 0.1f, detailPaint)

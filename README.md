@@ -383,7 +383,7 @@ A threat banner, the live list of everything in range, and the radar and map vie
   north-up, what dots without a direction do, names beside alerts, the sweep line.
   An alert with a known side has a line from you to it; without the line, only how close it is counts.
   A paired radar detector's signal shades the side of the car it comes from: ahead, behind, or both sides
-  when the detector only says "to the side".
+  when the detector only says "to the side". In the list, it looks as on the detector's own screen.
 - **Swipe a flagged row:** right mutes or unmutes it, left dismisses its flag (it
   stays listed as an ordinary device; Waze reports and aircraft are hidden), with
   Undo. Choose what each way does in Settings → Alerts. Hidden rows come back when

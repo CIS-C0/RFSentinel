@@ -37,8 +37,6 @@ data class DeviceRow(
     /** For the visual style: the signal for the bars (null = none). [confidence]: the match's (null = not a match: a quiet row). */
     val rssi: Int? = null,
     val confidence: Int? = null,
-    /** What the line next to the tag shows, 0 to 1 (0: no line). Null: how sure the match is, [confidence]. */
-    val line: Float? = null,
     /** Added to [rssi] for the bars only: cell signals run about 10 dB lower than WiFi and Bluetooth. */
     val barBoost: Int = 0,
     /** A group's header ("Trackers · 3", Group by in the ⋮ menu): [title] only, not a device. */
@@ -62,8 +60,8 @@ data class DeviceRow(
     val ageSec: Long? = null,
     /** Fades the picture and the bars as it goes quiet ([DeviceRows.freshness]). */
     val fresh: Float = 1f,
-    /** Which side of the car it comes from, by a radar detector: drawn as arrows. Empty: none. */
-    val arrows: Set<com.rfsentinel.app.esp.V1Protocol.Arrow> = emptySet()
+    /** A radar detector's signal: shown as on its own screen, in place of [title] and the confidence line. */
+    val radar: com.rfsentinel.app.esp.RadarAlert? = null
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -287,6 +285,9 @@ class DeviceAdapter(
         b.titleText.text = if (match && row.tag != null && small)
             android.text.SpannableStringBuilder().also { badge(it, row.tag, row.tagColor, solid = true); it.append(row.title) }
         else (when (row.folded) { true -> "▸  "; false -> "▾  "; null -> "" }) + row.title
+        b.titleText.visibility = if (row.radar == null) View.VISIBLE else View.GONE
+        b.radarDisplay.visibility = if (row.radar != null) View.VISIBLE else View.GONE
+        if (row.radar != null) { b.radarDisplay.set(row.radar, small); b.radarDisplay.contentDescription = row.title }
         androidx.core.view.ViewCompat.setStateDescription(b.root, when (row.folded) { true -> "collapsed"; false -> "expanded"; null -> null })
         // From the default face, not the current one: a reused row that was bold stayed bold.
         b.titleText.setTypeface(null, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
@@ -312,6 +313,7 @@ class DeviceAdapter(
         val closenessFirst = address || row.folded != null
         val facts = android.text.SpannableStringBuilder()
         if (!match && row.tag != null && !iconSaysIt) badge(facts, row.tag, row.tagColor, solid = false)
+        if (match && small && row.radar != null && row.tag != null) badge(facts, row.tag, row.tagColor, solid = true) // no title to hold it
         if (match) row.badges.forEach { (label, color) -> badge(facts, label, color, solid = true) }
         val source = android.text.SpannableStringBuilder()
         heardBy(row).forEach { (label, color) -> badge(source, label, color, solid = row.highlight != null) }
@@ -341,11 +343,9 @@ class DeviceAdapter(
         if (b.rowBox.paddingStart != inset) b.rowBox.setPaddingRelative(inset, b.rowBox.paddingTop, b.rowBox.paddingEnd, b.rowBox.paddingBottom)
         val conf = row.confidence
         // Dense: the tag already says the confidence, and the bars the signal without the number.
-        val line = (row.line ?: conf?.div(100f))?.takeIf { it > 0f && visual && !dense }
+        val line = conf?.div(100f)?.takeIf { it > 0f && visual && !dense && row.radar == null }
         b.confidenceBar.visibility = if (line != null) View.VISIBLE else View.GONE
         if (line != null) b.confidenceBar.set(line, row.tagColor)
-        b.arrows.visibility = if (row.arrows.isNotEmpty()) View.VISIBLE else View.GONE
-        b.arrows.set(row.arrows)
         b.signalBox.visibility = if (visual && row.rssi != null) View.VISIBLE else View.GONE
         b.signalText.visibility = if (dense) View.GONE else View.VISIBLE
         if (visual && row.rssi != null) {

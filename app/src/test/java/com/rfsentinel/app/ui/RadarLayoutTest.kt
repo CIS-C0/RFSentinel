@@ -93,7 +93,7 @@ class RadarLayoutTest {
         radar.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY))
         radar.layout(0, 0, 400, 400)
         fun blip(a: com.rfsentinel.app.esp.V1Protocol.Arrow) = RadarView.Blip(a.name, -60, 0xFFB3261E.toInt(), true, null,
-            source = RadarView.Source.DETECTOR, sides = setOf(a), note = "strong · ${a.words}")
+            source = RadarView.Source.DETECTOR, radar = com.rfsentinel.app.esp.RadarAlert("Ka", 34.7, setOf(a), 7))
         radar.setBlips(com.rfsentinel.app.esp.V1Protocol.Arrow.entries.map(::blip))
         radar.draw(Canvas(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)))
         var hit: String? = null
