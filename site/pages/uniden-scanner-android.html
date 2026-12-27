@@ -1,0 +1,57 @@
+<!--META {"title": "Uniden Scanner on Android over USB: SDS100, BCD436HP | RF Sentinel", "description": "Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call's channel and talkgroup, with police call alerts. Free, no root.", "nav": "guides", "crumb": "Uniden scanner"} -->
+<div class="page-head">
+  <p class="crumbs"></p>
+  <h1>Use a Uniden scanner with an Android phone</h1>
+  <p class="lead">Plug a Uniden scanner into the phone with a USB OTG cable and RF Sentinel lists what it receives: the channel, service, department, talkgroup and frequency, with an alert on police calls. No root and no computer.</p>
+  <div class="cta">
+    <a class="btn primary" href="{{REPO}}/releases">{{DOWNLOAD_SVG}}Get 2.61.0 or later</a>
+    <a class="btn" href="#setup">Set it up</a>
+  </div>
+</div>
+
+<p><b>Which version:</b> 2.61.0 or later, which is a prerelease for now. It's experimental: it passed automatic tests but hasn't been tried on a real scanner yet. <a href="{{REPO}}/issues" rel="noopener">Reports are welcome</a>.</p>
+
+<h2 id="models">Which scanners work</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Scanner</th><th>What it tells the phone</th></tr></thead>
+<tbody>
+<tr><td>SDS100, SDS150, SDS200, BCD436HP, BCD536HP</td><td>Channel, department, talkgroup or frequency, and the service: police, fire, EMS</td></tr>
+<tr><td>BCD325P2, BCD996P2, BC125AT, UBC125XLT, UBC126AT</td><td>Channel and frequency, no service. Put a word like <i>Police</i> in the channel's name to get alerts</td></tr>
+</tbody></table></div>
+
+<h2 id="setup">Set it up</h2>
+<ol>
+<li>Start a scan in RF Sentinel.</li>
+<li>Plug the scanner in with an OTG cable, and choose serial mode if the scanner asks.</li>
+<li>Allow USB access on the phone.</li>
+<li>Settings &rarr; <b>Hardware</b> &rarr; <b>Uniden scanner</b> &rarr; <b>Alert on calls</b>: police (the default), police, fire and EMS, or off.</li>
+</ol>
+
+<h2 id="shows">What you get</h2>
+<ul>
+<li>One row per channel under <b>All</b> and <b>Radio</b>, with its service, department and number of calls. Tap it for the talkgroup, frequency and radio.</li>
+<li>An alert when a police call starts. It stays on top for 2 minutes, and a busy channel alerts once in 5 minutes.</li>
+<li>P25 Phase 2 calls too, when your scanner can decode them: the scanner does the decoding.</li>
+</ul>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>The sound stays on the scanner: USB doesn't carry it.</li>
+<li>Scanners hear far, so a call isn't a sign that someone is near you. For radios transmitting close by, use an <a href="sdr-guide.html">RTL-SDR</a>.</li>
+<li>RF Sentinel only asks what the scanner receives. It changes nothing on it.</li>
+<li>Scanner rules differ by place, and some restrict using one in a vehicle. Check the law where you are.</li>
+</ul>
+
+<h2 id="faq-scanner">Questions</h2>
+<details class="faq" id="q-scanner-sound">
+<summary>Can I hear the scanner through my phone?</summary>
+<div><p>No. Uniden scanners don't send sound over USB, so RF Sentinel shows the calls and the sound stays on the scanner. To hear clear P25 calls on the phone itself, use an RTL-SDR: <a href="p25-scanner.html">P25 scanner on Android</a>.</p></div>
+</details>
+<details class="faq" id="q-scanner-program">
+<summary>Can it program my Uniden scanner?</summary>
+<div><p>No. RF Sentinel only reads what the scanner is receiving. Use Uniden's own software to program it.</p></div>
+</details>
+<details class="faq" id="q-scanner-sdr">
+<summary>Uniden scanner or RTL-SDR: which is better with RF Sentinel?</summary>
+<div><p>They do different jobs in RF Sentinel. The scanner names the calls of the systems you programmed, P25 Phase 2 included on models that decode it. An RTL-SDR costs less and notices radios transmitting near you, even encrypted ones, without decoding them.</p></div>
+</details>

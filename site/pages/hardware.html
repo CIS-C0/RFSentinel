@@ -92,6 +92,12 @@
 </ul>
 <p><b>Network SDR:</b> an RTL-SDR plugged into a computer running <code>rtl_tcp</code> on your WiFi works too (Settings &rarr; RTL-SDR radio &rarr; Network SDR, about 5 MB/s of WiFi). Step by step, with every setting and status line: <a href="sdr-guide.html">RTL-SDR guide</a>. How the sweep, P25 and ADS-B decoding work: <a href="hardware-technical.html#sdr">Hardware internals</a>.</p>
 
+<h2 id="radar-detector">Radar detectors</h2>
+<p>RF Sentinel shows the alerts of a detector you own, over Bluetooth: a Valentine One, and from 2.61.0, as an experiment, Uniden R4, R8 and R9w, Radenso DS1 and older Cobra iRadar. Models, pairing and what you see: <a href="radar-detector-app.html">radar detector app</a>.</p>
+
+<h2 id="uniden-scanner">Uniden scanners</h2>
+<p>From 2.61.0, a Uniden SDS100, SDS150, SDS200, BCD436HP, BCD536HP and some older models list their calls in RF Sentinel over USB, with an alert on police calls. Experimental, not yet tried on a real scanner: <a href="uniden-scanner-android.html">Uniden scanner on Android</a>.</p>
+
 <h2 id="meshtastic">Meshtastic</h2>
 <p>A Meshtastic LoRa node paired over Bluetooth lets <a href="qa.html#sentinel-link">Sentinel Link</a> phones far apart share detections on a private channel (<a href="sentinel-link-setup.html">setup</a>, <a href="hardware-technical.html#link">details</a>, <a href="sentinel-link-troubleshooting.html">troubleshooting</a>). Not yet tested on real hardware. Flashed with <a href="esp32-firmware.html">RF Sentinel's ESP32 firmware</a>, the same node also relays the WiFi and Bluetooth it hears.</p>
 

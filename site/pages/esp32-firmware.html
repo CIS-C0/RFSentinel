@@ -114,6 +114,10 @@
 <summary>Does it drain the battery faster?</summary>
 <div><p>Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic.</p></div>
 </details>
+<details class="faq" id="q-fw-portal">
+<summary>Can an ESP32 join a WiFi with a sign-in page (captive portal)?</summary>
+<div><p>Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a <b>Sign in</b> button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Not yet tried on a real network.</p></div>
+</details>
 <details class="faq" id="q-fw-source">
 <summary>Where is the source?</summary>
 <div><p>In the RF Sentinel repository, <a href="{{REPO}}/tree/main/firmware" rel="noopener">firmware/</a>: one Meshtastic module and a build script that adds it to a pinned Meshtastic release. GPL-3.0, like Meshtastic.</p></div>

@@ -4,7 +4,8 @@
 <p align="center">
   Passively detects body cameras, patrol-car routers, e-ticket printers, license-plate cameras,
   police aircraft, drones, trackers following you and fake cell tower signs. Add an
-  RTL-SDR or HackRF for police radios transmitting nearby, or an ESP32-C5 for traffic light preemption. No root, no Termux, no account.
+  RTL-SDR or HackRF for police radios transmitting nearby, or an ESP32-C5 for traffic light preemption. Shows the alerts
+  of your Uniden or Valentine One radar detector too. No root, no Termux, no account.
 </p>
 
 <p align="center">
@@ -89,6 +90,7 @@
   - [ESP32 boards](#esp32-boards)
   - [Supported USB WiFi adapters](#usb-wifi-adapter-monitor-mode)
   - [RTL-SDR: two-way radio detection](#rtl-sdr-two-way-radio-transmitting-nearby)
+  - [Radar detector: Uniden, Valentine One, Radenso, Cobra](#radar-detector)
   - [Uniden scanner](#uniden-scanner)
 - [Sentinel Link: phones that share](#sentinel-link-phones-that-share)
   - [Over Meshtastic (LoRa)](#over-meshtastic-lora)
@@ -933,6 +935,20 @@ their default names.
 
 </details>
 
+### Radar detector
+
+RF Sentinel shows the alerts of a radar detector you own, over Bluetooth: a **Valentine One** (V1connection LE, or a
+Gen2's own Bluetooth), and as an experiment **Uniden R4, R4w, R8, R8w and R9w**, **Radenso DS1** and older **Cobra iRadar**
+models. Turn the detector on, close its own app, then Settings → Hardware → *Radar detector* → *Pair radar detector*. Uniden and
+Radenso need Bluetooth pairing open in the detector's menu; pair a Cobra in Android's settings first.
+
+Each signal gets a row that looks as on the detector's own screen: one arrow, the band, the frequency and the strength
+bars. The strongest one also shows on the banner and the car screens, the radar view shades the side it comes from, and a
+*Radar detector* filter shows only those. RF Sentinel only reads: it changes no setting. Apart from the
+Valentine One, none has been tried on a real detector yet. Escort, newer Cobra and AntiLaser Priority only
+talk to their own apps. Radar detectors are banned in some places: check your local laws.
+[Guide with all models](https://cis-c0.github.io/RFSentinel/radar-detector-app.html)
+
 ### Uniden scanner
 
 Plug a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP into the phone with an OTG cable while scanning, and
@@ -945,6 +961,7 @@ list for 2 minutes, under *Flagged* too, and a busy channel alerts once in 5 min
 RF Sentinel only asks the scanner what it receives and changes nothing on it. The scanner does the decoding, P25 Phase 2
 too when yours can, and keeps the sound: USB doesn't carry it. Scanners hear far, so a call isn't a sign that someone is
 near you. Not yet tested on a real scanner.
+[Guide with all models](https://cis-c0.github.io/RFSentinel/uniden-scanner-android.html)
 
 ## Sentinel Link: phones that share
 

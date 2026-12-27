@@ -36,6 +36,10 @@ With an RTL-SDR or HackRF: notices a two-way radio keying up close to you, even 
 
 Matched against about 1,400 law-enforcement aircraft, from the internet or straight from the aircraft with an RTL-SDR. Aircraft
 
+#### Your radar detector, in the same list
+
+Shows the band, frequency and direction from a Valentine One, or from a Uniden R4, R8 or R9w and others (experimental, 2.61 or later), next to everything else. Radar detectors
+
 #### Phones that warn each other
 
 Sentinel Link shares alerts between cars, also without internet over Meshtastic radios. Sentinel Link
@@ -204,6 +208,10 @@ ALFA AWUS036ACS, AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AW
 #### RTL-SDR and HackRF
 
 An RTL-SDR dongle or a HackRF One on OTG notices two-way radios transmitting nearby, TETRA handsets by their time-slot bursts, and optionally cellular modems, from signal strength. It can also follow a P25 control channel (experimental: which talkgroups get a channel), play clear voice (analog FM, P25, DMR and NXDN; experimental, off by default; encrypted calls are never decoded), spot a vehicle following you by its tire-pressure sensors, receive ADS-B aircraft directly, with no internet, and shows a live radio waterfall of the watched bands (tap a signal to zoom in). The HackRF is used to receive only.
+
+#### Uniden scanners
+
+An SDS100, SDS200, BCD436HP, BCD536HP or BC125AT on USB lists its calls with the service and talkgroup, and police calls alert. Experimental, 2.61 or later. Uniden scanner guide
 
 #### ESP32 boards
 
@@ -861,7 +869,7 @@ RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, 
 
 - Control over LoRa (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, not yet tested on real boards): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.
 
-- Send over your own WiFi (RFS-32 Mesh 0.5.0, off by default, not yet tested on real boards): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash.
+- Send over your own WiFi (RFS-32 Mesh 0.5.0, off by default, not yet tested on real boards): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash. If that WiFi has a sign-in page, the app opens it on your phone (0.5.2 and later, not yet tried on a real network).
 
 - Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
@@ -890,6 +898,11 @@ Q: Does it drain the battery faster?
 A:
 
 Only while RF Sentinel is connected and relaying: listening to WiFi keeps the board's radio busy. When the phone leaves, the board goes back to plain Meshtastic.
+
+Q: Can an ESP32 join a WiFi with a sign-in page (captive portal)?
+A:
+
+Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a Sign in button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Not yet tried on a real network.
 
 Q: Where is the source?
 A:
@@ -1593,6 +1606,14 @@ An RTL-SDR dongle (R820T / R820T2 / R860 tuner, e.g. RTL-SDR Blog V3 or V4) or a
 
 Network SDR: an RTL-SDR plugged into a computer running rtl_tcp on your WiFi works too (Settings → RTL-SDR radio → Network SDR, about 5 MB/s of WiFi). Step by step, with every setting and status line: RTL-SDR guide. How the sweep, P25 and ADS-B decoding work: Hardware internals.
 
+### Radar detectors
+
+RF Sentinel shows the alerts of a detector you own, over Bluetooth: a Valentine One, and from 2.61.0, as an experiment, Uniden R4, R8 and R9w, Radenso DS1 and older Cobra iRadar. Models, pairing and what you see: radar detector app.
+
+### Uniden scanners
+
+From 2.61.0, a Uniden SDS100, SDS150, SDS200, BCD436HP, BCD536HP and some older models list their calls in RF Sentinel over USB, with an alert on police calls. Experimental, not yet tried on a real scanner: Uniden scanner on Android.
+
 ### Meshtastic
 
 A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Not yet tested on real hardware. Flashed with RF Sentinel's ESP32 firmware, the same node also relays the WiFi and Bluetooth it hears.
@@ -2284,6 +2305,8 @@ P25 trunked systems (700 / 800 MHz) announce on a control channel which talkgrou
 
 With more than one SDR scan ticked (radio sweep, ADS-B, P25, pagers) one dongle takes turns. Details on each status line: RTL-SDR guide. How it works inside: hardware internals.
 
+Already have a Uniden scanner? It can list its calls in the app over USB: Uniden scanner on Android.
+
 ### Check the law
 
 Receiving radio signalling is legal in many places but not all, and some restrict using or passing on what you hear. Check the law where you are.
@@ -2476,7 +2499,7 @@ Consumer brands that also make car audio or office gear (Kenwood, Panasonic Conn
 
 - Gear that's off, docked, or only on cellular is invisible. Radios' voice channels (VHF/UHF/700/800 MHz P25, TETRA) are not received.
 
-- Not a radar detector: X/K/Ka-band radar and lidar can't be received by a phone.
+- Not a radar detector: X/K/Ka-band radar and lidar can't be received by a phone. It can show the alerts of a radar detector you own.
 
 - Range is limited by phone antennas; an ESP32 board helps.
 
@@ -2752,10 +2775,15 @@ TETRA voice is encrypted, and RF Sentinel never decodes or breaks it. With an RT
 
 The rest works without it: Bluetooth and WiFi signatures, known cameras, drones and trackers.
 
+Q: Can I connect a Uniden scanner to my Android phone?
+A:
+
+Yes, with RF Sentinel 2.61.0 or later (a prerelease for now) and a USB OTG cable: an SDS100, SDS150, SDS200, BCD436HP or BCD536HP lists its calls in the app, and police calls alert. Some older models work with fewer details. It's experimental and not yet tried on a real scanner. Steps: Uniden scanner on Android.
+
 Q: Is RF Sentinel a radar detector? Does it detect police radar guns?
 A:
 
-No. Police radar and lidar use X, K and Ka-band microwave or infrared laser, which a phone cannot receive. "Police radar" in RF Sentinel's list means the Bluetooth/WiFi signatures of radar makers' in-car units when they advertise. For fixed speed and red-light cameras, RF Sentinel uses the OpenStreetMap camera layer and warns about 30 seconds ahead. With a Valentine One radar detector (through its V1connection LE, or a V1 Gen2's own Bluetooth), RF Sentinel shows the detector's alerts (band, frequency, arrow) on its banner and car screens while scanning: Settings → External hardware → Pair Valentine One. It only reads; no detector setting is changed.
+No. Police radar and lidar use X, K and Ka-band microwave or infrared laser, which a phone cannot receive. "Police radar" in RF Sentinel's list means the Bluetooth/WiFi signatures of radar makers' in-car units when they advertise. For fixed speed and red-light cameras, RF Sentinel uses the OpenStreetMap camera layer and warns about 30 seconds ahead. It can show the alerts of a detector you own (band, frequency, direction) on its banner, list and car screens while scanning: a Valentine One (through its V1connection LE, or a V1 Gen2's own Bluetooth), and from 2.61.0 (a prerelease for now), as an experiment, Uniden R4, R4w, R8, R8w and R9w, Radenso DS1 and older Cobra iRadar. Settings → Radar detector. Escort, newer Cobra and AntiLaser Priority only talk to their own apps. It only reads; no detector setting is changed. Models and pairing: radar detector app.
 
 Q: Can it detect e-ticket printers?
 A:
@@ -3344,6 +3372,90 @@ Help RF Sentinel: report unknown devices with the in-app report, submit sourced 
 
 ---
 
+# Radar Detector App for Uniden R8, R4 & Valentine One | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/radar-detector-app.html
+
+Connect a Uniden R4, R8 or R9w, Valentine One or Radenso DS1 to Android over Bluetooth: band, frequency and direction next to police alerts. Free.
+
+## Show your radar detector's alerts on Android
+
+RF Sentinel connects to the radar detector you already own over Bluetooth and shows its radar and laser alerts in the same list as body cameras, plate readers and police radios. Free, no account, and it never changes a setting on the detector.
+
+Which version: the Valentine One works in earlier versions too. Uniden, Radenso and Cobra need 2.61.0 or later, which is a prerelease for now, and are experimental: they passed automatic tests but haven't been tried with a real detector yet. Tell us how yours does.
+
+### Which radar detectors work
+
+| Detector | Connection | State |
+
+| Valentine One | V1connection LE, or the Gen2's own Bluetooth | Supported |
+
+| Uniden R4, R4w, R8, R8w, R9w | Bluetooth LE | Experimental, 2.61.0+ |
+
+| Radenso DS1 | Bluetooth LE | Experimental, 2.61.0+ |
+
+| Cobra iRadar, older models (iRadar, S120, S125, S155, 7800) | Classic Bluetooth | Experimental, 2.61.0+ |
+
+| Escort, newer Cobra, AntiLaser Priority | - | Not possible: they only talk to their own apps |
+
+### What you see
+
+Demo data
+
+- In the list: one row per signal with an arrow, the band, the frequency and strength bars, laid out like the screen of a Uniden. A signal you are receiving now stays on top.
+
+- On the radar view: the side it comes from is shaded: ahead, behind, or both sides when the detector only says "to the side".
+
+- On the banner and the car screens: the strongest alert, with its band, frequency and direction. See Android Auto.
+
+- At the top: whether the detector is connected, and a Radar detector filter for its signals only.
+
+### Pair it
+
+- Turn the detector on and close its own app.
+
+- Uniden or Radenso: open Bluetooth pairing in the detector's menu. Cobra: pair it in Android's Bluetooth settings first.
+
+- In RF Sentinel, open Settings → Hardware → Radar detector → Pair radar detector and pick yours.
+
+- Start a scan. The detector is read while RF Sentinel scans.
+
+### Why use both
+
+A radar detector hears a radar gun that is switched on. RF Sentinel listens for other things: body cameras, in-car routers and printers, plate readers, mapped speed cameras and Waze reports. Neither one sees everything.
+
+### Check the law
+
+Radar detectors are banned in some states and countries, and some places also restrict apps that warn of speed checks. Check the law where you drive.
+
+### Questions
+
+Q: Can an Android phone detect police radar by itself?
+A:
+
+No. Police radar uses the X, K and Ka microwave bands and lidar uses infrared light, which a phone can't receive. RF Sentinel shows the alerts of a radar detector you own.
+
+Q: Is there an app for the Uniden R8 on Android that also shows police alerts?
+A:
+
+RF Sentinel 2.61.0 and later reads the Uniden R4, R4w, R8, R8w and R9w over Bluetooth and lists their alerts next to its own police detections. It's experimental and not yet tried on a real Uniden. It isn't made by or affiliated with Uniden.
+
+Q: Can it change my detector's settings or mute it?
+A:
+
+No. RF Sentinel only reads the alerts. Keep using the detector's own buttons or app for its settings.
+
+Q: Does it work with Escort or a newer Cobra?
+A:
+
+No. Those detectors only talk to their makers' apps, and there is no open protocol for RF Sentinel to use.
+
+Q: My Uniden or Radenso doesn't pair. What can I do?
+A:
+
+Check that its Bluetooth pairing menu is open and that its own app is closed. If it was paired before, remove it in Android's Bluetooth settings, then pair it again in RF Sentinel's settings.
+
+---
+
 # RTL-SDR on Android: Step-by-Step Guide | RF Sentinel
 URL: https://cis-c0.github.io/RFSentinel/sdr-guide.html
 
@@ -3657,6 +3769,18 @@ Create the user with mosquitto_passwd -c /etc/mosquitto/passwd sentinel, open po
 
 A phone left in the car or at home can show only what the others send: on its Sentinel Link screen, turn on Show only the other Sentinels. While it's in a group it stops its own Bluetooth, WiFi, cell tower, GPS spoofing and drone checks and the online aircraft and Waze feeds; your Settings stay as they are, and hardware plugged into it keeps working. Leave it off on the phones that do the detecting.
 
+### Push to talk
+
+Hold a button, speak for up to 10 seconds and let go: the clip plays on the other phones of the group once their alerts are done speaking. Turn it on in Sentinel Link, on each phone that should talk or hear. It goes over Bluetooth and the internet relay, encrypted with the group's key.
+
+From 2.61.0 (a prerelease for now), three more options, each off until you turn it on:
+
+- The button on the main screen, while someone is in reach.
+
+- Clips that wait until you tap them.
+
+- Voice over Meshtastic: 5 seconds at most, heavily compressed and rough. Not yet tested on real nodes.
+
 ### 6. Check it works
 
 - Members list on the Sentinel Link screen: each Sentinel shows how it's reached, "Linked now", "Over the mesh · last heard X ago" or "Over the internet relay · last heard X ago".
@@ -3671,6 +3795,11 @@ Q: Does Sentinel Link need the internet?
 A:
 
 No. RF Sentinel's Bluetooth and Meshtastic links work without any network. Only the internet relay uses mobile data, and only if you turn it on.
+
+Q: Can you send voice over Meshtastic?
+A:
+
+With RF Sentinel 2.61.0 or later, yes, as short clips: hold the push-to-talk button and up to 5 seconds of heavily compressed voice goes to your group over LoRa. It sounds rough, it's off until you turn it on, and it hasn't been tested on real nodes yet.
 
 Q: How many phones can be in a group?
 A:
@@ -4403,6 +4532,72 @@ Most phones change their Bluetooth and WiFi address every few minutes or hours. 
 
 ---
 
+# Uniden Scanner on Android over USB: SDS100, BCD436HP | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/uniden-scanner-android.html
+
+Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call's channel and talkgroup, with police call alerts. Free, no root.
+
+## Use a Uniden scanner with an Android phone
+
+Plug a Uniden scanner into the phone with a USB OTG cable and RF Sentinel lists what it receives: the channel, service, department, talkgroup and frequency, with an alert on police calls. No root and no computer.
+
+Which version: 2.61.0 or later, which is a prerelease for now. It's experimental: it passed automatic tests but hasn't been tried on a real scanner yet. Reports are welcome.
+
+### Which scanners work
+
+| Scanner | What it tells the phone |
+
+| SDS100, SDS150, SDS200, BCD436HP, BCD536HP | Channel, department, talkgroup or frequency, and the service: police, fire, EMS |
+
+| BCD325P2, BCD996P2, BC125AT, UBC125XLT, UBC126AT | Channel and frequency, no service. Put a word like Police in the channel's name to get alerts |
+
+### Set it up
+
+- Start a scan in RF Sentinel.
+
+- Plug the scanner in with an OTG cable, and choose serial mode if the scanner asks.
+
+- Allow USB access on the phone.
+
+- Settings → Hardware → Uniden scanner → Alert on calls: police (the default), police, fire and EMS, or off.
+
+### What you get
+
+- One row per channel under All and Radio, with its service, department and number of calls. Tap it for the talkgroup, frequency and radio.
+
+- An alert when a police call starts. It stays on top for 2 minutes, and a busy channel alerts once in 5 minutes.
+
+- P25 Phase 2 calls too, when your scanner can decode them: the scanner does the decoding.
+
+### Limits
+
+- The sound stays on the scanner: USB doesn't carry it.
+
+- Scanners hear far, so a call isn't a sign that someone is near you. For radios transmitting close by, use an RTL-SDR.
+
+- RF Sentinel only asks what the scanner receives. It changes nothing on it.
+
+- Scanner rules differ by place, and some restrict using one in a vehicle. Check the law where you are.
+
+### Questions
+
+Q: Can I hear the scanner through my phone?
+A:
+
+No. Uniden scanners don't send sound over USB, so RF Sentinel shows the calls and the sound stays on the scanner. To hear clear P25 calls on the phone itself, use an RTL-SDR: P25 scanner on Android.
+
+Q: Can it program my Uniden scanner?
+A:
+
+No. RF Sentinel only reads what the scanner is receiving. Use Uniden's own software to program it.
+
+Q: Uniden scanner or RTL-SDR: which is better with RF Sentinel?
+A:
+
+They do different jobs in RF Sentinel. The scanner names the calls of the systems you programmed, P25 Phase 2 included on models that decode it. An RTL-SDR costs less and notices radios transmitting near you, even encrypted ones, without decoding them.
+
+---
+
 # Waze Police Alerts with Sound & Voice on Android | RF Sentinel
 URL: https://cis-c0.github.io/RFSentinel/waze-police-alerts.html
 
@@ -4513,6 +4708,10 @@ Supported chips: RTL8811AU / RTL8821AU, RTL8812AU, RTL8812BU / RTL8822BU, RTL881
 - The status line shows the adapter's state. Settings → External hardware picks between several adapters and shows each one's state.
 
 If it stays silent: Settings → External hardware → Export a hardware log, then open a GitHub issue. The log holds no addresses, network names or positions.
+
+### The adapter shows 0 frames
+
+Some MT7921AU adapters stopped hearing anything until they were unplugged. In the logs we looked at, each hang came right after a raw 2.4 GHz capture that did not stop. RF Sentinel 2.61.0 resets the adapter's radio at once, and rests raw captures for a day on Auto if it still hangs. Other causes, like too little power, are in Car setup.
 
 ### Questions
 

@@ -94,6 +94,15 @@ password_file /etc/mosquitto/passwd</code></pre>
 <h2 id="watch">5. A phone that only watches</h2>
 <p>A phone left in the car or at home can show only what the others send: on its Sentinel Link screen, turn on <b>Show only the other Sentinels</b>. While it's in a group it stops its own Bluetooth, WiFi, cell tower, GPS spoofing and drone checks and the online aircraft and Waze feeds; your Settings stay as they are, and hardware plugged into it keeps working. Leave it off on the phones that do the detecting.</p>
 
+<h2 id="talk">Push to talk</h2>
+<p>Hold a button, speak for up to 10 seconds and let go: the clip plays on the other phones of the group once their alerts are done speaking. Turn it on in Sentinel Link, on each phone that should talk or hear. It goes over Bluetooth and the internet relay, encrypted with the group's key.</p>
+<p>From 2.61.0 (a prerelease for now), three more options, each off until you turn it on:</p>
+<ul>
+<li>The button on the main screen, while someone is in reach.</li>
+<li>Clips that wait until you tap them.</li>
+<li>Voice over Meshtastic: 5 seconds at most, heavily compressed and rough. Not yet tested on real nodes.</li>
+</ul>
+
 <h2 id="check">6. Check it works</h2>
 <ul>
 <li><b>Members list</b> on the Sentinel Link screen: each Sentinel shows how it's reached, "Linked now", "Over the mesh · last heard X ago" or "Over the internet relay · last heard X ago".</li>
@@ -106,6 +115,11 @@ password_file /etc/mosquitto/passwd</code></pre>
 <details class="faq" id="setup-need-internet">
 <summary>Does Sentinel Link need the internet?</summary>
 <div><p>No. RF Sentinel's Bluetooth and Meshtastic links work without any network. Only the internet relay uses mobile data, and only if you turn it on.</p></div>
+</details>
+
+<details class="faq" id="setup-voice">
+<summary>Can you send voice over Meshtastic?</summary>
+<div><p>With RF Sentinel 2.61.0 or later, yes, as short clips: hold the push-to-talk button and up to 5 seconds of heavily compressed voice goes to your group over LoRa. It sounds rough, it's off until you turn it on, and it hasn't been tested on real nodes yet.</p></div>
 </details>
 
 <details class="faq" id="setup-how-many">

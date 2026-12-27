@@ -69,6 +69,8 @@ GROUPS = [
     ('Radios and hardware', [
         ('sdr-guide.html', 'RTL-SDR on Android', 'Radio sweep, waterfall, ADS-B without internet, tire sensors.'),
         ('p25-scanner.html', 'P25 scanner', 'Talkgroups and clear P25, DMR and NXDN voice on the phone.'),
+        ('radar-detector-app.html', 'Radar detector app', 'Alerts of a Uniden R4 / R8 / R9w, Valentine One, Radenso DS1 or older Cobra, over Bluetooth.'),
+        ('uniden-scanner-android.html', 'Uniden scanner over USB', 'Calls of an SDS100, SDS200, BCD436HP or BCD536HP in the list, with police alerts.'),
         ('pager-decoder.html', 'Pager decoder', 'POCSAG and FLEX pager messages with a USB radio.'),
         ('wifi-monitor-mode-android.html', 'WiFi monitor mode, no root', 'USB adapters on Android: probe requests, client devices, .pcap capture.'),
         ('esp32-firmware.html', 'RFS-32 board firmware & web flasher', 'Our own board firmware: Meshtastic that also relays the WiFi and Bluetooth it hears, or a 2.4 + 5 GHz ESP32-C5 relay. Flash it from the browser in a minute.'),
@@ -127,6 +129,8 @@ FEATURES = [
     "RTL-SDR and HackRF support on Android without root: radio sweep, waterfall, ADS-B, P25 scanner, POCSAG / FLEX pager decoder, TETRA detection",
     "USB WiFi adapter monitor mode on Android without root, probe requests, pcap capture",
     "ESP32 OUI-Spy, GhostESP, Marauder and Flipper Zero BFFB support",
+    "Radar detector alerts over Bluetooth: Valentine One, Uniden R4 / R8 / R9w, Radenso DS1, older Cobra iRadar (experimental)",
+    "Uniden scanner calls over USB: SDS100, SDS200, BCD436HP, BCD536HP (experimental)",
     "Android Auto alerts and car screen",
     "Sentinel Link: share detections between phones over Bluetooth, Meshtastic LoRa or MQTT",
     "Export to CSV, JSON, KML, GPX and GeoJSON",
