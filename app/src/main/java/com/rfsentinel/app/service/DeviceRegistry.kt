@@ -278,7 +278,7 @@ object DeviceRegistry {
         return merged.sortedByDescending { it.confidence }
     }
 
-    /** The Sentinel [who], at [lat] / [lon], hears [mac] too: with enough of them it can be placed without driving past it. */
+    /** The Sentinel [who] (its id: boards may share a name), at [lat] / [lon], hears [mac] too: with enough of them it can be placed without driving past it. */
     fun heardFrom(mac: String, who: String, lat: Double, lon: Double, rssi: Int, time: Long, now: Long) {
         val t = tracks[mac.uppercase()] ?: tracks[mac] ?: return
         if (!com.rfsentinel.app.util.ProximityUtil.known(rssi)) return

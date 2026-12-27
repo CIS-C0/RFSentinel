@@ -189,8 +189,10 @@ object Locator {
     const val MIN_POSTS = 3
     /** Receivers closer than this hear the same thing: they count as one. */
     const val POST_APART_M = 20.0
-    /** What receivers heard this long ago still counts as "at once". */
-    const val POST_FRESH_MS = 2 * 60_000L
+    /** What receivers heard this long ago still counts as "at once": over Meshtastic a phone repeats a flagged device every 3 minutes. */
+    const val POST_FRESH_MS = 4 * 60_000L
+    /** It may have moved since: a reading counts less with each minute (dB). */
+    private const val POST_AGE_DB = 3.0
     /** Different receivers, antennas and walls, not one phone's fades. */
     private const val POST_SIGMA_DB = 8.0
     /** How far a device's power at 1 m usually is from the middle of what radios can do. */
@@ -207,10 +209,11 @@ object Locator {
         val radio = if (wifi) WIFI else BLE
         val lat0 = recent.map { it.lat }.average(); val lon0 = recent.map { it.lon }.average()
         val mx = 111_320.0 * cos(Math.toRadians(lat0)); val my = 110_540.0
-        class Post(val x: Double, val y: Double, val rssi: Double)
+        class Post(val x: Double, val y: Double, val rssi: Double, val trust: Double)
         val posts = ArrayList<Post>()
         for (r in recent.sortedByDescending { it.rssi }) {
-            val p = Post((r.lon - lon0) * mx, (r.lat - lat0) * my, r.rssi.toDouble())
+            val sigma = POST_SIGMA_DB + POST_AGE_DB * (now - r.time).coerceAtLeast(0) / 60_000
+            val p = Post((r.lon - lon0) * mx, (r.lat - lat0) * my, r.rssi.toDouble(), 1 / (sigma * sigma))
             if (posts.none { hypot(it.x - p.x, it.y - p.y) < POST_APART_M }) posts += p
         }
         if (posts.size < MIN_POSTS) return null
@@ -220,7 +223,7 @@ object Locator {
         val step = max(maxX - minX, maxY - minY) / GRID
         val n = ((maxX - minX) / step).toInt() + 1; val m = ((maxY - minY) / step).toInt() + 1
         val usual = (radio.p0Min + radio.p0Max) / 2
-        val s2 = POST_SIGMA_DB * POST_SIGMA_DB; val k = posts.size
+        val k = posts.size; val trust = posts.sumOf { it.trust }
         val weight = DoubleArray(n * m)
         var total = 0.0
         val own = DoubleArray(k)
@@ -229,8 +232,11 @@ object Locator {
             var w = 0.0
             for (e in EXPONENTS) {
                 for (j in 0 until k) { val p = posts[j]; own[j] = p.rssi + 5 * e * log10(max((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y), 1.0)) }
-                val mean = own.average()
-                w += kotlin.math.exp(-(own.sumOf { (it - mean) * (it - mean) } / s2 + (mean - usual) * (mean - usual) / (POWER_SD_DB * POWER_SD_DB + s2 / k)) / 2)
+                var mean = 0.0
+                for (j in 0 until k) mean += own[j] * posts[j].trust / trust
+                var off = (mean - usual) * (mean - usual) / (POWER_SD_DB * POWER_SD_DB + 1 / trust)
+                for (j in 0 until k) off += (own[j] - mean) * (own[j] - mean) * posts[j].trust
+                w += kotlin.math.exp(-off / 2)
             }
             weight[i] = w; total += w
         }

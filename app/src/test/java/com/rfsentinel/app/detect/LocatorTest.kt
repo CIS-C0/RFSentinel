@@ -226,6 +226,16 @@ class LocatorTest {
         assertNull("kilometres apart", Locator.fromPosts(listOf(post(0.0, 0.0, -50), post(3_000.0, 0.0, -80), post(0.0, 3_000.0, -80)), false))
     }
 
+    /** Over the mesh each one's word comes at its own time, minutes apart: still a place, with a wider circle. */
+    @Test
+    fun readingsMinutesApartStillPlaceItLessSurely() {
+        val now = 1_000_000L
+        fun at(vararg agoS: Int) = Locator.fromPosts(listOf(post(0.0, 0.0, -55, now - agoS[0] * 1000L), post(80.0, 0.0, -85, now - agoS[1] * 1000L), post(0.0, 80.0, -85, now - agoS[2] * 1000L)), false, now)!!
+        val together = at(0, 0, 0); val apart = at(0, 90, 180)
+        assertEquals(3, apart.posts)
+        assertTrue("${together.radiusM} ${apart.radiusM}", apart.radiusM > together.radiusM)
+    }
+
     @Test
     fun linkedSentinelsPlaceAFlaggedDeviceNobodyDrovePast() {
         val mac = "5A:10:20:30:40:60"
