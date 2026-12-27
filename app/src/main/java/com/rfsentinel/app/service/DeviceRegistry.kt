@@ -141,6 +141,8 @@ object DeviceRegistry {
         var heldUntil = 0L
         /** Readings (your position + signal) for pinpointing; kept only while it has a match. */
         val readings = ArrayDeque<Locator.Reading>()
+        /** The last reading of each Sentinel that hears it, this phone's under "" ([Locator.fromPosts]). */
+        val posts = HashMap<String, Locator.Reading>()
         var located: Locator.Estimate? = null
         var locatedAt = 0L
         var readingsSinceFit = 0
@@ -251,6 +253,7 @@ object DeviceRegistry {
                     t.readingsSinceFit++
                 }
             }
+            if (location != null && !via && known && t.hits.isNotEmpty()) t.posts[""] = Locator.Reading(now, location.lat, location.lon, t.rssi)
         }
         relocate(t, now)
         return isFirst
@@ -275,21 +278,37 @@ object DeviceRegistry {
         return merged.sortedByDescending { it.confidence }
     }
 
+    /** The Sentinel [who], at [lat] / [lon], hears [mac] too: with enough of them it can be placed without driving past it. */
+    fun heardFrom(mac: String, who: String, lat: Double, lon: Double, rssi: Int, time: Long, now: Long) {
+        val t = tracks[mac.uppercase()] ?: tracks[mac] ?: return
+        if (!com.rfsentinel.app.util.ProximityUtil.known(rssi)) return
+        synchronized(t) {
+            if (t.hits.isEmpty()) return
+            if (t.posts.size >= MAX_POSTS && who !in t.posts) t.posts.remove(t.posts.minBy { it.value.time }.key)
+            t.posts[who] = Locator.Reading(time, lat, lon, rssi)
+            if (t.posts.size >= Locator.MIN_POSTS) t.readingsSinceFit++
+        }
+        relocate(t, now)
+    }
+    private const val MAX_POSTS = 16
+
     /**
      * Refits a flagged device's position from its readings, at most every [LOCATE_EVERY_MS] and only
      * after new readings. A device that travels with you is never pinned to one spot. The fit runs
      * on its own thread, outside the device's lock, so neither the scanners nor the screens wait for it.
      */
     private fun relocate(t: Track, now: Long) {
-        val (readings, wifi) = synchronized(t) {
+        val (readings, posts, wifi) = synchronized(t) {
             if (t.readingsSinceFit == 0 || now - t.locatedAt < LOCATE_EVERY_MS) return
             t.locatedAt = now
             t.readingsSinceFit = 0
             if (t.following) { t.located = null; return }
-            t.readings.toList() to (t.advert?.isWifi == true)
+            Triple(t.readings.toList(), t.posts.values.toList(), t.advert?.isWifi == true)
         }
         fitter.execute {
-            val fit = runCatching { Locator.estimate(readings, wifi, now) }.getOrNull()
+            val drive = runCatching { Locator.estimate(readings, wifi, now) }.getOrNull()
+            val posted = runCatching { Locator.fromPosts(posts, wifi, now) }.getOrNull()
+            val fit = listOfNotNull(drive, posted).minByOrNull { it.radiusM }
             synchronized(t) { t.located = fit }
         }
     }

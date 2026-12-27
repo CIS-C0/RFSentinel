@@ -185,4 +185,56 @@ class LocatorTest {
             Locator.ahead(lat0, lon0, 20.0, 0.0, 10.0).let { DeviceRegistry.metersBetween(lat0, lon0, it.first, it.second) }, 0.5)
         assertEquals("stopped: the course is noise", lat0 to lon0, Locator.ahead(lat0, lon0, 0.5, 90.0, 2.0))
     }
+
+    // ---- a few receivers at once
+
+    private fun post(x: Double, y: Double, rssi: Int, time: Long = 1_000) = Locator.Reading(time, lat0 + y / 110_540.0, lon0 + x / (111_320.0 * cos(Math.toRadians(lat0))), rssi)
+
+    @Test
+    fun threeReceiversPlaceItWithAnHonestCircle() {
+        val rnd = java.util.Random(5)
+        var placed = 0; var inside = 0
+        repeat(300) {
+            // Three to five receivers over some 150 m, a device among them, its power, fading and noise all different.
+            val wifi = it % 2 == 0
+            val x = rnd.nextDouble() * 100 - 50; val y = rnd.nextDouble() * 100 - 50
+            val p0 = (if (wifi) -38.0 else -60.0) + rnd.nextGaussian() * 6; val n = 2.0 + rnd.nextDouble()
+            val posts = List(3 + rnd.nextInt(3)) {
+                val px = rnd.nextDouble() * 150 - 75; val py = rnd.nextDouble() * 150 - 75
+                post(px, py, (p0 - 10 * n * log10(kotlin.math.hypot(px - x, py - y).coerceAtLeast(1.0)) + rnd.nextGaussian() * 6).toInt())
+            }
+            val e = Locator.fromPosts(posts, wifi) ?: return@repeat
+            placed++
+            if (errorM(e, x, y) <= e.radiusM) inside++
+        }
+        assertTrue("placed $placed of 300", placed > 100)
+        assertTrue("$inside of $placed inside their circle", inside >= placed * 0.75)
+    }
+
+    @Test
+    fun aStrongReadingPullsItCloseToThatReceiver() {
+        val e = Locator.fromPosts(listOf(post(0.0, 0.0, -48), post(100.0, 0.0, -92), post(0.0, 100.0, -92)), wifi = false)!!
+        assertTrue("${errorM(e, 0.0, 0.0)}", errorM(e, 0.0, 0.0) < 25 && e.radiusM < 60)
+        assertTrue(Locator.describe(e).endsWith("3 Sentinels hearing it at once"))
+    }
+
+    @Test
+    fun tooFewTooCloseOrTooOldReceiversSayNothing() {
+        assertNull(Locator.fromPosts(listOf(post(0.0, 0.0, -50), post(100.0, 0.0, -80)), false))
+        assertNull("one spot", Locator.fromPosts(listOf(post(0.0, 0.0, -50), post(3.0, 0.0, -60), post(0.0, 4.0, -55)), false))
+        assertNull("old", Locator.fromPosts(listOf(post(0.0, 0.0, -50), post(100.0, 0.0, -80), post(0.0, 100.0, -80, 1_000 - Locator.POST_FRESH_MS - 1)), false))
+        assertNull("kilometres apart", Locator.fromPosts(listOf(post(0.0, 0.0, -50), post(3_000.0, 0.0, -80), post(0.0, 3_000.0, -80)), false))
+    }
+
+    @Test
+    fun linkedSentinelsPlaceAFlaggedDeviceNobodyDrovePast() {
+        val mac = "5A:10:20:30:40:60"
+        DeviceRegistry.startSession(0)
+        val now = 2_000_000L
+        DeviceRegistry.report(Advert(mac, Advert.Source.BLE, -60, null, emptyMap(), timestamp = now), listOf(Hit(Category.BODY_CAM, "Body camera", 80, "e", "s")), DeviceIntel.Identity("Device", emptyList()), null, null, null, now, via = true)
+        for ((i, p) in listOf(post(0.0, 0.0, -55, now), post(80.0, 0.0, -85, now), post(0.0, 80.0, -85, now)).withIndex())
+            DeviceRegistry.heardFrom(mac, "board $i", p.lat, p.lon, p.rssi, p.time, now + i * 6_000L)
+        DeviceRegistry.awaitFits()
+        assertEquals(3, DeviceRegistry.get(mac)!!.located!!.posts)
+    }
 }

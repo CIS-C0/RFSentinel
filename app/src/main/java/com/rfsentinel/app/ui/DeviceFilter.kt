@@ -102,8 +102,8 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
         // only ever repeat LoRa's number on a phone whose one piece of hardware is that node.
         EXTERNAL -> (com.rfsentinel.app.esp.HeardBy.esp.recent(s.mac) || com.rfsentinel.app.esp.HeardBy.usb.recent(s.mac) ||
             com.rfsentinel.app.esp.HeardBy.usbBt.recent(s.mac)) && !com.rfsentinel.app.esp.isLoRaNode(s.mac, s.name)
-        SENTINELS -> com.rfsentinel.app.esp.HeardBy.peerBluetooth.recent(s.mac)
-        MESH -> com.rfsentinel.app.esp.HeardBy.peerMesh.recent(s.mac)
+        SENTINELS -> com.rfsentinel.app.esp.HeardBy.peerBluetooth.recent(s.mac) && bySentinel(s.mac)
+        MESH -> com.rfsentinel.app.esp.HeardBy.peerMesh.recent(s.mac) && bySentinel(s.mac)
         LORA -> com.rfsentinel.app.esp.isLoRaNode(s.mac, s.name)
         FAVORITES -> Favorites.contains(s.mac)
         // A LoRa node arrives as a Bluetooth sighting with a made-up address: it has its own chip, so the radio chips add up to All.
@@ -130,6 +130,10 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
     companion object {
         /** Settings > Exclude Apple AirTags: kept here so the list and map filters needn't read prefs per device. */
         @Volatile var excludeAirTags = false
+
+        /** Sentinels and Mesh show only what this one hears, picked in the row under the chips; null: all of them. */
+        @Volatile var sentinel: String? = null
+        private fun bySentinel(mac: String) = sentinel?.let { com.rfsentinel.app.esp.HeardBy.bySentinel.recent(it, mac) } ?: true
 
         /** The device-kind filters (from the device's type), after the main ones. */
         val KINDS = listOf(VEHICLES, PHONES, COMPUTERS, AUDIO, CAMERAS, ROUTERS, ACCESS_POINTS, HOTSPOTS, TVS, SMART_HOME, APPLE)

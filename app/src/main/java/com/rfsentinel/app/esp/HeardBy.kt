@@ -57,6 +57,28 @@ class PeerMacs {
     fun clear() = last.clear()
 }
 
+/** What each linked Sentinel hears, by its name: the main screen's row under the Sentinels and Mesh chips. */
+class PerSentinel {
+    private val by = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+
+    fun mark(name: String, mac: String, now: Long, holdMs: Long) {
+        if (!by.containsKey(name) && by.size >= 50) return
+        val m = by.getOrPut(name) { ConcurrentHashMap() }
+        m[mac.uppercase()] = now + holdMs
+        if (m.size > 5_000) m.entries.removeAll { now >= it.value }
+    }
+
+    fun recent(name: String, mac: String, now: Long = System.currentTimeMillis()) = (by[name]?.get(mac.uppercase()) ?: 0L) > now
+
+    /** The Sentinels something was heard from lately, by name. */
+    fun names(now: Long = System.currentTimeMillis()): List<String> {
+        by.values.forEach { m -> m.entries.removeAll { now >= it.value } }
+        return by.filter { it.value.isNotEmpty() }.keys.sortedBy { it.lowercase() }
+    }
+
+    fun clear() = by.clear()
+}
+
 object HeardBy {
     /** How long a device keeps its badge after that radio last heard it. */
     const val WINDOW_MS = 5 * 60_000L
@@ -69,6 +91,7 @@ object HeardBy {
     val phone = RecentMacs()
     /** Another Sentinel (Sentinel Link), whichever way it came. */
     val peer = PeerMacs()
+    val bySentinel = PerSentinel()
     /** ...over Bluetooth, and over a Meshtastic node or the internet relay: their own filter chips. */
     val peerBluetooth = RecentMacs()
     /** Kept until the sender's next resend at the latest ([com.rfsentinel.app.link.MeshOutbox.repeatMs]): LoRa repeats a device only every 15 minutes. */

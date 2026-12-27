@@ -35,7 +35,9 @@ object Locator {
         val readings: Int,
         /** How far apart the farthest two of those spots are. */
         val baselineM: Double,
-        val time: Long
+        val time: Long,
+        /** Placed by [fromPosts]: how many Sentinels heard it at once; 0: from a drive past it. */
+        val posts: Int = 0
     )
 
     /** Readings closer than this are one spot; its strongest reading counts (fades only ever weaken a signal). */
@@ -183,6 +185,68 @@ object Locator {
         )
     }
 
+    /** Fewer receivers than this can't tell a side. */
+    const val MIN_POSTS = 3
+    /** Receivers closer than this hear the same thing: they count as one. */
+    const val POST_APART_M = 20.0
+    /** What receivers heard this long ago still counts as "at once". */
+    const val POST_FRESH_MS = 2 * 60_000L
+    /** Different receivers, antennas and walls, not one phone's fades. */
+    private const val POST_SIGMA_DB = 8.0
+    /** How far a device's power at 1 m usually is from the middle of what radios can do. */
+    private const val POWER_SD_DB = 9.0
+
+    /**
+     * Places a device from a few receivers at different spots that hear it at once (linked phones, boards left somewhere):
+     * one reading each. Too few to fit power and fading like [estimate], so every spot is weighed with what
+     * radios usually do, and the circle holds 80 % of that weight. Null when that says no more than "within reach".
+     */
+    fun fromPosts(readings: List<Reading>, wifi: Boolean, now: Long = readings.maxOfOrNull { it.time } ?: 0L): Estimate? {
+        val recent = readings.filter { now - it.time <= POST_FRESH_MS && it.rssi in -120..-1 }
+        if (recent.size < MIN_POSTS) return null
+        val radio = if (wifi) WIFI else BLE
+        val lat0 = recent.map { it.lat }.average(); val lon0 = recent.map { it.lon }.average()
+        val mx = 111_320.0 * cos(Math.toRadians(lat0)); val my = 110_540.0
+        class Post(val x: Double, val y: Double, val rssi: Double)
+        val posts = ArrayList<Post>()
+        for (r in recent.sortedByDescending { it.rssi }) {
+            val p = Post((r.lon - lon0) * mx, (r.lat - lat0) * my, r.rssi.toDouble())
+            if (posts.none { hypot(it.x - p.x, it.y - p.y) < POST_APART_M }) posts += p
+        }
+        if (posts.size < MIN_POSTS) return null
+        val minX = posts.maxOf { it.x } - radio.reachM; val maxX = posts.minOf { it.x } + radio.reachM
+        val minY = posts.maxOf { it.y } - radio.reachM; val maxY = posts.minOf { it.y } + radio.reachM
+        if (minX >= maxX || minY >= maxY) return null // no spot is in reach of them all
+        val step = max(maxX - minX, maxY - minY) / GRID
+        val n = ((maxX - minX) / step).toInt() + 1; val m = ((maxY - minY) / step).toInt() + 1
+        val usual = (radio.p0Min + radio.p0Max) / 2
+        val s2 = POST_SIGMA_DB * POST_SIGMA_DB; val k = posts.size
+        val weight = DoubleArray(n * m)
+        var total = 0.0
+        val own = DoubleArray(k)
+        for (i in weight.indices) {
+            val x = minX + (i % n) * step; val y = minY + (i / n) * step
+            var w = 0.0
+            for (e in EXPONENTS) {
+                for (j in 0 until k) { val p = posts[j]; own[j] = p.rssi + 5 * e * log10(max((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y), 1.0)) }
+                val mean = own.average()
+                w += kotlin.math.exp(-(own.sumOf { (it - mean) * (it - mean) } / s2 + (mean - usual) * (mean - usual) / (POWER_SD_DB * POWER_SD_DB + s2 / k)) / 2)
+            }
+            weight[i] = w; total += w
+        }
+        if (total < 1e-12) return null // nothing fits: it moved, or a position is wrong
+        var cx = 0.0; var cy = 0.0
+        for (i in weight.indices) { cx += weight[i] * (minX + (i % n) * step); cy += weight[i] * (minY + (i / n) * step) }
+        cx /= total; cy /= total
+        val far = weight.indices.map { hypot(minX + (it % n) * step - cx, minY + (it / n) * step - cy) to weight[it] }.sortedBy { it.first }
+        var sum = 0.0
+        val radius = hypot(far.first { sum += it.second; sum >= 0.8 * total }.first + step / 2, 2 * GPS_ERROR_M)
+        if (radius > radio.reachM * 0.75) return null
+        var baseline = 0.0
+        for (a in posts) for (b in posts) baseline = max(baseline, hypot(a.x - b.x, a.y - b.y))
+        return Estimate(lat0 + cy / my, lon0 + cx / mx, radius, k, recent.size, baseline, now, posts = k)
+    }
+
     /**
      * A fix moved on by [speedMs] along [bearingDeg] for [ageS] seconds (at most 3 s, and not when
      * nearly stopped: the course is noise then).
@@ -195,5 +259,6 @@ object Locator {
     }
 
     /** "±12 m from 18 spots" */
-    fun describe(e: Estimate): String = "±${DeviceIntel.length(e.radiusM)} from ${e.spots} spots you passed"
+    fun describe(e: Estimate): String = "±${DeviceIntel.length(e.radiusM)} from " +
+        if (e.posts > 0) "${e.posts} Sentinels hearing it at once" else "${e.spots} spots you passed"
 }

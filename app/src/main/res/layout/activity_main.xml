@@ -202,6 +202,41 @@
             app:iconPadding="0dp" />
     </LinearLayout>
 
+    <!-- Push to talk, when asked for in Sentinel Link and someone is in reach (MainActivity.updateTalk). -->
+    <LinearLayout
+        android:id="@+id/talkRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/talkButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="56dp"
+            android:text="Hold to talk" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/talkPlay"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="2"
+            android:minHeight="56dp"
+            app:icon="@drawable/ic_car_play"
+            app:iconGravity="textStart" />
+    </LinearLayout>
+
     <!-- Device filters (built in code from DeviceFilter, with live counts). -->
     <HorizontalScrollView
         android:layout_width="match_parent"
@@ -213,6 +248,25 @@
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/filterChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleLine="true"
+            app:singleSelection="true" />
+    </HorizontalScrollView>
+
+    <!-- One linked Sentinel's devices: a chip each, under the Sentinels and Mesh filters (MainActivity.updateSentinelChips). -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fadingEdgeLength="28dp"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/sentinelChips"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             app:selectionRequired="true"

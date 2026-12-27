@@ -1558,6 +1558,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.link.PhoneLink.unlisten()
         com.rfsentinel.app.link.PhoneLink.onPlace = null
         com.rfsentinel.app.esp.HeardBy.peer.clear()
+        com.rfsentinel.app.esp.HeardBy.bySentinel.clear()
         com.rfsentinel.app.esp.HeardBy.peerMesh.clear()
         com.rfsentinel.app.online.PoliceAircraft.shared.clear()
     }
@@ -1596,6 +1597,8 @@ class ScanForegroundService : Service() {
             val a = LinkCodec.rebased(s.advert, (s.advert.timestamp + shift).coerceAtMost(now))
             heardBy.peer.mark(mac, via, now, if (byMesh) heardBy.MESH_HOLD_MS else heardBy.WINDOW_MS)
             (if (byMesh) heardBy.peerMesh else heardBy.peerBluetooth).mark(mac, now)
+            heardBy.bySentinel.mark(name, mac, now, if (byMesh) heardBy.MESH_HOLD_MS else heardBy.WINDOW_MS)
+            fun post() { if (at != null) DeviceRegistry.heardFrom(mac, name, at.latitude, at.longitude, a.rssi, a.timestamp, now) }
             if (s.hits.isNotEmpty()) {
                 espHits[mac] = now to s.hits
                 classified.remove(mac)
@@ -1605,9 +1608,10 @@ class ScanForegroundService : Service() {
             }
             // Heard here too: this phone's own reading (signal, place) is the one shown.
             if (heardBy.phone.within(mac, HEARD_HERE_MS, now) || heardBy.esp.within(mac, HEARD_HERE_MS, now) ||
-                heardBy.usb.within(mac, HEARD_HERE_MS, now) || heardBy.usbBt.within(mac, HEARD_HERE_MS, now)) continue
+                heardBy.usb.within(mac, HEARD_HERE_MS, now) || heardBy.usbBt.within(mac, HEARD_HERE_MS, now)) { post(); continue }
             // Heard by a Sentinel linked here over Bluetooth: this phone's node passes it on to the mesh.
             process(a, via = via, peerAt = at, toMesh = b.hops == 0, quiet = quiet)
+            post()
         }
         if (b.planes.isNotEmpty()) onlineWatch.sharedAircraft(b.planes, via, quiet)
         for (r in b.radios) {

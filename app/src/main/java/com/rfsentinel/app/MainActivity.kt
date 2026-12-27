@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         if (railMode) sideRail()
+        com.rfsentinel.app.ui.TalkButton.hold(this, binding.talkButton) { updateTalk() }
         binding.root.applySystemBarInsets()
         if (tucked) supportActionBar?.apply {
             // A soft fade keeps the title and icons readable over the art: dark behind light icons, the page colour behind dark ones (Paper).
@@ -493,8 +494,41 @@ class MainActivity : AppCompatActivity() {
         binding.filterChips.setOnCheckedStateChangeListener { _, ids ->
             filter = filterChips.entries.firstOrNull { it.value.id == ids.firstOrNull() }?.key ?: return@setOnCheckedStateChangeListener
             Prefs.setMapFilter(this, filter.name)
+            com.rfsentinel.app.ui.DeviceFilter.sentinel = null
             panes.setFilter(filter)
             render()
+        }
+    }
+
+    private val sentinelFilters = setOf(com.rfsentinel.app.ui.DeviceFilter.SENTINELS, com.rfsentinel.app.ui.DeviceFilter.MESH)
+
+    /** Under the Sentinels and Mesh chips, with two Sentinels or more: a chip for each, to see what that one hears now. */
+    private fun updateSentinelChips(devices: List<DeviceRegistry.Snapshot>, now: Long) {
+        val by = com.rfsentinel.app.esp.HeardBy.bySentinel
+        val names = if (filter in sentinelFilters) by.names(now) else emptyList()
+        val f = com.rfsentinel.app.ui.DeviceFilter
+        if (f.sentinel != null && f.sentinel !in names) f.sentinel = null
+        val row = binding.sentinelChips
+        (row.parent as View).visibility = if (names.size >= 2) View.VISIBLE else View.GONE
+        if (names.size < 2) return
+        val shown = listOf<String?>(null) + names
+        if (row.tag != shown) {
+            row.tag = shown
+            row.removeAllViews()
+            for (n in shown) row.addView(com.rfsentinel.app.ui.FitChip(this).apply {
+                id = View.generateViewId()
+                isCheckable = true
+                tag = n
+                setEnsureMinTouchTargetSize(false)
+                com.rfsentinel.app.ui.ChipStyle.apply(this, minTouchTarget = false)
+                setOnClickListener { f.sentinel = n; panes.setFilter(filter); render() }
+            })
+        }
+        for (i in 0 until row.childCount) (row.getChildAt(i) as com.google.android.material.chip.Chip).let { c ->
+            val n = c.tag as String?
+            val label = if (n == null) "All of them" else "$n ${devices.count { by.recent(n, it.mac, now) }}"
+            if (c.text != label) c.text = label
+            c.isChecked = n == f.sentinel
         }
     }
 
@@ -581,7 +615,28 @@ class MainActivity : AppCompatActivity() {
 
     private var shownRunning: Boolean? = null
 
+    /** Push to talk's row ([com.rfsentinel.app.link.LinkStore.talkOnMain]): hold to talk while someone is in reach, and a clip held back. */
+    private fun updateTalk() {
+        val talk = com.rfsentinel.app.link.PushToTalk
+        if (talk.recordingSince != 0L) return // held: it must not go away under the finger
+        val on = com.rfsentinel.app.link.LinkStore.let { it.talkOn(this) && it.talkOnMain(this) }
+        val canTalk = on && talk.micAllowed(this) && talk.ways(this).isNotEmpty()
+        val clip = if (on) talk.unheard else null
+        binding.talkButton.text = "Hold to talk"
+        binding.talkButton.visibility = if (canTalk) View.VISIBLE else View.GONE
+        binding.talkPlay.text = clip?.let { "Play ${it.name}, ${(it.clip.ms + 500) / 1000} s" }
+        binding.talkPlay.visibility = if (clip != null) View.VISIBLE else View.GONE
+        binding.talkPlay.setOnClickListener { clip?.let { talk.play(this, it, asked = true) }; updateTalk() }
+        binding.talkRow.visibility = if (canTalk || clip != null) View.VISIBLE else View.GONE
+    }
+
+    override fun onPause() {
+        com.rfsentinel.app.link.PushToTalk.release(send = false)
+        super.onPause()
+    }
+
     private fun updateStatus() {
+        updateTalk()
         val running = ScanForegroundService.isRunning || demoMode
         if (shownRunning != running) {
             shownRunning = running
@@ -1086,6 +1141,7 @@ class MainActivity : AppCompatActivity() {
         updateBanner(flagged, threshold)
         updateStatus()
 
+        updateSentinelChips(all, now)
         // Live counts on the chips ("Trackers 2"); empty filters stay unlabelled.
         val visualChips = com.rfsentinel.app.ui.VisualMode.on(this, com.rfsentinel.app.ui.VisualMode.Screen.STATUS)
         for ((f, chip) in filterChips) {
