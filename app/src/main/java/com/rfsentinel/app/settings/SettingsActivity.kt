@@ -1217,7 +1217,7 @@ class SettingsActivity : AppCompatActivity() {
                 "rfsentinel_live_matches.csv, rfsentinel_live_matches.kml and rfsentinel_live.geojson (devices on the map and " +
                 "your position) - so another mapping app can show them close to live. Anything that can read that folder can read them.\n\n" +
                 "Forget device history: new / returning status, detect counts and the cell towers remembered for the " +
-                "fake-cell checks start over. Favorites and devices you named or noted are kept.\n\n" +
+                "fake-cell checks start over. Favorites, devices you named or noted, and your photos are kept.\n\n" +
                 "Changes on this screen are saved automatically."),
         Section("more", binding.headerMore, binding.sectionMore,
             "Watchlist & rules: the vendor prefixes and rules that flag a device; add your own.\n\n" +
@@ -4260,7 +4260,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Crash log cleared", Toast.LENGTH_SHORT).show()
         }
         binding.forgetHistoryButton.setOnClickListener {
-            confirm("Forget device history?", "New/returning status, detect counts and the cell towers remembered for the fake-cell checks start over. Favorites and devices you named or noted are kept.") {
+            confirm("Forget device history?", "New/returning status, detect counts and the cell towers remembered for the fake-cell checks start over. Favorites, devices you named or noted, and your photos are kept.") {
                 lifecycleScope.launch {
                     AppDatabase.getInstance(this@SettingsActivity).knownDeviceDao().clearNonFavorites()
                     AppDatabase.getInstance(this@SettingsActivity).deviceDetailsDao().pruneOrphans()

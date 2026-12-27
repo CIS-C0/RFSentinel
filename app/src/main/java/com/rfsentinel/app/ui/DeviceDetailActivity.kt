@@ -130,6 +130,9 @@ class DeviceDetailActivity : AppCompatActivity() {
         binding.actionRename.setOnClickListener { rename() }
         binding.actionNote.setOnClickListener { editNote() }
         binding.noteText.setOnClickListener { editNote() }
+        binding.actionPhoto.setOnClickListener { photoMenu() }
+        binding.photo.setOnClickListener { photoMenu() }
+        showPhoto()
         binding.actionSightings.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_MAC, mac))
         }
@@ -530,6 +533,53 @@ class DeviceDetailActivity : AppCompatActivity() {
                 refresh()
             }
         }
+    }
+
+    private val takePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        val shot = com.rfsentinel.app.data.DevicePhotos.shot(this)
+        if (ok) savePhoto(Uri.fromFile(shot)) { shot.delete() } else shot.delete()
+    }
+    private val choosePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let { uri -> savePhoto(uri) } }
+
+    /** Your own photo of the device: by the phone's camera app (this app never opens the camera itself) or from your pictures. */
+    private fun photoMenu() {
+        val photos = com.rfsentinel.app.data.DevicePhotos
+        val have = photos.get(this, mac)
+        val choices = buildList<Pair<String, () -> Unit>> {
+            if (have != null) add("See it whole" to {
+                val image = android.widget.ImageView(this@DeviceDetailActivity).apply {
+                    adjustViewBounds = true; contentDescription = "Your photo of this device"
+                    setImageBitmap(android.graphics.BitmapFactory.decodeFile(have.path))
+                }
+                MaterialAlertDialogBuilder(this@DeviceDetailActivity).setView(image).setPositiveButton("Close", null).show()
+            })
+            add("Take a photo" to {
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@DeviceDetailActivity, "$packageName.fileprovider", photos.shot(this@DeviceDetailActivity))
+                runCatching { takePhoto.launch(uri) }.onFailure { Toast.makeText(this@DeviceDetailActivity, "No camera app found", Toast.LENGTH_SHORT).show() }
+            })
+            add("Choose a picture" to {
+                runCatching { choosePhoto.launch("image/*") }.onFailure { Toast.makeText(this@DeviceDetailActivity, "No app to choose a picture with", Toast.LENGTH_SHORT).show() }
+            })
+            if (have != null) add("Delete the photo" to { photos.delete(this@DeviceDetailActivity, mac); showPhoto() })
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Photo").setItems(choices.map { it.first }.toTypedArray()) { _, i -> choices[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun savePhoto(from: Uri, then: () -> Unit = {}) {
+        val app = applicationContext
+        lifecycleScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.rfsentinel.app.data.DevicePhotos.set(app, mac, from).also { then() } }
+            if (!ok) Toast.makeText(app, "That picture can't be read", Toast.LENGTH_SHORT).show()
+            showPhoto()
+        }
+    }
+
+    private fun showPhoto() {
+        val file = com.rfsentinel.app.data.DevicePhotos.get(this, mac)
+        binding.photo.setImageBitmap(file?.let { android.graphics.BitmapFactory.decodeFile(it.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) })
+        binding.photo.visibility = if (file != null) View.VISIBLE else View.GONE
+        binding.actionPhoto.text = if (file != null) "Photo" else "Add photo"
     }
 
     /** Your own note on the device: kept with its history, searchable there. */
