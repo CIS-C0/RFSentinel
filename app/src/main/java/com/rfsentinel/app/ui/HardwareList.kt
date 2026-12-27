@@ -28,6 +28,7 @@ object HardwareList {
         Item("ESP32 board with OUI-SPY or similar", "A small extra receiver, on USB or over Bluetooth",
             listOf(OuiSpyBle.status, EspBoards.status).filter { it.isNotBlank() }.joinToString("\n"), SettingsActivity.SECTION_OUISPY),
         Item("Valentine One radar detector", "Its alerts, in the app and the car", ValentineOne.status, SettingsActivity.SECTION_V1),
+        Item("Uniden scanner", "The police, fire and EMS calls it receives. Plug it in while scanning, in serial mode", com.rfsentinel.app.sdr.Uniden.status, SettingsActivity.SECTION_SCANNER),
         Item("Another phone with RF Sentinel", "Share what each phone hears with Sentinel Link", PhoneLink.status, null)
     )
 

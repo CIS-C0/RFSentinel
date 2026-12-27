@@ -616,6 +616,9 @@ object Prefs {
         putString("mesh_radio", list.firstOrNull()?.address)
         putString("board_firmware", list.firstOrNull()?.firmware)
     }
+    /** Which of a Uniden scanner's calls alert. */
+    fun scannerAlerts(context: Context) = com.rfsentinel.app.sdr.Uniden.Alerts.entries[int(context, "scanner_alerts", 1).coerceIn(0, 2)]
+    fun setScannerAlerts(context: Context, v: Int) = sp(context).edit { putInt("scanner_alerts", v) }
     fun valentineOne(context: Context): String? = sp(context).getString("valentine_one", null)
     fun setValentineOne(context: Context, address: String?) = sp(context).edit { putString("valentine_one", address) }
 

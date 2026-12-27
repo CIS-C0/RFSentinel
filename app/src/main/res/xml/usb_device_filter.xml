@@ -252,6 +252,8 @@
     <usb-device vendor-id="9114" />
     <usb-device vendor-id="10374" />
     <usb-device vendor-id="11914" />
+    <!-- Uniden scanners (SerialPort.chipOf) -->
+    <usb-device vendor-id="6501" />
     <!-- Any standard USB Bluetooth controller (class e0 / 01 / 01) -->
     <usb-device class="224" subclass="1" protocol="1" />
 </resources>

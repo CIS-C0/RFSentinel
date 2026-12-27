@@ -68,6 +68,7 @@ class SettingsActivity : AppCompatActivity() {
         const val SECTION_BOARDS = "boards"
         const val SECTION_OUISPY = "ouispy"
         const val SECTION_V1 = "v1"
+        const val SECTION_SCANNER = "scanner"
         private const val HOME = "home"
         private const val KEY_TRAIL = "trail"
         /** Tag of a fold's box, which starts a setting of its own in the search. */
@@ -709,9 +710,11 @@ class SettingsActivity : AppCompatActivity() {
         v1Text?.text = if (v1 == null) "Valentine One radar detector: not paired"
         else com.rfsentinel.app.esp.ValentineOne.status.ifBlank { "Valentine One: connects while scanning" }
         v1Button?.text = if (v1 == null) "Pair Valentine One" else "Change or forget Valentine One"
+        scannerText?.text = com.rfsentinel.app.sdr.Uniden.status.ifBlank { "Not connected. Plug it in while scanning and choose serial mode on its screen." }
         refreshLinks()
     }
 
+    private var scannerText: TextView? = null
     private var boardRelayButton: android.widget.Button? = null
     private var onlineButton: View? = null
 
@@ -1287,6 +1290,17 @@ class SettingsActivity : AppCompatActivity() {
         block(SECTION_BOARDS, "ESP32 and mesh boards", null, boards)
         block(SECTION_OUISPY, "OUI-SPY board", null, spy)
         block(SECTION_V1, "Valentine One", null, v1)
+        block(SECTION_SCANNER, "Uniden scanner", "Shows what a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP receives: the channel, service, " +
+            "talkgroup and radio, and alerts on it. Plug it into the phone's USB while scanning and choose serial mode on the scanner's screen.\n\n" +
+            "RF Sentinel only asks: it changes nothing on the scanner. The scanner does the decoding, P25 Phase 2 too when yours can. " +
+            "The sound stays on the scanner: USB doesn't carry it. Not yet tested on a real scanner.", column().apply {
+            addView(TextView(this@SettingsActivity, null, 0, R.style.SettingsLabel).also { scannerText = it })
+            addView(infoRow(choiceRow("Alert on calls", com.rfsentinel.app.sdr.Uniden.Alerts.entries.map { it.label }, Prefs.scannerAlerts(this@SettingsActivity).ordinal) {
+                Prefs.setScannerAlerts(this@SettingsActivity, it)
+            }, "Which calls alert, by the service type the scanner has for the channel, else by its name. Every call is listed under " +
+                "Radio either way. A busy channel alerts once in 5 minutes.\n\nScanners hear far: a call isn't a sign that someone is near you.", "Alert on calls"))
+        })
+        updateEspStatus()
 
         // What few people change, folded at the end of its page.
         fold("wifi_advanced", "Advanced", wifi) { takeRange(wifi, it, binding.wifiRawLabel, null) }
@@ -1352,7 +1366,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage("navigation", "Navigation", R.drawable.ic_nav_navigation) { if (Prefs.navVoice(this)) "Spoken directions" else "Silent directions" }
         addPage("radar", "Radar", R.drawable.ic_radar) { if (binding.radarTopGroup.checkedIndex == 1) "North at the top" else "Turns the way you face" }
-        val devices = listOf(SECTION_USB_WIFI, SECTION_USB_BT, "radio", SECTION_BOARDS, SECTION_OUISPY, SECTION_V1, "link")
+        val devices = listOf(SECTION_USB_WIFI, SECTION_USB_BT, "radio", SECTION_BOARDS, SECTION_OUISPY, SECTION_V1, SECTION_SCANNER, "link")
         addPage("hardware", "Hardware", R.drawable.ic_car_usb, pages = devices) {
             devices.filter { connected(it) }.joinToString(", ") { pages.getValue(it).title }.ifEmpty { "Nothing connected" }
         }
@@ -1366,6 +1380,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
         addPage(SECTION_V1, "Valentine One", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.ValentineOne.status, Prefs.valentineOne(this) != null) }
+        addPage(SECTION_SCANNER, "Uniden scanner", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.Uniden.status) }
         addPage("link", "Sentinel Link", R.drawable.ic_set_link) { binding.linkStatusText.text.toString().lineSequence().first() }
         addPage("look", "Look & screen", R.drawable.ic_set_palette, blocks = listOf("appearance", "screen")) {
             ThemeManager.current(this).let { t -> if (t == ThemeManager.AppTheme.CUSTOM) ThemeManager.custom(this)?.name ?: t.title else t.title }
@@ -1385,6 +1400,7 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
         SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
         SECTION_V1 -> Prefs.valentineOne(this) != null
+        SECTION_SCANNER -> com.rfsentinel.app.sdr.Uniden.status.isNotBlank()
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
         else -> false
     }
@@ -3778,6 +3794,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = null
+        com.rfsentinel.app.sdr.Uniden.onStatusChanged = null
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = null
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = null
         com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = null
@@ -4049,6 +4066,7 @@ class SettingsActivity : AppCompatActivity() {
         updateTrackerIgnoreText()
         updateEspStatus()
         com.rfsentinel.app.esp.EspBoards.onStatusChanged = { runOnUiThread { updateEspStatus() } }
+        com.rfsentinel.app.sdr.Uniden.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = { runOnUiThread { updateEspStatus() } }

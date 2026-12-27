@@ -6,16 +6,18 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 
-/** A USB serial line to an ESP32 board (115200 8N1). */
+/** A USB serial line to an ESP32 board or a scanner (115200 8N1). */
 interface SerialPort {
     fun write(text: String)
     fun write(bytes: ByteArray)
     /** Bytes read into [buf], 0 on timeout, negative on error. */
     fun read(buf: ByteArray, timeoutMs: Int): Int
     fun close()
+    /** Another speed than 115200, where the port can. */
+    fun setBaud(baud: Int) {}
 
-    /** The USB-serial chips found on ESP32 boards; FREEWILI is the FREE-WiLi 2's console (CDC-ACM). */
-    enum class Chip { NATIVE_USB, CP210X, CH34X, CDC_BRIDGE, FREEWILI }
+    /** The USB-serial chips found on ESP32 boards; FREEWILI is the FREE-WiLi 2's console (CDC-ACM), UNIDEN a Uniden scanner. */
+    enum class Chip { NATIVE_USB, CP210X, CH34X, CDC_BRIDGE, FREEWILI, UNIDEN }
 
     companion object {
         fun chipOf(vid: Int, pid: Int): Chip? = when {
@@ -26,13 +28,14 @@ interface SerialPort {
             vid == 0x1A86 && pid in setOf(0x7523, 0x5523) -> Chip.CH34X         // WCH CH340 / CH341
             vid == 0x1A86 && pid in setOf(0x55D3, 0x55D4) -> Chip.CDC_BRIDGE    // WCH CH343 / CH9102: plain CDC ACM, as Linux drives them
             vid == 0x093C && pid == 0x205A -> Chip.FREEWILI                     // FREE-WiLi 2 console (its ESP32-C5 does WiFi)
+            vid == 0x1965 -> Chip.UNIDEN
             else -> null
         }
 
         /** Opens [device] at 115200 baud, or returns null. */
         fun open(conn: UsbDeviceConnection, device: UsbDevice): SerialPort? =
             when (chipOf(device.vendorId, device.productId)) {
-                Chip.NATIVE_USB -> CdcAcmPort(conn, device).takeIf { it.open() }
+                Chip.NATIVE_USB, Chip.UNIDEN -> CdcAcmPort(conn, device).takeIf { it.open() }
                 Chip.FREEWILI, Chip.CDC_BRIDGE -> CdcAcmPort(conn, device, raiseDtr = false).takeIf { it.open() } // DTR low: no auto-reset
                 Chip.CP210X -> Cp210xPort(conn, device).takeIf { it.open() }
                 Chip.CH34X -> Ch34xPort(conn, device).takeIf { it.open() }
@@ -85,6 +88,8 @@ abstract class BulkPort(protected val conn: UsbDeviceConnection) : SerialPort {
  * ([raiseDtr] false for the FREE-WiLi 2, whose console is opened without it).
  */
 class CdcAcmPort(conn: UsbDeviceConnection, private val device: UsbDevice, private val raiseDtr: Boolean = true) : BulkPort(conn) {
+    private var control = 0
+
     fun open(): Boolean {
         var comm: UsbInterface? = null
         var data: UsbInterface? = null
@@ -100,12 +105,16 @@ class CdcAcmPort(conn: UsbDeviceConnection, private val device: UsbDevice, priva
         if (!claim(d)) return false
         findBulk(d)
         if (epIn == null || epOut == null) return false
-        val index = (comm ?: d).id
-        // SET_LINE_CODING 115200 8N1, then SET_CONTROL_LINE_STATE with DTR.
-        val coding = byteArrayOf(0x00, 0xC2.toByte(), 0x01, 0x00, 0, 0, 8)
-        conn.controlTransfer(0x21, 0x20, 0, index, coding, coding.size, 1000)
-        conn.controlTransfer(0x21, 0x22, if (raiseDtr) 0x01 else 0x00, index, null, 0, 1000)
+        control = (comm ?: d).id
+        setBaud(115_200)
+        conn.controlTransfer(0x21, 0x22, if (raiseDtr) 0x01 else 0x00, control, null, 0, 1000) // SET_CONTROL_LINE_STATE
         return true
+    }
+
+    /** SET_LINE_CODING, 8N1. */
+    override fun setBaud(baud: Int) {
+        val coding = byteArrayOf(baud.toByte(), (baud shr 8).toByte(), (baud shr 16).toByte(), 0, 0, 0, 8)
+        conn.controlTransfer(0x21, 0x20, 0, control, coding, coding.size, 1000)
     }
 }
 

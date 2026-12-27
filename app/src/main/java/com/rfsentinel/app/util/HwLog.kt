@@ -119,12 +119,13 @@ object HwLogs {
     val meshRadio = HwLog("Mesh radio (Meshtastic / MeshCore)", "meshradio.log")
     val ouiSpy = HwLog("OUI-SPY over Bluetooth", "ouispy.log")
     val radarDetector = HwLog("Valentine One radar detector", "valentineone.log")
+    val uniden = HwLog("Uniden scanner", "uniden.log")
     val meshNode = HwLog("Sentinel Link Meshtastic node", "meshnode.log")
     val link = HwLog("Sentinel Link Bluetooth", "link.log")
     val relay = HwLog("Sentinel Link internet relay", "relay.log")
     val phone = HwLog("Phone Bluetooth and WiFi", "phone.log")
     val preemption = HwLog("Traffic light preemption signals", "preemption.log")
-    val all = listOf(preemption, phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, meshNode, link, relay)
+    val all = listOf(preemption, phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, uniden, meshNode, link, relay)
 
     /** [log]'s hardware status now, for its report. */
     fun status(log: HwLog): String = when (log) {
@@ -136,6 +137,7 @@ object HwLogs {
         meshRadio -> com.rfsentinel.app.esp.MeshBle.status
         ouiSpy -> com.rfsentinel.app.esp.OuiSpyBle.status
         radarDetector -> com.rfsentinel.app.esp.ValentineOne.status
+        uniden -> com.rfsentinel.app.sdr.Uniden.status
         meshNode -> com.rfsentinel.app.link.MeshNode.status
         link -> com.rfsentinel.app.link.PhoneLink.status
         relay -> com.rfsentinel.app.link.MqttRelay.safeStatus
@@ -144,7 +146,7 @@ object HwLogs {
 
     /** [log] as Settings › Export a hardware log sends it, and adb reads it ([LogProvider]). */
     fun report(context: Context, log: HwLog): String =
-        log.report(context, status(log), if (log in listOf(usbWifi, usbBt, sdr, esp)) com.rfsentinel.app.usb.UsbWifi.usbDevices(context) +
+        log.report(context, status(log), if (log in listOf(usbWifi, usbBt, sdr, esp, uniden)) com.rfsentinel.app.usb.UsbWifi.usbDevices(context) +
             (if (log == usbWifi) recordings(context) else "") else null)
 
     private fun recordings(context: Context): String {

@@ -89,6 +89,7 @@
   - [ESP32 boards](#esp32-boards)
   - [Supported USB WiFi adapters](#usb-wifi-adapter-monitor-mode)
   - [RTL-SDR: two-way radio detection](#rtl-sdr-two-way-radio-transmitting-nearby)
+  - [Uniden scanner](#uniden-scanner)
 - [Sentinel Link: phones that share](#sentinel-link-phones-that-share)
   - [Over Meshtastic (LoRa)](#over-meshtastic-lora)
 - [Themes](#themes)
@@ -930,6 +931,18 @@ their default names.
 
 </details>
 
+### Uniden scanner
+
+Plug a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP into the phone with an OTG cable while scanning, and
+choose serial mode on the scanner's screen. Each channel it receives gets a row under *All* and *Radio* with its service,
+department and number of calls; tap it for the talkgroup, frequency and radio. Police calls alert; *Alert on calls*
+(Settings → Hardware → *Uniden scanner*) adds fire and EMS, or turns alerts off. An alerting call stays at the top of the
+list for 2 minutes, under *Flagged* too, and a busy channel alerts once in 5 minutes.
+
+RF Sentinel only asks the scanner what it receives and changes nothing on it. The scanner does the decoding, P25 Phase 2
+too when yours can, and keeps the sound: USB doesn't carry it. Scanners hear far, so a call isn't a sign that someone is
+near you. Not yet tested on a real scanner.
+
 ## Sentinel Link: phones that share
 
 Link two or more RF Sentinel phones near each other: each one shows the
@@ -1358,7 +1371,9 @@ and *Watch this place* follows [AntiHunter](https://github.com/lukeswitz/AntiHun
 [SDRTrunk](https://github.com/DSheirer/sdrtrunk)'s auto-PPM (Dennis Sheirer, GPL-3.0), and its
 bias-tee switch [rtl-sdr-blog](https://github.com/rtlsdrblog/rtl-sdr-blog)'s librtlsdr (GPL-2.0-or-later).
 The Valentine One link reads Valentine Research's ESP packets as
-[KESPL](https://github.com/DeveloprOfThings/KESPL) lays them out (MIT). The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
+[KESPL](https://github.com/DeveloprOfThings/KESPL) lays them out (MIT). The Uniden scanner's commands were learnt from
+[sdsctl](https://github.com/stevenboyd78/sdsctl) by stevenboyd78,
+[bearcatter](https://github.com/Bearcatter/bearcatter) and [pysds200](https://github.com/kochj23/pysds200) by kochj23 (MIT). The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
 (Dennis Mantz, GPL-2.0-or-later). Two fake-cell
 checks follow [AIMSICD](https://github.com/CellularPrivacy/Android-IMSI-Catcher-Detector) and
 [SnoopSnitch](https://github.com/srlabs/snoopsnitch) (GPL-3.0; ideas only). European V2X (ITS-G5) frames are read the way

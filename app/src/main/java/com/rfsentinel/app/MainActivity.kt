@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         /** Alerts hidden with the banner's X: a new one, or one coming back, shows the banner again. */
         private var closedAlerts = emptySet<String>()
         private const val RADIO_ROW = "radio:"
+        private const val SCANNER_ROW = com.rfsentinel.app.sdr.Uniden.KEY
         private const val AIRCRAFT_ROW = "air:"
         private const val TG_ROW = "tg:"
         private const val TPMS_ROW = "tpms:"
@@ -180,6 +181,7 @@ class MainActivity : AppCompatActivity() {
                 else if (alert != null) startActivity(com.rfsentinel.app.ui.AlertTarget.intent(this, alert.key, alert.mac, alert.lat, alert.lon))
                 else if (it.mac.startsWith(CELL_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.CellTowersActivity::class.java))
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
+                else if (it.mac.startsWith(SCANNER_ROW)) showScannerCall(it.mac)
                 else if (it.mac.startsWith(TG_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.P25Activity::class.java))
                 else if (it.mac.startsWith(TPMS_ROW) || it.mac.startsWith(SUBGHZ_ROW)) Unit
                 else if (it.mac.startsWith(RADIOFIX_ROW)) com.rfsentinel.app.sdr.SdrRadio.radioFixes[it.mac]?.let { f ->
@@ -202,7 +204,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else DeviceActions.openDetails(this, it.mac)
             },
-            onLongPress = { if (it.folded == null && it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW, RADIOFIX_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
+            onLongPress = { if (it.folded == null && it.mac !in alertEntries && listOf(CELL_ROW, WAZE_ROW, RADIO_ROW, SCANNER_ROW, TG_ROW, AIRCRAFT_ROW, TPMS_ROW, SUBGHZ_ROW, RADIOFIX_ROW).none { p -> it.mac.startsWith(p) }) DeviceActions.showQuickActions(this, it.mac) },
             onMute = { row, forever -> toggleMute(row, forever) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -685,7 +687,7 @@ class MainActivity : AppCompatActivity() {
         val locationOff = running && !locationOn() && !demoMode
         val hardware = listOf(
             com.rfsentinel.app.esp.OuiSpyBle.status, com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
-            com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status,
+            com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status, com.rfsentinel.app.sdr.Uniden.status,
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }.orEmpty(),
             com.rfsentinel.app.link.PhoneLink.status, meshStatus()
         ).filter { it.isNotBlank() && needs.none { n -> n.status == it } }
@@ -732,6 +734,7 @@ class MainActivity : AppCompatActivity() {
         return listOfNotNull(
             com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.usb.UsbWifi.status.takeIf { it.isNotBlank() }?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, { com.rfsentinel.app.usb.MonitorFrames.frameCount.get() }, " frames/s")
             },
@@ -1147,13 +1150,13 @@ class MainActivity : AppCompatActivity() {
         for ((f, chip) in filterChips) {
             val n = when (f) {
                 com.rfsentinel.app.ui.DeviceFilter.ALL -> com.rfsentinel.app.ui.DeviceFilter.allCount(all.size, aircraft, liveCellCount(now),
-                    currentWaze(now).size, if (ScanForegroundService.isRunning) currentRadio(now).size else 0,
+                    currentWaze(now).size, if (ScanForegroundService.isRunning) currentRadio(now).size + currentScanner(now).count { now - it.lastAt <= ALERT_ROW_FRESH_MS } else 0,
                     currentTalkgroups(now).count { talkgroupOnAll(it, now) })
                 com.rfsentinel.app.ui.DeviceFilter.CELLS -> liveCellCount(now)
                 com.rfsentinel.app.ui.DeviceFilter.WAZE -> currentWaze(now).size
                 com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT -> aircraft.size
-                com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size // Waze police reports stay under Flagged (issue #29)
-                com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) currentRadio(now).size else 0
+                com.rfsentinel.app.ui.DeviceFilter.FLAGGED -> flaggedCount + currentWaze(now).size + currentScanner(now).count { scannerAlerting(it, now) } // Waze police reports stay under Flagged (issue #29)
+                com.rfsentinel.app.ui.DeviceFilter.RADIO -> if (ScanForegroundService.isRunning) currentRadio(now).size + currentScanner(now).size else 0
                 com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS -> currentTalkgroups(now).size
                 else -> seen.count { f.matches(it) }
             }
@@ -1216,7 +1219,7 @@ class MainActivity : AppCompatActivity() {
         if (panes.listShown) {
             val cells = cellRows(now)
             val waze = wazeRows(now, Prefs.alertThreshold(this, Category.POLICE_REPORT))
-            val radio = radioRows(now, Prefs.alertThreshold(this, Category.RADIO))
+            val radio = radioRows(now, Prefs.alertThreshold(this, Category.RADIO)) + scannerRows(now)
             val talkgroups = talkgroupRows(now, Prefs.alertThreshold(this, Category.RADIO))
             val air = aircraftRows(now, Prefs.alertThreshold(this, Category.AIRCRAFT))
             val tpms = tpmsRows(now)
@@ -1226,7 +1229,7 @@ class MainActivity : AppCompatActivity() {
             // Waze reports, radios on the air and aircraft that meet the alert threshold rank with the flagged devices;
             // the rest follow the devices.
             val (urgent, quiet) = waze.partition { it.flashing }
-            val (radioLive, radioOld) = radio.partition { it.flashing }
+            val (radioLive, radioOld) = radio.partition { it.highlight != null }
             val (tgLive, tgOld) = talkgroups.partition { it.flashing || it.mac == TG_ROW + com.rfsentinel.app.sdr.SdrRadio.p25Hold }
             val (airUrgent, airQuiet) = air.partition { it.flashing }
             // Under the default sort; another Sort by keeps its own order for the devices.
@@ -1287,7 +1290,7 @@ class MainActivity : AppCompatActivity() {
             filter == com.rfsentinel.app.ui.DeviceFilter.WAZE ->
                 "No Waze reports in range.\nTurn on Waze police reports in Settings and keep scanning."
             filter == com.rfsentinel.app.ui.DeviceFilter.RADIO ->
-                "No radio transmissions heard in the last 5 minutes.\nNeeds an RTL-SDR on USB. Set it up in Settings › Hardware › RTL-SDR radio."
+                "No radio transmissions heard in the last 5 minutes.\nNeeds an RTL-SDR or a Uniden scanner on USB. Set it up in Settings › Hardware."
             filter == com.rfsentinel.app.ui.DeviceFilter.TALKGROUPS ->
                 "No talkgroups in the last 5 minutes.\nNeeds an RTL-SDR on USB with P25 control channel on in Settings › Hardware › RTL-SDR radio."
             filter == com.rfsentinel.app.ui.DeviceFilter.AIRCRAFT ->
@@ -1454,6 +1457,66 @@ class MainActivity : AppCompatActivity() {
                     muted = muted
                 )
             }
+    }
+
+    private fun currentScanner(now: Long) =
+        if (ScanForegroundService.isRunning && Prefs.categoryEnabled(this, Category.RADIO)) com.rfsentinel.app.sdr.Uniden.calls(now) else emptyList()
+
+    /** A call that alerts stays marked, at the top with the other alerts, as long as any alert that isn't about a device. */
+    private fun scannerAlerting(c: com.rfsentinel.app.sdr.Uniden.Call, now: Long) = now - c.lastAt <= ALERT_ROW_FRESH_MS &&
+        ScanForegroundService.P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO) &&
+        com.rfsentinel.app.sdr.Uniden.wanted(c.now, Prefs.scannerAlerts(this)) && !com.rfsentinel.app.data.AlertMutes.isMuted(this, c.key, now)
+
+    /** Everything the scanner said about a channel; its row has only who and when. */
+    private fun showScannerCall(key: String) {
+        val now = System.currentTimeMillis()
+        val c = currentScanner(now).firstOrNull { it.key == key } ?: return
+        val n = c.now
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(c.name)
+            .setMessage(listOfNotNull(
+                n.service.ifEmpty { null }?.let { "Service: $it" }, n.department.ifEmpty { null }?.let { "Department: $it" },
+                n.system.ifEmpty { null }?.let { "System: $it" }, n.tg?.let { "Talkgroup: $it" }, n.mhz?.let { "Frequency: $it MHz" },
+                n.radio?.let { "Radio: $it" }, "Digital: P25".takeIf { n.p25 },
+                "Calls: ${c.calls}, last ${com.rfsentinel.app.ui.DeviceRows.ago((now - c.lastAt) / 1000)}"
+            ).joinToString("\n") + "\n\nScanners hear far: this call may not be near you.")
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Choose alerts") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)
+                .putExtra(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_SCANNER)) }
+            .show()
+    }
+
+    /** What a Uniden scanner received, a row per channel: under All (2 minutes), Radio (5), and Flagged those that alert. */
+    private fun scannerRows(now: Long): List<DeviceRow> {
+        if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && filter != com.rfsentinel.app.ui.DeviceFilter.RADIO && filter != com.rfsentinel.app.ui.DeviceFilter.FLAGGED) return emptyList()
+        val color = com.rfsentinel.app.ui.ThemeManager.ink(this, Category.RADIO.colorArgb)
+        val q = query.trim()
+        return currentScanner(now).filter { c -> (if (filter == com.rfsentinel.app.ui.DeviceFilter.FLAGGED) scannerAlerting(c, now) else filter == com.rfsentinel.app.ui.DeviceFilter.RADIO || now - c.lastAt <= ALERT_ROW_FRESH_MS) &&
+            (q.isEmpty() || listOf(c.name, c.now.department, c.now.system, c.now.service).any { it.contains(q, ignoreCase = true) }) }.map { c ->
+            val n = c.now
+            val live = now - c.lastAt <= RADIO_LIVE_MS
+            val muted = com.rfsentinel.app.data.AlertMutes.isMuted(this, c.key, now)
+            val confidence = ScanForegroundService.P25_CONFIDENCE
+            val alerting = scannerAlerting(c, now)
+            val ago = (now - c.lastAt) / 1000
+            DeviceRow(
+                icon = com.rfsentinel.app.ui.DeviceRows.icon(Category.RADIO),
+                mac = c.key,
+                title = c.name,
+                subtitle = listOfNotNull(n.service.ifEmpty { null }, n.department.ifEmpty { n.system }.ifEmpty { null },
+                    "${c.calls} call" + if (c.calls == 1) "" else "s").joinToString(" · "),
+                meta = if (ago < 3) "Call going on" else "Last call ${com.rfsentinel.app.ui.DeviceRows.ago(ago)}",
+                tag = com.rfsentinel.app.ui.DeviceRows.matchTag("SCANNER", confidence),
+                tagColor = color,
+                highlight = if (alerting) color else null,
+                flashing = alerting && live,
+                bold = live,
+                confidence = confidence,
+                canMute = true,
+                muted = muted,
+                settled = alerting && !live
+            )
+        }
     }
 
     /** Tire-pressure sensors heard in the last 5 minutes (Settings › RTL-SDR radio › Tire sensors), under All and Radio. */

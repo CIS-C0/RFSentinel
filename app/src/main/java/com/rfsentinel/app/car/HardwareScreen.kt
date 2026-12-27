@@ -41,7 +41,7 @@ class HardwareScreen(carContext: CarContext) : LiveScreen(carContext, periodMs =
             }, R.drawable.ic_car_usb)
         ) + listOfNotNull(com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() }?.let {
             Triple("USB Bluetooth adapter", it, R.drawable.ic_car_usb)
-        })
+        }, com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let { Triple("Uniden scanner", it, R.drawable.ic_car_usb) })
     }
 
     override fun contentKey(): Any = lines()

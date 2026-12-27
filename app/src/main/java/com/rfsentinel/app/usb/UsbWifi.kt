@@ -382,6 +382,7 @@ object UsbWifi {
             ?: if (com.rfsentinel.app.sdr.RtlSdr.isRtlSdr(d.vendorId, d.productId)) "RTL-SDR (radio activity detector)"
             else if (com.rfsentinel.app.sdr.HackRf.isHackRf(d.vendorId, d.productId)) "HackRF (radio activity detector, receive only)"
             else if (com.rfsentinel.app.sdr.HackRf.isPortaPackMenu(d.vendorId, d.productId)) "PortaPack in its own menu (choose HackRF mode on it)"
+            else if (com.rfsentinel.app.esp.EspBoards.isUniden(d)) "Uniden scanner (serial mode)"
             else "not a supported WiFi adapter"
         val allowed = runCatching { mgr?.hasPermission(d) }.getOrNull() == true
         // Names are only readable once USB access is allowed.

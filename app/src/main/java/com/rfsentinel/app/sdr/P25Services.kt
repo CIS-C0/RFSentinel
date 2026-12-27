@@ -46,6 +46,9 @@ object P25Services {
         return if (byTag != Service.UNKNOWN) byTag else byWords(name)
     }
 
+    /** Fire, ambulance or rescue by its words. */
+    internal fun rescue(s: String) = RESCUE_WORDS.containsMatchIn(s)
+
     private fun byWords(s: String): Service {
         val law = LAW_WORDS.containsMatchIn(s); val rescue = RESCUE_WORDS.containsMatchIn(s)
         return when {
