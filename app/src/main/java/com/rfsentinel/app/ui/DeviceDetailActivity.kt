@@ -539,7 +539,7 @@ class DeviceDetailActivity : AppCompatActivity() {
         val shot = com.rfsentinel.app.data.DevicePhotos.shot(this)
         if (ok) savePhoto(Uri.fromFile(shot)) { shot.delete() } else shot.delete()
     }
-    private val choosePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let { uri -> savePhoto(uri) } }
+    private val choosePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> savePhoto(uri) } }
 
     /** Your own photo of the device: by the phone's camera app (this app never opens the camera itself) or from your pictures. */
     private fun photoMenu() {
@@ -558,7 +558,7 @@ class DeviceDetailActivity : AppCompatActivity() {
                 runCatching { takePhoto.launch(uri) }.onFailure { Toast.makeText(this@DeviceDetailActivity, "No camera app found", Toast.LENGTH_SHORT).show() }
             })
             add("Choose a picture" to {
-                runCatching { choosePhoto.launch("image/*") }.onFailure { Toast.makeText(this@DeviceDetailActivity, "No app to choose a picture with", Toast.LENGTH_SHORT).show() }
+                runCatching { choosePhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }.onFailure { Toast.makeText(this@DeviceDetailActivity, "No app to choose a picture with", Toast.LENGTH_SHORT).show() }
             })
             if (have != null) add("Delete the photo" to { photos.delete(this@DeviceDetailActivity, mac); showPhoto() })
         }
