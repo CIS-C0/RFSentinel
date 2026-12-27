@@ -74,6 +74,15 @@ class RadarLayoutTest {
         assertEquals(2, RadarLayout.label(150f, 150f, 90f, 30f, 11f, 2, RectF(0f, 0f, 300f, 300f), emptyList(), 0, RectF()))
 
     @Test
+    fun aLabelBetweenDotsMovesBesideThem() {
+        // Small phone: an alert above the signal, one on each side and you below it.
+        val dots = listOf(160f to 391f, 233f to 398f, 103f to 423f, 160f to 461f).map { (x, y) -> RectF(x - 9, y - 9, x + 9, y + 9) }
+        val box = RectF()
+        assertEquals(4, RadarLayout.label(160f, 411f, 105f, 34f, 11f, 0, RectF(4f, 4f, 316f, 600f), dots, dots.size, box))
+        assertTrue(dots.none { RectF.intersects(it, box) })
+    }
+
+    @Test
     fun aRadarDetectorsArrowsGoToTheirSideOfTheCar() {
         val f = com.rfsentinel.app.esp.V1Protocol.Arrow.FRONT; val s = com.rfsentinel.app.esp.V1Protocol.Arrow.SIDE; val r = com.rfsentinel.app.esp.V1Protocol.Arrow.REAR
         assertEquals(listOf(0f), RadarLayout.sideAngles(setOf(f), 0))
