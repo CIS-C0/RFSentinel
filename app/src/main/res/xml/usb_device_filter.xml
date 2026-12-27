@@ -252,8 +252,10 @@
     <usb-device vendor-id="9114" />
     <usb-device vendor-id="10374" />
     <usb-device vendor-id="11914" />
-    <!-- Uniden scanners (SerialPort.chipOf) -->
-    <usb-device vendor-id="6501" />
+    <!-- Uniden scanners: BC125AT, UBC125XLT, and the SDS / BCD ones' main port (their second one, 0x0019, would ask twice) -->
+    <usb-device vendor-id="6501" product-id="23" />
+    <usb-device vendor-id="6501" product-id="24" />
+    <usb-device vendor-id="6501" product-id="26" />
     <!-- Any standard USB Bluetooth controller (class e0 / 01 / 01) -->
     <usb-device class="224" subclass="1" protocol="1" />
 </resources>

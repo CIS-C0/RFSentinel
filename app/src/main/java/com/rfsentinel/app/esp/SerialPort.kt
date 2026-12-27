@@ -28,7 +28,8 @@ interface SerialPort {
             vid == 0x1A86 && pid in setOf(0x7523, 0x5523) -> Chip.CH34X         // WCH CH340 / CH341
             vid == 0x1A86 && pid in setOf(0x55D3, 0x55D4) -> Chip.CDC_BRIDGE    // WCH CH343 / CH9102: plain CDC ACM, as Linux drives them
             vid == 0x093C && pid == 0x205A -> Chip.FREEWILI                     // FREE-WiLi 2 console (its ESP32-C5 does WiFi)
-            vid == 0x1965 -> Chip.UNIDEN
+            // The SDS and BCDx36HP scanners show up as two devices: 0x0019 is their radio chip's debug port, never opened.
+            vid == 0x1965 -> Chip.UNIDEN.takeIf { pid != 0x0019 }
             else -> null
         }
 

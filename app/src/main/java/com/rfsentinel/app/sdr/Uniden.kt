@@ -4,18 +4,22 @@ import com.rfsentinel.app.esp.SerialPort
 import com.rfsentinel.app.util.HwLogs
 
 /**
- * A Uniden scanner (SDS100 / 150 / 200, BCD436HP / 536HP) on USB in its serial mode: what it is receiving now, asked a few
- * times a second. Only questions are sent (MDL, GSI): nothing on the scanner changes. The scanner does the receiving and
- * decoding, P25 Phase 2 included when it can; USB carries no sound. Protocol from Uniden's remote command specification,
- * as sdsctl, bearcatter and pysds200 (all MIT) use it.
+ * A Uniden scanner on USB: what it is receiving now, asked a few times a second. The SDS100 / 150 / 200 and BCD436HP / 536HP
+ * answer GSI, older ones (BCD325P2, BCD996P2, BC125AT and its sisters) only GLG, which has no service type. Only questions are
+ * sent (MDL, GSI, GLG): nothing on the scanner changes. The scanner does the receiving and decoding, P25 Phase 2 included when
+ * it can; USB carries no sound. Protocol from Uniden's remote command specifications, as sdsctl, bearcatter, pysds200 and
+ * bearpaw (all MIT) use it, and what seesharp15's uniden-api measured on real ones.
  */
 object Uniden {
-    /** What the scanner's screen says, from one GSI answer. [active]: a transmission is being received. */
-    data class Now(val system: String, val department: String, val channel: String, val tg: Int?, val mhz: String?,
-                   val service: String, val radio: String?, val p25: Boolean, val active: Boolean)
+    /** What the scanner's screen says, from one answer. [active]: a transmission is being received. [digital]: "P25", "DMR" or "NXDN". */
+    data class Now(val system: String, val department: String, val channel: String, val tg: String?, val mhz: String?,
+                   val service: String, val radio: String? = null, val digital: String? = null, val active: Boolean, val menu: Boolean = false) {
+        /** Found by Close Call, which only picks up strong signals. */
+        val near get() = service == CLOSE_CALL
+    }
 
     /** A channel heard: [calls] transmissions, the last one still going on at [lastAt]. */
-    data class Call(val key: String, val now: Now, val calls: Int, val lastAt: Long, val alertedAt: Long) {
+    data class Call(val key: String, val now: Now, val calls: Int, val lastAt: Long, val alertedAt: Long?) {
         val name get() = now.channel.ifEmpty { now.tg?.let { "talkgroup $it" } ?: now.mhz?.let { "$it MHz" } ?: "unnamed channel" }
     }
 
@@ -28,12 +32,14 @@ object Uniden {
     const val ALERT_GAP_MS = 5 * 60_000L
     const val KEEP_MS = 5 * 60_000L
     const val KEY = "scan:"
+    private const val CLOSE_CALL = "Close Call"
 
     @Volatile var status: String = ""
         private set
     @Volatile var onStatusChanged: (() -> Unit)? = null
-    /** A call that hasn't been offered for an alert in [ALERT_GAP_MS]; on the reader's thread. */
+    /** A call to alert on: one of [wants], at most once per channel in [ALERT_GAP_MS]; on the reader's thread. */
     @Volatile var onCall: ((Call) -> Unit)? = null
+    @Volatile var wants: (Now) -> Boolean = { false }
 
     private val heard = HashMap<String, Call>()
 
@@ -52,22 +58,28 @@ object Uniden {
         return heard.values.sortedByDescending { it.lastAt }
     }
 
-    /** Takes in one answer; the call to offer for an alert, if one just started. */
+    /** Takes in one answer; the call to alert on, if one just started or was just recognized. */
     @Synchronized internal fun take(n: Now, at: Long): Call? {
         if (!n.active || (n.channel.isEmpty() && n.tg == null && n.mhz == null)) return null
-        val key = KEY + listOf(n.system, n.department, n.channel, n.tg ?: n.mhz).joinToString("/")
+        // The scanner names the department, sometimes the talkgroup, only a moment into the call: they are no part of the key.
+        val key = KEY + n.system + "/" + (n.tg ?: "${n.mhz}/${n.channel}")
         val old = heard[key]
         val new = old == null || at - old.lastAt > CALL_GAP_MS
-        val offer = new && (old == null || at - old.alertedAt >= ALERT_GAP_MS)
-        val c = Call(key, n, (old?.calls ?: 0) + (if (new) 1 else 0), at, if (offer) at else old!!.alertedAt)
+        val now = if (old == null) n else n.copy(channel = n.channel.ifEmpty { old.now.channel }, department = n.department.ifEmpty { old.now.department },
+            service = n.service.ifEmpty { old.now.service }, radio = n.radio ?: old.now.radio.takeIf { !new }, digital = n.digital ?: old.now.digital)
+        val alerted = old?.alertedAt
+        val alert = (alerted == null || (new && at - alerted >= ALERT_GAP_MS)) && wants(now)
+        val c = Call(key, now, (old?.calls ?: 0) + (if (new) 1 else 0), at, if (alert) at else alerted)
         heard[key] = c
-        return c.takeIf { offer }
+        // The log gets the kind of call only: channel names say where you are.
+        if (old == null) HwLogs.uniden.log("new channel: service ${now.service.ifEmpty { "unknown" }}, ${if (now.tg != null) "talkgroup" else "frequency"}${now.digital?.let { ", $it" } ?: ""}")
+        return c.takeIf { alert }
     }
 
-    /** Whether [n]'s channel is one the user wants alerts for: by its service type, else by its name, else its department's. */
+    /** Whether [n]'s channel is one the user wants alerts for: by its service type, else its name, its department's or its system's. */
     fun wanted(n: Now, alerts: Alerts): Boolean {
         val s = P25Services
-        val who = s.of(n.service, n.channel).takeIf { it != P25Services.Service.UNKNOWN } ?: s.of("", n.department)
+        val who = listOf(s.of(n.service, n.channel), s.of("", n.department), s.of("", n.system)).firstOrNull { it != P25Services.Service.UNKNOWN }
         return when (alerts) {
             Alerts.NONE -> false
             Alerts.POLICE -> who == P25Services.Service.LAW
@@ -79,24 +91,54 @@ object Uniden {
     private val TAG = Regex("<(\\w+)((?:\\s+\\w+=\"[^\"]*\")*)\\s*/?>")
     private val ATTR = Regex("(\\w+)=\"([^\"]*)\"")
 
-    /** One GSI answer; null when it isn't a whole one. */
+    /** Where the channel is, by what the scanner does: a trunked system, a channel, a search or Close Call, tone-out, discovery. Not weather: it never ends. */
+    private val CHANNEL = listOf("TGID", "ConvFrequency", "SrchFrequency", "CcHitsChannel", "ToneOutChannel", "ConventionalDiscovery")
+
+    /** One GSI or GLG answer; null when it isn't a whole one. */
     fun parse(answer: String): Now? {
         val start = answer.lastIndexOf("<ScannerInfo")
-        if (start < 0 || answer.indexOf("</ScannerInfo>", start) < 0) return null
+        if (start < 0) return parseLine(answer)
+        if (answer.indexOf("</ScannerInfo>", start) < 0) return null
         val tags = TAG.findAll(answer, start).associate { t -> t.groupValues[1] to ATTR.findAll(t.groupValues[2]).associate { it.groupValues[1] to text(it.groupValues[2]) } }
-        fun of(tag: String, name: String) = tags[tag]?.get(name).orEmpty()
-        val on = if ("TGID" in tags) "TGID" else "ConvFrequency"
-        val p25 = of("Property", "P25Status").let { it.isNotEmpty() && it != "None" }
+        fun of(tag: String?, name: String) = tags[tag]?.get(name).orEmpty()
+        fun id(s: String) = Regex("\\d[\\d-]*").find(s)?.value?.takeIf { i -> i.any { it in '1'..'9' } } // "TGID:1234", "UID None"
+        val on = CHANNEL.firstOrNull { it in tags }
+        val mode = of("ScannerInfo", "Mode")
+        val name = of(on, "Name"); val tg = id(of("TGID", "TGID"))
+        val digital = when (of("Property", "P25Status").uppercase()) {
+            "", "NONE", "DATA", "LINK" -> null
+            "DMR", "CAP", "CON", "DT3", "XPT" -> "DMR"
+            "NX9", "NX4", "ND9", "ND4", "IDS", "NXD" -> "NXDN"
+            else -> "P25"
+        }
+        // Mute follows the transmission, the signal bars lag behind it. Only a squelch turned fully open unmutes on noise.
+        val noise = of("Property", "SQL") == "0" && (of("Property", "Sig").toIntOrNull() ?: 0) == 0 && digital == null
         return Now(
-            system = of("System", "Name"), department = of("Department", "Name"), channel = of(on, "Name"),
-            tg = of("TGID", "TGID").filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 },
-            mhz = Regex("\\d+\\.\\d+").find(of("ConvFrequency", "Freq").ifEmpty { of("SiteFrequency", "Freq") })?.value,
-            service = of(on, "SvcType"),
-            radio = of("UnitID", "U_Id").substringAfter(':').trim().takeIf { r -> r.any { it in '1'..'9' } },
-            p25 = p25,
-            active = on in tags && !of("Property", "Mute").equals("Mute", ignoreCase = true) &&
-                ((of("Property", "Sig").toIntOrNull() ?: 0) > 0 || p25))
+            system = of("System", "Name"), department = of("Department", "Name"), channel = name, tg = tg,
+            mhz = mhz(of(if (on == "TGID") "SiteFrequency" else on, "Freq")),
+            service = of(on, "SvcType").ifEmpty { if (on == "CcHitsChannel" || (on != null && mode.startsWith(CLOSE_CALL))) CLOSE_CALL else "" },
+            radio = id(of("UnitID", "U_Id").ifEmpty { of(on, "U_Id") }), digital = digital,
+            active = on != null && (on != "TGID" || tg != null || name.isNotEmpty()) && of("Property", "Mute").equals("Unmute", ignoreCase = true) && !noise,
+            menu = mode.startsWith("Menu", ignoreCase = true))
     }
+
+    /** GLG,[frequency or talkgroup],[modulation],[attenuator],[tone],[system],[group],[channel],[squelch open],[muted]...: all empty between calls. */
+    private fun parseLine(answer: String): Now? {
+        val f = Regex("GLG,([^\\r]*)\\r").findAll(answer).lastOrNull()?.let { m -> m.groupValues[1].split(',').map { it.trim() } } ?: return null
+        if (f.size < 9) return null
+        val frequency = f[0].length == 8 && f[0].all { it.isDigit() } // in 100 Hz
+        val mhz = mhz(if (frequency) f[0].dropLast(4) + "." + f[0].takeLast(4) else f[0])
+        val names = f.subList(4, 7)
+        return Now(system = names[0], department = names[1], channel = names[2],
+            tg = f[0].takeIf { mhz == null && it.any { c -> c in '1'..'9' } }, mhz = mhz, service = "",
+            active = f[7] == "1" && f[8] != "1")
+    }
+
+    /** " 853.750000MHz" as "853.7500". */
+    private fun mhz(s: String) = Regex("0*(\\d+)\\.(\\d+)").find(s)?.let { m -> m.groupValues[1] + "." + m.groupValues[2].trimEnd('0').padEnd(4, '0') }
+
+    /** The scanner refuses: "ERR" (it doesn't know the question) or "GSI,NG" (not now). Never a name with those letters in it. */
+    internal val REFUSED = Regex("(?:^|[\\r\\u0000])\\s*(?:\\w+,)?(ERR|NG)(?:,[^\\r]*)?\\r")
 
     private fun text(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").trim()
 }
@@ -109,12 +151,14 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
     fun stop() { stopped = true }
 
     fun run() {
+        var known: String? = null
         while (!stopped) {
-            Uniden.say("Uniden scanner · connecting…")
+            Uniden.say("Uniden ${known ?: "scanner"} · connecting…")
             val model = model()
-            if (model != null) follow(model)
+            if (model != null) { known = model; follow(model) }
             else if (!stopped) {
-                Uniden.say("Uniden scanner: no answer. Unplug it, plug it in again and choose serial mode on its screen")
+                Uniden.say(if (known == null) "Uniden scanner: no answer. Unplug it, plug it in again and, if it asks, choose serial mode on its screen"
+                    else "Uniden $known: no answer. It may be loading its lists. If this stays, unplug it and plug it in again")
                 pause(5_000)
             }
         }
@@ -135,29 +179,29 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
 
     /** Asks what it receives until it stops answering. */
     private fun follow(model: String) {
+        var question = "GSI"
         var missed = 0
         var answered = false
         while (!stopped) {
-            val a = ask("GSI", 1_500) { "</ScannerInfo>" in it || Regex("(ERR|NG)[^\r]*\r").containsMatchIn(it) }
+            val a = ask(question, 1_500) { (if (question == "GSI") "</ScannerInfo>" in it else Regex("GLG,[^\\r]*\\r").containsMatchIn(it)) || Uniden.REFUSED.containsMatchIn(it) }
             if (stopped) return
             val n = Uniden.parse(a)
             if (n != null) {
-                if (!answered) HwLogs.uniden.log("live status works")
+                if (!answered) HwLogs.uniden.log("live status works ($question)")
                 answered = true; missed = 0
-                Uniden.say("Uniden $model · listening")
-                // The log gets the kind of call only: channel names say where you are.
-                Uniden.take(n, clock())?.let {
-                    HwLogs.uniden.log("call: service ${n.service.ifEmpty { "unknown" }}, ${if (n.tg != null) "talkgroup" else "channel"}${if (n.p25) ", P25" else ""}")
-                    Uniden.onCall?.invoke(it)
-                }
+                Uniden.say("Uniden $model · " + if (n.menu) "its menu is open" else "listening")
+                Uniden.take(n, clock())?.let { Uniden.onCall?.invoke(it) }
                 pause(300)
             } else {
+                val refused = Uniden.REFUSED.find(a)?.groupValues?.get(1)
                 if (++missed == MISSES) {
-                    HwLogs.uniden.log("no live status in $MISSES tries, last answer ${a.length} characters${if ("ERR" in a) ", an error" else if ("NG" in a) ", not now" else ""}")
+                    HwLogs.uniden.log("no live status in $MISSES tries, last answer ${a.length} characters${if (refused == "ERR") ", an error" else if (refused == "NG") ", not now" else ""}")
                     if (answered || a.isEmpty()) return
                     Uniden.say("Uniden $model: connected, but it doesn't say what it receives. Leave its menu, or update its firmware")
                 }
-                // An older one that never tells: asked now and then, in case it only was in a menu.
+                // An older one doesn't know GSI.
+                if (refused == "ERR" && !answered) question = if (question == "GSI") "GLG" else "GSI"
+                // One that never tells: asked now and then, in case it only was in a menu.
                 pause(if (missed >= MISSES) 5_000 else 300)
             }
         }
