@@ -562,6 +562,12 @@ class SentinelLinkActivity : AppCompatActivity() {
                 text = boardWifiLabel()
                 setOnClickListener { boardWifi(this) }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(MaterialButton(ctx).apply {
+                text = "Sign in to the board's WiFi"
+                visibility = View.GONE
+                setOnClickListener { BoardSignIn.show(this@SentinelLinkActivity) }
+                boardSignIn = this
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             setPadding(0, 0, 0, pad(12))
         }
     }
@@ -688,6 +694,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         refreshTalk(scanning)
         meshSection.visibility = if (grouped) View.VISIBLE else View.GONE
         mqttSection.visibility = if (grouped) View.VISIBLE else View.GONE
+        boardSignIn?.visibility = if (com.rfsentinel.app.esp.SentinelBoard.signInWanted(this) != null) View.VISIBLE else View.GONE
         mqttStatus.text = when {
             !LinkStore.mqttOn(this) -> "Off"
             LinkStore.mqttBroker(this).isBlank() -> "Set the broker"
@@ -775,6 +782,8 @@ class SentinelLinkActivity : AppCompatActivity() {
             .show()
     }
 
+    private var boardSignIn: MaterialButton? = null
+
     /** The board sends to the broker by itself over the user's WiFi ([com.rfsentinel.app.esp.BoardNet]). */
     private fun boardWifi(button: MaterialButton) {
         val name = EditText(this).apply {
@@ -811,8 +820,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "and goes back to listening: at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile.\n\n" +
                 "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
                 "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
-                "could read them. A guest network is a good choice, but not one with a sign-in page (hotel, café, airport): the board " +
-                "can't get past it.\n\nTo check that it works, take the phone out of the board's reach for a few minutes, then come back: this screen " +
+                "could read them. A guest network is a good choice. If the WiFi has a sign-in page (hotel, café, hotspot), a Sign in button shows up here: " +
+                "you sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\nTo check that it works, take the phone out of the board's reach for a few minutes, then come back: this screen " +
                 "says how its last try went. Not yet tested on a real board." +
                 com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }?.takeIf { LinkStore.boardNetOn(this) }?.let { "\n\nBoard: $it" }.orEmpty())
             .setView(box)

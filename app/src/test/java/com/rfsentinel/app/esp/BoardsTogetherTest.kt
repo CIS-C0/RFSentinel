@@ -70,6 +70,29 @@ class BoardsTogetherTest {
         assertEquals(0, two.commands(app).count { it.toList() == stop }) // once
     }
 
+    @Test fun theSignInAddressReachesTheWindow() {
+        val link = com.rfsentinel.app.link.LinkStore
+        val one = SentinelBoard.open(a) {}
+        one.found(app, mapOf("fw" to "0.5.2", "id" to "0000000000000001", "net" to "1", "netst" to "portal"))
+        assertNull(SentinelBoard.signInWanted(app)) // turned off on this phone
+        link.setBoardNetOn(app, true)
+        assertEquals(one, SentinelBoard.signInWanted(app))
+        val got = ArrayList<Pair<String?, String?>>()
+        one.look { word, url -> got += word to url }
+        assertEquals(SentinelBoardProtocol.LOOK.toList(), one.commands(app).last().toList())
+        assertEquals(0, one.commands(app).count { it.toList() == SentinelBoardProtocol.LOOK.toList() }) // once
+        fun rec(type: Int, b: ByteArray) = byteArrayOf(type.toByte(), b.size.toByte(), 0) + b
+        fun piece(part: Int, parts: Int, s: String) = rec(7, byteArrayOf(part.toByte(), parts.toByte()) + s.toByteArray())
+        one.take(piece(0, 3, "https://")); one.take(piece(2, 3, "test/")) // one was lost
+        assertEquals(0, got.size)
+        one.take(rec(5, "id=1;netst=portal;".toByteArray()) + piece(0, 2, "https://login.") + piece(1, 2, "test/?a=1;b"))
+        one.take(piece(0, 1, "")) // nobody asked
+        assertEquals(listOf<Pair<String?, String?>>("portal" to "https://login.test/?a=1;b"), got)
+        one.take(rec(5, "id=1;netst=open;".toByteArray()))
+        assertNull(SentinelBoard.signInWanted(app))
+        link.setBoardNetOn(app, false)
+    }
+
     @Test fun theSavedRadioCarriesOverAndEachKeepsItsFirmware() {
         app.getSharedPreferences("rf_sentinel_prefs", Context.MODE_PRIVATE).edit().putString("mesh_radio", a).putString("board_firmware", "0.4.0").commit()
         assertEquals(listOf(SavedBoard(a, "", "0.4.0")), Prefs.boards(app))

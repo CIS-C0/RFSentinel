@@ -21,6 +21,7 @@ object SentinelBoardProtocol {
     private const val REC_NOTE = 0x04
     private const val REC_INFO = 0x05
     private const val REC_SUBGHZ = 0x06
+    private const val REC_LINK = 0x07
     private const val STATUS_SIZE = 28
 
     const val ST_WIFI_ON = 0x01
@@ -45,6 +46,8 @@ object SentinelBoardProtocol {
     class SubGhz(val on315: Long, val on433: Long) : Record()
     /** The board's details, as the INFO characteristic gives them; the answer to [INFO_REQUEST] over USB. */
     class Info(val text: String) : Record()
+    /** Piece [part] of [parts] of the sign-in page's address the board's WiFi gave ("" = none); the answer to [LOOK], after an [Info]. */
+    class Link(val part: Int, val parts: Int, val text: String) : Record()
 
     private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xff
     private fun u16(b: ByteArray, i: Int) = u8(b, i) or (u8(b, i + 1) shl 8)
@@ -65,6 +68,7 @@ object SentinelBoardProtocol {
                     u32(b, d + 16), u32(b, d + 20), u16(b, d + 24), u8(b, d + 26), u8(b, d + 27))
                 REC_NOTE -> out += Note(String(b, d, len, Charsets.US_ASCII).filter { it in ' '..'~' })
                 REC_SUBGHZ -> if (len >= 8) out += SubGhz(u32(b, d), u32(b, d + 4))
+                REC_LINK -> if (len >= 2) out += Link(u8(b, d), u8(b, d + 1), String(b, d + 2, len - 2, Charsets.US_ASCII))
                 REC_INFO -> out += Info(String(b, d, len, Charsets.US_ASCII))
             }
             p = d + len
@@ -88,6 +92,8 @@ object SentinelBoardProtocol {
     val INFO_REQUEST = byteArrayOf(0x04)
     /** Flash the board's LEDs: an alert on something it heard. Older firmware ignores it. */
     val FLASH = byteArrayOf(0x06)
+    /** Join the WiFi of [BoardNet] now and look for a sign-in page (0.5.2 and later). */
+    val LOOK = byteArrayOf(0x09)
 
     /** A [com.rfsentinel.app.link.BoardControl] command over the board's own link; it answers with its details. */
     fun control(command: Int) = byteArrayOf(0x07, command.toByte())

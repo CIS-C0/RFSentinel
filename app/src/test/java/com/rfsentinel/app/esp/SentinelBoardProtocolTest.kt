@@ -99,6 +99,13 @@ class SentinelBoardProtocolTest {
         assertEquals("heltec-v3", P.buildName("heltec-v3"))
     }
 
+    @Test fun theSignInAddressComesInPieces() {
+        val r = P.decode(rec(0x07, bytes(0, 2) + "https://login.te".toByteArray()) + rec(0x07, bytes(1, 2) + "st/?a=1;b".toByteArray()) +
+            rec(0x07, bytes(0, 1)) + rec(0x07, bytes(0))).map { it as P.Link }
+        assertEquals(listOf(0, 1, 0), r.map { it.part }); assertEquals(listOf(2, 2, 1), r.map { it.parts })
+        assertEquals("https://login.test/?a=1;b", r[0].text + r[1].text); assertEquals("", r[2].text)
+    }
+
     @Test fun usbCommandsAreFramedLikeTheFirmwareReadsThem() {
         assertArrayEquals(bytes(0x94, 0xC5, 0, 1, 4), P.serial(P.INFO_REQUEST))
         val c = P.serial(P.config(wifi = true, ble = false))

@@ -84,6 +84,28 @@ class BoardControlTest {
         assertNotNull("no group and no node: says why", BoardControl.send(c, board, BoardControl.STOP))
     }
 
+    @Test fun onlyAWebPageIsOpenedToSignIn() {
+        assertEquals("https://login.test/start?mac=1&h=2;x", BoardNet.signInPage(" https://login.test/start?mac=1&amp;h=2;x "))
+        assertEquals("http://10.0.0.1:8080/in", BoardNet.signInPage("http://10.0.0.1:8080/in"))
+        for (bad in listOf(null, "", "http://", "https:///x", "intent://x", "javascript:alert(1)", "file:///sdcard/x", "https://bank.test@evil.test/",
+            "https://bank.test\\@evil.test/", "https://b\u0430nk.test/", "https://login.test/a b", "https://login.test/" + "a".repeat(600)))
+            assertNull(bad, BoardNet.signInPage(bad))
+        assertEquals("evil.test", BoardNet.host("https://evil.test#@bank.test/"))
+    }
+
+    @Test fun theSignInWindowSaysWhatToDo() {
+        val page = "https://login.test/a"
+        assertTrue(BoardNet.signInText("portal", page, false).let { "login.test" in it && "still" !in it && "encrypted" !in it })
+        assertTrue("still" in BoardNet.signInText("portal", page, true))
+        assertTrue("encrypted" in BoardNet.signInText("portal", "http://login.test/a", false))
+        assertTrue("an address seen before, the WiFi out of reach now", "login.test" in BoardNet.signInText("nonet", page, false))
+        assertTrue("online" in BoardNet.signInText("open", null, true))
+        assertTrue("didn't answer" in BoardNet.signInText(null, null, false))
+        for (word in listOf("portal", "noweb", "nonet", "nomemory", "busy")) {
+            assertTrue(BoardNet.stateText(word).isNotEmpty()); assertTrue(BoardNet.signInText(word, null, false).length > 20)
+        }
+    }
+
     @Test fun theWifiSetupFitsWhatTheBoardTakes() {
         val b = MqttRelay.Broker(true, "h", 8883)
         val s = BoardNet.setup("net", "password", b, "", "", ByteArray(8) { 9 })!!

@@ -52,6 +52,9 @@ object BoardNet {
     fun stateText(word: String?): String = when (word) {
         "wait" -> "nothing sent yet"
         "ok" -> "last send worked"
+        "open" -> "online, nothing sent since"
+        "portal" -> "that WiFi asks to sign in first"
+        "noweb" -> "joined the WiFi, but nothing on the internet answered"
         "nonet" -> "didn't find that WiFi: check its name, that it has 2.4 GHz, and that the board is close enough"
         "badpass" -> "found the WiFi, but its password was refused"
         "noip" -> "joined the WiFi, but got no address from the router"
@@ -61,5 +64,33 @@ object BoardNet {
         "busy" -> "waiting: the board's own WiFi or Paxcounter is on"
         "nomemory" -> "not enough memory on this board"
         else -> ""
+    }
+
+    fun online(word: String?) = word == "open" || word == "ok"
+
+    const val ASKING = "Asking the board for the sign-in page. It joins the WiFi again for a moment: up to a minute."
+
+    /** The address the network gave for its sign-in page, when it is one a browser may open. It comes from a stranger. */
+    fun signInPage(link: String?): String? {
+        val url = link.orEmpty().trim().replace("&amp;", "&")
+        val host = host(url)
+        return url.takeIf { url.length <= 512 && url.all { it in '!'..'~' } && host.isNotEmpty() && '\\' !in url && host.all { it.isLetterOrDigit() || it in ".-:[]" } }
+    }
+
+    /** What stands between "https://" and the page: all of it, so nothing can pose as another site. "" when it's no web address. */
+    fun host(url: String): String =
+        if (Regex("^https?://", RegexOption.IGNORE_CASE).find(url) == null) "" else url.substringAfter("://").takeWhile { it !in "/?#\\" }
+
+    /** What the sign-in window says once the board looked: [word] its answer (null: none came), [page] from [signInPage]. */
+    fun signInText(word: String?, page: String?, opened: Boolean): String = when {
+        online(word) -> "The board is online. It sends by itself when no phone is near."
+        page != null -> (if (opened) "The network still asks the board to sign in. Finish on the page, or wait a minute and check again.\n\n" else "") +
+            "The page is on ${host(page)}. It comes from this WiFi, not from RF Sentinel: check that name before you type a password. " +
+            "The board never sees what you type." +
+            (if (page.startsWith("https", ignoreCase = true)) "" else " This page isn't encrypted: others on the WiFi could read it.") +
+            "\n\nIf it doesn't load, connect this phone to the same WiFi first."
+        word == null -> "The board didn't answer. Keep it close and on, then check again."
+        word == "portal" -> "This WiFi asks to sign in, but gave no address for its page, so it can't be opened from here. Another WiFi or your phone's hotspot works."
+        else -> "The board: ${stateText(word)}."
     }
 }

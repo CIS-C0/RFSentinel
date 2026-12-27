@@ -36,6 +36,9 @@ object SentinelBoard {
     /** The paired boards that can't send to the group: nobody chose their LoRa region yet. */
     fun noRegion(): List<String> = links.filter { it.needsRegion }.mapNotNull { it.address }
 
+    /** The linked board whose WiFi asks someone to sign in on a web page ([com.rfsentinel.app.ui.BoardSignIn]). */
+    fun signInWanted(c: Context) = links.firstOrNull { it.netWord == "portal" }?.takeIf { com.rfsentinel.app.link.LinkStore.boardNetOn(c) }
+
     /** A [com.rfsentinel.app.link.BoardControl] command for every linked board. */
     fun control(command: Int) = links.forEach { it.control(command) }
 
@@ -94,8 +97,13 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     @Volatile private var boardNet: String? = null
     /** The board's Sentinel Link id, null while its firmware doesn't say (before 0.5.0). */
     @Volatile var linkedId: Long? = null; private set
-    /** What came of the board's last send over the home WiFi, in words. */
-    @Volatile var netState = ""; private set
+    /** What came of the board's last send over the home WiFi: its own word, and [netState] in words. */
+    @Volatile var netWord: String? = null; private set
+    val netState get() = BoardNet.stateText(netWord)
+    @Volatile private var lookWanted = false
+    @Volatile private var onLook: ((word: String?, link: String?) -> Unit)? = null
+    private val link = StringBuilder()
+    private var linkParts = 0
     private val controls = java.util.concurrent.ConcurrentLinkedQueue<Int>()
 
     /** A [com.rfsentinel.app.link.BoardControl] command for this board. */
@@ -127,10 +135,20 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         apply()
     }
 
+    /** Joins the WiFi again now, to see whether it wants a sign-in; [answer] on a thread of ours: the board's word and the page's address. */
+    fun look(answer: (word: String?, link: String?) -> Unit) {
+        onLook = answer
+        lookWanted = true
+        log("Board: asking whether its WiFi has a sign-in page")
+        apply()
+    }
+
     /** [config], then the "works without the phone" setup when the board's differs from what Settings want. */
     fun commands(context: Context): List<ByteArray> {
         if (flashWanted) { flashWanted = false; return listOf(P.FLASH) + commands(context) }
         val out = arrayListOf(config(context))
+        val look = lookWanted
+        lookWanted = false
         while (true) out += P.control(controls.poll() ?: break)
         boardAlone?.let { have ->
             val setup = aloneSetup(context)
@@ -148,6 +166,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             log("Board: sending over the home WiFi ${if (want == "0") "off" else "on"}")
             out += BoardNet.command(setup)
         }
+        if (look) out += P.LOOK // after the setup it is about
         return out
     }
 
@@ -214,7 +233,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     /** What firmware 0.5.0 adds: its id, what it is doing, its last send over WiFi. */
     private fun details(context: Context, info: Map<String, String>) {
         app = context.applicationContext
-        netState = BoardNet.stateText(info["netst"])
+        netWord = info["netst"]
         val id = info["id"]?.toULongOrNull(16)?.toLong() ?: return
         linkedId = id
         com.rfsentinel.app.link.BoardControl.received(context, id, info)
@@ -243,9 +262,21 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             is P.Status -> status(r, now)
             is P.Note -> log("Board: ${r.text}")
             is P.SubGhz -> subGhz = r
+            is P.Link -> link(r)
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
         frames.report(FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
+    }
+
+    private fun link(r: P.Link) {
+        if (r.part == 0) { link.setLength(0); linkParts = 0 }
+        if (r.part != linkParts) return // a piece was lost: the window's own timeout says so
+        link.append(r.text); linkParts++
+        if (linkParts < r.parts) return
+        // Never the address: it holds the board's own and a token.
+        log("Board's WiFi: ${netState.ifEmpty { "no answer" }}, ${if (link.isEmpty()) "no sign-in address" else "sign-in address received"}")
+        onLook?.invoke(netWord, link.toString())
+        onLook = null
     }
 
     private var subGhz: P.SubGhz? = null
