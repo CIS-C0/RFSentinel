@@ -91,7 +91,7 @@ internal class AlertCardController(
         b.alertFooter.visibility = if (footer.isBlank()) View.GONE else View.VISIBLE
         b.alertFooter.setCompoundDrawablesRelativeWithIntrinsicBounds(dot(color), null, null, null)
 
-        b.alertIcon.setImageResource(DeviceRows.icon(c.category))
+        b.alertIcon.setImageResource(DeviceRows.icon(c.category, c.label))
         b.alertIcon.setColorFilter(color, PorterDuff.Mode.SRC_IN)
         b.alertIcon.background = GradientDrawable().apply { cornerRadius = 12 * d; setColor((color and 0x00FFFFFF) or 0x33000000) }
 

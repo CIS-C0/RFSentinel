@@ -8,27 +8,20 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
-import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanResult
-import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
-import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.online.AmbientThreats
 import com.rfsentinel.app.util.HwLogs
 import java.util.UUID
 
 /**
- * A Valentine One radar detector (V1connection LE, or a Gen2's own Bluetooth), read while scanning: its alerts become
- * RF Sentinel's headline on the phone banner and car screens. Only listens: one request to start the alert table, and
+ * A Valentine One (V1connection LE, or a Gen2's own Bluetooth), one of the detectors [RadarDetector] reads. Only listens: one request to start the alert table, and
  * no setting of the detector is ever changed. The V1 serves one app at a time.
  */
 @SuppressLint("MissingPermission")
 object ValentineOne {
-    private const val TAG = "ValentineOne"
     private const val RECONNECT_MS = 10_000L
     private const val SETUP_TIMEOUT_MS = 45_000L // leaves time for a pairing prompt
     /** The V1 sends its display several times a second: this long without a frame means the link is gone. */
@@ -52,39 +45,8 @@ object ValentineOne {
     private var badFrames = 0
     private val seenIds = HashSet<Int>()
 
-    @Volatile var status = ""; private set
-    var onStatusChanged: (() -> Unit)? = null
-    private fun setStatus(s: String) { if (s != status) { HwLogs.radarDetector.logStatus("Valentine One", s); status = s; onStatusChanged?.invoke() } }
+    private fun setStatus(s: String) = RadarDetector.setStatus(s)
     private fun log(s: String) = HwLogs.radarDetector.log("Valentine One: $s")
-
-    class Found(val address: String, val name: String?, val rssi: Int)
-
-    /** Looks for detectors nearby for [ms]: the V1 service, or a name starting with V1 when the service isn't advertised. */
-    fun find(context: Context, ms: Long = 6_000L, done: (List<Found>) -> Unit) {
-        val scanner = runCatching {
-            context.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
-        }.getOrNull()
-        if (scanner == null) { done(emptyList()); return }
-        val seen = LinkedHashMap<String, Found>()
-        val cb = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, r: ScanResult) {
-                val name = r.scanRecord?.deviceName ?: runCatching { r.device.name }.getOrNull()
-                val ours = r.scanRecord?.serviceUuids?.any { it.uuid == V1Protocol.SERVICE } == true
-                if (!ours && name?.startsWith("V1", ignoreCase = true) != true) return
-                val addr = r.device.address
-                main.post { seen[addr] = Found(addr, name ?: seen[addr]?.name, r.rssi) }
-            }
-        }
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build()
-        try { scanner.startScan(null, settings, cb) } catch (e: Exception) {
-            Log.w(TAG, "search failed", e); log("Bluetooth search failed: ${com.rfsentinel.app.util.HwLog.describe(e)}"); done(emptyList()); return
-        }
-        main.postDelayed({
-            runCatching { scanner.stopScan(cb) }
-            log("search found ${seen.size} detector(s)")
-            done(seen.values.sortedByDescending { it.rssi })
-        }, ms)
-    }
 
     /** Starts (or keeps) the link to the detector at [detector] while scanning. */
     fun start(context: Context, detector: String) = main.post {
@@ -99,6 +61,7 @@ object ValentineOne {
     fun stop() = main.post { stopNow() }
 
     private fun stopNow() {
+        if (!active) return
         active = false
         main.removeCallbacks(connector); main.removeCallbacks(silent)
         drop()
@@ -161,9 +124,7 @@ object ValentineOne {
             }
         }
         if (!live) { live = true; log("live") }
-        val head = V1Protocol.headline(display, table)
-        AmbientThreats.radar = head?.let { (score, label) -> System.currentTimeMillis() to AmbientThreats.Threat(score, label, Category.ALPR) }
-        setStatus("Valentine One · live" + (head?.let { " · ${it.second.removePrefix("Radar detector: ")}" } ?: " · no alert"))
+        RadarDetector.show("Valentine One", V1Protocol.alerts(display, table))
     }
 
     /** The alert table adds the frequency; without it the display alone still works. */

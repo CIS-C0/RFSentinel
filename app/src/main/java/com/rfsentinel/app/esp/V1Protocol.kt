@@ -124,19 +124,17 @@ object V1Protocol {
     }
 
     /**
-     * The headline for RF Sentinel's banner and car screens, with a 40-95 score: the V1's priority alert when the table is
-     * known (junk-only is nothing), else what its display shows. Null when it shows nothing.
+     * What the V1 hears now, its priority alert first: the alert table when known, else what its display shows (a first
+     * generation V1 leaves the table empty during a laser alert). The display's bars are the priority alert's.
      */
-    fun headline(d: Display?, table: List<Alert>?): Pair<Int, String>? {
+    fun alerts(d: Display?, table: List<Alert>?): List<RadarAlert> {
         val bars = d?.bars ?: 0
         val muted = d?.muted == true
-        val pick = table?.let { t -> t.firstOrNull { it.priority && !it.junk } ?: t.firstOrNull { !it.junk } }
-        if (table != null && pick == null && table.isNotEmpty()) return null
-        val band = pick?.band ?: d?.bands?.let { b -> Band.entries.firstOrNull { it in b } } ?: return null
-        val arrows = pick?.arrows?.takeIf { it.isNotEmpty() } ?: d?.arrows.orEmpty()
-        val freq = pick?.mhz?.takeIf { it > 0 && band != Band.LASER }?.let { String.format(java.util.Locale.US, " %.3f GHz", it / 1000.0) } ?: ""
-        val where = Arrow.entries.filter { it in arrows }.joinToString(" and ") { it.words }.ifEmpty { null }
-        val score = (if (band == Band.LASER) 95 else 55 + bars * 5).coerceAtMost(95) - if (muted) 15 else 0
-        return score to listOfNotNull("Radar detector: ${band.label}$freq", where, "muted".takeIf { muted }).joinToString(", ")
+        if (table.isNullOrEmpty()) return d?.bands?.minByOrNull { it.ordinal }?.let { listOf(RadarAlert(it.label, null, d.arrows, bars, muted)) }.orEmpty()
+        val first = table.firstOrNull { it.priority && !it.junk } ?: table.firstOrNull { !it.junk }
+        return table.filter { it.band != null }.sortedByDescending { it === first }.map { a ->
+            RadarAlert(a.band!!.label, a.mhz.takeIf { it > 0 && a.band != Band.LASER }?.let { it / 1000.0 },
+                a.arrows.ifEmpty { if (a === first) d?.arrows.orEmpty() else emptySet() }, if (a === first) bars else 0, muted, quiet = a.junk)
+        }
     }
 }

@@ -118,7 +118,7 @@ object HwLogs {
     val esp = HwLog("ESP32 board", "esp32.log")
     val meshRadio = HwLog("Mesh radio (Meshtastic / MeshCore)", "meshradio.log")
     val ouiSpy = HwLog("OUI-SPY over Bluetooth", "ouispy.log")
-    val radarDetector = HwLog("Valentine One radar detector", "valentineone.log")
+    val radarDetector = HwLog("Radar detector", "valentineone.log")
     val uniden = HwLog("Uniden scanner", "uniden.log")
     val meshNode = HwLog("Sentinel Link Meshtastic node", "meshnode.log")
     val link = HwLog("Sentinel Link Bluetooth", "link.log")
@@ -136,7 +136,7 @@ object HwLogs {
         esp -> com.rfsentinel.app.esp.EspBoards.status
         meshRadio -> com.rfsentinel.app.esp.MeshBle.status
         ouiSpy -> com.rfsentinel.app.esp.OuiSpyBle.status
-        radarDetector -> com.rfsentinel.app.esp.ValentineOne.status
+        radarDetector -> com.rfsentinel.app.esp.RadarDetector.status
         uniden -> com.rfsentinel.app.sdr.Uniden.status
         meshNode -> com.rfsentinel.app.link.MeshNode.status
         link -> com.rfsentinel.app.link.PhoneLink.status

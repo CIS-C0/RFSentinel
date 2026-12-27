@@ -934,7 +934,8 @@ their default names.
 ### Uniden scanner
 
 Plug a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP into the phone with an OTG cable while scanning, and
-choose serial mode on the scanner's screen. Each channel it receives gets a row under *All* and *Radio* with its service,
+choose serial mode on the scanner's screen. The BCD325P2, BCD996P2, BC125AT, UBC125XLT and UBC126AT work too, but don't
+say a channel's service: put a word like *Police* in its name to get alerts. Each channel it receives gets a row under *All* and *Radio* with its service,
 department and number of calls; tap it for the talkgroup, frequency and radio. Police calls alert; *Alert on calls*
 (Settings → Hardware → *Uniden scanner*) adds fire and EMS, or turns alerts off. An alerting call stays at the top of the
 list for 2 minutes, under *Flagged* too, and a busy channel alerts once in 5 minutes.
@@ -1032,7 +1033,11 @@ real board) can be told to start or stop watching, or to save power, from any
 phone of the group: Sentinel Link → *Control this board*. It can also send what
 it heard to your MQTT broker over your own WiFi. That is off by default; the
 network and the broker then see the board's IP address, the board doesn't check
-the broker's certificate, and it keeps the passwords on its flash.
+the broker's certificate, and it keeps the passwords on its flash. If that WiFi
+has a sign-in page (hotel, café, hotspot), firmware 0.5.2 passes the page's
+address to the app: a **Sign in** button opens it in the phone's browser and the
+board never sees what you type. To find that page, the board asks a Google
+address, as Android does. Not yet tried on a real network.
 
 ## Themes
 
@@ -1148,7 +1153,9 @@ Your own themes sit under the built-in ones: **Create a custom theme**, long-pre
 - **Cellular-only devices are undetectable by radio**, including most non-Flock
   plate readers and LTE GPS trackers. The known-camera map covers mapped ones.
 - **Not a radar detector.** Police radar and lidar, and radios' voice channels
-  (VHF / UHF / 700 / 800 MHz), can't be received by a phone.
+  (VHF / UHF / 700 / 800 MHz), can't be received by a phone. It can show the alerts of a detector you own, over
+  Bluetooth: Valentine One, and as an experiment Uniden R4, R4w, R8, R8w and R9w, Radenso DS1 and older Cobra iRadar.
+  Escort, newer Cobra and AntiLaser Priority only talk to their own apps.
 - **Fake cell tower checks are heuristic.** Without root, Android shows the
   cells but not ciphering or signalling, so each sign has innocent
   explanations. The strongest protection is turning off *Allow 2G* (Android
@@ -1371,9 +1378,15 @@ and *Watch this place* follows [AntiHunter](https://github.com/lukeswitz/AntiHun
 [SDRTrunk](https://github.com/DSheirer/sdrtrunk)'s auto-PPM (Dennis Sheirer, GPL-3.0), and its
 bias-tee switch [rtl-sdr-blog](https://github.com/rtlsdrblog/rtl-sdr-blog)'s librtlsdr (GPL-2.0-or-later).
 The Valentine One link reads Valentine Research's ESP packets as
-[KESPL](https://github.com/DeveloprOfThings/KESPL) lays them out (MIT). The Uniden scanner's commands were learnt from
+[KESPL](https://github.com/DeveloprOfThings/KESPL) lays them out (MIT). Uniden R4, R8 and R9w and
+Radenso DS1 alerts are read as described in
+[radar-detector-protocols](https://github.com/vortexopenclaw/radar-detector-protocols) by vortexopenclaw,
+checked against [OpenRadar](https://github.com/suburbazine/OpenRadar) by suburbazine; older Cobra iRadar alerts as observed by
+[cobra-iradar-notifier](https://github.com/rootkit007/cobra-iradar-notifier) by rootkit007. The Uniden scanner's commands were learnt from
 [sdsctl](https://github.com/stevenboyd78/sdsctl) by stevenboyd78,
-[bearcatter](https://github.com/Bearcatter/bearcatter) and [pysds200](https://github.com/kochj23/pysds200) by kochj23 (MIT). The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
+[bearcatter](https://github.com/Bearcatter/bearcatter), [pysds200](https://github.com/kochj23/pysds200) by kochj23 and
+[bearpaw](https://github.com/jeremyfuksa/bearpaw) by jeremyfuksa (all MIT), and checked against the measurements in
+[uniden-api](https://github.com/seesharp15/uniden-api) by seesharp15 and [scanner-manager](https://github.com/disturbedkh/scanner-manager) by disturbedkh. The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
 (Dennis Mantz, GPL-2.0-or-later). Two fake-cell
 checks follow [AIMSICD](https://github.com/CellularPrivacy/Android-IMSI-Catcher-Detector) and
 [SnoopSnitch](https://github.com/srlabs/snoopsnitch) (GPL-3.0; ideas only). European V2X (ITS-G5) frames are read the way

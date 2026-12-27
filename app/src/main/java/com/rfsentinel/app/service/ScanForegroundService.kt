@@ -581,6 +581,7 @@ class ScanForegroundService : Service() {
             if (nanRemoteId == null) nanRemoteId = NanRemoteId(this) { a -> pipeline.post { processPhone(a) } }.also { it.start() }
         } else { nanRemoteId?.stop(); nanRemoteId = null }
         // ESP32 boards on USB (OUI-Spy / GhostESP / Marauder): their reports join the same pipeline.
+        com.rfsentinel.app.sdr.Uniden.wants = { n -> com.rfsentinel.app.sdr.Uniden.wanted(n, Prefs.scannerAlerts(this)) }
         com.rfsentinel.app.sdr.Uniden.onCall = { c -> pipeline.post { onScannerCall(c) } }
         com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
         // A USB WiFi adapter in monitor mode (e.g. AWUS036ACS): access points and client devices.
@@ -673,7 +674,7 @@ class ScanForegroundService : Service() {
         // (MeshBle) or USB (EspBoards).
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
         com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
-        Prefs.valentineOne(this)?.let { com.rfsentinel.app.esp.ValentineOne.start(this, it) } ?: com.rfsentinel.app.esp.ValentineOne.stop()
+        com.rfsentinel.app.esp.RadarDetector.start(this)
         updateLink()
         updateLocationUpdates()
         startHousekeeping()
@@ -2469,11 +2470,11 @@ class ScanForegroundService : Service() {
         val n = c.now
         val detail = "Your Uniden scanner receives a call on ${c.name}" + (n.department.ifEmpty { n.system }.ifEmpty { null }?.let { ", $it" } ?: "") + ". " +
             (n.service.ifEmpty { null }?.let { "Service: $it. " } ?: "") + (n.radio?.let { "Radio $it. " } ?: "") +
-            "Scanners hear far: the radios may be anywhere the system covers, not necessarily near you."
+            (if (n.near) "Found by Close Call, which only picks up strong signals: it is probably near you."
+            else "Scanners hear far: the radios may be anywhere the system covers, not necessarily near you.")
         val hit = Hit(Category.RADIO, "Scanner: ${c.name}", P25_CONFIDENCE, detail, "Uniden scanner on USB")
-        if (com.rfsentinel.app.sdr.Uniden.wanted(n, Prefs.scannerAlerts(this)))
-            radioDetection(hit, "Scanner" + (n.tg?.let { " TG $it" } ?: n.mhz?.let { " $it MHz" } ?: ""), 0, System.currentTimeMillis(), c.key,
-                "Scanner, ${c.name}", P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO))
+        radioDetection(hit, "Scanner" + (n.tg?.let { " TG $it" } ?: n.mhz?.let { " $it MHz" } ?: ""), 0, System.currentTimeMillis(), c.key,
+            "Scanner, ${c.name}", P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO))
     }
 
     private val pagerAlertAt = HashMap<String, Long>()
@@ -3177,6 +3178,7 @@ class ScanForegroundService : Service() {
         locatingHandler.removeCallbacks(locatingCheck)
         com.rfsentinel.app.esp.EspBoards.stop(this)
         com.rfsentinel.app.sdr.Uniden.onCall = null
+        com.rfsentinel.app.sdr.Uniden.wants = { false }
         com.rfsentinel.app.usb.UsbWifi.stop(this)
         com.rfsentinel.app.usb.UsbBluetooth.stop(this)
         com.rfsentinel.app.sdr.SdrRadio.stop(this)
@@ -3190,7 +3192,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.esp.OuiSpyBle.onLiveChanged = null // its stop must not restart the phone's scan here
         com.rfsentinel.app.esp.OuiSpyBle.stop()
         com.rfsentinel.app.esp.MeshBle.stop()
-        com.rfsentinel.app.esp.ValentineOne.stop()
+        com.rfsentinel.app.esp.RadarDetector.stop()
         stopLink()
         // External hardware is gone with the scan: its "heard by" marks (External filter, badges) go too.
         com.rfsentinel.app.esp.HeardBy.esp.clear()

@@ -21,7 +21,7 @@ object AmbientThreats {
     /** Latest from the online sources, with when it was seen. */
     @Volatile var aircraft: Pair<Long, Threat>? = null
     @Volatile var waze: Pair<Long, Threat>? = null
-    /** Set and cleared by [com.rfsentinel.app.esp.ValentineOne] as its display changes, several times a second. */
+    /** Set and cleared by [com.rfsentinel.app.esp.RadarDetector], at least every few seconds during an alert. */
     @Volatile var radar: Pair<Long, Threat>? = null
 
     private const val ONLINE_TTL_MS = 3 * 60_000L

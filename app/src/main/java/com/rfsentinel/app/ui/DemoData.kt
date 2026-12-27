@@ -28,6 +28,19 @@ object DemoData {
      */
     @Volatile var fakeLocation: android.location.Location? = null
 
+    /** DEBUG: a made-up Uniden R8 on a drive, over and over: clear, a door opener, police radar getting closer then behind, muted, a laser. */
+    suspend fun radarDrive() {
+        fun a(band: String, ghz: Double?, arrow: com.rfsentinel.app.esp.V1Protocol.Arrow?, bars: Int, muted: Boolean = false) =
+            com.rfsentinel.app.esp.RadarAlert(band, ghz, setOfNotNull(arrow), bars, muted)
+        val front = com.rfsentinel.app.esp.V1Protocol.Arrow.FRONT; val side = com.rfsentinel.app.esp.V1Protocol.Arrow.SIDE; val rear = com.rfsentinel.app.esp.V1Protocol.Arrow.REAR
+        val door = a("K", 24.150, side, 2)
+        val drive = List(6) { emptyList<com.rfsentinel.app.esp.RadarAlert>() } + List(8) { listOf(door) } +
+            (1..8).flatMap { n -> List(2) { listOf(a("Ka", 34.700, front, n)) + if (n < 4) listOf(door) else emptyList() } } +
+            List(6) { listOf(a("Ka", 34.700, rear, 6 - it)) } + List(6) { listOf(a("Ka", 35.500, front, 3, muted = true)) } +
+            List(6) { listOf(a("Laser", null, front, 8)) } + List(12) { emptyList() }
+        while (true) for (heard in drive) { com.rfsentinel.app.esp.RadarDetector.show("Uniden R8", heard); kotlinx.coroutines.delay(1_000L) }
+    }
+
     private var sampleAlertNo = 0
 
     /** DEBUG: one made-up alert for the full screen map's alert card, in turn: a device, a camera ahead, something following you. */

@@ -8,7 +8,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.esp.EspBoards
 import com.rfsentinel.app.esp.MeshBle
 import com.rfsentinel.app.esp.OuiSpyBle
-import com.rfsentinel.app.esp.ValentineOne
+import com.rfsentinel.app.esp.RadarDetector
 import com.rfsentinel.app.link.PhoneLink
 import com.rfsentinel.app.sdr.SdrRadio
 import com.rfsentinel.app.settings.SettingsActivity
@@ -27,8 +27,8 @@ object HardwareList {
         Item("RFS-32, Meshtastic or MeshCore board", "A receiver of its own that can also link phones far apart", MeshBle.status, SettingsActivity.SECTION_BOARDS),
         Item("ESP32 board with OUI-SPY or similar", "A small extra receiver, on USB or over Bluetooth",
             listOf(OuiSpyBle.status, EspBoards.status).filter { it.isNotBlank() }.joinToString("\n"), SettingsActivity.SECTION_OUISPY),
-        Item("Valentine One radar detector", "Its alerts, in the app and the car", ValentineOne.status, SettingsActivity.SECTION_V1),
-        Item("Uniden scanner", "The police, fire and EMS calls it receives. Plug it in while scanning, in serial mode", com.rfsentinel.app.sdr.Uniden.status, SettingsActivity.SECTION_SCANNER),
+        Item("Radar detector", "Valentine One, Uniden R4, R8 or R9w, Radenso DS1, older Cobra iRadar: its alerts in the app and the car", RadarDetector.status, SettingsActivity.SECTION_V1),
+        Item("Uniden scanner", "The police, fire and EMS calls it receives. Plug it in while scanning", com.rfsentinel.app.sdr.Uniden.status, SettingsActivity.SECTION_SCANNER),
         Item("Another phone with RF Sentinel", "Share what each phone hears with Sentinel Link", PhoneLink.status, null)
     )
 

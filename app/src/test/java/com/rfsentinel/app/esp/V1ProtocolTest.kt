@@ -31,7 +31,7 @@ class V1ProtocolTest {
         assertEquals(setOf(V1Protocol.Arrow.FRONT), d.arrows)
         assertEquals(5, d.bars)
         assertEquals(false, d.muted)
-        assertEquals(80 to "Radar detector: Ka, ahead", V1Protocol.headline(d, null))
+        assertEquals(80 to "Radar detector: Ka, ahead", RadarAlert.headline(V1Protocol.alerts(d, null)))
     }
 
     @Test fun `a bad checksum or cut frame is dropped, two frames in one notification are split`() {
@@ -53,15 +53,15 @@ class V1ProtocolTest {
         assertEquals(V1Protocol.Band.KA, t[1].band)
         assertEquals(setOf(V1Protocol.Arrow.REAR), t[1].arrows)
         val d = V1Protocol.Display(setOf(V1Protocol.Band.KA), setOf(V1Protocol.Arrow.REAR), 8, muted = true)
-        assertEquals(80 to "Radar detector: Ka 34.700 GHz, behind, muted", V1Protocol.headline(d, t))
+        assertEquals(80 to "Radar detector: Ka 34.700 GHz, behind, muted", RadarAlert.headline(V1Protocol.alerts(d, t)))
         // Junk only: nothing to show.
-        assertNull(V1Protocol.headline(d, listOf(a1)))
+        assertNull(RadarAlert.headline(V1Protocol.alerts(d, listOf(a1))))
         // An empty table ends it.
         assertEquals(emptyList<V1Protocol.Alert>(), table.feed(V1Protocol.alert(bytes(0x00, 0, 0, 0, 0, 0, 0))!!))
     }
 
     @Test fun `nothing lit means no headline`() {
-        assertNull(V1Protocol.headline(V1Protocol.Display(emptySet(), emptySet(), 0, false), null))
-        assertNull(V1Protocol.headline(null, null))
+        assertNull(RadarAlert.headline(V1Protocol.alerts(V1Protocol.Display(emptySet(), emptySet(), 0, false), null)))
+        assertNull(RadarAlert.headline(V1Protocol.alerts(null, null)))
     }
 }

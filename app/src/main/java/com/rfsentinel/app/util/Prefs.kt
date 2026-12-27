@@ -619,8 +619,14 @@ object Prefs {
     /** Which of a Uniden scanner's calls alert. */
     fun scannerAlerts(context: Context) = com.rfsentinel.app.sdr.Uniden.Alerts.entries[int(context, "scanner_alerts", 1).coerceIn(0, 2)]
     fun setScannerAlerts(context: Context, v: Int) = sp(context).edit { putInt("scanner_alerts", v) }
-    fun valentineOne(context: Context): String? = sp(context).getString("valentine_one", null)
-    fun setValentineOne(context: Context, address: String?) = sp(context).edit { putString("valentine_one", address) }
+    /** The paired radar detector's address. The key and the default kind are from when only the Valentine One was supported. */
+    fun radarDetector(context: Context): String? = sp(context).getString("valentine_one", null)
+    fun radarDetectorKind(context: Context) = com.rfsentinel.app.esp.RadarDetector.Kind.entries
+        .firstOrNull { it.name == sp(context).getString("radar_detector_kind", null) } ?: com.rfsentinel.app.esp.RadarDetector.Kind.V1
+    fun radarDetectorName(context: Context): String? = sp(context).getString("radar_detector_name", null)
+    fun setRadarDetector(context: Context, address: String?, kind: com.rfsentinel.app.esp.RadarDetector.Kind? = null, name: String? = null) = sp(context).edit {
+        putString("valentine_one", address); putString("radar_detector_kind", kind?.name); putString("radar_detector_name", name)
+    }
 
     fun ouiSpyBoard(context: Context): String? = sp(context).getString("ouispy_board", null)
     fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {

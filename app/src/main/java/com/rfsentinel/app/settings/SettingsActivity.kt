@@ -706,11 +706,11 @@ class SettingsActivity : AppCompatActivity() {
             val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
             b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
         }
-        val v1 = Prefs.valentineOne(this)
-        v1Text?.text = if (v1 == null) "Valentine One radar detector: not paired"
-        else com.rfsentinel.app.esp.ValentineOne.status.ifBlank { "Valentine One: connects while scanning" }
-        v1Button?.text = if (v1 == null) "Pair Valentine One" else "Change or forget Valentine One"
-        scannerText?.text = com.rfsentinel.app.sdr.Uniden.status.ifBlank { "Not connected. Plug it in while scanning and choose serial mode on its screen." }
+        val detector = Prefs.radarDetector(this)
+        v1Text?.text = if (detector == null) "Radar detector: not paired"
+        else com.rfsentinel.app.esp.RadarDetector.status.ifBlank { "${Prefs.radarDetectorName(this) ?: Prefs.radarDetectorKind(this).label}: connects while scanning" }
+        v1Button?.text = if (detector == null) "Pair radar detector" else "Change or forget detector"
+        scannerText?.text = com.rfsentinel.app.sdr.Uniden.status.ifBlank { "Not connected. Plug it in while scanning and, if it asks, choose serial mode on its screen." }
         refreshLinks()
     }
 
@@ -774,10 +774,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private val v1ConnectPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) pairValentineOne() }
+    ) { granted -> if (granted) pairRadarDetector() }
 
-    /** The Valentine One row, under the mesh radio. Built here, not in the XML: the Settings binding is at Java's parameter limit. */
-    private fun setupValentineOne() {
+    /** The radar detector row, under the mesh radio. Built here, not in the XML: the Settings binding is at Java's parameter limit. */
+    private fun setupRadarDetector() {
         val box = binding.meshRadioButton.parent as android.view.ViewGroup
         val wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         val text = TextView(this, null, 0, R.style.SettingsLabel).apply {
@@ -787,34 +787,41 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(text, box.indexOfChild(binding.meshRadioButton) + 1)
         box.addView(button, box.indexOfChild(text) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
         v1Text = text; v1Button = button
-        info(button, "Shows a Valentine One's alerts (through a V1connection LE, or a V1 Gen2's own Bluetooth) on RF Sentinel's " +
-            "banner and car screens while scanning, with the band, frequency and arrow. It only reads: no detector setting " +
-            "is changed. The V1 talks to one app at a time, so close its own app first.")
-        button.setOnClickListener { pairValentineOne() }
+        info(button, "Shows your radar detector's alerts on RF Sentinel's banner, list and car screens while scanning, with the band, " +
+            "frequency and direction when it tells them. It only reads: no detector setting is changed.\n\n" +
+            "Valentine One: through a V1connection LE, or a Gen2's own Bluetooth.\n" +
+            "Uniden R4, R4w, R8, R8w and R9w, and Radenso DS1: open Bluetooth pairing in the detector's menu, then pair here.\n" +
+            "Cobra iRadar, the older models: pair it in Android's Bluetooth settings first, then here.\n\n" +
+            "Escort, newer Cobra and AntiLaser Priority only talk to their own apps, so they can't be read.\n\n" +
+            "Detectors talk to one app at a time: close the maker's app first. All but the Valentine One are experimental and not " +
+            "tried on a real detector yet.")
+        button.setOnClickListener { pairRadarDetector() }
         updateEspStatus()
     }
 
-    /** Picks the Valentine One whose alerts RF Sentinel shows. */
-    private fun pairValentineOne() {
+    /** Picks the radar detector whose alerts RF Sentinel shows. */
+    private fun pairRadarDetector() {
+        val radar = com.rfsentinel.app.esp.RadarDetector
         if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
             v1ConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
         }
         val looking = MaterialAlertDialogBuilder(this)
-            .setTitle("Looking for a Valentine One…")
-            .setMessage("Keep the detector on, with its V1connection LE plugged in (a Gen2 needs nothing). One connected to another app doesn't show up.")
+            .setTitle("Looking for a radar detector…")
+            .setMessage("Turn it on and close its own app.\n\nUniden or Radenso: open Bluetooth pairing in the detector's menu now.\n\n" +
+                "Cobra iRadar: pair it in Android's Bluetooth settings first.")
             .setNegativeButton("Cancel", null)
             .show()
-        com.rfsentinel.app.esp.ValentineOne.find(this) { found ->
+        radar.find(this) { found ->
             if (!looking.isShowing || isFinishing || isDestroyed) return@find
             looking.dismiss()
-            val current = Prefs.valentineOne(this)
-            val labels = found.map { "${it.name ?: "Valentine One"}  (${it.address}, ${it.rssi} dBm)" }.toMutableList()
-            if (current != null) labels += "Forget the paired detector"
+            val labels = found.map { "${radar.label(it.kind, it.name)}, " + (it.rssi?.let { r -> "$r dBm" } ?: "paired with this phone") }.toMutableList()
+            if (Prefs.radarDetector(this) != null) labels += "Forget the paired detector"
             if (labels.isEmpty()) {
                 MaterialAlertDialogBuilder(this)
-                    .setTitle("No Valentine One found")
-                    .setMessage("Check that it's on, the V1connection LE light is on, and its own app isn't connected to it.")
-                    .setPositiveButton("Try again") { _, _ -> pairValentineOne() }
+                    .setTitle("No radar detector found")
+                    .setMessage("Check that it's on and that its own app isn't connected to it.\n\nUniden or Radenso: Bluetooth pairing must be open in " +
+                        "its menu.\n\nEscort and newer Cobra detectors only work with their own apps.")
+                    .setPositiveButton("Try again") { _, _ -> pairRadarDetector() }
                     .setNegativeButton("OK", null)
                     .show()
                 return@find
@@ -822,12 +829,42 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Which detector?")
                 .setItems(labels.toTypedArray()) { _, i ->
-                    Prefs.setValentineOne(this, found.getOrNull(i)?.address)
-                    if (i >= found.size) com.rfsentinel.app.esp.ValentineOne.stop()
-                    updateEspStatus()
-                    if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
+                    val f = found.getOrNull(i)
+                    if (f != null && radar.needsPairing(f)) bondRadarDetector(f) else saveRadarDetector(f)
                 }
                 .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    /** Null forgets it. */
+    private fun saveRadarDetector(f: com.rfsentinel.app.esp.RadarDetector.Found?) {
+        val radar = com.rfsentinel.app.esp.RadarDetector
+        Prefs.setRadarDetector(this, f?.device?.address, f?.kind, f?.let { radar.label(it.kind, it.name) })
+        if (f == null) radar.stop()
+        updateEspStatus()
+        if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
+    }
+
+    /** Uniden and Radenso: Android pairs with it first, while its pairing menu is open. */
+    private fun bondRadarDetector(f: com.rfsentinel.app.esp.RadarDetector.Found) {
+        val radar = com.rfsentinel.app.esp.RadarDetector
+        val name = radar.label(f.kind, f.name)
+        val wait = MaterialAlertDialogBuilder(this)
+            .setTitle("Pairing with $name…")
+            .setMessage("Accept it if Android asks.")
+            .setCancelable(false)
+            .show()
+        radar.pair(f) { ok ->
+            if (ok) saveRadarDetector(f)
+            if (isFinishing || isDestroyed) return@pair
+            wait.dismiss()
+            if (!ok) MaterialAlertDialogBuilder(this)
+                .setTitle("$name didn't pair")
+                .setMessage("Open Bluetooth pairing in the detector's menu, then try again.\n\nIf it was paired before, remove it in Android's " +
+                    "Bluetooth settings and in the detector's menu first.")
+                .setPositiveButton("Try again") { _, _ -> pairRadarDetector() }
+                .setNegativeButton("OK", null)
                 .show()
         }
     }
@@ -1289,15 +1326,17 @@ class SettingsActivity : AppCompatActivity() {
         block(SECTION_USB_BT, "USB Bluetooth adapter", null, bt)
         block(SECTION_BOARDS, "ESP32 and mesh boards", null, boards)
         block(SECTION_OUISPY, "OUI-SPY board", null, spy)
-        block(SECTION_V1, "Valentine One", null, v1)
-        block(SECTION_SCANNER, "Uniden scanner", "Shows what a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP receives: the channel, service, " +
-            "talkgroup and radio, and alerts on it. Plug it into the phone's USB while scanning and choose serial mode on the scanner's screen.\n\n" +
+        block(SECTION_V1, "Radar detector", null, v1)
+        block(SECTION_SCANNER, "Uniden scanner", "Shows what a Uniden scanner receives: the channel, service, talkgroup and radio, and alerts on it. " +
+            "Plug it into the phone's USB while scanning and, if it asks, choose serial mode on its screen.\n\n" +
+            "Works with the SDS100, SDS150, SDS200, BCD436HP and BCD536HP. The BCD325P2, BCD996P2, BC125AT, UBC125XLT and UBC126AT " +
+            "don't say a channel's service: put a word like Police in its name to get alerts.\n\n" +
             "RF Sentinel only asks: it changes nothing on the scanner. The scanner does the decoding, P25 Phase 2 too when yours can. " +
             "The sound stays on the scanner: USB doesn't carry it. Not yet tested on a real scanner.", column().apply {
             addView(TextView(this@SettingsActivity, null, 0, R.style.SettingsLabel).also { scannerText = it })
             addView(infoRow(choiceRow("Alert on calls", com.rfsentinel.app.sdr.Uniden.Alerts.entries.map { it.label }, Prefs.scannerAlerts(this@SettingsActivity).ordinal) {
                 Prefs.setScannerAlerts(this@SettingsActivity, it)
-            }, "Which calls alert, by the service type the scanner has for the channel, else by its name. Every call is listed under " +
+            }, "Which calls alert, by the service type the scanner has for the channel, else by the names of the channel, its department and its system. Every call is listed under " +
                 "Radio either way. A busy channel alerts once in 5 minutes.\n\nScanners hear far: a call isn't a sign that someone is near you.", "Alert on calls"))
         })
         updateEspStatus()
@@ -1379,7 +1418,7 @@ class SettingsActivity : AppCompatActivity() {
             device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.boards(this).isNotEmpty())
         }
         addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
-        addPage(SECTION_V1, "Valentine One", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.ValentineOne.status, Prefs.valentineOne(this) != null) }
+        addPage(SECTION_V1, "Radar detector", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.RadarDetector.status, Prefs.radarDetector(this) != null) }
         addPage(SECTION_SCANNER, "Uniden scanner", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.Uniden.status) }
         addPage("link", "Sentinel Link", R.drawable.ic_set_link) { binding.linkStatusText.text.toString().lineSequence().first() }
         addPage("look", "Look & screen", R.drawable.ic_set_palette, blocks = listOf("appearance", "screen")) {
@@ -1399,7 +1438,7 @@ class SettingsActivity : AppCompatActivity() {
         "radio" -> com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
         SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
         SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
-        SECTION_V1 -> Prefs.valentineOne(this) != null
+        SECTION_V1 -> Prefs.radarDetector(this) != null
         SECTION_SCANNER -> com.rfsentinel.app.sdr.Uniden.status.isNotBlank()
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
         else -> false
@@ -3798,7 +3837,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = null
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = null
         com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = null
-        com.rfsentinel.app.esp.ValentineOne.onStatusChanged = null
+        com.rfsentinel.app.esp.RadarDetector.onStatusChanged = null
         stopObservingPrefetch?.invoke()
         stopObservingDeflock?.invoke()
         super.onDestroy()
@@ -4070,7 +4109,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.MeshBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         com.rfsentinel.app.esp.SentinelBoard.onStatusChanged = { runOnUiThread { updateEspStatus() } }
-        com.rfsentinel.app.esp.ValentineOne.onStatusChanged = { runOnUiThread { updateEspStatus() } }
+        com.rfsentinel.app.esp.RadarDetector.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         binding.ouiSpyButton.setOnClickListener { pairOuiSpy() }
         binding.meshRadioButton.setOnClickListener { pairMeshRadio() }
         binding.ouiSpyEnginesButton.setOnClickListener { chooseOuiSpyEngines() }
@@ -4176,7 +4215,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.deflockButton.setOnClickListener { com.rfsentinel.app.alpr.DeflockBulk.start(this) }
         setupExcam()
-        setupValentineOne()
+        setupRadarDetector()
         setupBoardRelay()
         setupPages()
         // Where you were, else the page another screen asked for, else the first page.

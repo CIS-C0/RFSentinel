@@ -49,27 +49,43 @@ object DeviceRows {
         return if (change >= 6) 1 else if (change <= -6) -1 else 0
     }
 
-    /** What kind of thing it is, before any reading: the same picture on the list's rows and the map's alert card. */
-    fun icon(category: Category): Int = when (category) {
+    /**
+     * What kind of thing it is, before any reading: the same picture on the list's rows and the map's alert card.
+     * [label] and [type] (the match's, the device's) make it the thing itself where the category is a wide one.
+     */
+    fun icon(category: Category, label: String? = null, type: String? = null): Int = when (category) {
         Category.BODY_CAM -> R.drawable.ic_row_videocam
-        Category.ALPR, Category.NETWORK_CAMERA, Category.OTHER_CAMERA -> R.drawable.ic_set_camera
+        Category.ALPR, Category.OTHER_CAMERA -> R.drawable.ic_set_camera
+        Category.NETWORK_CAMERA -> R.drawable.ic_row_cctv
         Category.AUDIO_SENSOR -> R.drawable.ic_car_voice
-        Category.PUBLIC_SAFETY, Category.POLICE_REPORT -> R.drawable.ic_row_shield
+        Category.PUBLIC_SAFETY -> RowIcons.of(label, type).takeIf { it != 0 } ?: R.drawable.ic_row_shield
+        Category.POLICE_REPORT -> when (label?.substringBefore(' ')) {
+            null, "Police" -> R.drawable.ic_row_police
+            "Accident" -> R.drawable.ic_row_crash
+            "Traffic" -> R.drawable.ic_row_car
+            else -> R.drawable.ic_car_warning
+        }
         Category.MOBILE_PRINTER -> R.drawable.ic_row_print
-        Category.DRONE, Category.AIRCRAFT -> R.drawable.ic_car_drone
+        Category.DRONE -> R.drawable.ic_row_drone
+        Category.AIRCRAFT -> R.drawable.ic_car_drone // a plane, whatever its name says
         Category.TRACKER -> R.drawable.ic_nav_place
-        Category.GLASSES -> R.drawable.ic_set_visibility
+        Category.GLASSES -> R.drawable.ic_row_glasses
         Category.CELL_ANOMALY -> R.drawable.ic_car_tower
         Category.GNSS -> R.drawable.ic_my_location
-        Category.RADIO -> R.drawable.ic_set_antenna
+        Category.RADIO -> R.drawable.ic_row_two_way_radio
         Category.SKIMMER -> R.drawable.ic_row_card
-        Category.CUSTOM -> R.drawable.ic_nav_flag
-        Category.HACKER, Category.V2X -> R.drawable.ic_car_warning
+        Category.CUSTOM -> RowIcons.of(type, label).takeIf { it != 0 } ?: R.drawable.ic_nav_flag
+        Category.HACKER -> R.drawable.ic_row_bug
+        Category.V2X -> when {
+            label?.startsWith("Bus") == true -> R.drawable.ic_row_bus
+            label?.startsWith("Traffic light") == true -> R.drawable.ic_row_traffic_light
+            else -> R.drawable.ic_row_siren
+        }
     }
 
-    /** An ordinary row's picture: the radio it was heard on. */
-    fun icon(sources: Set<Advert.Source>): Int =
-        if (Advert.Source.BLE in sources) R.drawable.ic_row_bluetooth else R.drawable.ic_row_wifi
+    /** An ordinary row's picture: what it is when that's known, else the radio it was heard on. */
+    fun icon(sources: Set<Advert.Source>, type: String?): Int = RowIcons.of(type).takeIf { it != 0 }
+        ?: if (Advert.Source.BLE in sources) R.drawable.ic_row_bluetooth else R.drawable.ic_row_wifi
 
     /** [text] starts with the title's own first word ("Axon Enterprise, Inc." under "Axon body camera"): nothing new on the row. */
     fun repeats(title: String, text: String?): Boolean {
@@ -145,7 +161,7 @@ object DeviceRows {
         return DeviceRow(
             mac = d.mac,
             title = alias ?: label,
-            icon = if (category != null && !whitelisted) icon(category) else icon(sources),
+            icon = if (category != null && !whitelisted) icon(category, label, type) else icon(sources, type),
             subtitle = subtitle(d.mac, ssid, d.vendor?.takeUnless { category != null && repeats(alias ?: label, it) }),
             meta = (listOf(
                 ProximityUtil.signal(d.bestRssi),

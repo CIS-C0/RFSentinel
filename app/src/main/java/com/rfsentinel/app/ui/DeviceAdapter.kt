@@ -37,6 +37,8 @@ data class DeviceRow(
     /** For the visual style: the signal for the bars (null = none). [confidence]: the match's (null = not a match: a quiet row). */
     val rssi: Int? = null,
     val confidence: Int? = null,
+    /** What the line next to the tag shows, 0 to 1 (0: no line). Null: how sure the match is, [confidence]. */
+    val line: Float? = null,
     /** Added to [rssi] for the bars only: cell signals run about 10 dB lower than WiFi and Bluetooth. */
     val barBoost: Int = 0,
     /** A group's header ("Trackers · 3", Group by in the ⋮ menu): [title] only, not a device. */
@@ -337,8 +339,9 @@ class DeviceAdapter(
         if (b.rowBox.paddingStart != inset) b.rowBox.setPaddingRelative(inset, b.rowBox.paddingTop, b.rowBox.paddingEnd, b.rowBox.paddingBottom)
         val conf = row.confidence
         // Dense: the tag already says the confidence, and the bars the signal without the number.
-        b.confidenceBar.visibility = if (visual && conf != null && !dense) View.VISIBLE else View.GONE
-        if (visual && conf != null && !dense) b.confidenceBar.set(conf / 100f, row.tagColor)
+        val line = (row.line ?: conf?.div(100f))?.takeIf { it > 0f && visual && !dense }
+        b.confidenceBar.visibility = if (line != null) View.VISIBLE else View.GONE
+        if (line != null) b.confidenceBar.set(line, row.tagColor)
         b.signalBox.visibility = if (visual && row.rssi != null) View.VISIBLE else View.GONE
         b.signalText.visibility = if (dense) View.GONE else View.VISIBLE
         if (visual && row.rssi != null) {
