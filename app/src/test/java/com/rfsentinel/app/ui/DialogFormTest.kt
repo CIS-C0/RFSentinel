@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ScrollView
 import androidx.appcompat.app.AlertDialog
@@ -55,6 +56,8 @@ class DialogFormTest {
         for (b in listOf(DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE)) dialog.getButton(b).let {
             assertTrue("${it.text}: ${seen(it)} of ${it.height}", it.height > 0 && seen(it) == it.height)
         }
+        assertEquals("the keyboard shrinks it", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            dialog.window!!.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
         val fields = all(decor).filterIsInstance<EditText>()
         assertEquals(2, fields.size)
         for (f in fields) {
