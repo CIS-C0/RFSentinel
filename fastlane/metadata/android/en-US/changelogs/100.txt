@@ -1,0 +1,5 @@
+- Sentinel Link: the same devices and alerts over Bluetooth, Meshtastic or the internet
+- One phone with a node and internet passes the group on both ways
+- Shared now: Uniden scanner calls, watched talkgroups, radar detector, fake towers, GPS jamming, attacks
+- Boards: controlled through another phone too
+- Fix: WiFi password and buttons cut off on small screens

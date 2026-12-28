@@ -250,8 +250,7 @@ class P25Activity : AppCompatActivity() {
         val input = android.widget.EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; hint = "System number" }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("RadioReference system")
-            .setMessage(why + "Its number is in the system page's address: radioreference.com/db/sid/1234.")
-            .setView(input)
+            .setForm(input, why + "Its number is in the system page's address: radioreference.com/db/sid/1234.")
             .setPositiveButton("Import") { _, _ -> input.text.toString().toIntOrNull()?.let { importSystem(auth, it, sysId) } }
             .setNegativeButton("Cancel", null).show()
     }

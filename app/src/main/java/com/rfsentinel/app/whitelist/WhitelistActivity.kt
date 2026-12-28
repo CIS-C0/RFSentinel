@@ -15,6 +15,7 @@ import com.rfsentinel.app.data.TrustRules
 import com.rfsentinel.app.data.TrustedNetworks
 import com.rfsentinel.app.data.WhitelistEntity
 import com.rfsentinel.app.databinding.ActivityWhitelistBinding
+import com.rfsentinel.app.ui.setForm
 import com.rfsentinel.app.util.MacUtil
 import com.rfsentinel.app.util.applySystemBarInsets
 import kotlinx.coroutines.launch
@@ -199,7 +200,7 @@ class WhitelistActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Edit network name")
-            .setView(box)
+            .setForm(box)
             .setPositiveButton("Save") { _, _ ->
                 val text = input.text.toString().trim()
                 val how = buttons.entries.firstOrNull { it.value.id == group.checkedRadioButtonId }?.key ?: rule.how

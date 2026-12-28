@@ -480,7 +480,7 @@ class ThemeMakerActivity : AppCompatActivity() {
             addView(hex)
         }
         refresh()
-        MaterialAlertDialogBuilder(this).setTitle("Custom colour").setView(box)
+        MaterialAlertDialogBuilder(this).setTitle("Custom colour").setForm(box)
             .setPositiveButton("Use") { _, _ -> t = t.copy(accent = current() or 0xFF000000.toInt()); updateSwatches(); updatePreview() }
             .setNegativeButton("Cancel", null).show()
     }

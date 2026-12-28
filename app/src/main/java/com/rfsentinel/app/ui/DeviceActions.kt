@@ -166,7 +166,7 @@ object DeviceActions {
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("False alert")
-            .setView(box)
+            .setForm(box)
             .setPositiveButton("Save") { _, _ ->
                 activity.lifecycleScope.launch {
                     val entry = com.rfsentinel.app.data.FalseAlerts.mark(activity, mac, note.text.toString())
@@ -264,7 +264,7 @@ object DeviceActions {
         b.labelInput.setText(name ?: "")
         MaterialAlertDialogBuilder(activity)
             .setTitle("Add to watchlist")
-            .setView(b.root)
+            .setForm(b.root)
             .setPositiveButton("Add") { _, _ ->
                 val wholePrefix = b.scopePrefix.isChecked
                 val byFingerprint = fp != null && b.scopeFingerprint.isChecked

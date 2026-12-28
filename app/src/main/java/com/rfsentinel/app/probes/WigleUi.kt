@@ -29,6 +29,7 @@ import com.rfsentinel.app.online.WiglePins
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.ui.MapActivity
+import com.rfsentinel.app.ui.setForm
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.SecureStore
 import com.rfsentinel.app.util.Units
@@ -68,7 +69,7 @@ object WigleUi {
         }
         MaterialAlertDialogBuilder(a)
             .setTitle("WiGLE account")
-            .setView(box)
+            .setForm(box)
             .setPositiveButton("Save") { _, _ ->
                 SecureStore.put(a, Wigle.NAME_KEY, name.text.toString().trim())
                 SecureStore.put(a, Wigle.TOKEN_KEY, token.text.toString().trim())
@@ -96,8 +97,7 @@ object WigleUi {
         }
         MaterialAlertDialogBuilder(a)
             .setTitle("Search WiGLE")
-            .setMessage("A WiFi network name (SSID), * as a wildcard, or an access point address (BSSID).")
-            .setView(box)
+            .setForm(box, "A WiFi network name (SSID), * as a wildcard, or an access point address (BSSID).")
             .setPositiveButton("Search") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let { search(a, it) } }
             .setNegativeButton("Cancel", null)
             .show()

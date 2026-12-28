@@ -26,6 +26,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.rfsentinel.app.link.WatchlistShare
 import com.rfsentinel.app.oui.OuiEntry
 import com.rfsentinel.app.oui.OuiWatchlist
+import com.rfsentinel.app.ui.setForm
 
 /** Watchlist › Share by code / Import from code: no account, no setup ([WatchlistShare]). */
 object WatchlistShareDialogs {
@@ -136,9 +137,8 @@ object WatchlistShareDialogs {
         val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
         MaterialAlertDialogBuilder(a)
             .setTitle("Import from code")
-            .setMessage("The code or link someone shared from RF Sentinel. A typed code or a short link fetches the list " +
+            .setForm(frame, "The code or link someone shared from RF Sentinel. A typed code or a short link fetches the list " +
                 "from free public servers, which see your IP address.")
-            .setView(frame)
             .setPositiveButton("Get entries") { _, _ -> onCode(input.text.toString()) }
             .setNegativeButton("Cancel", null)
             .show()

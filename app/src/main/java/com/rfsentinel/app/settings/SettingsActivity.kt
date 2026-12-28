@@ -27,6 +27,7 @@ import com.rfsentinel.app.databinding.ActivitySettingsBinding
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.service.ScanForegroundService
+import com.rfsentinel.app.ui.setForm
 import com.rfsentinel.app.usb.UsbPick
 import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.applySystemBarInsets
@@ -374,13 +375,12 @@ class SettingsActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Ignored network names")
-            .setMessage("WiFi networks whose name contains one of these words are never flagged.")
-            .setView(android.widget.LinearLayout(this).apply {
+            .setForm(android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 setPadding(pad, 0, pad, 0)
                 presets.forEach { addView(it.second) }
                 addView(input)
-            })
+            }, "WiFi networks whose name contains one of these words are never flagged.")
             .setPositiveButton("Save") { _, _ ->
                 Prefs.setIgnoredSsidPresets(this, presets.filter { it.second.isChecked }.map { it.first }.toSet())
                 Prefs.setIgnoredSsidWords(this, input.text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct())
@@ -3288,10 +3288,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Your Mapbox token")
-            .setMessage((if (com.rfsentinel.app.ui.MapEngine.mapboxRefused) "Mapbox refused the map this time. " else "") +
+            .setForm(android.widget.FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) },
+                (if (com.rfsentinel.app.ui.MapEngine.mapboxRefused) "Mapbox refused the map this time. " else "") +
                 "Make a free account at account.mapbox.com, copy your default public token, which starts with pk., and paste it here. " +
                 "Leave it empty to use the built-in one.")
-            .setView(android.widget.FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) })
             .setPositiveButton("Save") { _, _ ->
                 val t = input.text.toString().trim()
                 if (t.isNotEmpty() && !t.startsWith("pk.")) {

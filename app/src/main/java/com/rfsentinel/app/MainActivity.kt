@@ -29,6 +29,7 @@ import com.rfsentinel.app.ui.DeviceActions
 import com.rfsentinel.app.ui.DeviceAdapter
 import com.rfsentinel.app.ui.DeviceRow
 import com.rfsentinel.app.ui.RadarView
+import com.rfsentinel.app.ui.setForm
 import com.rfsentinel.app.util.Exporter
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
@@ -2499,8 +2500,8 @@ class MainActivity : AppCompatActivity() {
         val pad = (20 * resources.displayMetrics.density).toInt()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Save snapshot")
-            .setMessage("Keeps the ${devices.size} device${if (devices.size == 1) "" else "s"} in the list now, to look at later in History > Snapshots.")
-            .setView(android.widget.FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) })
+            .setForm(android.widget.FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) },
+                "Keeps the ${devices.size} device${if (devices.size == 1) "" else "s"} in the list now, to look at later in History > Snapshots.")
             .setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString().trim().ifEmpty { com.rfsentinel.app.data.Snapshots.defaultName() }
                 val app = applicationContext

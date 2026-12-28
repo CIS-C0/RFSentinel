@@ -28,6 +28,7 @@ import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.detect.VendorDb
 import com.rfsentinel.app.oui.OuiEntry
 import com.rfsentinel.app.oui.OuiWatchlist
+import com.rfsentinel.app.ui.setForm
 import com.rfsentinel.app.util.MacUtil
 import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.applySystemBarInsets
@@ -237,8 +238,7 @@ class ProbeListActivity : AppCompatActivity() {
         val input = EditText(this).apply { setText("Asks for \"$ssid\""); setSelectAllOnFocus(true) }
         MaterialAlertDialogBuilder(this)
             .setTitle("Alert when a device asks for \"$ssid\"")
-            .setMessage("What is it? This is what the alert says.")
-            .setView(input)
+            .setForm(input, "What is it? This is what the alert says.")
             .setPositiveButton("Watch") { _, _ ->
                 val label = input.text.toString().trim().ifEmpty { "Asks for \"$ssid\"" }
                 OuiWatchlist.addCustomEntry(this, OuiEntry(OuiEntry.PROBE + ssid, label, "user-added", "custom"))

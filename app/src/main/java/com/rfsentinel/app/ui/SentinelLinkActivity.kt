@@ -807,8 +807,20 @@ class SentinelLinkActivity : AppCompatActivity() {
                 password.setSelection(password.text.length)
             }
         }
+        // Under the fields: with it above them, the password and the buttons were off the screen.
+        val more = TextView(this).apply {
+            textSize = 14f; setPadding(0, pad(8), 0, pad(8))
+            text = com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }
+                ?.takeIf { LinkStore.boardNetOn(this@SentinelLinkActivity) }?.let { "Board: $it\n\n" }.orEmpty() +
+                "It sends at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile. The packets are " +
+                "encrypted with the group's key, but the board doesn't check the broker's certificate.\n\n" +
+                "If the WiFi has a sign-in page, like in a hotel or a café, a Sign in button shows up on the Sentinel Link screen: you " +
+                "sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\n" +
+                "To check that it works, take the phone out of the board's reach for a few minutes, then come back here: this says how " +
+                "its last try went. Not yet tested on a real board."
+        }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see)
+            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see); addView(more)
         }
         fun save(on: Boolean) {
             LinkStore.setBoardNetOn(this, on)
@@ -818,15 +830,9 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Board sends over your WiFi")
-            .setMessage("With no phone near, the board joins this WiFi for a few seconds, sends what it heard to the broker above " +
-                "and goes back to listening: at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile.\n\n" +
-                "The network and the broker see the board's IP address. The packets are encrypted with the group's key, but the board " +
-                "doesn't check the broker's certificate. It keeps the WiFi and broker passwords on its flash: anyone holding the board " +
-                "could read them. A guest network is a good choice. If the WiFi has a sign-in page (hotel, café, hotspot), a Sign in button shows up here: " +
-                "you sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\nTo check that it works, take the phone out of the board's reach for a few minutes, then come back: this screen " +
-                "says how its last try went. Not yet tested on a real board." +
-                com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }?.takeIf { LinkStore.boardNetOn(this) }?.let { "\n\nBoard: $it" }.orEmpty())
-            .setView(box)
+            .setForm(box, "With no phone near, the board joins this WiFi for a few seconds and sends what it heard to the broker above.\n\n" +
+                "The network and the broker see the board's IP address, and anyone holding the board could read the passwords it keeps. " +
+                "A guest network is a good choice.")
             .setPositiveButton("Turn on", null)
             .setNegativeButton("Cancel", null)
         if (LinkStore.boardNetOn(this)) dialog.setNeutralButton("Turn off") { _, _ -> LinkStore.setBoardWifi(this, "", ""); save(false) }
