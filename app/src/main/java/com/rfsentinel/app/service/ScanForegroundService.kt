@@ -1352,6 +1352,7 @@ class ScanForegroundService : Service() {
         updateMqtt()
         if (linkOutbox == null && meshOutbox == null && mqttOutbox == null) com.rfsentinel.app.link.PhoneLink.unlisten()
         else com.rfsentinel.app.link.PhoneLink.listen(this, onBatch)
+        com.rfsentinel.app.link.PhoneLink.onGateway = { p -> pipeline.post { com.rfsentinel.app.link.MqttRelay.send(p) } }
         com.rfsentinel.app.link.PhoneLink.onPlace = { m, name, path -> pipeline.post { placeIn(m, name, path) } }
     }
 
@@ -1558,7 +1559,7 @@ class ScanForegroundService : Service() {
         stopMqtt()
         stopBluetoothLink()
         com.rfsentinel.app.link.PhoneLink.unlisten()
-        com.rfsentinel.app.link.PhoneLink.onPlace = null
+        com.rfsentinel.app.link.PhoneLink.onPlace = null; com.rfsentinel.app.link.PhoneLink.onGateway = null
         com.rfsentinel.app.esp.HeardBy.peer.clear()
         com.rfsentinel.app.esp.HeardBy.bySentinel.clear()
         com.rfsentinel.app.esp.HeardBy.peerMesh.clear()

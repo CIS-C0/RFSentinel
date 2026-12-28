@@ -325,6 +325,7 @@ Everything the app does, grouped by area.
 - **Push to talk:** hold a button, speak for up to 10 seconds, and the linked phones hear it once their alerts are done speaking; over Bluetooth, the internet relay and, when you turn it on, Meshtastic (5 seconds at most), encrypted, off until you turn it on
 - **On satellite data:** on phone plans that offer it, only what Sentinel Link sends over your internet relay goes out; maps, cameras, aircraft and Waze wait for a normal network. Not yet tested on a real satellite network
 - **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Not yet tested on real hardware. [How to](#over-meshtastic-lora)
+- **From Meshtastic to the internet relay:** a phone with both on passes what its node receives from the group on to the relay, still encrypted, so phones without a node get it too. Push to talk isn't passed on
 
 </details>
 

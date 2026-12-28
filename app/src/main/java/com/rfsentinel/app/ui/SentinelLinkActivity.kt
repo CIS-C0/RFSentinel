@@ -473,7 +473,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "on a topic made from it: the broker only sees encrypted bytes, your IP address and when you send. " +
                 "mqtts:// connects with TLS (port 8883 unless you give one); mqtt:// doesn't, so the username and password " +
                 "go unencrypted - use it only on a network you trust. A broker with its own self-signed certificate: turn " +
-                "Check the certificate off. Uses mobile data: a few small packets a minute.\n\nNo server of your own? Just " +
+                "Check the certificate off. Uses mobile data: a few small packets a minute.\n\n" +
+                "A phone that also has a Meshtastic node passes on what its node receives from the group, boards included, " +
+                "so phones without a node get it too.\n\nNo server of your own? Just " +
                 "switch it on: with no broker set it uses the free public broker ${LinkStore.MQTT_DEFAULT_BROKER.removePrefix("mqtts://")}. " +
                 "Do the same on every phone of the group."
         }

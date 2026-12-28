@@ -128,6 +128,12 @@ object PhoneLink {
     private var talkOffLogged = false
     private var badVoice = 0
     private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
+    /** Sends a packet from the mesh to the internet relay (the scan service does, off this thread). */
+    @Volatile var onGateway: ((ByteArray) -> Unit)? = null
+    private var passedOn = 0
+    private val gateway = MeshGateway { p ->
+        if (MqttRelay.ready) onGateway?.let { it(p); if (passedOn++ % 100 == 0) log("passed on to the internet relay from the mesh: $passedOn packets so far") }
+    }
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
     private val policy = LinkPolicy()
@@ -230,7 +236,7 @@ object PhoneLink {
     /** The group was joined, left or replaced: links of the old group end. */
     fun groupChanged() = h.post {
         links.filter { !it.pairing }.forEach { close(it, "the group changed") }
-        seen.clear(); seenMesh.clear(); policy.clear(); backlog.clear(); clockLogged = false; liveRefs.clear()
+        seen.clear(); seenMesh.clear(); policy.clear(); backlog.clear(); clockLogged = false; liveRefs.clear(); gateway.clear()
         seenVoice.clear(); talkIn.clear(); talkOffLogged = false; PushToTalk.clear()
         links.forEach { it.talk.clear() }
         loadGroup()
@@ -1055,6 +1061,7 @@ object PhoneLink {
             if (meshReplayed++ % 100 == 0) log("a packet without a time whose number isn't new, dropped ($meshReplayed so far)")
             return
         }
+        if (!gateway.take(got.origin, got.counter, viaNet, payload)) return
         val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
         val c = ctx ?: return
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
@@ -1069,7 +1076,8 @@ object PhoneLink {
         if (m.hardware != null) { hardwareIn(m); return }
         if (m.place != null) { placeIn(m, if (viaNet) Path.NET else Path.MESH); changed(); return }
         val b = MeshCodec.toBatch(m)
-        if (isNew(b)) {
+        // With the relay's alerts off, its copy doesn't count: the same packet may still come over the mesh, and alert.
+        if (viaNet && !LinkStore.alerts(c, Path.NET) || isNew(b)) {
             onBatch?.invoke(b, nameOf(b.origin), if (viaNet) Path.NET else Path.MESH)
             relay(b, null)
         }
