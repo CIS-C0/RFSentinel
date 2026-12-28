@@ -22,7 +22,8 @@ import javax.crypto.spec.SecretKeySpec
  * (version [PLACE], dropped by older versions) has Watch this place's reports ([PlaceNote]) instead of devices. A live
  * packet (version [LIVE], from an RFS-32 0.4.0 board alone, also dropped by older versions) has only the [shortId] and
  * signal of devices sent in full before ([LiveRefs]). A voice packet ([VOICE], [sealVoice]) fits a LoRa packet only with
- * [MeshVoice]'s frames; with AMR-WB's it goes over Bluetooth and the internet relay.
+ * [MeshVoice]'s frames; with AMR-WB's it goes over Bluetooth and the internet relay. An alert packet (version [ALERT],
+ * dropped by older versions) has what isn't a device in the list: transmissions, scanner and radar detector alerts... ([AirNote]).
  */
 object MeshCodec {
     /** The Meshtastic channel RF Sentinel adds to the node; its key comes from the group key. */
@@ -38,6 +39,7 @@ object MeshCodec {
     private const val BOARD = 7
     /** Part of a push to talk clip. [open] doesn't know it, like older versions: [openVoice] does, so it never goes out as readable JSON. */
     private const val VOICE = 8
+    private const val ALERT = 9
     private const val HEADER = 18
     private const val GCM_TAG = 16
     /** Room for the body in one packet. */
@@ -71,8 +73,10 @@ object MeshCodec {
         val refs: List<Ref> = emptyList(),
         /** How an RFS-32 board is: only in a board packet. */
         val board: BoardControl.State? = null,
+        /** Alerts that aren't about a device: only in an alert packet. */
+        val air: List<AirNote>? = null,
     ) {
-        fun with(time: Long, devices: List<Device>) = Message(origin, counter, time, lat, lon, name, devices, planes, hardware, place, refs, board)
+        fun with(time: Long, devices: List<Device>) = Message(origin, counter, time, lat, lon, name, devices, planes, hardware, place, refs, board, air)
     }
 
     /** A device by its [shortId], with its signal now. */
@@ -125,6 +129,19 @@ object MeshCodec {
             n.text?.let { text(body, it, LABEL_MAX) }
         }
         return close(key, PLACE, origin, counter, body)
+    }
+
+    /** Bytes one [AirNote] takes in a body. */
+    fun size(n: AirNote): Int = 9 + utf8(n.text, LABEL_MAX).size
+
+    fun sealAir(key: ByteArray, origin: Long, counter: Int, timeMs: Long, lat: Double, lon: Double, name: String?, notes: List<AirNote>): ByteArray {
+        val body = base(timeMs, lat, lon, name)
+        for (n in notes) {
+            body.write(ByteBuffer.allocate(8).put(n.kind.toByte()).put(n.sub.toByte()).put(n.strength.coerceIn(-128, 127).toByte())
+                .put(n.confidence.coerceIn(0, 100).toByte()).putInt((n.hz / AirNote.HZ_STEP).toInt()).array())
+            text(body, n.text, LABEL_MAX)
+        }
+        return close(key, ALERT, origin, counter, body)
     }
 
     /** Bytes one device takes in a body. */
@@ -214,6 +231,16 @@ object MeshCodec {
         return close(key, COMMAND, origin, counter, body)
     }
 
+    /** The sender, number and time of a command of this group, for the phone that passes it on to the mesh; null for anything else. */
+    fun openCommand(key: ByteArray, bytes: ByteArray): Triple<Long, Int, Long>? = runCatching {
+        if (bytes.size < HEADER + GCM_TAG || bytes[0].toInt() != MAGIC || bytes[1].toInt() != COMMAND) return null
+        val header = bytes.copyOfRange(0, HEADER)
+        val body = unseal(key, header, bytes) ?: return null
+        body.get()
+        val hb = ByteBuffer.wrap(header, 6, 12)
+        Triple(hb.long, hb.int, (body.int.toLong() and 0xFFFFFFFFL) * 1000)
+    }.getOrNull()
+
     private const val VOICE_HEAD = 7
     /** The longest voice packet. */
     const val MAX_VOICE = HEADER + GCM_TAG + 5 + VOICE_HEAD + TalkCodec.PART_BYTES
@@ -274,7 +301,7 @@ object MeshCodec {
     fun open(key: ByteArray, bytes: ByteArray): Message? = runCatching {
         if (bytes.size < HEADER + GCM_TAG || bytes[0].toInt() != MAGIC) return null
         val version = bytes[1].toInt()
-        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE && version != BOARD) return null
+        if (version != VERSION && version != AIRCRAFT && version != HARDWARE && version != PLACE && version != LIVE && version != BOARD && version != ALERT) return null
         val header = bytes.copyOfRange(0, HEADER)
         val body = unseal(key, header, bytes) ?: return null
         val hb = ByteBuffer.wrap(header, 6, 12)
@@ -307,6 +334,12 @@ object MeshCodec {
                 notes += PlaceNote(k and 0x3F, mac, rssi, value, if (k and 0x40 != 0) text(body) else null)
             }
             return Message(origin, counter, time, lat, lon, name, emptyList(), place = notes)
+        }
+        if (version == ALERT) {
+            val notes = ArrayList<AirNote>()
+            while (body.hasRemaining()) notes += AirNote(body.get().toInt(), body.get().toInt() and 0xFF, body.get().toInt(),
+                body.get().toInt().coerceIn(0, 100), (body.int.toLong() and 0xFFFFFFFFL) * AirNote.HZ_STEP, text(body))
+            return Message(origin, counter, time, lat, lon, name, emptyList(), air = notes)
         }
         if (version == BOARD) return Message(origin, counter, time, lat, lon, name, emptyList(), board = BoardControl.read(body))
         if (version == LIVE) return Message(origin, counter, time, lat, lon, name, emptyList(),
@@ -373,6 +406,9 @@ object MeshCodec {
                 .put("owner", p.owner).put("lat", p.lat).put("lon", p.lon).put("altitudeFt", p.altitudeFt).put("speedKt", p.speedKt)
                 .put("trackDeg", p.trackDeg).put("military", p.military)
         }))
+        m.air?.let { a -> put("alerts", org.json.JSONArray(a.map { n ->
+            org.json.JSONObject().put("kind", n.name).put("hz", n.hz).put("strength", n.strength).put("confidence", n.confidence).put("text", n.text)
+        })) }
         m.hardware?.let { hw -> put("hardware", org.json.JSONArray(hw.map { it.status })) }
         m.place?.let { pl -> put("place", org.json.JSONArray(pl.map { n ->
             org.json.JSONObject().put("kind", when (n.kind) { PLACE_GONE -> "gone"; PLACE_BACK -> "back"; PLACE_MOVED -> "moved"; else -> "status" })

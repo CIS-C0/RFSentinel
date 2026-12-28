@@ -12,6 +12,9 @@ data class RadarAlert(val band: String, val ghz: Double?, val arrows: Set<V1Prot
     /** Null: the detector didn't say. */
     val level get() = when { strength >= 6 -> "strong"; strength >= 3 -> "medium"; strength > 0 -> "weak"; else -> null }
 
+    /** A band doors and other cars' sensors set off all day. */
+    val common get() = band == "K" || band == "X"
+
     /** What usually sends on this band. */
     val about get() = when (band) {
         "Laser" -> "Police laser guns measure one car at a time, so you may be the target. Some cars' cruise control lasers set it off too."
@@ -45,15 +48,17 @@ class RadarSignals {
 
     private val list = ArrayList<Signal>()
 
-    /** [alerts]: all it hears at [now]. What the detector itself keeps quiet stays out. */
-    @Synchronized fun feed(alerts: List<RadarAlert>, now: Long) {
+    /** [alerts]: all it hears at [now]. What the detector itself keeps quiet stays out. Returns the new ones. */
+    @Synchronized fun feed(alerts: List<RadarAlert>, now: Long): List<RadarAlert> {
+        val new = ArrayList<RadarAlert>()
         list.removeAll { now - it.lastAt > KEEP_MS }
         for (a in alerts) {
             if (a.quiet) continue
             val i = list.indices.filter { same(list[it], a, now) }.minByOrNull { kotlin.math.abs((list[it].alert.ghz ?: 0.0) - (a.ghz ?: 0.0)) }
-            if (i == null) list += Signal(KEY + a.band + ":" + (a.ghz?.let { Math.round(it * 1000) } ?: "") + ":" + now, a, now, now)
+            if (i == null) list += Signal(KEY + a.band + ":" + (a.ghz?.let { Math.round(it * 1000) } ?: "") + ":" + now, a, now, now).also { new += a }
             else list[i] = list[i].copy(alert = if (a.ghz == null) a.copy(ghz = list[i].alert.ghz) else a, lastAt = now)
         }
+        return new
     }
 
     /** Within 10 MHz, or one whose frequency isn't known (yet) just before or after. */

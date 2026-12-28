@@ -10,6 +10,10 @@ import com.rfsentinel.app.data.KnownDeviceEntity
 import com.rfsentinel.app.data.WhitelistEntity
 import com.rfsentinel.app.detect.AddressType
 import com.rfsentinel.app.detect.FixedRouter
+import com.rfsentinel.app.link.AirNote
+import com.rfsentinel.app.link.LinkStore
+import com.rfsentinel.app.link.MeshCodec
+import com.rfsentinel.app.link.PhoneLink.Path
 import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.service.AlertDrive.Companion.ble
 import com.rfsentinel.app.service.AlertDrive.Companion.wifi
@@ -225,5 +229,22 @@ class AlertPathTest {
     private fun waitFor(what: () -> Boolean): Boolean {
         repeat(100) { if (what()) return true; Thread.sleep(50) }
         return false
+    }
+
+    @Test fun anotherSentinelsRadarAlertIsToldOnceWhateverWayItComes() {
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val service = drive().service
+        fun hear(band: String, ghz: Double, path: Path): Int {
+            val note = AirNote(AirNote.DETECTOR, 0, 7, 90, Math.round(ghz * 1e9), band)
+            service.airIn(MeshCodec.Message(5L, 1, t0, Double.NaN, Double.NaN, null, emptyList(), air = listOf(note)), "Other", path)
+            return shadowOf(nm).allNotifications.size.also { nm.cancelAll() }
+        }
+        LinkStore.setAlerts(app, Path.NET, false)
+        assertEquals("the relay's alerts are off", 0, hear("Ka", 34.7, Path.NET))
+        assertEquals(1, hear("Ka", 34.7, Path.MESH))
+        assertEquals(0, hear("Ka", 34.7, Path.BLUETOOTH))
+        assertEquals("K: mostly doors and other cars", 0, hear("K", 24.15, Path.MESH))
+        assertEquals(1, hear("Laser", 0.0, Path.BLUETOOTH))
+        LinkStore.setAlerts(app, Path.NET, true)
     }
 }

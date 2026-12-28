@@ -41,13 +41,15 @@ object RadarDetector {
     internal fun log(s: String) = HwLogs.radarDetector.log("Radar detector: $s")
 
     private val list = RadarSignals()
+    /** A signal it didn't have a moment ago, for the linked Sentinels. */
+    @Volatile var onNew: ((RadarAlert) -> Unit)? = null
     /** What it reported in the last minutes, newest first. */
     fun signals(now: Long): List<RadarSignals.Signal> = list.recent(now)
 
     /** All it hears now (empty: all clear). Called again at least every few seconds: the headline drops by itself otherwise. */
     internal fun show(name: String, alerts: List<RadarAlert>) {
         val now = System.currentTimeMillis()
-        list.feed(alerts, now)
+        list.feed(alerts, now).forEach { onNew?.invoke(it) }
         val head = RadarAlert.headline(alerts)
         AmbientThreats.radar = head?.let { (score, label) -> now to AmbientThreats.Threat(score, label, Category.ALPR) }
         setStatus("$name · live" + (head?.let { " · ${it.second.removePrefix(RadarAlert.HEADLINE)}" } ?: " · no alert"))

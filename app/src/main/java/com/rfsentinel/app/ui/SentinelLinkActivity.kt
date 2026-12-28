@@ -233,7 +233,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "It records only while you hold the button, 10 seconds at most. Let go to send. A call or leaving the " +
                 "screen stops it and nothing is sent.\n\nIt travels over Bluetooth to the phones close by, and through the internet relay when " +
                 "you have it on. Both are encrypted with the group's key: a broker sees that something was sent, not what. It goes over " +
-                "Meshtastic only if you turn that on below.\n\nThe others hear it once their alerts are done speaking, if they " +
+                "Meshtastic only if you turn that on below. A phone with the internet relay on passes on the clips it gets.\n\nThe others hear it once their alerts are done speaking, if they " +
                 "have this on too and a recent version. Muting alerts mutes it. The last 5 clips can be played again; they stay in memory only, " +
                 "nothing is saved.") { switch.text.toString() })
         }
@@ -474,8 +474,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "mqtts:// connects with TLS (port 8883 unless you give one); mqtt:// doesn't, so the username and password " +
                 "go unencrypted - use it only on a network you trust. A broker with its own self-signed certificate: turn " +
                 "Check the certificate off. Uses mobile data: a few small packets a minute.\n\n" +
-                "A phone that also has a Meshtastic node passes on what its node receives from the group, boards included, " +
-                "so phones without a node get it too.\n\nNo server of your own? Just " +
+                "A phone that has the relay on passes on what it gets from the group over Bluetooth and its Meshtastic node, boards included. " +
+                "With a node, it also passes watchlist matches and alerts from the internet on to the mesh, and commands to a board.\n\nNo server of your own? Just " +
                 "switch it on: with no broker set it uses the free public broker ${LinkStore.MQTT_DEFAULT_BROKER.removePrefix("mqtts://")}. " +
                 "Do the same on every phone of the group."
         }
@@ -765,7 +765,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
     }
 
-    /** What a board of the group can be told, over its own link or the mesh ([BoardControl]). */
+    /** What a board of the group can be told, over its own link, the mesh or another phone ([BoardControl]). */
     private fun controlBoard(id: Long, name: String) {
         val s = BoardControl.state(id)
         val items = ArrayList<Pair<String, Int>>()

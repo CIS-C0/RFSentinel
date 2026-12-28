@@ -46,9 +46,11 @@ import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.detect.RemoteId
 import com.rfsentinel.app.detect.SignatureEngine
 import com.rfsentinel.app.detect.VendorDb
+import com.rfsentinel.app.link.AirNote
 import com.rfsentinel.app.link.LinkCodec
 import com.rfsentinel.app.link.LinkHardware
 import com.rfsentinel.app.link.LinkOutbox
+import com.rfsentinel.app.link.NoteOutbox
 import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.ui.StatusWidget
 import com.rfsentinel.app.util.AlertPlayer
@@ -203,6 +205,10 @@ class ScanForegroundService : Service() {
         /** "Not sent yet" on the elapsedRealtime clock, which starts at 0 at boot. */
         private const val NEVER = Long.MIN_VALUE / 2
         private const val MESH_MIN_GAP_MS = 15_000L
+        /** Between two packets of radio transmissions over the mesh. */
+        private const val MESH_AIR_MS = 60_000L
+        /** A linked phone sends its aircraft again well before this. */
+        private const val LINKED_PLANE_MS = 60_000L
         /** The node's own telemetry older than this is not used for the automatic pace. */
         private const val OWN_STATS_MS = 2 * 3_600_000L
         private const val MESH_PRESENCE_MS = 10 * 60_000L
@@ -319,6 +325,10 @@ class ScanForegroundService : Service() {
     /** Place reports waiting to go to linked Sentinels; [placeSeen]: other Sentinels' place packets already read. */
     private val placeOutbox = com.rfsentinel.app.link.PlaceOutbox()
     private val placeSeen = LinkedHashSet<Pair<Long, Int>>()
+    /** This phone's alerts that aren't about a device, waiting to go to them; [airOnce]: those already told here. */
+    private val airOutbox = NoteOutbox<AirNote>(AirNote.KEEP_MS) { com.rfsentinel.app.link.MeshCodec.size(it) }
+    private val airOnce = com.rfsentinel.app.link.AirOnce()
+    private var meshAirAt = NEVER
     /** The watch running: when it was turned on ([Prefs.placeWatchSince]). */
     private var placeSince = 0L
     private val placeFile by lazy { java.io.File(filesDir, "place_watch.txt") }
@@ -583,6 +593,7 @@ class ScanForegroundService : Service() {
         // ESP32 boards on USB (OUI-Spy / GhostESP / Marauder): their reports join the same pipeline.
         com.rfsentinel.app.sdr.Uniden.wants = { n -> com.rfsentinel.app.sdr.Uniden.wanted(n, Prefs.scannerAlerts(this)) }
         com.rfsentinel.app.sdr.Uniden.onCall = { c -> pipeline.post { onScannerCall(c) } }
+        com.rfsentinel.app.esp.RadarDetector.onNew = { a -> if (!a.muted) pipeline.post { shareDetector(a) } }
         com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
         // A USB WiFi adapter in monitor mode (e.g. AWUS036ACS): access points and client devices.
         com.rfsentinel.app.usb.UsbWifi.onV2x = { list -> pipeline.post { list.forEach { processEsp(it, usbWifi = true) } } }
@@ -1274,9 +1285,16 @@ class ScanForegroundService : Service() {
     private fun planesToShare(now: Long, lat: Double, lon: Double): List<com.rfsentinel.app.online.PoliceAircraft.Plane> {
         if (!sharing()) return emptyList()
         val air = com.rfsentinel.app.online.PoliceAircraft
-        return air.own(now).sortedWith(compareBy<com.rfsentinel.app.online.PoliceAircraft.Seen>({ it.hit == null }, { if (lat.isNaN()) 0.0 else air.distance(it.plane, lat, lon) }))
+        // With those of the Sentinels linked over Bluetooth, like their devices.
+        linkedPlanes.values.removeAll { now - it.first > LINKED_PLANE_MS }
+        val own = air.own(now)
+        val hexes = own.mapTo(HashSet()) { it.plane.hex }
+        return (own + linkedPlanes.values.map { it.second }.filter { it.plane.hex !in hexes }).sortedWith(compareBy<com.rfsentinel.app.online.PoliceAircraft.Seen>({ it.hit == null }, { if (lat.isNaN()) 0.0 else air.distance(it.plane, lat, lon) }))
             .map { it.plane }
     }
+
+    /** Aircraft of the Sentinels linked here over Bluetooth, passed on over the mesh and the internet relay. */
+    private val linkedPlanes = HashMap<String, Pair<Long, com.rfsentinel.app.online.PoliceAircraft.Seen>>()
 
     /** Which external hardware runs here, for the group ([com.rfsentinel.app.link.LinkHardware]); null while this phone shares nothing. */
     private fun hardwareHere(): List<LinkHardware.Item>? {
@@ -1310,8 +1328,9 @@ class ScanForegroundService : Service() {
                 hardwarePacket(hw, now)?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it); linkHwBeat.sent(hw, tick) }
             }
             // Taken only with a phone to give it to: taking it marks it as sent.
-            if (com.rfsentinel.app.link.PhoneLink.linked.isNotEmpty()) placePacket(com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH, now, loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
-                ?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it) }
+            if (com.rfsentinel.app.link.PhoneLink.linked.isNotEmpty()) for (box in listOf(placeOutbox, airOutbox))
+                notePacket(box, com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH, now, loc?.latitude ?: Double.NaN, loc?.longitude ?: Double.NaN)
+                    ?.let { com.rfsentinel.app.link.PhoneLink.sendHardware(it) }
             if (tick - linkPlanesAt >= LINK_PLANES_MS && sharing()) {
                 linkPlanesAt = tick
                 box.setPlanes(com.rfsentinel.app.online.PoliceAircraft.own(now).map { it.plane })
@@ -1354,6 +1373,7 @@ class ScanForegroundService : Service() {
         else com.rfsentinel.app.link.PhoneLink.listen(this, onBatch)
         com.rfsentinel.app.link.PhoneLink.onGateway = { p -> pipeline.post { com.rfsentinel.app.link.MqttRelay.send(p) } }
         com.rfsentinel.app.link.PhoneLink.onPlace = { m, name, path -> pipeline.post { placeIn(m, name, path) } }
+        com.rfsentinel.app.link.PhoneLink.onAir = { m, name, path -> pipeline.post { airIn(m, name, path) } }
     }
 
     /** What goes out through the MQTT broker (null while it's off). */
@@ -1425,7 +1445,7 @@ class ScanForegroundService : Service() {
             hardwareHere()?.takeIf { mqttHwBeat.due(it, tick) }?.let { hw ->
                 if (relay.send(codec.sealHardware(codec.messageKey(key), link.myId(ctx), link.nextMeshCounter(ctx), now, hw), lat, lon)) mqttHwBeat.sent(hw, tick)
             }
-            placePacket(com.rfsentinel.app.link.PlaceOutbox.NET, now, lat, lon)?.let { relay.send(it) }
+            for (notes in listOf(placeOutbox, airOutbox)) notePacket(notes, com.rfsentinel.app.link.PlaceOutbox.NET, now, lat, lon)?.let { relay.send(it) }
             if (tick - mqttPlanesAt >= MQTT_PLANES_MS) {
                 mqttPlanesAt = tick
                 var planes = planesToShare(now, lat, lon)
@@ -1527,7 +1547,11 @@ class ScanForegroundService : Service() {
             // Watch this place's reports: one back or moving as soon as the node may, the rest at the usual pace.
             val placeUrgent = placeOutbox.urgent(com.rfsentinel.app.link.PlaceOutbox.MESH, tick)
             if (since >= MESH_MIN_GAP_MS && (placeUrgent || since >= interval))
-                placePacket(com.rfsentinel.app.link.PlaceOutbox.MESH, now, lat, lon)?.let { if (node.send(it, placeUrgent)) { meshLastSend = tick; return } }
+                notePacket(placeOutbox, com.rfsentinel.app.link.PlaceOutbox.MESH, now, lat, lon)?.let { if (node.send(it, placeUrgent)) { meshLastSend = tick; return } }
+            // Alerts that aren't about a device: transmissions a minute apart at least, so in a city they leave the air to the devices.
+            val airUrgent = airOutbox.urgent(com.rfsentinel.app.link.PlaceOutbox.MESH, tick)
+            if (since >= MESH_MIN_GAP_MS && (airUrgent || (since >= interval && tick - meshAirAt >= MESH_AIR_MS)))
+                notePacket(airOutbox, com.rfsentinel.app.link.PlaceOutbox.MESH, now, lat, lon)?.let { if (node.send(it, airUrgent)) { meshLastSend = tick; meshAirAt = tick; return } }
             // Hardware: a few bytes when it changes (a minute apart at most) and every 15 minutes; devices follow a tick later.
             if (!urgent && since >= MESH_MIN_GAP_MS) hardwareHere()?.takeIf { meshHwBeat.due(it, tick) }?.let { hw ->
                 val packet = hardwarePacket(hw, now) ?: return
@@ -1559,7 +1583,7 @@ class ScanForegroundService : Service() {
         stopMqtt()
         stopBluetoothLink()
         com.rfsentinel.app.link.PhoneLink.unlisten()
-        com.rfsentinel.app.link.PhoneLink.onPlace = null; com.rfsentinel.app.link.PhoneLink.onGateway = null
+        com.rfsentinel.app.link.PhoneLink.onPlace = null; com.rfsentinel.app.link.PhoneLink.onAir = null; com.rfsentinel.app.link.PhoneLink.onGateway = null
         com.rfsentinel.app.esp.HeardBy.peer.clear()
         com.rfsentinel.app.esp.HeardBy.bySentinel.clear()
         com.rfsentinel.app.esp.HeardBy.peerMesh.clear()
@@ -1617,12 +1641,82 @@ class ScanForegroundService : Service() {
             post()
         }
         if (b.planes.isNotEmpty()) onlineWatch.sharedAircraft(b.planes, via, quiet)
+        val direct = !byMesh && b.hops == 0
+        if (direct) for (p in b.planes) linkedPlanes[p.hex] = now to com.rfsentinel.app.online.PoliceAircraft.Seen(p, com.rfsentinel.app.online.PoliceAircraft.shared[p.hex]?.second?.hit)
         for (r in b.radios) {
             val kind = runCatching { com.rfsentinel.app.sdr.RadioWatch.Kind.valueOf(r.kind) }
                 .getOrDefault(com.rfsentinel.app.sdr.RadioWatch.Kind.SHARED)
-            onRadio(com.rfsentinel.app.sdr.RadioWatch.Event(r.freqHz, r.snrDb,
+            val e = com.rfsentinel.app.sdr.RadioWatch.Event(r.freqHz, r.snrDb,
                 com.rfsentinel.app.sdr.RadioWatch.Band(r.bandLabel, r.bandStartHz, r.bandEndHz, kind), r.confidence,
-                r.targetLabel?.let { com.rfsentinel.app.sdr.RadioWatch.Target(r.freqHz, it) }, r.repeat, r.tdma), via, quiet)
+                r.targetLabel?.let { com.rfsentinel.app.sdr.RadioWatch.Target(r.freqHz, it) }, r.repeat, r.tdma)
+            if (!e.repeat) {
+                val note = radioNote(e)
+                if (!airOnce.first(note, now, quiet)) continue
+                if (direct && sharing()) airOutbox.add(note, false, SystemClock.elapsedRealtime(), skip = com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH)
+            }
+            onRadio(e, via, quiet)
+        }
+    }
+
+    /** This phone's own alert that isn't about a device in the list, to the linked Sentinels, once in a while for the same one. */
+    private fun shareAir(n: AirNote, urgent: Boolean, skip: Int? = null) {
+        if (!airOnce.first(n, System.currentTimeMillis()) || !sharing()) return
+        airOutbox.add(n, urgent, SystemClock.elapsedRealtime(), skip)
+        if (urgent) relayNow()
+    }
+
+    private fun radioNote(e: com.rfsentinel.app.sdr.RadioWatch.Event) = AirNote(AirNote.RADIO,
+        e.band.kind.ordinal or (if (e.tdma) AirNote.TDMA else 0) or (if (e.target != null) AirNote.TARGET else 0),
+        e.snrDb, e.confidence, e.freqHz, e.target?.label ?: e.band.label)
+
+    /** A new signal on this phone's radar detector. */
+    private fun shareDetector(a: com.rfsentinel.app.esp.RadarAlert) {
+        val score = com.rfsentinel.app.esp.RadarAlert.headline(listOf(a))?.first ?: return
+        shareAir(AirNote(AirNote.DETECTOR, 0, a.strength, score, Math.round((a.ghz ?: 0.0) * 1e9), a.band), urgent = !a.common)
+    }
+
+    /** Other Sentinels' alerts that aren't about a device (pipeline thread): told like this phone's own, or only logged when their way is muted. */
+    @VisibleForTesting
+    internal fun airIn(m: com.rfsentinel.app.link.MeshCodec.Message, from: String, path: com.rfsentinel.app.link.PhoneLink.Path) {
+        val now = System.currentTimeMillis()
+        val via = when (path) {
+            com.rfsentinel.app.link.PhoneLink.Path.BLUETOOTH -> from
+            com.rfsentinel.app.link.PhoneLink.Path.MESH -> "$from · mesh"
+            com.rfsentinel.app.link.PhoneLink.Path.NET -> "$from · internet"
+        }
+        val quiet = !com.rfsentinel.app.link.LinkStore.alerts(this, path)
+        val at = if (m.lat.isNaN() || m.lon.isNaN()) null else m.lat to m.lon
+        for (n in m.air.orEmpty()) {
+            if (!airOnce.first(n, now, quiet)) continue
+            if (n.kind == AirNote.RADIO) {
+                val kinds = com.rfsentinel.app.sdr.RadioWatch.Kind.entries
+                val kind = kinds.getOrNull(n.sub and 0x3F) ?: com.rfsentinel.app.sdr.RadioWatch.Kind.SHARED
+                val target = n.sub and AirNote.TARGET != 0
+                onRadio(com.rfsentinel.app.sdr.RadioWatch.Event(n.hz, n.strength,
+                    com.rfsentinel.app.sdr.RadioWatch.Band(if (target) "a watched frequency" else n.text, n.hz, n.hz, kind), n.confidence,
+                    if (target) com.rfsentinel.app.sdr.RadioWatch.Target(n.hz, n.text) else null, tdma = n.sub and AirNote.TDMA != 0), via, quiet)
+                continue
+            }
+            val detector = if (n.kind != AirNote.DETECTOR) null
+                else com.rfsentinel.app.esp.RadarAlert(n.text, (n.hz / 1e9).takeIf { n.hz > 0 }, emptySet(), n.strength)
+            val (category, label, about) = when (n.kind) {
+                AirNote.SCANNER -> Triple(Category.RADIO, "Scanner: ${n.text}", "Its Uniden scanner receives a call on this channel. Scanners hear far: the radios may be anywhere the system covers.")
+                AirNote.TALKGROUP -> Triple(Category.RADIO, "Talkgroup active: ${n.text}", "A call started on a P25 talkgroup it watches. The radios may be anywhere the site covers.")
+                AirNote.DETECTOR -> Triple(Category.ALPR, com.rfsentinel.app.esp.RadarAlert.HEADLINE + detector!!.title,
+                    "Its radar detector picked this up" + (detector.level?.let { ", $it" } ?: "") + ". ${detector.about}")
+                AirNote.CELL -> Triple(Category.CELL_ANOMALY, n.text, "Its phone or board saw signs of a fake cell tower. A sign, not proof.")
+                AirNote.GNSS -> Triple(Category.GNSS, n.text, "Its satellite receiver saw signs of jamming or spoofing. A sign, not proof.")
+                AirNote.ATTACK -> Triple(Category.HACKER, n.text, "It saw signs of this attack around it.")
+                else -> continue // a newer version's
+            }
+            if (!Prefs.categoryEnabled(this, category)) continue
+            val hit = Hit(category, "$label · via $from", n.confidence, "Reported by $from, over Sentinel Link. $about", "Sentinel Link")
+            if (Prefs.saveLinked(this)) logDetection("${n.name.uppercase()} ${n.text}".trim(), when (n.kind) { AirNote.CELL -> "CELL"; AirNote.GNSS -> "GNSS"; AirNote.ATTACK -> "BLE"; else -> "SDR" }, hit, now,
+                at?.first ?: lastLocation?.latitude, at?.second ?: lastLocation?.longitude, heardBy = "via $via")
+            // A detector's K and X are mostly doors and other cars: in the history, no sound.
+            if (quiet || detector?.common == true || n.confidence < Prefs.alertThreshold(this, category)) continue
+            placeAlert("link:${n.name}:${n.text}", hit, "$label, from $from",
+                alertsOff(category) + (if (n.kind == AirNote.TALKGROUP) Prefs.p25AlertsOff(this) else emptySet()), lat = at?.first, lon = at?.second)
         }
     }
 
@@ -2144,8 +2238,10 @@ class ScanForegroundService : Service() {
 
     /** Another Sentinel's Watch this place reports (pipeline thread): alerted (or only logged when its way is muted) like ours. */
     private fun placeIn(m: com.rfsentinel.app.link.MeshCodec.Message, from: String, path: com.rfsentinel.app.link.PhoneLink.Path) {
-        // The same packet may come over the mesh and the internet both.
-        if (!placeSeen.add(m.origin to m.counter)) return
+        val alerts = com.rfsentinel.app.link.LinkStore.alerts(this, path)
+        // The same packet may come over the mesh and the internet both; one that is only logged doesn't count.
+        if ((m.origin to m.counter) in placeSeen) return
+        if (alerts) placeSeen.add(m.origin to m.counter)
         if (placeSeen.size > 256) placeSeen.remove(placeSeen.first())
         val now = System.currentTimeMillis()
         val via = when (path) {
@@ -2153,7 +2249,6 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.link.PhoneLink.Path.MESH -> "$from · mesh"
             com.rfsentinel.app.link.PhoneLink.Path.NET -> "$from · internet"
         }
-        val alerts = com.rfsentinel.app.link.LinkStore.alerts(this, path)
         for (n in m.place.orEmpty()) {
             if (n.mac != null && WhitelistCache.contains(n.mac)) continue
             val hit = placeNoteHit(n, "at $from's watched place", placeHow(from)) ?: continue
@@ -2163,17 +2258,20 @@ class ScanForegroundService : Service() {
         }
     }
 
-    /** The place reports not sent [way] yet, in one packet, or null with none. */
-    private fun placePacket(way: Int, now: Long, lat: Double, lon: Double): ByteArray? {
+    /** The place reports, or alerts, not sent [way] yet, in one packet, or null with none. */
+    @Suppress("UNCHECKED_CAST")
+    private fun notePacket(box: NoteOutbox<*>, way: Int, now: Long, lat: Double, lon: Double): ByteArray? {
         val tick = SystemClock.elapsedRealtime()
-        if (!placeOutbox.waiting(way, tick)) return null
+        if (!box.waiting(way, tick)) return null
         val link = com.rfsentinel.app.link.LinkStore
         val key = link.groupKey(this) ?: return null
         val codec = com.rfsentinel.app.link.MeshCodec
         val name = link.myName(this)
-        val notes = placeOutbox.take(way, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name), tick)
+        val notes = box.take(way, codec.MAX_BODY - codec.baseSize(!lat.isNaN(), name), tick)
         if (notes.isEmpty()) return null
-        return codec.sealPlace(codec.messageKey(key), link.myId(this), link.nextMeshCounter(this), now, lat, lon, name, notes)
+        val counter = link.nextMeshCounter(this)
+        return if (box === airOutbox) codec.sealAir(codec.messageKey(key), link.myId(this), counter, now, lat, lon, name, notes as List<AirNote>)
+        else codec.sealPlace(codec.messageKey(key), link.myId(this), counter, now, lat, lon, name, notes as List<com.rfsentinel.app.link.MeshCodec.PlaceNote>)
     }
 
     /**
@@ -2342,6 +2440,8 @@ class ScanForegroundService : Service() {
         val now = System.currentTimeMillis()
         if (via == null && sharing()) linkOutbox?.addRadio(LinkCodec.Radio(e.freqHz, e.snrDb, e.band.label, e.band.startHz, e.band.endHz,
             e.band.kind.name, e.confidence, e.target?.label, e.repeat, e.tdma, now))
+        // Bluetooth has it with the batch.
+        if (via == null && !e.repeat) shareAir(radioNote(e), urgent = false, skip = com.rfsentinel.app.link.PlaceOutbox.BLUETOOTH)
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         // The main screen's TETRA bar and its beeps: this phone's own dongles only.
         if (via == null) com.rfsentinel.app.sdr.TetraWatch.heard(e, now)
@@ -2461,6 +2561,7 @@ class ScanForegroundService : Service() {
             (if (row?.encrypted == true) "Encrypted. " else "") +
             "Heard on the site's control channel: the radios may be anywhere the site covers, not necessarily near you."
         val hit = Hit(Category.RADIO, "Talkgroup active: $called", P25_CONFIDENCE, detail, "P25 control channel (signalling only, no voice)")
+        shareAir(AirNote(AirNote.TALKGROUP, 0, 0, P25_CONFIDENCE, 0, called), urgent = true)
         radioDetection(hit, "P25 TG $tg", 0, System.currentTimeMillis(), "p25:$tg", "Talkgroup $called active",
             P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
@@ -2474,6 +2575,7 @@ class ScanForegroundService : Service() {
             (if (n.near) "Found by Close Call, which only picks up strong signals: it is probably near you."
             else "Scanners hear far: the radios may be anywhere the system covers, not necessarily near you.")
         val hit = Hit(Category.RADIO, "Scanner: ${c.name}", P25_CONFIDENCE, detail, "Uniden scanner on USB")
+        shareAir(AirNote(AirNote.SCANNER, 0, 0, P25_CONFIDENCE, 0, c.name), urgent = true)
         radioDetection(hit, "Scanner" + (n.tg?.let { " TG $it" } ?: n.mhz?.let { " $it MHz" } ?: ""), 0, System.currentTimeMillis(), c.key,
             "Scanner, ${c.name}", P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO))
     }
@@ -2949,6 +3051,7 @@ class ScanForegroundService : Service() {
         val hit = Hit(Category.GNSS, a.title, a.confidence, a.detail, "Phone satellite receiver (heuristic, not proof)")
         val loc = lastLocation
         logDetection("GNSS " + a.key, "GNSS", hit, now, loc?.latitude, loc?.longitude)
+        shareAir(AirNote(AirNote.GNSS, 0, 0, a.confidence, 0, a.title), urgent = true)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             placeAlert("gnss:" + a.key, hit, a.title)
         }
@@ -3022,6 +3125,7 @@ class ScanForegroundService : Service() {
     private fun reportAttack(mac: String, source: String, hit: Hit, name: String?, key: String, spoken: String, now: Long, heardBy: String?) {
         val loc = lastLocation
         logDetection(mac, source, hit, now, loc?.latitude, loc?.longitude, deviceName = name, heardBy = heardBy)
+        if (hit.category == Category.HACKER) shareAir(AirNote(AirNote.ATTACK, 0, 0, hit.confidence, 0, hit.label), urgent = true)
         if (hit.confidence >= Prefs.alertThreshold(this, hit.category)) {
             placeAlert(key, hit, spoken)
         }
@@ -3038,6 +3142,7 @@ class ScanForegroundService : Service() {
         val hit = Hit(Category.CELL_ANOMALY, a.title, a.confidence, a.detail, if (a.key.startsWith("scan-")) "ESP32 LTE cell scanner (heuristic, not proof)" else "Android cell info (heuristic, not proof)")
         val loc = lastLocation
         logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now, loc?.latitude, loc?.longitude)
+        shareAir(AirNote(AirNote.CELL, 0, 0, a.confidence, 0, a.title), urgent = true)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             placeAlert("cell:" + a.key, hit, "Cell network warning")
         }
@@ -3179,6 +3284,7 @@ class ScanForegroundService : Service() {
         locatingHandler.removeCallbacks(locatingCheck)
         com.rfsentinel.app.esp.EspBoards.stop(this)
         com.rfsentinel.app.sdr.Uniden.onCall = null
+        com.rfsentinel.app.esp.RadarDetector.onNew = null
         com.rfsentinel.app.sdr.Uniden.wants = { false }
         com.rfsentinel.app.usb.UsbWifi.stop(this)
         com.rfsentinel.app.usb.UsbBluetooth.stop(this)

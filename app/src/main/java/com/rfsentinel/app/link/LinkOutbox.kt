@@ -71,21 +71,3 @@ class SeenBatches(private val capacity: Int = 4_000) {
     @Synchronized
     fun clear() = seen.clear()
 }
-
-/**
- * Passes what comes over the mesh on to the internet relay, for the phones of the group without a node. A packet goes on
- * as it came, still sealed, and only from the mesh to the relay, so none goes round. PhoneLink's thread only.
- */
-class MeshGateway(private val pass: (ByteArray) -> Unit) {
-    /** As many as PhoneLink remembers of mesh packets: one can be played back for as long. */
-    private val seen = SeenBatches(12_000)
-
-    /** Takes note of a packet that opened; false for a copy from the relay of one that already came (this phone's own included). */
-    fun take(origin: Long, counter: Int, viaNet: Boolean, packet: ByteArray): Boolean {
-        val first = seen.first(origin, counter)
-        if (first && !viaNet) pass(packet)
-        return first || !viaNet
-    }
-
-    fun clear() = seen.clear()
-}

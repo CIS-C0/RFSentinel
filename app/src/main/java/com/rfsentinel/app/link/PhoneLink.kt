@@ -91,6 +91,8 @@ object PhoneLink {
     /** Voice parts waiting on one link: two clips. */
     private const val MAX_TALK = 2 * TalkCodec.MAX_PARTS
     private const val MESH_MAX_SKEW_MS = 15 * 60_000L
+    /** A Sentinel heard over the mesh this lately is on it: nothing of its is passed on there. Its "still here" comes every 10 minutes. */
+    private const val ON_MESH_MS = 20 * 60_000L
 
     private val thread = HandlerThread("rf-link").apply { start() }
     private val h = Handler(thread.looper)
@@ -128,12 +130,13 @@ object PhoneLink {
     private var talkOffLogged = false
     private var badVoice = 0
     private fun isNew(b: LinkCodec.Batch) = (if (b.seq < 0) seenMesh else seen).first(b.origin, b.seq)
-    /** Sends a packet from the mesh to the internet relay (the scan service does, off this thread). */
+    /** Sends a packet to the internet relay (the scan service does, off this thread). */
     @Volatile var onGateway: ((ByteArray) -> Unit)? = null
-    private var passedOn = 0
-    private val gateway = MeshGateway { p ->
-        if (MqttRelay.ready) onGateway?.let { it(p); if (passedOn++ % 100 == 0) log("passed on to the internet relay from the mesh: $passedOn packets so far") }
-    }
+    private var toNet = 0
+    private var toMesh = 0
+    private val gateway = MeshGateway(
+        { p -> if (MqttRelay.ready) onGateway?.let { it(p); if (toNet++ % 100 == 0) log("passed on to the internet relay: $toNet packets so far") } },
+        { p -> if (MeshNode.send(p, urgent = false) && toMesh++ % 20 == 0) log("passed on to the mesh: $toMesh packets so far") })
     private val liveRefs = LiveRefs()
     private val counters = CounterGuard({ id -> ctx?.let { LinkStore.lastCounter(it, id) } ?: 0 }, { id, n -> ctx?.let { LinkStore.setLastCounter(it, id, n) } })
     private val policy = LinkPolicy()
@@ -189,6 +192,8 @@ object PhoneLink {
     @Volatile private var onBatch: ((LinkCodec.Batch, String, Path) -> Unit)? = null
     /** Another Sentinel's Watch this place reports ([MeshCodec.sealPlace]), however they came, with its name. */
     @Volatile var onPlace: ((MeshCodec.Message, String, Path) -> Unit)? = null
+    /** Another Sentinel's alerts that aren't about a device ([AirNote]). */
+    @Volatile var onAir: ((MeshCodec.Message, String, Path) -> Unit)? = null
 
     fun canUse(context: Context) = Build.VERSION.SDK_INT < 31 ||
         (Permissions.granted(context, android.Manifest.permission.BLUETOOTH_CONNECT) &&
@@ -261,8 +266,8 @@ object PhoneLink {
     }
 
     /**
-     * Which external hardware runs here ([MeshCodec.sealHardware]), or Watch this place's reports ([MeshCodec.sealPlace]),
-     * to every linked Sentinel.
+     * Which external hardware runs here ([MeshCodec.sealHardware]), Watch this place's reports ([MeshCodec.sealPlace]),
+     * alerts ([MeshCodec.sealAir]) or a board's command, to every linked Sentinel.
      */
     fun sendHardware(packet: ByteArray) = h.post {
         if (!sharing) return@post
@@ -299,6 +304,7 @@ object PhoneLink {
         lastHeard[p.origin] = now
         if (from == null) (if (viaNet) lastHeardNet else lastHeardMesh)[p.origin] = now
         links.filter { it !== from && it.ready && it.peer?.id != p.origin }.forEach { talk(it, packet) }
+        if (!viaNet && MqttRelay.ready) onGateway?.invoke(packet)
         if (!LinkStore.talkOn(c)) {
             if (!talkOffLogged) log("voice came in, but push to talk is off here")
             talkOffLogged = true
@@ -964,11 +970,7 @@ object PhoneLink {
             LinkCodec.INFO -> onInfo(l, plain)
             LinkCodec.BATCH -> onBatchIn(l, plain)
             LinkCodec.VOICE -> voiceIn(plain.copyOfRange(1, plain.size), l)
-            LinkCodec.HARDWARE -> {
-                val m = meshKey?.let { MeshCodec.open(it, plain.copyOfRange(1, plain.size)) }
-                if (m?.hardware != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); hardwareIn(m) }
-                if (m?.place != null && m.origin != myId) { lastHeard[m.origin] = System.currentTimeMillis(); placeIn(m, Path.BLUETOOTH) }
-            }
+            LinkCodec.HARDWARE -> packetIn(plain.copyOfRange(1, plain.size), Path.BLUETOOTH, l)
         }
     }
 
@@ -1035,15 +1037,27 @@ object PhoneLink {
         // Anyone can publish on a broker: no Sentinel packet is longer, and a flood isn't piled up in memory.
         if (payload.size > MeshProto.MAX_PAYLOAD && !(viaNet && MeshCodec.isVoice(payload)) || meshWaiting.get() >= MAX_MESH_WAITING) return
         meshWaiting.incrementAndGet()
-        h.post { meshWaiting.decrementAndGet(); meshTake(payload, viaNet) }
+        h.post { meshWaiting.decrementAndGet(); packetIn(payload, if (viaNet) Path.NET else Path.MESH, null) }
     }
     private const val MAX_MESH_WAITING = 500
     private val meshWaiting = java.util.concurrent.atomic.AtomicInteger()
 
-    private fun meshTake(payload: ByteArray, viaNet: Boolean) {
+    /** A command for a board that came over the internet or Bluetooth: on to the mesh, where the board hears it. */
+    private fun commandIn(key: ByteArray, payload: ByteArray, path: Path): Boolean {
+        val (origin, counter, time) = MeshCodec.openCommand(key, payload) ?: return false
+        if (origin == myId || path == Path.MESH || kotlin.math.abs(System.currentTimeMillis() - time) > MESH_MAX_SKEW_MS) return true
+        if (!gateway.take(origin, counter, path, payload)) return true
+        if (MeshNode.send(payload, urgent = true)) log("a command for a board passed on to the mesh")
+        return true
+    }
+
+    /** A sealed packet from the mesh, the internet relay or a phone linked over Bluetooth ([from]). */
+    private fun packetIn(payload: ByteArray, path: Path, from: Link?) {
         if (onBatch == null) return
+        val viaNet = path == Path.NET
         val key = meshKey ?: return
-        if (MeshCodec.isVoice(payload)) { voiceIn(payload, null, viaNet); return }
+        if (MeshCodec.isVoice(payload)) { voiceIn(payload, from, viaNet); return }
+        if (commandIn(key, payload, path)) return
         val got = MeshCodec.open(key, payload) ?: run {
             if (meshForeign++ % 100 == 0) log("a mesh or relay packet of another group or version ($meshForeign so far)")
             changed()
@@ -1052,7 +1066,8 @@ object PhoneLink {
         if (got.origin == myId) return
         val now = System.currentTimeMillis()
         // Kept from being replayed much later (phones' clocks are close enough; a board without one is held to its counter).
-        if (got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) {
+        // A Bluetooth link's own numbers do that already.
+        if (from == null && got.time != 0L && kotlin.math.abs(now - got.time) > MESH_MAX_SKEW_MS) {
             if (meshStale++ % 100 == 0) log("a mesh or relay packet ${(now - got.time) / 60_000} min old by this phone's clock, dropped ($meshStale so far)")
             changed()
             return
@@ -1061,12 +1076,17 @@ object PhoneLink {
             if (meshReplayed++ % 100 == 0) log("a packet without a time whose number isn't new, dropped ($meshReplayed so far)")
             return
         }
-        if (!gateway.take(got.origin, got.counter, viaNet, payload)) return
+        if (!gateway.take(got.origin, got.counter, path, payload)) return
+        gateway.mesh(got, path, lastHeardMesh[got.origin].let { it != null && now - it < ON_MESH_MS }, payload, now)
+        // Devices and aircraft go on as a batch ([relay]).
+        if (got.hardware != null || got.place != null || got.air != null || got.board != null)
+            links.filter { it !== from && it.ready && it.peer?.id != got.origin && it.queuedBytes < MAX_QUEUED_BYTES }
+                .forEach { sendSealed(it, byteArrayOf(LinkCodec.HARDWARE.toByte()) + payload) }
         val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
         val c = ctx ?: return
         m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
         lastHeard[m.origin] = now
-        (if (viaNet) lastHeardNet else lastHeardMesh)[m.origin] = now
+        if (from == null) (if (viaNet) lastHeardNet else lastHeardMesh)[m.origin] = now
         m.board?.let {
             if (LinkStore.members(c).none { x -> x.id == m.origin }) {
                 LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, "RFS-32 board"))); names = LinkStore.members(c).associate { x -> x.id to x.name }
@@ -1074,11 +1094,12 @@ object PhoneLink {
             BoardControl.received(c, m.origin, it, now); changed(); return
         }
         if (m.hardware != null) { hardwareIn(m); return }
-        if (m.place != null) { placeIn(m, if (viaNet) Path.NET else Path.MESH); changed(); return }
+        if (m.place != null) { placeIn(m, path); changed(); return }
+        if (m.air != null) { onAir?.invoke(m, nameOf(m.origin), path); changed(); return }
         val b = MeshCodec.toBatch(m)
         // With the relay's alerts off, its copy doesn't count: the same packet may still come over the mesh, and alert.
         if (viaNet && !LinkStore.alerts(c, Path.NET) || isNew(b)) {
-            onBatch?.invoke(b, nameOf(b.origin), if (viaNet) Path.NET else Path.MESH)
+            onBatch?.invoke(b, nameOf(b.origin), path)
             relay(b, null)
         }
         changed()
@@ -1088,7 +1109,9 @@ object PhoneLink {
 
     /** Each report counts once, though it comes in another packet on every way of linking. */
     private fun placeIn(m: MeshCodec.Message, path: Path) {
-        val fresh = m.place.orEmpty().filter { placeOnce.first(m.origin, it, path, System.currentTimeMillis()) }
+        // A way with its alerts off only logs: the same report may still alert by another one.
+        val quiet = ctx?.let { !LinkStore.alerts(it, path) } == true
+        val fresh = m.place.orEmpty().filter { quiet || placeOnce.first(m.origin, it, path, System.currentTimeMillis()) }
         if (fresh.isNotEmpty()) onPlace?.invoke(MeshCodec.Message(m.origin, m.counter, m.time, m.lat, m.lon, m.name, emptyList(), place = fresh), nameOf(m.origin), path)
     }
 

@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Commands to an RFS-32 board of the group (firmware 0.5.0 and later): start or stop watching without the phone, save
  * power, or say how it is. Over Bluetooth or USB when the board is linked to this phone, else over LoRa through this
- * phone's node, sealed with the group's key ([MeshCodec.sealCommand]). Each carries a number the board takes only when
+ * phone's node or another one's of the group, sealed with the group's key ([MeshCodec.sealCommand]). Each carries a number the board takes only when
  * it is higher than the last one, so a recorded command can't be sent again. The board answers with its state.
  */
 object BoardControl {
@@ -73,15 +73,20 @@ object BoardControl {
 
     private fun overMesh(c: Context, id: Long, command: Int, tries: Int): String? {
         val key = LinkStore.groupKey(c) ?: return "Link up a Sentinel first"
-        if (!MeshNode.canSend) return "Connect this phone's Meshtastic node first: the command goes over LoRa"
+        // Without a node here, a phone of the group that has one passes it on ([MeshGateway]).
+        val viaNet = !MeshNode.canSend && MqttRelay.ready
+        val near = !MeshNode.canSend && PhoneLink.linked.isNotEmpty()
+        if (!MeshNode.canSend && !viaNet && !near) return "The command goes over LoRa: connect this phone's Meshtastic node, or link up with a phone that has one"
         val now = System.currentTimeMillis()
         val seq = nextSeq(now, LinkStore.boardSeq(c, id) ?: 0)
         LinkStore.setBoardSeq(c, id, seq)
         val packet = MeshCodec.sealCommand(MeshCodec.messageKey(key), LinkStore.myId(c), LinkStore.nextMeshCounter(c), now, seq, id, command)
-        if (!MeshNode.send(packet, urgent = true)) return "The Meshtastic node isn't ready"
+        if (near) PhoneLink.sendHardware(packet)
+        val relayed = viaNet && PhoneLink.onGateway?.let { it(packet); true } == true // off the main thread
+        if (!near && !relayed && !MeshNode.send(packet, urgent = true)) return "The Meshtastic node isn't ready"
         val w = Waiting(command, seq, tries, now)
         waiting[id] = w
-        HwLogs.link.log("Sentinel Link: board command $command sent over the mesh, try $tries")
+        HwLogs.link.log("Sentinel Link: board command $command sent ${if (near || relayed) "through another phone" else "over the mesh"}, try $tries")
         main.postDelayed({ if (waiting[id] === w) again(c, id, w, "No answer: out of range, asleep, or older firmware") }, ANSWER_MS)
         return null
     }
