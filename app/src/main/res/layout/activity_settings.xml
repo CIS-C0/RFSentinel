@@ -51,9 +51,9 @@
                 style="@style/SettingsControl"
                 android:id="@+id/screenModeGroup">
 
-                <RadioButton style="@style/SettingsControl" android:id="@+id/screenAlwaysOn" android:text="Always on" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/screenOnCharging" android:text="On while charging" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/screenNormal" android:text="Normal" />
+                <RadioButton style="@style/SettingsControl" android:text="Always on" />
+                <RadioButton style="@style/SettingsControl" android:text="On while charging" />
+                <RadioButton style="@style/SettingsControl" android:text="Normal" />
             </RadioGroup>
 
             <TextView android:id="@+id/rotationLabel" style="@style/SettingsLabel" android:text="Screen rotation" />
@@ -62,9 +62,9 @@
                 style="@style/SettingsControl"
                 android:id="@+id/rotationGroup">
 
-                <RadioButton style="@style/SettingsControl" android:id="@+id/rotationNormal" android:text="Normal" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/rotationAllWays" android:text="Auto-rotate, upside down too" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/rotationUpsideDown" android:text="Always upside down" />
+                <RadioButton style="@style/SettingsControl" android:text="Normal" />
+                <RadioButton style="@style/SettingsControl" android:text="Auto-rotate, upside down too" />
+                <RadioButton style="@style/SettingsControl" android:text="Always upside down" />
             </RadioGroup>
         </LinearLayout>
 
@@ -106,9 +106,9 @@
                 style="@style/SettingsControl"
                 android:id="@+id/listSizeGroup">
 
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeRegular" android:text="Regular" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeCompact" android:text="Compact" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeDense" android:text="Dense" />
+                <RadioButton style="@style/SettingsControl" android:text="Regular" />
+                <RadioButton style="@style/SettingsControl" android:text="Compact" />
+                <RadioButton style="@style/SettingsControl" android:text="Dense" />
             </RadioGroup>
         </LinearLayout>
 
@@ -157,9 +157,9 @@
                 style="@style/SettingsControl"
                 android:id="@+id/scanModeGroup">
 
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeLowLatency" android:text="Maximum" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeBalanced" android:text="Balanced" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeLowPower" android:text="Battery saver" />
+                <RadioButton style="@style/SettingsControl" android:text="Maximum" />
+                <RadioButton style="@style/SettingsControl" android:text="Balanced" />
+                <RadioButton style="@style/SettingsControl" android:text="Battery saver" />
             </RadioGroup>
 
             <com.google.android.material.switchmaterial.SwitchMaterial
@@ -583,9 +583,9 @@
                 style="@style/SettingsControl"
                 android:id="@+id/thresholdGroup">
 
-                <RadioButton style="@style/SettingsControl" android:id="@+id/thresholdWeak" android:text="Weak" />
+                <RadioButton style="@style/SettingsControl" android:text="Weak" />
                 <RadioButton style="@style/SettingsControl" android:id="@+id/thresholdMedium" android:text="Probable" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/thresholdStrong" android:text="Strong only" />
+                <RadioButton style="@style/SettingsControl" android:text="Strong only" />
             </RadioGroup>
 
             <TextView android:id="@+id/dedupeLabel" style="@style/SettingsLabel" android:text="Re-alert the same device after" />
@@ -609,11 +609,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <RadioButton android:id="@+id/alertVolumeNav" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Navigation" />
-                <RadioButton android:id="@+id/alertVolumeMedia" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Media" />
-                <RadioButton android:id="@+id/alertVolumeAlarm" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Alarm" />
-                <RadioButton android:id="@+id/alertVolumeNotification" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Notification" />
-                <RadioButton android:id="@+id/alertVolumeRing" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ringtone" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Navigation" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Media" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Alarm" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Notification" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ringtone" />
             </RadioGroup>
 
             <TextView android:id="@+id/alertSoundLabel" style="@style/SettingsLabel" android:text="Alert sound loudness" />
@@ -854,8 +854,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <RadioButton android:id="@+id/radarTopFacing" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="The way you face" />
-                <RadioButton android:id="@+id/radarTopNorth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="North" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="The way you face" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="North" />
             </RadioGroup>
 
             <TextView android:id="@+id/radarDotsLabel" style="@style/SettingsLabel" android:text="Dots without a direction" />
@@ -865,8 +865,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <RadioButton android:id="@+id/radarDotsFixed" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stay in place" />
-                <RadioButton android:id="@+id/radarDotsNorth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Turn with north" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stay in place" />
+                <RadioButton android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Turn with north" />
             </RadioGroup>
 
             <com.google.android.material.switchmaterial.SwitchMaterial
