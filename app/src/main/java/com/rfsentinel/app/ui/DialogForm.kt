@@ -20,7 +20,7 @@ fun MaterialAlertDialogBuilder.setForm(fields: View, message: CharSequence? = nu
         doOnAttach {
             val window = rootView.layoutParams as? WindowManager.LayoutParams ?: return@doOnAttach
             @Suppress("DEPRECATION") // still what Android goes by for a dialog
-            window.softInputMode = window.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv() or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            window.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             post { if (isAttachedToWindow) context.getSystemService(WindowManager::class.java).updateViewLayout(rootView, window) }
         }
         addView(LinearLayout(context).apply {
