@@ -413,10 +413,6 @@ RF Sentinel shares the receive-only, offline approach and is tuned for surveilla
 
 SØPHIA is a closed-source passive BLE and WiFi recon app for Android sold by DetecX. RF Sentinel does the same kind of recon for free and open source, with police, ALPR, tracker, drone and fake-cell detection on top. Full comparison
 
-### Tetra Hunter alternative
-
-Tetra Hunter is a paid Android app that detects TETRA emergency-service radios with two RTL-SDR dongles. RF Sentinel does it for free and open source, with one dongle or more, a signal bar and beeps that speed up as you get closer. Full comparison
-
 ### Flock-You for Android alternative
 
 Flock-You (Android) is a counter-surveillance app with broad multi-protocol goals (BLE, WiFi, cellular, GNSS, ultrasonic) and Flipper Zero integration. RF Sentinel sticks to what a phone's radios can verify, cites a source for every rule, and connects to ESP32 boards instead of a Flipper.
@@ -4277,48 +4273,44 @@ RF Sentinel is free and open source: offline speed camera, red-light camera and 
 
 ---
 
-# Free Tetra Hunter Alternative: TETRA Detector | RF Sentinel
-URL: https://cis-c0.github.io/RFSentinel/tetra-hunter-alternative.html
+# Free TETRA Detector for Android with RTL-SDR | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/tetra-detector.html
 
-RF Sentinel is a free, open-source Tetra Hunter alternative for Android: detect TETRA radios on 380-385 MHz with one, two or three RTL-SDRs, plus police and camera detection.
+RF Sentinel is a free, open-source TETRA detector for Android: detect TETRA radios on 380-385 MHz with one, two or three RTL-SDRs, plus police and camera detection.
 
-rf_sentinel / guides / tetra-hunter-alternative
+rf_sentinel / guides / tetra-detector
 
-## Tetra Hunter alternative
+## Free TETRA detector for Android
 
-Tetra Hunter is a paid Android app that uses two RTL-SDR dongles to detect TETRA radios, the encrypted digital radios emergency services carry in much of Europe. RF Sentinel detects TETRA radios the same way for free, with its full source on GitHub: one dongle to start, a second or third to watch the band nonstop, and police, camera and tracker detection on top.
+TETRA radios are the encrypted digital radios emergency services carry in much of Europe. RF Sentinel detects them transmitting nearby for free, with its full source on GitHub: one dongle to start, a second or third to watch the band nonstop, and police, camera and tracker detection on top.
 
-### Side by side
+### What it does
 
-| | RF Sentinel | Tetra Hunter |
+| Price | Free, no ads, no account |
 
-| Price | Free, no ads, no account | Subscription: about €30 for 6 months, €50 a year or €90 lifetime |
+| License | GPL-3.0, full source on GitHub |
 
-| License | GPL-3.0, full source on GitHub | Closed source |
+| Dongles | Works with one RTL-SDR; a second (and third) watches the TETRA band nonstop |
 
-| Dongles | Works with one RTL-SDR; a second (and third) watches the TETRA band nonstop | Two RTL-SDRs |
+| TETRA burst detection | Yes, by the time-slot rhythm, 380-385 MHz |
 
-| TETRA burst detection | Yes, by the time-slot rhythm, 380-385 MHz | Yes |
+| Signal meter | TETRA bar on the main screen: Far / Closer / Very close, with a getting-closer arrow |
 
-| Signal meter | TETRA bar on the main screen: Far / Closer / Very close, with a getting-closer arrow | Yes |
+| Beeps that speed up when closer | Yes |
 
-| Beeps that speed up when closer | Yes | Yes |
+| City / highway mode | City mode (a stronger signal needed) |
 
-| City / highway mode | City mode (a stronger signal needed) | Yes |
+| TETRA only mode | Yes: every dongle on 380-385 MHz |
 
-| TETRA only mode | Yes: every dongle on 380-385 MHz | Dedicated app |
+| Other police bands (P25, DMR, NXDN, 700 / 800 MHz) | Yes, with an SDR |
 
-| Other police bands (P25, DMR, NXDN, 700 / 800 MHz) | Yes, with an SDR | See vendor |
+| Police body cams, Flock ALPR, patrol vehicles over Bluetooth / WiFi | Yes, no SDR needed |
 
-| Police body cams, Flock ALPR, patrol vehicles over Bluetooth / WiFi | Yes, no SDR needed | See vendor |
+| Speed and ALPR camera map | Yes, offline |
 
-| Speed and ALPR camera map | Yes, offline | Speed cameras (from V1.9) |
+| Android Auto | Yes |
 
-| Android Auto | Yes | See vendor |
-
-| Decodes TETRA / breaks encryption | No: energy and timing only | No |
-
-Tetra Hunter details come from its public pages at the time of writing; "see vendor" means we couldn't verify it. RF Sentinel is independent and not affiliated with Tetra Hunter or its developer.
+| Decodes TETRA / breaks encryption | No: energy and timing only |
 
 ### Hunting TETRA radios with RF Sentinel
 
@@ -4336,7 +4328,7 @@ Every setting is explained in the RTL-SDR guide.
 
 ### Questions
 
-Q: Is there a free alternative to Tetra Hunter?
+Q: Is there a free TETRA detector app for Android?
 A:
 
 Yes. RF Sentinel is free and open source (GPL-3.0): no subscription, no account. With an RTL-SDR dongle it watches the TETRA handset band (380-385 MHz) for the time-slot bursts TETRA radios send, and with a second or third dongle it watches that band nonstop.
@@ -4354,7 +4346,7 @@ For RF Sentinel, an Android phone with USB OTG and one RTL-SDR dongle (an RTL-SD
 Q: Does it work in France or Switzerland?
 A:
 
-No, RF Sentinel doesn't, and neither does Tetra Hunter: those countries use TETRAPOL, a different system. TETRA detection works where emergency services use TETRA on 380-385 MHz, which covers most of Europe and many other countries.
+No, RF Sentinel doesn't work there for this: those countries use TETRAPOL, a different system. TETRA detection works where emergency services use TETRA on 380-385 MHz, which covers most of Europe and many other countries.
 
 ---
 

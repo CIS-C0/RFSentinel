@@ -69,6 +69,7 @@ GROUPS = [
     ('Radios and hardware', [
         ('sdr-guide.html', 'RTL-SDR on Android', 'Radio sweep, waterfall, ADS-B without internet, tire sensors.'),
         ('p25-scanner.html', 'P25 scanner', 'Talkgroups and clear P25, DMR and NXDN voice on the phone.'),
+        ('tetra-detector.html', 'TETRA detector', 'Emergency-service radios transmitting nearby on 380-385 MHz, with one to three RTL-SDRs.'),
         ('radar-detector-app.html', 'Radar detector app', 'Alerts of a Uniden R4 / R8 / R9w, Valentine One, Radenso DS1 or older Cobra, over Bluetooth.'),
         ('uniden-scanner-android.html', 'Uniden scanner over USB', 'Calls of an SDS100, SDS200, BCD436HP or BCD536HP in the list, with police alerts.'),
         ('pager-decoder.html', 'Pager decoder', 'POCSAG and FLEX pager messages with a USB radio.'),
@@ -87,10 +88,9 @@ GROUPS = [
         ('alternatives.html', 'Compared with other tools', 'Flock You, OUI-Spy, Wardrive Go, Fieldwatch, AirGuard and more, and which ones work together.'),
         ('open-source-tools-android.html', 'rtl_433, dump1090 & more on Android', 'The open-source projects RF Sentinel builds on, credited, and what each one becomes on a phone.'),
         ('sophia-alternative.html', 'Free SØPHIA alternative', 'How RF Sentinel compares with SØPHIA.'),
-        ('tetra-hunter-alternative.html', 'Free Tetra Hunter alternative', 'How RF Sentinel compares with Tetra Hunter.'),
     ]),
 ]
-COMPARISONS = ("sophia-alternative.html", "tetra-hunter-alternative.html")
+COMPARISONS = ("sophia-alternative.html",)
 
 
 def guide_links(rel, name, tag, about=False):
