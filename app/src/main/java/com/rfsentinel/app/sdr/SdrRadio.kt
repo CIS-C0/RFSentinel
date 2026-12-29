@@ -808,7 +808,7 @@ object SdrRadio {
     private fun centersFor(key: String): List<Long> {
         val order = (if (tetraOnly && runningDevice != null) listOf(MAIN) else emptyList()) + extras.keys.sorted()
         val i = order.indexOf(key)
-        return if (i < 0) emptyList() else TetraWatch.split(order.size, tetraHops.three)[i]
+        return if (i < 0) emptyList() else TetraWatch.split(order.size, tetraHops.three, TetraWatch.band(config))[i]
     }
 
     /** Detect TETRA radios or TETRA only changed: extra dongles start (or stop on their own). */
@@ -1379,7 +1379,7 @@ object SdrRadio {
     }
 
     /** What the sweep covers: the TETRA band only while no extra dongle watches it. */
-    private fun sweepConfig() = config.let { c -> if (tetraWatched) c.copy(bands = c.bands - RadioWatch.TETRA_BAND) else c }
+    private fun sweepConfig() = config.let { c -> if (tetraWatched) c.copy(bands = c.bands.filter { it.kind != RadioWatch.Kind.TETRA }) else c }
 
     /** Worth a P25 check: a two-way radio band (not cellular, not TETRA), and no time slots (P25 Phase 1 is continuous). */
     private fun identifies(e: RadioWatch.Event) = !e.tdma && e.band.kind != RadioWatch.Kind.CELLULAR_UPLINK && e.band.kind != RadioWatch.Kind.FIRSTNET && e.band.kind != RadioWatch.Kind.TETRA

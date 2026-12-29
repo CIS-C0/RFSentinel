@@ -1,7 +1,7 @@
 package com.rfsentinel.app.sdr
 
 /**
- * The TETRA handset band (380-385 MHz) watched nonstop on one dongle, instead of a 64 ms look per sweep. An idle TETRA
+ * The TETRA handset band (380-385 MHz, or another 5 MHz the user chose) watched nonstop on one dongle, instead of a 64 ms look per sweep. An idle TETRA
  * radio only sends a short burst every few seconds; a sweep passing by catches few of them.
  *
  * At [RATE] one dongle sees half the band ([LOW] or [HIGH]); two dongles see all of it at once. One dongle watching both
@@ -70,7 +70,7 @@ class TetraWatch(
             failed = 0
             looks++
             val bursts = RadioWatch.burstSpectrum(iq, got / 2, sdr.sampleRate)
-            watch.config = config().copy(bands = listOf(RadioWatch.TETRA_BAND), targets = emptyList())
+            watch.config = config().copy(bands = listOf(band(config())), targets = emptyList())
             val now = clock()
             for (e in watch.analyze(center, bursts.psd, sdr.sampleRate, now, bursts, USABLE_HZ)) {
                 if (!e.tdma) continue
@@ -119,9 +119,19 @@ class TetraWatch(
         private const val REPEAT_EVERY_MS = 1_000L
         private const val GAIN_TENTHS_DB = 297
 
-        /** The halves each of [n] dongles watches: one alone takes both in turn ([three]: and the middle), two take one each, more stay idle. */
-        fun split(n: Int, three: Boolean = false): List<List<Long>> = List(n) { i ->
-            when { n == 1 -> if (three) listOf(LOW, MID, HIGH) else listOf(LOW, HIGH); i == 0 -> listOf(LOW); i == 1 -> listOf(HIGH); else -> emptyList() }
+        /** The TETRA band [c] watches. */
+        fun band(c: RadioWatch.Config) = c.bands.firstOrNull { it.kind == RadioWatch.Kind.TETRA } ?: RadioWatch.TETRA_BAND
+
+        /**
+         * The halves of [band] each of [n] dongles watches: one alone takes both in turn ([three]: and the middle), two take
+         * one each, more stay idle. [LOW], [MID] and [HIGH] are those of 380-385 MHz.
+         */
+        fun split(n: Int, three: Boolean = false, band: RadioWatch.Band = RadioWatch.TETRA_BAND): List<List<Long>> {
+            val shift = band.startHz - RadioWatch.TETRA_BAND.startHz
+            val (low, mid, high) = listOf(LOW + shift, MID + shift, HIGH + shift)
+            return List(n) { i ->
+                when { n == 1 -> if (three) listOf(low, mid, high) else listOf(low, high); i == 0 -> listOf(low); i == 1 -> listOf(high); else -> emptyList() }
+            }
         }
 
         fun half(center: Long) = "%.1f-%.1f MHz".format(java.util.Locale.US, (center - USABLE_HZ) / 1e6, (center + USABLE_HZ) / 1e6)

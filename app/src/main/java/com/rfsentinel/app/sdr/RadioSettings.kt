@@ -24,10 +24,10 @@ object RadioSettings {
 
     fun config(context: Context): RadioWatch.Config {
         val off = Prefs.radioBandsOff(context)
+        val bands = BUILT_IN.filter { it.first !in off }.map { it.second } + customBands(Prefs.radioCustomBands(context)) +
+            (if (Prefs.radioCellOn(context)) RadioWatch.LTE_UPLINK_BANDS else emptyList())
         return RadioWatch.Config(
-            bands = BUILT_IN.filter { it.first !in off }.map { it.second } + customBands(Prefs.radioCustomBands(context)) +
-                (if (Prefs.radioCellOn(context)) RadioWatch.LTE_UPLINK_BANDS else emptyList()) +
-                (if (Prefs.radioTetraOn(context)) listOf(RadioWatch.TETRA_BAND) else emptyList()),
+            bands = if (Prefs.radioTetraOn(context)) withTetra(bands, RadioWatch.tetraBand(Prefs.radioTetraStart(context))) else bands,
             excluded = ranges(Prefs.radioExcluded(context)).map { it.first },
             targets = targets(Prefs.radioTargets(context)),
             minSnrDb = Prefs.radioMinSnr(context),
@@ -35,6 +35,12 @@ object RadioSettings {
             tetraCity = Prefs.radioTetraCity(context)
         )
     }
+
+    /** [bands] and [tetra], whose stretch is taken out of the others: a channel in two bands would be learned and reported twice. */
+    fun withTetra(bands: List<RadioWatch.Band>, tetra: RadioWatch.Band) = bands.flatMap { b ->
+        if (b.endHz <= tetra.startHz || b.startHz >= tetra.endHz) listOf(b)
+        else listOf(b.copy(endHz = tetra.startHz), b.copy(startHz = tetra.endHz)).filter { it.endHz > it.startHz }
+    } + tetra
 
     private val RANGE = Regex("""^\s*(\d{2,4}(?:[.,]\d+)?)\s*(?:-|–|to)\s*(\d{2,4}(?:[.,]\d+)?)\s*(?:mhz)?\s*(.*)$""", RegexOption.IGNORE_CASE)
     private val PLAIN_LINE = Regex("""^\s*\d{2,4}(?:\.\d+)?(?:\s|$)""")

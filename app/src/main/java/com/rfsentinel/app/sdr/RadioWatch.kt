@@ -332,6 +332,11 @@ class RadioWatch(
         /** Band 14 uplink: the public-safety LTE block (FirstNet in the US; AT&T phones may use spare capacity). On by default. */
         val FIRSTNET_BAND = Band("FirstNet public-safety LTE uplink (Band 14)", 788_000_000L, 798_000_000L, Kind.FIRSTNET)
         val TETRA_BAND = Band("TETRA emergency-services radio band", 380_000_000L, 385_000_000L, Kind.TETRA)
+        /** Where a TETRA band to watch can start, in MHz (Settings): Europe's emergency services first, then the other 400 and 800 MHz ones. */
+        val TETRA_STARTS = listOf(380, 385, 410, 415, 420, 425, 450, 455, 806, 811, 816, 870)
+        /** The 5 MHz from [startMhz]: what two dongles cover at once ([TetraWatch]). */
+        fun tetraBand(startMhz: Int) = if (startMhz * 1_000_000L == TETRA_BAND.startHz) TETRA_BAND
+            else Band("TETRA radio band", startMhz * 1_000_000L, startMhz * 1_000_000L + 5_000_000L, Kind.TETRA)
 
         /** A TETRA slot: ~14.2 ms on air in a ~56.7 ms frame. */
         private const val SLOT_MS = 14.17

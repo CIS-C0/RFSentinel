@@ -2525,7 +2525,7 @@ class SettingsActivity : AppCompatActivity() {
             "Cradlepoint-style router, a camera with a SIM. Energy only, nothing decoded. Adds time to each sweep; " +
             "a phone counts too, so it is a weak sign on its own.") { Prefs.setRadioCellOn(this, it) }
         box.toggle("Detect TETRA radios", Prefs.radioTetraOn(this),
-            "Watches 380-385 MHz, where emergency-service TETRA handsets transmit in Europe and many other countries. " +
+            "Watches the TETRA band chosen below for handsets transmitting near you. " +
             "A handset sends short time-slot bursts; that rhythm marks it as a TETRA radio. Energy only: TETRA is encrypted " +
             "and nothing is decoded. On by default when the phone's region is in Europe.\n\n" +
             "A second SDR plugged in (through a powered USB hub) watches this band nonstop on its own while the first keeps sweeping; " +
@@ -2536,14 +2536,26 @@ class SettingsActivity : AppCompatActivity() {
             "TETRA burst: the burst rhythm already keeps false alarms out.") {
             Prefs.setRadioTetraOn(this, it); com.rfsentinel.app.sdr.SdrRadio.tetraSettingsChanged()
         }
+        val starts = com.rfsentinel.app.sdr.RadioWatch.TETRA_STARTS
+        info(box.label("TETRA band"),
+            "380-385 MHz is where emergency-service handsets transmit in Europe and many other countries. Keep it unless you know " +
+            "the network near you uses another band: on the others, TETRA is often transport, airports or industry, and it alerts all the same.\n\n" +
+            "Pick the band the handsets send on, not the masts' one, usually 10 MHz higher in the 400s and 45 MHz higher in the 800s. " +
+            "The antenna has to suit the band: a quarter wave is about 17.5 cm at 425 MHz and 9 cm at 810 MHz.")
+        box.addView(spinner(starts.map { "$it-${it + 5} MHz" }, starts.indexOf(Prefs.radioTetraStart(this)), "TETRA band") {
+            if (starts[it] != Prefs.radioTetraStart(this)) {
+                Prefs.setRadioTetraStart(this, starts[it])
+                if (com.rfsentinel.app.sdr.SdrRadio.running) com.rfsentinel.app.sdr.SdrRadio.config = com.rfsentinel.app.sdr.RadioSettings.config(this)
+            }
+        })
         box.toggle("TETRA only", Prefs.radioTetraOnly(this),
-            "Every SDR watches 380-385 MHz nonstop and the other SDR scans pause: a dedicated TETRA detector. With two RTL-SDRs on a " +
+            "Every SDR watches the TETRA band nonstop and the other SDR scans pause: a dedicated TETRA detector. With two RTL-SDRs on a " +
             "splitter each watches half of the band, so no burst is missed; one alone swaps halves every 2 s. Needs Detect TETRA radios.") {
             Prefs.setRadioTetraOnly(this, it); com.rfsentinel.app.sdr.SdrRadio.tetraSettingsChanged()
         }
         val hops = Prefs.radioTetraHops(this)
         box.toggle("Three hops", hops.three,
-            "One SDR alone: hops 381.2, 382.5 and 383.8 MHz instead of two halves, so 382.4-382.6 MHz is watched too. Each hop " +
+            "One SDR alone: three hops instead of two halves, so the 0.2 MHz between the halves is watched too. Each hop " +
             "gets a look a third of the time instead of half.") { Prefs.setRadioTetraHop(this, "three", it) }
         box.toggle("Fast hops", hops.fast,
             "One SDR alone: hops every ${com.rfsentinel.app.sdr.TetraWatch.FAST_SWAP_MS} ms instead of every 2 s, still several " +

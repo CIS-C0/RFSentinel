@@ -806,10 +806,14 @@ object Prefs {
     /** Also look for DMR handsets' time slots on the shared bands (experimental, off by default: sweeps take longer). */
     fun radioDmrOn(context: Context): Boolean = bool(context, "radio_dmr_on", false)
     fun setRadioDmrOn(context: Context, value: Boolean) = setBool(context, "radio_dmr_on", value)
-    /** Also sweep the TETRA handset band (380-385 MHz); on by default where the phone's region uses TETRA. */
+    /** The 5 MHz TETRA band to watch, by its start in MHz ([com.rfsentinel.app.sdr.RadioWatch.TETRA_STARTS]). */
+    fun radioTetraStart(context: Context): Int = int(context, "radio_tetra_start", 380)
+        .takeIf { it in com.rfsentinel.app.sdr.RadioWatch.TETRA_STARTS } ?: 380
+    fun setRadioTetraStart(context: Context, mhz: Int) = setInt(context, "radio_tetra_start", mhz)
+    /** Also sweep the TETRA handset band ([radioTetraStart]); on by default where the phone's region uses TETRA. */
     fun radioTetraOn(context: Context): Boolean = bool(context, "radio_tetra_on", tetraRegion(java.util.Locale.getDefault().country))
     fun setRadioTetraOn(context: Context, value: Boolean) = setBool(context, "radio_tetra_on", value)
-    /** TETRA only: every SDR watches 380-385 MHz nonstop and the other SDR scans pause (off by default). */
+    /** TETRA only: every SDR watches the TETRA band nonstop and the other SDR scans pause (off by default). */
     fun radioTetraOnly(context: Context): Boolean = bool(context, "radio_tetra_only", false)
     fun setRadioTetraOnly(context: Context, value: Boolean) = setBool(context, "radio_tetra_only", value)
     /** Spoken alerts don't wait for a pause in radio voice (GitHub issue #25). */

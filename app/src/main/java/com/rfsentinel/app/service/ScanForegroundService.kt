@@ -2484,9 +2484,11 @@ class ScanForegroundService : Service() {
                 com.rfsentinel.app.sdr.RadioWatch.Kind.PUBLIC_SAFETY_MOBILE ->
                     "Public-safety radios (police, fire, EMS) transmit on this band; not proof of who it is."
                 com.rfsentinel.app.sdr.RadioWatch.Kind.TETRA -> if (e.tdma)
-                    "It came in TETRA time-slot bursts: an emergency-services (police, fire, ambulance) TETRA handset or car radio. " +
+                    "It came in TETRA time-slot bursts: " + (if (e.band == com.rfsentinel.app.sdr.RadioWatch.TETRA_BAND)
+                        "an emergency-services (police, fire, ambulance) TETRA handset or car radio. "
+                    else "a TETRA handset or car radio. Who uses this band depends on the country: often transport, airports or industry. ") +
                         "Encrypted, nothing decoded; not proof of who it is."
-                else "Emergency-service TETRA handsets transmit on this band, but this signal had no TETRA time slots; a weak sign on its own."
+                else "TETRA handsets transmit on this band, but this signal had no TETRA time slots; a weak sign on its own."
                 com.rfsentinel.app.sdr.RadioWatch.Kind.TARGET -> "One of the frequencies you watch (Settings > RTL-SDR radio)."
                 com.rfsentinel.app.sdr.RadioWatch.Kind.CUSTOM -> "A band you added in Settings > RTL-SDR radio."
                 else -> (if (e.tdma) "It came in time-slot bursts like a DMR handset's (a P25 Phase 2 radio looks the same). Nothing decoded. " else "") +

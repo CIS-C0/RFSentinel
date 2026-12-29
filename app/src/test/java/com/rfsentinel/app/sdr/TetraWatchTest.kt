@@ -39,6 +39,22 @@ class TetraWatchTest {
     }
 
     @Test
+    fun anotherBandMovesTheHopsAndLeavesTheSweptBands() {
+        val band = RadioWatch.tetraBand(425)
+        assertEquals(listOf(listOf(426_200_000L), listOf(428_800_000L)), TetraWatch.split(2, band = band))
+        assertEquals(band, TetraWatch.band(RadioWatch.Config(bands = RadioWatch.BANDS + band)))
+        assertEquals(RadioWatch.TETRA_BAND, RadioWatch.tetraBand(RadioWatch.TETRA_STARTS.first()))
+        // A chosen band over a swept one: every frequency stays in exactly one band.
+        for (start in RadioWatch.TETRA_STARTS) {
+            val t = RadioWatch.tetraBand(start)
+            val all = RadioSettings.withTetra(RadioWatch.BANDS, t)
+            for (b in RadioWatch.BANDS) for (f in b.startHz + 6_250 until b.endHz step 100_000)
+                assertEquals("$f with $start", 1, all.count { f in it.startHz..it.endHz })
+            assertEquals(t, all.last())
+        }
+    }
+
+    @Test
     fun theBarFollowsTheStrongestRadio() {
         val band = RadioWatch.TETRA_BAND
         fun ev(hz: Long, snr: Int) = RadioWatch.Event(hz, snr, band, 65, tdma = true)
