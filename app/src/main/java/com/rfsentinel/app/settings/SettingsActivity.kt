@@ -1376,13 +1376,18 @@ class SettingsActivity : AppCompatActivity() {
             "Plug it into the phone's USB while scanning and, if it asks, choose serial mode on its screen.\n\n" +
             "Works with the SDS100, SDS150, SDS200, BCD436HP and BCD536HP. The BCD325P2, BCD996P2, BC125AT, UBC125XLT and UBC126AT " +
             "don't say a channel's service: put a word like Police in its name to get alerts.\n\n" +
-            "RF Sentinel only asks: it changes nothing on the scanner. The scanner does the decoding, P25 Phase 2 too when yours can. " +
-            "The sound stays on the scanner: USB doesn't carry it. Not yet tested on a real scanner.", column().apply {
+            "Tap the scanner's status on the main screen to see its screen and hold, skip or avoid a channel, or change the volume. " +
+            "Avoid lasts until the scanner is turned off. These keys don't work on the models that don't say a service.\n\n" +
+            "RF Sentinel changes nothing else on the scanner, except its location when you turn that on below. The scanner does the decoding, P25 Phase 2 too when yours can. " +
+            "The sound stays on the scanner: USB doesn't carry it. A tester uses it with a BCD536HP; the keys and the location aren't tested on a real scanner yet.", column().apply {
             addView(TextView(this@SettingsActivity, null, 0, R.style.SettingsLabel).also { scannerText = it })
             addView(infoRow(choiceRow("Alert on calls", com.rfsentinel.app.sdr.Uniden.Alerts.entries.map { it.label }, Prefs.scannerAlerts(this@SettingsActivity).ordinal) {
                 Prefs.setScannerAlerts(this@SettingsActivity, it)
             }, "Which calls alert, by the service type the scanner has for the channel, else by the names of the channel, its department and its system. Every call is listed under " +
                 "Radio either way. A busy channel alerts once in 5 minutes.\n\nScanners hear far: a call isn't a sign that someone is near you.", "Alert on calls"))
+            toggle("Send my location to the scanner", Prefs.scannerPosition(this@SettingsActivity),
+                "The scanner then scans the channels around you, as with its own GPS receiver: useful when it scans by location. Sent over the USB " +
+                    "cable when you moved 2 km. It replaces the location set on the scanner and keeps its range.") { Prefs.setScannerPosition(this@SettingsActivity, it) }
         })
         updateEspStatus()
 

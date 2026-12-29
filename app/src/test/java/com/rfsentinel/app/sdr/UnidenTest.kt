@@ -167,6 +167,35 @@ class UnidenTest {
         assertEquals(setOf("MDL", "GSI", "GLG"), asked.toSet())
     }
 
+    /** Keys go out once each, by what the screen shows; the position keeps the scanner's own range. */
+    @Test(timeout = 20_000) fun pressesKeysAndTellsThePosition() {
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val at = 10.5 to -20.25 // made up, at sea
+        Uniden.position = { at }
+        var tapped = false
+        try {
+            talk("SDS100", asked) { q -> when {
+                q == "GSI" -> {
+                    if (Uniden.screen != null && !tapped) { tapped = true
+                        assertTrue(Uniden.press(Uniden.Button.HOLD)); assertTrue(Uniden.press(Uniden.Button.LOUDER))
+                        assertTrue(Uniden.press(Uniden.Button.AVOID, 10_000)); assertTrue(Uniden.press(Uniden.Button.AVOID, 11_000)) }
+                    if (asked.contains("KEY,L,P")) trunked() else trunked(mute = "Mute")
+                }
+                q == "LCR" -> "LCR,1.000000,2.000000,15.0\r"
+                else -> q.substringBefore(',') + ",OK\r"
+            } }
+        } finally { Uniden.position = { null } }
+        assertEquals(listOf("LCR", "LCR,10.500000,-20.250000,15.0", "KEY,C,P", "VOL,6", "KEY,L,P"), asked.filter { it != "GSI" && it != "MDL" })
+        assertNull("gone with the scanner", Uniden.screen); assertFalse(Uniden.press(Uniden.Button.HOLD))
+    }
+
+    @Test fun readsHoldAndVolume() {
+        val n = now(trunked()); assertEquals(5, n.volume); assertFalse(n.hold)
+        assertTrue(now(trunked().replace("TGID=\"TGID:1234\"", "TGID=\"TGID:1234\" Hold=\"On\"")).hold)
+        assertNull("not at the end of its scale", Uniden.Button.QUIETER.wire(n.copy(volume = 0)))
+        assertNull(Uniden.moved("LCR,ERR\r", 1.0 to 2.0))
+    }
+
     @Test fun aScannerIsNoEsp32() {
         for (main in listOf(0x0017, 0x0018, 0x001A)) assertEquals(SerialPort.Chip.UNIDEN, SerialPort.chipOf(0x1965, main))
         assertNull(SerialPort.chipOf(0x1965, 0x0019)) // the SDS ones' debug port

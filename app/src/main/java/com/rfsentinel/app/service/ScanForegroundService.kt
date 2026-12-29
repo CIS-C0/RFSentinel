@@ -601,6 +601,7 @@ class ScanForegroundService : Service() {
         // ESP32 boards on USB (OUI-Spy / GhostESP / Marauder): their reports join the same pipeline.
         com.rfsentinel.app.sdr.Uniden.wants = { n -> com.rfsentinel.app.sdr.Uniden.wanted(n, Prefs.scannerAlerts(this)) }
         com.rfsentinel.app.sdr.Uniden.onCall = { c -> pipeline.post { onScannerCall(c) } }
+        com.rfsentinel.app.sdr.Uniden.position = { if (Prefs.scannerPosition(this)) (lastLocation ?: lastFix)?.let { it.latitude to it.longitude } else null }
         com.rfsentinel.app.esp.RadarDetector.onNew = { a -> if (!a.muted) pipeline.post { shareDetector(a) } }
         com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
         // A USB WiFi adapter in monitor mode (e.g. AWUS036ACS): access points and client devices.
@@ -3297,6 +3298,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.Uniden.onCall = null
         com.rfsentinel.app.esp.RadarDetector.onNew = null
         com.rfsentinel.app.sdr.Uniden.wants = { false }
+        com.rfsentinel.app.sdr.Uniden.position = { null }
         com.rfsentinel.app.usb.UsbWifi.stop(this)
         com.rfsentinel.app.usb.UsbBluetooth.stop(this)
         com.rfsentinel.app.sdr.SdrRadio.stop(this)

@@ -5,15 +5,17 @@ import com.rfsentinel.app.util.HwLogs
 
 /**
  * A Uniden scanner on USB: what it is receiving now, asked a few times a second. The SDS100 / 150 / 200 and BCD436HP / 536HP
- * answer GSI, older ones (BCD325P2, BCD996P2, BC125AT and its sisters) only GLG, which has no service type. Only questions are
- * sent (MDL, GSI, GLG): nothing on the scanner changes. The scanner does the receiving and decoding, P25 Phase 2 included when
+ * answer GSI, older ones (BCD325P2, BCD996P2, BC125AT and its sisters) only GLG, which has no service type. On its own the app
+ * only asks (MDL, GSI, GLG); it presses a key ([Button]) when the user taps one, and sends the position (LCR) only when the
+ * user turned that on. The scanner does the receiving and decoding, P25 Phase 2 included when
  * it can; USB carries no sound. Protocol from Uniden's remote command specifications, as sdsctl, bearcatter, pysds200 and
  * bearpaw (all MIT) use it, and what seesharp15's uniden-api measured on real ones.
  */
 object Uniden {
     /** What the scanner's screen says, from one answer. [active]: a transmission is being received. [digital]: "P25", "DMR" or "NXDN". */
     data class Now(val system: String, val department: String, val channel: String, val tg: String?, val mhz: String?,
-                   val service: String, val radio: String? = null, val digital: String? = null, val active: Boolean, val menu: Boolean = false) {
+                   val service: String, val radio: String? = null, val digital: String? = null, val active: Boolean, val menu: Boolean = false,
+                   val hold: Boolean = false, val volume: Int? = null, val bars: Int? = null) {
         /** Found by Close Call, which only picks up strong signals. */
         val near get() = service == CLOSE_CALL
     }
@@ -40,6 +42,42 @@ object Uniden {
     /** A call to alert on: one of [wants], at most once per channel in [ALERT_GAP_MS]; on the reader's thread. */
     @Volatile var onCall: ((Call) -> Unit)? = null
     @Volatile var wants: (Now) -> Boolean = { false }
+
+    /** What the scanner's screen shows now, while it answers GSI: such a scanner takes [press]. */
+    @Volatile var screen: Now? = null
+        internal set
+
+    /** The scanner's keys the app can press. [wire]: what is sent, from the [Now] on screen; null when it can't be now. */
+    enum class Button(val label: String, internal val wire: (Now) -> String?) {
+        HOLD("Hold", { "KEY,C,P" }), SKIP("Skip", { "KEY,>,P" }), AVOID("Avoid", { "KEY,L,P" }),
+        QUIETER("Volume down", { n -> n.volume?.takeIf { it > 0 }?.let { "VOL,${it - 1}" } }),
+        LOUDER("Volume up", { n -> n.volume?.takeIf { it < MAX_VOLUME }?.let { "VOL,${it + 1}" } });
+
+        fun usable(n: Now) = wire(n) != null
+    }
+    /** The SDS200's; the others stop at 15 and refuse more. */
+    private const val MAX_VOLUME = 29
+
+    /** Keys tapped, not sent yet. */
+    internal val pressed = java.util.concurrent.LinkedBlockingQueue<Button>(8)
+    /** The user tapped [b]; false when no scanner that takes keys is connected. In its menu a key would change settings. */
+    fun press(b: Button, now: Long = System.currentTimeMillis()): Boolean {
+        if (screen?.menu != false) return false
+        // Avoid pressed twice in a row is the scanner's permanent avoid: here it stays the one that ends when it is turned off.
+        if (b == Button.AVOID) { if (now - avoidedAt < AVOID_GAP_MS) return true; avoidedAt = now }
+        return pressed.offer(b)
+    }
+    private var avoidedAt = Long.MIN_VALUE / 2
+    private const val AVOID_GAP_MS = 3_000L
+
+    /** Where the phone is, when the user wants the scanner to know (Settings › Hardware › Uniden scanner); null otherwise. */
+    @Volatile var position: () -> Pair<Double, Double>? = { null }
+
+    /** "LCR,[latitude],[longitude],[range]" with the position moved to [at] and the scanner's own range kept; null when [answer] isn't one. */
+    internal fun moved(answer: String, at: Pair<Double, Double>): String? {
+        val range = Regex("LCR,[-\\d.]+,[-\\d.]+,([\\d.]+)\r").find(answer)?.groupValues?.get(1) ?: return null
+        return "LCR,%.6f,%.6f,%s".format(java.util.Locale.US, at.first, at.second, range)
+    }
 
     private val heard = HashMap<String, Call>()
 
@@ -119,7 +157,9 @@ object Uniden {
             service = of(on, "SvcType").ifEmpty { if (on == "CcHitsChannel" || (on != null && mode.startsWith(CLOSE_CALL))) CLOSE_CALL else "" },
             radio = id(of("UnitID", "U_Id").ifEmpty { of(on, "U_Id") }), digital = digital,
             active = on != null && (on != "TGID" || tg != null || name.isNotEmpty()) && of("Property", "Mute").equals("Unmute", ignoreCase = true) && !noise,
-            menu = mode.startsWith("Menu", ignoreCase = true))
+            menu = mode.startsWith("Menu", ignoreCase = true),
+            hold = listOf(on, "Department", "System").any { of(it, "Hold").equals("On", ignoreCase = true) } || mode.endsWith("Hold", ignoreCase = true),
+            volume = of("Property", "VOL").toIntOrNull(), bars = of("Property", "Sig").toIntOrNull())
     }
 
     /** GLG,[frequency or talkgroup],[modulation],[attenuator],[tone],[system],[group],[channel],[squelch open],[muted]...: all empty between calls. */
@@ -155,7 +195,7 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
         while (!stopped) {
             Uniden.say("Uniden ${known ?: "scanner"} · connecting…")
             val model = model()
-            if (model != null) { known = model; follow(model) }
+            if (model != null) { known = model; try { follow(model) } finally { Uniden.screen = null; Uniden.pressed.clear() } }
             else if (!stopped) {
                 Uniden.say(if (known == null) "Uniden scanner: no answer. Unplug it, plug it in again and, if it asks, choose serial mode on its screen"
                     else "Uniden $known: no answer. It may be loading its lists. If this stays, unplug it and plug it in again")
@@ -191,7 +231,12 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
                 answered = true; missed = 0
                 Uniden.say("Uniden $model · " + if (n.menu) "its menu is open" else "listening")
                 Uniden.take(n, clock())?.let { Uniden.onCall?.invoke(it) }
-                pause(300)
+                if (question == "GSI") {
+                    Uniden.screen = n
+                    press(n)
+                    tellPosition()
+                }
+                if (Uniden.pressed.isEmpty()) pause(300)
             } else {
                 val refused = Uniden.REFUSED.find(a)?.groupValues?.get(1)
                 if (++missed == MISSES) {
@@ -205,6 +250,30 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
                 pause(if (missed >= MISSES) 5_000 else 300)
             }
         }
+    }
+
+    /** One tapped key a round, so the next one goes by the screen after it. */
+    private fun press(n: Uniden.Now) {
+        val b = Uniden.pressed.poll() ?: return
+        val wire = b.wire(n).takeIf { !n.menu } ?: return
+        val a = ask(wire, 1_000) { '\r' in it }
+        HwLogs.uniden.log("${b.label}: " + when { a.isEmpty() -> "no answer"; Uniden.REFUSED.containsMatchIn(a) -> "refused"; else -> "done" })
+    }
+
+    private var toldAt: Pair<Double, Double>? = null
+    private var tellNext = 0L
+    /** The phone's position to the scanner, after [MOVED_M] metres; its answer is logged without the position. */
+    private fun tellPosition() {
+        val now = clock()
+        if (now < tellNext) return
+        tellNext = now + 30_000
+        val at = Uniden.position() ?: return
+        toldAt?.let { if (com.rfsentinel.app.data.DeviceRegistry.metersBetween(it.first, it.second, at.first, at.second) < MOVED_M) return }
+        val wire = Uniden.moved(ask("LCR", 1_000) { '\r' in it }, at)
+        val done = wire != null && !Uniden.REFUSED.containsMatchIn(ask(wire, 1_000) { '\r' in it }.ifEmpty { "ERR\r" })
+        HwLogs.uniden.log("position: " + if (done) "sent" else if (wire == null) "the scanner doesn't tell its own" else "refused")
+        // One that doesn't take it: asked again now and then, it may only be busy.
+        if (done) toldAt = at else tellNext = now + 5 * 60_000
     }
 
     private fun ask(command: String, ms: Long, whole: (String) -> Boolean): String {
@@ -226,5 +295,5 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
         while (!stopped && clock() < until) port.read(buf, 100)
     }
 
-    private companion object { const val MISSES = 10 }
+    private companion object { const val MISSES = 10; const val MOVED_M = 2_000.0 }
 }

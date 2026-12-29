@@ -618,6 +618,9 @@ object Prefs {
     }
     /** Which of a Uniden scanner's calls alert. */
     fun scannerAlerts(context: Context) = com.rfsentinel.app.sdr.Uniden.Alerts.entries[int(context, "scanner_alerts", 1).coerceIn(0, 2)]
+    /** The phone's position goes to the Uniden scanner, for its location-based scanning (off by default: it replaces the one set there). */
+    fun scannerPosition(context: Context): Boolean = bool(context, "scanner_position", false)
+    fun setScannerPosition(context: Context, value: Boolean) = setBool(context, "scanner_position", value)
     fun setScannerAlerts(context: Context, v: Int) = sp(context).edit { putInt("scanner_alerts", v) }
     /** The paired radar detector's address. The key and the default kind are from when only the Valentine One was supported. */
     fun radarDetector(context: Context): String? = sp(context).getString("valentine_one", null)

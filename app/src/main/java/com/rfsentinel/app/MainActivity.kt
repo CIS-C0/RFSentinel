@@ -739,7 +739,9 @@ class MainActivity : AppCompatActivity() {
         return listOfNotNull(
             com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let(::card),
-            com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: { com.rfsentinel.app.ui.ScannerDialog.show(this) }, button = button(it))
+            },
             com.rfsentinel.app.esp.RadarDetector.status.takeIf { it.isNotBlank() }?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: { helpHardware(com.rfsentinel.app.ui.HardwareHelp.DETECTOR) }, button = button(it))
             },
