@@ -184,7 +184,7 @@ object Uniden {
 }
 
 /** Talks to one scanner until [stop]. */
-class UnidenReader(private val port: SerialPort, private val clock: () -> Long = System::currentTimeMillis) {
+class UnidenReader(private val port: SerialPort, private val wifi: Boolean = false, private val clock: () -> Long = System::currentTimeMillis) {
     @Volatile private var stopped = false
     private val buf = ByteArray(4096)
 
@@ -197,7 +197,8 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
             val model = model()
             if (model != null) { known = model; try { follow(model) } finally { Uniden.screen = null; Uniden.pressed.clear() } }
             else if (!stopped) {
-                Uniden.say(if (known == null) "Uniden scanner: no answer. Unplug it, plug it in again and, if it asks, choose serial mode on its screen"
+                Uniden.say(if (wifi) "Uniden ${known ?: "scanner"}: no answer over WiFi. Check that it is on and that this phone is on the same WiFi"
+                    else if (known == null) "Uniden scanner: no answer. Unplug it, plug it in again and, if it asks, choose serial mode on its screen"
                     else "Uniden $known: no answer. It may be loading its lists. If this stays, unplug it and plug it in again")
                 pause(5_000)
             }
@@ -205,12 +206,12 @@ class UnidenReader(private val port: SerialPort, private val clock: () -> Long =
     }
 
     private fun model(): String? {
-        for (baud in listOf(115_200, 9_600)) repeat(2) {
+        for (baud in if (wifi) listOf(115_200) else listOf(115_200, 9_600)) repeat(2) {
             if (stopped) return null
             port.setBaud(baud)
             val a = ask("MDL", 1_000) { it.substringAfter("MDL,", "").contains('\r') }
             Regex("MDL,([\\w-]{2,20})\r").find(a)?.let {
-                HwLogs.uniden.log("scanner ${it.groupValues[1]} answers at $baud baud")
+                HwLogs.uniden.log("scanner ${it.groupValues[1]} answers " + if (wifi) "over WiFi" else "at $baud baud")
                 return it.groupValues[1]
             }
         }

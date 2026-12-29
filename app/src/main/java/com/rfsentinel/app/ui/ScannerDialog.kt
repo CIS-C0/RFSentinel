@@ -68,7 +68,7 @@ object ScannerDialog {
     }
 
     internal fun lines(n: Uniden.Now?): String = when {
-        n == null -> "Plug it in while scanning. Older models that only tell the channel can't be controlled from here."
+        n == null -> "Plug it in while scanning, or connect it over WiFi in its settings. Older models that only tell the channel can't be controlled from here."
         n.menu -> "Close it on the scanner to use the keys here."
         else -> listOfNotNull(
             if (n.active) "Receiving" + (n.bars?.let { ", signal $it of 5" } ?: "") else if (n.hold) "On hold, quiet" else null,

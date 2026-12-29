@@ -196,6 +196,39 @@ class UnidenTest {
         assertNull(Uniden.moved("LCR,ERR\r", 1.0 to 2.0))
     }
 
+    /** A made-up scanner on this computer's own network, its answer in two datagrams, the first try losing one. */
+    @Test(timeout = 20_000) fun talksOverWifi() {
+        java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress()).use { scanner ->
+            var tries = 0
+            Thread {
+                runCatching { while (true) {
+                    val p = java.net.DatagramPacket(ByteArray(300), 300); scanner.receive(p)
+                    fun say(s: String) = s.toByteArray().let { scanner.send(java.net.DatagramPacket(it, it.size, p.socketAddress)) }
+                    if (String(p.data, 0, p.length) == "MDL\r") { say("MDL,SDS200\r"); continue }
+                    val whole = trunked(name = "LONG FERRY").replace(Regex("<Footer[^>]*>"), "").replace("</ScannerInfo>", "")
+                    val body = whole.indexOf('>', whole.indexOf("<ScannerInfo")) + 1
+                    val cut = whole.indexOf("<Property")
+                    if (tries++ > 0) say(whole.substring(0, cut) + "<Footer No=\"1\" EOT=\"0\"/>\r")
+                    say(whole.substring(0, body) + whole.substring(cut) + "<Footer No=\"2\" EOT=\"1\"/></ScannerInfo>\r")
+                } }
+            }.apply { isDaemon = true }.start()
+            var got: Uniden.Call? = null
+            lateinit var reader: UnidenReader
+            Uniden.onCall = { got = it; reader.stop() }
+            val port = UnidenWifi("127.0.0.1", scanner.localPort)
+            reader = UnidenReader(port, wifi = true)
+            reader.run(); port.close()
+            assertEquals("LONG FERRY", got?.name)
+            assertTrue("asked again", tries > 1)
+        }
+    }
+
+    @Test fun findsAScanner() {
+        val f = UnidenWifi.found("SUS,SDS200,Desk,xxxx,192.168.1.50\r", "192.168.1.50")!!
+        assertEquals(listOf("SDS200", "Desk", "192.168.1.50"), listOf(f.model, f.name, f.address))
+        assertNull("its own question, echoed", UnidenWifi.found("SUS,UNIDEN,SCANNER\r", "192.168.1.2"))
+    }
+
     @Test fun aScannerIsNoEsp32() {
         for (main in listOf(0x0017, 0x0018, 0x001A)) assertEquals(SerialPort.Chip.UNIDEN, SerialPort.chipOf(0x1965, main))
         assertNull(SerialPort.chipOf(0x1965, 0x0019)) // the SDS ones' debug port

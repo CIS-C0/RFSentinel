@@ -1379,15 +1379,21 @@ class SettingsActivity : AppCompatActivity() {
             "Tap the scanner's status on the main screen to see its screen and hold, skip or avoid a channel, or change the volume. " +
             "Avoid lasts until the scanner is turned off. These keys don't work on the models that don't say a service.\n\n" +
             "RF Sentinel changes nothing else on the scanner, except its location when you turn that on below. The scanner does the decoding, P25 Phase 2 too when yours can. " +
-            "The sound stays on the scanner: USB doesn't carry it. A tester uses it with a BCD536HP; the keys and the location aren't tested on a real scanner yet.", column().apply {
+            "The sound stays on the scanner: USB doesn't carry it. A tester uses it with a BCD536HP over USB; the keys and the location aren't tested on a real scanner yet.", column().apply {
             addView(TextView(this@SettingsActivity, null, 0, R.style.SettingsLabel).also { scannerText = it })
+            addView(infoRow(com.google.android.material.button.MaterialButton(this@SettingsActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Connect over WiFi"
+                setOnClickListener { scannerWifi() }
+            }, "For an SDS200 on your network, or a BCD536HP with its WiFi dongle. Connect the scanner to the same WiFi as this phone, or this phone " +
+                "to the scanner's own. A scanner on the USB cable goes first.\n\nThe scanner has no password: anyone on that WiFi can control it, and " +
+                "what it sends isn't encrypted. Use a WiFi you trust. Not yet tested on a real scanner.", "Connect over WiFi"))
             addView(infoRow(choiceRow("Alert on calls", com.rfsentinel.app.sdr.Uniden.Alerts.entries.map { it.label }, Prefs.scannerAlerts(this@SettingsActivity).ordinal) {
                 Prefs.setScannerAlerts(this@SettingsActivity, it)
             }, "Which calls alert, by the service type the scanner has for the channel, else by the names of the channel, its department and its system. Every call is listed under " +
                 "Radio either way. A busy channel alerts once in 5 minutes.\n\nScanners hear far: a call isn't a sign that someone is near you.", "Alert on calls"))
             toggle("Send my location to the scanner", Prefs.scannerPosition(this@SettingsActivity),
-                "The scanner then scans the channels around you, as with its own GPS receiver: useful when it scans by location. Sent over the USB " +
-                    "cable when you moved 2 km. It replaces the location set on the scanner and keeps its range.") { Prefs.setScannerPosition(this@SettingsActivity, it) }
+                "The scanner then scans the channels around you, as with its own GPS receiver: useful when it scans by location. Sent only to the " +
+                    "scanner, over its cable or the WiFi, when you moved 2 km. It replaces the location set on the scanner and keeps its range.") { Prefs.setScannerPosition(this@SettingsActivity, it) }
         })
         updateEspStatus()
 
@@ -1492,6 +1498,38 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_SCANNER -> com.rfsentinel.app.sdr.Uniden.status.isNotBlank()
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
         else -> false
+    }
+
+    /** The scanner's address on the WiFi: found by itself, or typed. */
+    private fun scannerWifi() {
+        val say = TextView(this, null, 0, R.style.SettingsLabel).apply { text = "Its address is in the scanner's WiFi or network menu. Leave it empty to turn this off." }
+        val address = android.widget.EditText(this).apply {
+            id = View.generateViewId(); say.labelFor = id
+            setText(Prefs.scannerAddress(this@SettingsActivity)); hint = "192.168.1.50"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
+        }
+        val find = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Find it on this WiFi"
+            setOnClickListener {
+                isEnabled = false; say.text = "Looking for a scanner…"
+                lifecycleScope.launch {
+                    val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.rfsentinel.app.sdr.UnidenWifi.find(applicationContext) }
+                    isEnabled = true
+                    found.firstOrNull()?.let { address.setText(it.address) }
+                    say.text = if (found.isEmpty()) "No scanner answered. Check that it is on and on the same WiFi, or type its address."
+                        else "Found: " + found.joinToString { listOf(it.model, it.name, it.address).filter(String::isNotEmpty).joinToString(" ") }
+                }
+            }
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Connect over WiFi")
+            .setForm(column().apply { setPadding(dp(24), dp(8), dp(24), 0); addView(say); addView(address); addView(find) })
+            .setPositiveButton("Save") { _, _ ->
+                Prefs.setScannerAddress(this, address.text.toString().trim().removePrefix("http://").substringBefore('/').substringBefore(':'))
+                com.rfsentinel.app.esp.EspBoards.scannerChanged(this)
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun column() = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }

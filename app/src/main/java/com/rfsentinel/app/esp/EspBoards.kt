@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
+import com.rfsentinel.app.util.Prefs
 
 /**
  * ESP32 boards on USB (OTG cable), used alongside the phone's own radios while
@@ -55,7 +56,10 @@ object EspBoards {
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             deviceOf(intent)?.let {
                                 stopBoard(it.deviceName)
-                                if (isUniden(it)) com.rfsentinel.app.sdr.Uniden.say("Uniden scanner disconnected")
+                                if (isUniden(it)) {
+                                    com.rfsentinel.app.sdr.Uniden.say("Uniden scanner disconnected")
+                                    if (Prefs.scannerAddress(app).isNotEmpty()) connectAll(app, ask = false)
+                                }
                             }
                         }
                     }
@@ -84,6 +88,15 @@ object EspBoards {
         com.rfsentinel.app.sdr.Uniden.clear()
     }
 
+    /** The WiFi scanner's address changed in the settings: takes effect at once while scanning. */
+    @Synchronized
+    fun scannerChanged(context: Context) {
+        if (receiver == null) return
+        stopBoard(WIFI_SCANNER)
+        connectAll(context.applicationContext, ask = false)
+    }
+    private const val WIFI_SCANNER = "scanner-wifi"
+
     private fun deviceOf(intent: Intent): UsbDevice? =
         if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
@@ -94,7 +107,17 @@ object EspBoards {
         val mgr = context.getSystemService(UsbManager::class.java) ?: return
         val boards = runCatching { mgr.deviceList.values.filter { isEsp32(it) || isUniden(it) } }.getOrDefault(emptyList())
         if (boards.isEmpty() && running.isEmpty()) setStatus("")
-        if (boards.none(::isUniden)) com.rfsentinel.app.sdr.Uniden.say("")
+        // One scanner at a time: a plugged-in one goes before the one on the WiFi.
+        if (boards.any(::isUniden)) stopBoard(WIFI_SCANNER)
+        else if (WIFI_SCANNER !in running) Prefs.scannerAddress(context).let { address ->
+            com.rfsentinel.app.sdr.Uniden.say("")
+            if (address.isNotEmpty()) {
+                val port = com.rfsentinel.app.sdr.UnidenWifi(address, prepare = com.rfsentinel.app.sdr.UnidenWifi.overWifi(context.applicationContext))
+                val reader = com.rfsentinel.app.sdr.UnidenReader(port, wifi = true)
+                scanners += WIFI_SCANNER
+                read(WIFI_SCANNER, port, com.rfsentinel.app.util.HwLogs.uniden, reader::stop, reader::run)
+            }
+        }
         for (d in boards) {
             val scanner = isUniden(d)
             val say: (String) -> Unit = if (scanner) com.rfsentinel.app.sdr.Uniden::say else ::setStatus
