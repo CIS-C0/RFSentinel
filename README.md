@@ -324,7 +324,7 @@ Everything the app does, grouped by area.
 - **Phones that share:** link RF Sentinel phones near each other over Bluetooth with a 6-digit code; each one shows what the others detect (their external hardware too) on its list, radar and map, marked **VIA** with the phone's name, with full alerts. [How to](#sentinel-link-phones-that-share)
 - **Push to talk:** hold a button, speak for up to 10 seconds, and the linked phones hear it once their alerts are done speaking; over Bluetooth, the internet relay and, when you turn it on, Meshtastic (5 seconds at most), encrypted, off until you turn it on
 - **On satellite data:** on phone plans that offer it, only what Sentinel Link sends over your internet relay goes out; maps, cameras, aircraft and Waze wait for a normal network. Not yet tested on a real satellite network
-- **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Not yet tested on real hardware. [How to](#over-meshtastic-lora)
+- **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Experimental. [How to](#over-meshtastic-lora)
 - **Whichever way you're linked, the same alerts:** a phone with the internet relay on passes on what it gets from the group over Bluetooth and Meshtastic, boards and push to talk included. With a node, it also passes watchlist matches and alerts from the internet on to the mesh, and commands to a board. Everything stays encrypted
 - **More than devices is shared:** radio transmissions, Uniden scanner calls, watched talkgroups, radar detector signals, and signs of a fake cell tower, GPS jamming or a WiFi or Bluetooth attack reach the other phones too
 
@@ -906,8 +906,8 @@ hardware. **Settings → RTL-SDR radio**:
   a **closer / moving away** call-out when the signal changes by the set number of dB.
 - **Frequency names**: import a CSV (RadioReference's export, CHIRP, or any file with
   a frequency and a name column), and / or let **RadioReference** name the FCC
-  licences near you (US; your own RadioReference Premium login and developer key,
-  stored encrypted; your position rounded to ~1 km is sent, at most once a day per
+  licences near you (US; your own RadioReference Premium login, and on the FOSS version your own
+  developer key, stored encrypted; your position rounded to ~1 km is sent, at most once a day per
   area). A hit takes the closest name within the set ± kHz.
 - **Bias-tee power** (off by default) powers an active antenna or amplifier through the
   antenna cable (RTL-SDR Blog V3 / V4, HackRF, rtl_tcp servers that support it); it goes
@@ -946,8 +946,8 @@ Radenso need Bluetooth pairing open in the detector's menu; pair a Cobra in Andr
 
 Each signal gets a row that looks as on the detector's own screen: one arrow, the band, the frequency and the strength
 bars. The strongest one also shows on the banner and the car screens, the radar view shades the side it comes from, and a
-*Radar detector* filter shows only those. RF Sentinel only reads: it changes no setting. Apart from the
-Valentine One, none has been tried on a real detector yet. Escort, newer Cobra and AntiLaser Priority only
+*Radar detector* filter shows only those. RF Sentinel only reads: it changes no setting. A tester uses it
+with a Radenso DS1; the Uniden and Cobra models haven't been tried on a real detector yet. Escort, newer Cobra and AntiLaser Priority only
 talk to their own apps. Radar detectors are banned in some places: check your local laws.
 [Guide with all models](https://cis-c0.github.io/RFSentinel/radar-detector-app.html)
 
@@ -962,7 +962,7 @@ list for 2 minutes, under *Flagged* too, and a busy channel alerts once in 5 min
 
 RF Sentinel only asks the scanner what it receives and changes nothing on it. The scanner does the decoding, P25 Phase 2
 too when yours can, and keeps the sound: USB doesn't carry it. Scanners hear far, so a call isn't a sign that someone is
-near you. Not yet tested on a real scanner.
+near you. A tester uses it with a BCD536HP; the other models follow the same commands but nobody has tried them yet.
 [Guide with all models](https://cis-c0.github.io/RFSentinel/uniden-scanner-android.html)
 
 ## Sentinel Link: phones that share
@@ -1010,9 +1010,9 @@ heavily compressed voice (not yet tested on real nodes).
 
 ### Over Meshtastic (LoRa)
 
-> **Not yet tested on real hardware.** The Meshtastic part follows Meshtastic's
-> phone API and passes its tests, but hasn't been tried with a real node yet.
-> Reports welcome.
+> **Experimental.** Testers link phones and RFS-32 boards this way on Heltec V4
+> nodes. Other nodes follow the same Meshtastic phone API, but few have been
+> tried. Reports welcome.
 
 Phones too far apart for Bluetooth can share through
 [Meshtastic](https://meshtastic.org) nodes: LoRa boards with the official
@@ -1049,8 +1049,7 @@ every other device. The slider sets how often a packet goes out (15 s to 5 min,
 1 minute by default). Devices you whitelisted are never sent. Radio and drone
 detections, and full device details, stay on Bluetooth links.
 
-**An RFS-32 board in the group** (firmware 0.5.0 or later, not yet tested on a
-real board) can be told to start or stop watching, or to save power, from any
+**An RFS-32 board in the group** (firmware 0.5.0 or later) can be told to start or stop watching, or to save power, from any
 phone of the group: Sentinel Link → *Control this board*. It can also send what
 it heard to your MQTT broker over your own WiFi. That is off by default; the
 network and the broker then see the board's IP address, the board doesn't check
@@ -1410,7 +1409,9 @@ checked against [OpenRadar](https://github.com/suburbazine/OpenRadar) by suburba
 [uniden-api](https://github.com/seesharp15/uniden-api) by seesharp15 and [scanner-manager](https://github.com/disturbedkh/scanner-manager) by disturbedkh. The waterfall's Listen follows [RFAnalyzer](https://github.com/demantz/RFAnalyzer)'s demodulator
 (Dennis Mantz, GPL-2.0-or-later). Two fake-cell
 checks follow [AIMSICD](https://github.com/CellularPrivacy/Android-IMSI-Catcher-Detector) and
-[SnoopSnitch](https://github.com/srlabs/snoopsnitch) (GPL-3.0; ideas only). European V2X (ITS-G5) frames are read the way
+[SnoopSnitch](https://github.com/srlabs/snoopsnitch) (GPL-3.0; ideas only), and real towers are looked up in
+[beaconDB](https://beacondb.net) (© its contributors). The board firmware is flashed from the browser with
+[ESP Web Tools](https://github.com/esphome/esp-web-tools) by Nabu Casa (Apache-2.0). European V2X (ITS-G5) frames are read the way
 [V2X2MAP](https://github.com/pit711/V2X2MAP) by Peter Holzhauser does (MIT; see
 `esp/V2X2MAP-LICENSE`), with the CAM / DENM messages decoded from ETSI's own ASN.1.
 Fast Pair devices are named from the genuine-device list in

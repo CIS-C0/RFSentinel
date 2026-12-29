@@ -125,7 +125,7 @@
 </tbody>
 </table></div>
 <p><b>Input check:</b> 400 ms after a grant, at most every 5 s, the app tunes for about 70 ms to the voice channel's <i>input</i> (the frequency the radios transmit on). Energy there means a radio transmitting close to you, not just somewhere on the system.</p>
-<p><b>Talkgroup names</b> (optional, off by default, US only, <code>sdr/RadioReference.kt</code>): with your own RadioReference Premium login and developer key (stored encrypted on the phone), the app looks up the FCC-licensed system around you. It sends a position rounded to about 1 km, at most once a day per area.</p>
+<p><b>Talkgroup names</b> (optional, off by default, US only, <code>sdr/RadioReference.kt</code>): with your own RadioReference Premium login, and your own developer key on the FOSS version (stored encrypted on the phone), the app looks up the FCC-licensed system around you. It sends a position rounded to about 1 km, at most once a day per area.</p>
 
 <h2 id="p25-voice">P25 voice (experimental)</h2>
 <p>With <b>Listen to P25 voice</b> (Off, Watched talkgroups or All clear calls), the app follows a clear (unencrypted) call's grant to the voice channel (<code>sdr/P25Follow.kt</code>), one call at a time, and misses control-channel messages meanwhile. It gives up if no voice frame arrives in 1.5 s, ends after 1 s of quiet and stops at 120 s.</p>

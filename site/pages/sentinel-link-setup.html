@@ -80,6 +80,7 @@
 <li><b>Check the certificate</b>: leave on. Turn it off only for your own broker with a self-signed certificate.</li>
 <li>Same broker on every phone, then start a scan: the status reads <b>"Connected to HOST"</b>. Devices from the relay show under the <b>Mesh</b> chip.</li>
 </ol>
+<p>From 2.62.0, a phone with the relay on also passes on what it gets over Bluetooth and Meshtastic, boards included, so a phone linked only over the internet sees the same devices. If it has a Meshtastic node, it passes alerts and flagged devices from the internet on to the mesh; ordinary devices stay off it, to save air time. Drone positions and WiFi details are shared over Bluetooth only. Update every phone of the group.</p>
 
 <h3>Running your own broker</h3>
 <p>Any MQTT 3.1.1 broker works. With <a href="https://mosquitto.org" rel="noopener">Mosquitto</a> on a server you control, a minimal setup with a password and a TLS certificate (for example from Let's Encrypt) looks like this:</p>
@@ -96,7 +97,7 @@ password_file /etc/mosquitto/passwd</code></pre>
 
 <h2 id="talk">Push to talk</h2>
 <p>Hold a button, speak for up to 10 seconds and let go: the clip plays on the other phones of the group once their alerts are done speaking. Turn it on in Sentinel Link, on each phone that should talk or hear. It goes over Bluetooth and the internet relay, encrypted with the group's key.</p>
-<p>From 2.61.0 (a prerelease for now), three more options, each off until you turn it on:</p>
+<p>From 2.62.0, three more options, each off until you turn it on:</p>
 <ul>
 <li>The button on the main screen, while someone is in reach.</li>
 <li>Clips that wait until you tap them.</li>

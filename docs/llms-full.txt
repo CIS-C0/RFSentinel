@@ -1294,7 +1294,7 @@ A P25 trunked system has one control channel that tells radios which voice chann
 
 Input check: 400 ms after a grant, at most every 5 s, the app tunes for about 70 ms to the voice channel's input (the frequency the radios transmit on). Energy there means a radio transmitting close to you, not just somewhere on the system.
 
-Talkgroup names (optional, off by default, US only, sdr/RadioReference.kt): with your own RadioReference Premium login and developer key (stored encrypted on the phone), the app looks up the FCC-licensed system around you. It sends a position rounded to about 1 km, at most once a day per area.
+Talkgroup names (optional, off by default, US only, sdr/RadioReference.kt): with your own RadioReference Premium login, and your own developer key on the FOSS version (stored encrypted on the phone), the app looks up the FCC-licensed system around you. It sends a position rounded to about 1 km, at most once a day per area.
 
 ### P25 voice (experimental)
 
@@ -1608,7 +1608,7 @@ RF Sentinel shows the alerts of a detector you own, over Bluetooth: a Valentine 
 
 ### Uniden scanners
 
-From 2.61.0, a Uniden SDS100, SDS150, SDS200, BCD436HP, BCD536HP and some older models list their calls in RF Sentinel over USB, with an alert on police calls. Experimental, not yet tried on a real scanner: Uniden scanner on Android.
+From 2.62.0, a Uniden SDS100, SDS150, SDS200, BCD436HP, BCD536HP and some older models list their calls in RF Sentinel over USB, with an alert on police calls. Experimental, used by a tester with a BCD536HP: Uniden scanner on Android.
 
 ### Meshtastic
 
@@ -2625,7 +2625,7 @@ With an RTL-SDR, yes, for clear (unencrypted) traffic: RF Sentinel's P25 scanner
 Q: Why does RadioReference need a developer key, not just my login?
 A:
 
-RadioReference's database service checks two things: your Premium login, and a developer key that RadioReference issues to each app. Scanner apps that ask only for a login have their key built in. RF Sentinel has asked for its own; until a version ships with it, enter a key you requested from RadioReference in Settings → RTL-SDR radio → RadioReference. No key at all? Download a frequency list from RadioReference's website with your login and import it as a CSV: hits get their names offline, with nothing sent.
+RadioReference's database service checks two things: your Premium login, and a developer key that RadioReference issues to each app. Scanner apps that ask only for a login have their key built in. RF Sentinel's full version has its own built in too, so your Premium login is enough. The FOSS version can't include it: there, enter a key you requested from RadioReference in Settings → RTL-SDR radio → RadioReference. No Premium login or key? Download a frequency list from RadioReference's website and import it as a CSV: hits get their names offline, with nothing sent.
 
 Q: Can my phone tell when a two-way radio is transmitting near me?
 A:
@@ -2774,7 +2774,7 @@ The rest works without it: Bluetooth and WiFi signatures, known cameras, drones 
 Q: Can I connect a Uniden scanner to my Android phone?
 A:
 
-Yes, with RF Sentinel 2.61.0 or later (a prerelease for now) and a USB OTG cable: an SDS100, SDS150, SDS200, BCD436HP or BCD536HP lists its calls in the app, and police calls alert. Some older models work with fewer details. It's experimental and not yet tried on a real scanner. Steps: Uniden scanner on Android.
+Yes, with RF Sentinel 2.62.0 or later and a USB OTG cable: an SDS100, SDS150, SDS200, BCD436HP or BCD536HP lists its calls in the app, and police calls alert. Some older models work with fewer details. It's experimental: a tester uses it with a BCD536HP. Steps: Uniden scanner on Android.
 
 Q: Is RF Sentinel a radar detector? Does it detect police radar guns?
 A:
@@ -3295,7 +3295,7 @@ Linked phones then share while they scan, whenever they are in Bluetooth range, 
 Q: Can Sentinels far apart share through Meshtastic?
 A:
 
-Yes, through Meshtastic LoRa nodes, one paired with each phone over Bluetooth. This part is not yet tested on real hardware: it follows Meshtastic's phone API and passes its tests, but hasn't been tried with a real node. Reports are welcome on Discord or GitHub.
+Yes, through Meshtastic LoRa nodes, one paired with each phone over Bluetooth. This part is experimental: testers use it on Heltec V4 nodes, and few other nodes have been tried. Reports are welcome on Discord or GitHub.
 
 - Hardware: a LoRa board with the official Meshtastic firmware, e.g. Heltec V3, LilyGO T-Beam, or a Seeed XIAO ESP32S3 with its Wio-SX1262 LoRa board (a plain ESP32 has no LoRa radio). Set its LoRa region once in the Meshtastic app.
 
@@ -3377,7 +3377,7 @@ Connect a Uniden R4, R8 or R9w, Valentine One or Radenso DS1 to Android over Blu
 
 RF Sentinel connects to the radar detector you already own over Bluetooth and shows its radar and laser alerts in the same list as body cameras, plate readers and police radios. Free, no account, and it never changes a setting on the detector.
 
-Which version: the Valentine One works in earlier versions too. Uniden, Radenso and Cobra need 2.61.0 or later, which is a prerelease for now, and are experimental: they passed automatic tests but haven't been tried with a real detector yet. Tell us how yours does.
+Which version: the Valentine One works in earlier versions too. Uniden, Radenso and Cobra need 2.62.0 or later and are experimental: a tester uses it with a Radenso DS1, but the Uniden and Cobra models haven't been tried on a real detector yet. Tell us how yours does.
 
 ### Which radar detectors work
 
@@ -3385,11 +3385,11 @@ Which version: the Valentine One works in earlier versions too. Uniden, Radenso 
 
 | Valentine One | V1connection LE, or the Gen2's own Bluetooth | Supported |
 
-| Uniden R4, R4w, R8, R8w, R9w | Bluetooth LE | Experimental, 2.61.0+ |
+| Uniden R4, R4w, R8, R8w, R9w | Bluetooth LE | Experimental, 2.62.0+ |
 
-| Radenso DS1 | Bluetooth LE | Experimental, 2.61.0+ |
+| Radenso DS1 | Bluetooth LE | Experimental, 2.62.0+ |
 
-| Cobra iRadar, older models (iRadar, S120, S125, S155, 7800) | Classic Bluetooth | Experimental, 2.61.0+ |
+| Cobra iRadar, older models (iRadar, S120, S125, S155, 7800) | Classic Bluetooth | Experimental, 2.62.0+ |
 
 | Escort, newer Cobra, AntiLaser Priority | - | Not possible: they only talk to their own apps |
 
@@ -3433,7 +3433,7 @@ No. Police radar uses the X, K and Ka microwave bands and lidar uses infrared li
 Q: Is there an app for the Uniden R8 on Android that also shows police alerts?
 A:
 
-RF Sentinel 2.61.0 and later reads the Uniden R4, R4w, R8, R8w and R9w over Bluetooth and lists their alerts next to its own police detections. It's experimental and not yet tried on a real Uniden. It isn't made by or affiliated with Uniden.
+RF Sentinel 2.62.0 and later reads the Uniden R4, R4w, R8, R8w and R9w over Bluetooth and lists their alerts next to its own police detections. It's experimental and not yet tried on a real Uniden. It isn't made by or affiliated with Uniden.
 
 Q: Can it change my detector's settings or mute it?
 A:
@@ -3525,7 +3525,7 @@ Alerts say "Radio transmitting nearby". The settings under Radio sweep tune it:
 
 - Watch these frequencies: always reported when active, whatever the sensitivity ("154.4300 County fire dispatch").
 
-- Frequency names: import a CSV (a RadioReference export, CHIRP or any file with a frequency and a name column) so hits are named. In the US, RadioReference can also name nearby FCC licences with your own Premium login and developer key.
+- Frequency names: import a CSV (a RadioReference export, CHIRP or any file with a frequency and a name column) so hits are named. In the US, RadioReference can also name nearby FCC licences with your own Premium login (the FOSS version also needs your own developer key).
 
 - Detect TETRA radios (on by default in Europe), DMR radios and cellular transmitters (experimental) look for each one's burst rhythm or uplink energy. Each is a weak sign on its own.
 
@@ -3749,6 +3749,8 @@ Every phone of the group connects to the same MQTT broker. Packets are encrypted
 
 - Same broker on every phone, then start a scan: the status reads "Connected to HOST". Devices from the relay show under the Mesh chip.
 
+From 2.62.0, a phone with the relay on also passes on what it gets over Bluetooth and Meshtastic, boards included, so a phone linked only over the internet sees the same devices. If it has a Meshtastic node, it passes alerts and flagged devices from the internet on to the mesh; ordinary devices stay off it, to save air time. Drone positions and WiFi details are shared over Bluetooth only. Update every phone of the group.
+
 #### Running your own broker
 
 Any MQTT 3.1.1 broker works. With Mosquitto on a server you control, a minimal setup with a password and a TLS certificate (for example from Let's Encrypt) looks like this:
@@ -3769,7 +3771,7 @@ A phone left in the car or at home can show only what the others send: on its Se
 
 Hold a button, speak for up to 10 seconds and let go: the clip plays on the other phones of the group once their alerts are done speaking. Turn it on in Sentinel Link, on each phone that should talk or hear. It goes over Bluetooth and the internet relay, encrypted with the group's key.
 
-From 2.61.0 (a prerelease for now), three more options, each off until you turn it on:
+From 2.62.0, three more options, each off until you turn it on:
 
 - The button on the main screen, while someone is in reach.
 
@@ -4533,7 +4535,7 @@ Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see eac
 
 Plug a Uniden scanner into the phone with a USB OTG cable and RF Sentinel lists what it receives: the channel, service, department, talkgroup and frequency, with an alert on police calls. No root and no computer.
 
-Which version: 2.61.0 or later, which is a prerelease for now. It's experimental: it passed automatic tests but hasn't been tried on a real scanner yet. Reports are welcome.
+Which version: 2.62.0 or later. It's experimental: a tester uses it with a BCD536HP, and the other models haven't been tried yet. Reports are welcome.
 
 ### Which scanners work
 

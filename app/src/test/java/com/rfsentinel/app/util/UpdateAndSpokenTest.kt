@@ -17,6 +17,10 @@ class UpdateAndSpokenTest {
         assertFalse(UpdateChecker.isNewer("2.11.0", "2.11.0"))
         assertFalse(UpdateChecker.isNewer("2.10.6", "2.11.0"))
         assertTrue(UpdateChecker.isNewer("3.0", "2.11.0"))
+        // Prereleases are tagged v2.61.1-pre: offered over an older version, not over the same one, and the full release wins.
+        assertTrue(UpdateChecker.isNewer("v2.61.1-pre", "2.61.0"))
+        assertFalse(UpdateChecker.isNewer("v2.61.1-pre", "2.61.1"))
+        assertTrue(UpdateChecker.isNewer("2.62.0", "2.61.1-pre"))
     }
 
     private fun hit(c: Category, label: String) = Hit(c, label, 80, "", "")

@@ -221,6 +221,13 @@ class AlertPathTest {
             assertEquals(ScanForegroundService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
             d.service.regainLocation(t0 + 20_000)
             assertEquals("once a minute at most", null, shadowOf(app).nextStartedService)
+            ScanForegroundService.isRunning = true
+            ScanForegroundService.appShown(app)
+            assertEquals("it has location", null, shadowOf(app).nextStartedService)
+            d.service.javaClass.getDeclaredMethod("onForegroundType", Boolean::class.java, Boolean::class.java)
+                .apply { isAccessible = true }.invoke(d.service, false, true)
+            ScanForegroundService.appShown(app)
+            assertEquals("at once when the app shows", ScanForegroundService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
         } finally { visible(0) }
     }
 

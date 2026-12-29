@@ -1,6 +1,6 @@
 <p><b>Beta.</b> RF Sentinel is under active development: expect rough edges, and please report problems on GitHub.</p>
 
-<p>RF Sentinel passively detects body cameras, license-plate (ALPR) cameras, patrol-vehicle equipment, drones, Bluetooth trackers following you, camera glasses and signs of fake cell towers, from the Bluetooth LE, WiFi and cellular signals they already broadcast. No root, no account, no tracking. It only listens: it never transmits to, connects to, jams or spoofs any device.</p>
+<p>RF Sentinel passively detects body cameras, license-plate (ALPR) cameras, patrol-vehicle equipment, drones, Bluetooth trackers following you, camera glasses and signs of fake cell towers, from the Bluetooth LE, WiFi and cellular signals they already broadcast. No root, no account, no tracking. It only listens to what is around you: it never connects to, jams or spoofs the devices it detects.</p>
 
 <p><b>What it does</b></p>
 <ul>

@@ -1,0 +1,6 @@
+- Clearer list, map and settings; camera locations load only once you allow it
+- Radar detectors over Bluetooth (Uniden, Radenso, older Cobra) and Uniden scanners over USB
+- RFS-32, our firmware for ESP32 boards, and up to 3 boards at once
+- Sentinel Link: same alerts over Bluetooth, Meshtastic or internet, push to talk
+- SDR: SmartNet, ships, airband, weather alerts, better P25 and DMR voice
+- Fix: scans started from the tile or at boot could find nothing

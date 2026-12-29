@@ -33,6 +33,13 @@ object Permissions {
 
     fun missingRequired(context: Context): List<String> = required().filterNot { granted(context, it) }
 
+    /**
+     * Whether a scan started with the app closed gets location, which Bluetooth and WiFi scans need to find anything:
+     * always before Android 10, then only with "Allow all the time".
+     */
+    fun scansWithAppClosed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
     fun granted(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }

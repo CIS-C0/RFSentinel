@@ -275,6 +275,14 @@ class ScanForegroundService : Service() {
         var isRunning = false
             @VisibleForTesting internal set
 
+        /** A running scan Android gives no location, though it's allowed while the app shows ([onForegroundType]). */
+        @Volatile private var blind = false
+
+        /** The app is on screen: a scan started without location gets it at once, not at the next status update. */
+        fun appShown(context: Context) {
+            if (isRunning && blind) runCatching { start(context) }.onFailure { Log.w(TAG, "Couldn't restart with location access", it) }
+        }
+
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, ScanForegroundService::class.java))
         }
@@ -752,6 +760,7 @@ class ScanForegroundService : Service() {
             bleWatchdogRestartAt = null; wifiWatchdogRestartAt = null
         }
         fgsLocation = location
+        blind = !location && permitted
     }
 
     private var regainAt = 0L

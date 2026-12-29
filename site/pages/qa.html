@@ -85,7 +85,7 @@
 
 <details class="faq" id="radioreference-key">
 <summary>Why does RadioReference need a developer key, not just my login?</summary>
-<div><p>RadioReference's database service checks two things: your Premium login, and a developer key that RadioReference issues to each app. Scanner apps that ask only for a login have their key built in. RF Sentinel has asked for its own; until a version ships with it, enter a key you requested from RadioReference in Settings → RTL-SDR radio → RadioReference. No key at all? Download a frequency list from RadioReference's website with your login and import it as a CSV: hits get their names offline, with nothing sent.</p></div>
+<div><p>RadioReference's database service checks two things: your Premium login, and a developer key that RadioReference issues to each app. Scanner apps that ask only for a login have their key built in. RF Sentinel's full version has its own built in too, so your Premium login is enough. The FOSS version can't include it: there, enter a key you requested from RadioReference in Settings → RTL-SDR radio → RadioReference. No Premium login or key? Download a frequency list from RadioReference's website and import it as a CSV: hits get their names offline, with nothing sent.</p></div>
 </details>
 
 <details class="faq" id="can-radio-nearby">
@@ -239,7 +239,7 @@
 
 <details class="faq" id="uniden-scanner">
 <summary>Can I connect a Uniden scanner to my Android phone?</summary>
-<div><p>Yes, with RF Sentinel 2.61.0 or later (a prerelease for now) and a USB OTG cable: an SDS100, SDS150, SDS200, BCD436HP or BCD536HP lists its calls in the app, and police calls alert. Some older models work with fewer details. It's experimental and not yet tried on a real scanner. Steps: <a href="uniden-scanner-android.html">Uniden scanner on Android</a>.</p></div>
+<div><p>Yes, with RF Sentinel 2.62.0 or later and a USB OTG cable: an SDS100, SDS150, SDS200, BCD436HP or BCD536HP lists its calls in the app, and police calls alert. Some older models work with fewer details. It's experimental: a tester uses it with a BCD536HP. Steps: <a href="uniden-scanner-android.html">Uniden scanner on Android</a>.</p></div>
 </details>
 
 <details class="faq" id="radar-detector">
@@ -906,7 +906,7 @@
 <details class="faq" id="meshtastic">
 <summary>Can Sentinels far apart share through Meshtastic?</summary>
 <div>
-<p>Yes, through <a href="https://meshtastic.org" rel="noopener">Meshtastic</a> LoRa nodes, one paired with each phone over Bluetooth. <b>This part is not yet tested on real hardware</b>: it follows Meshtastic's phone API and passes its tests, but hasn't been tried with a real node. Reports are welcome on Discord or GitHub.</p>
+<p>Yes, through <a href="https://meshtastic.org" rel="noopener">Meshtastic</a> LoRa nodes, one paired with each phone over Bluetooth. <b>This part is experimental</b>: testers use it on Heltec V4 nodes, and few other nodes have been tried. Reports are welcome on Discord or GitHub.</p>
 <ul>
 <li><b>Hardware:</b> a LoRa board with the official Meshtastic firmware, e.g. Heltec V3, LilyGO T-Beam, or a Seeed XIAO ESP32S3 with its Wio-SX1262 LoRa board (a plain ESP32 has no LoRa radio). Set its LoRa region once in the Meshtastic app.</li>
 <li><b>Set up:</b> link the phones with Sentinel Link first, disconnect the Meshtastic app from the node, then in Sentinel Link → Meshtastic node turn on "Use a Meshtastic node" and pick it. If Android asks for a PIN, it's on the node's screen, or 123456. Start a scan: the status goes to "Meshtastic node · channel N, encrypted".</li>

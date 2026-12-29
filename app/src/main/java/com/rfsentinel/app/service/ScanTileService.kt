@@ -8,9 +8,10 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.rfsentinel.app.MainActivity
 import com.rfsentinel.app.R
+import com.rfsentinel.app.RFSentinelApp
 import com.rfsentinel.app.util.Permissions
 
-/** Quick Settings tile for one-tap start/stop without opening the app. */
+/** Quick Settings tile for one-tap start/stop. Opens the app only when the scan would find nothing without it. */
 class ScanTileService : TileService() {
 
     override fun onStartListening() {
@@ -35,6 +36,8 @@ class ScanTileService : TileService() {
             // isRunning flips in onStartCommand; the service then calls
             // requestListeningState(), which re-syncs the tile.
             updateTile(true)
+            // Started from the shade the scan has no location and finds nothing; once the app shows, the service gets it.
+            if (!RFSentinelApp.inForeground && !Permissions.scansWithAppClosed(this)) openApp()
         } catch (e: Exception) {
             // ForegroundServiceStartNotAllowedException on some API levels / OEMs.
             openApp()

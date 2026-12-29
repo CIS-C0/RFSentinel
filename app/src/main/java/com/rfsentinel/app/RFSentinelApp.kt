@@ -110,7 +110,10 @@ class RFSentinelApp : Application() {
             override fun onActivityStarted(a: android.app.Activity) { visibleActivities++ }
             override fun onActivityStopped(a: android.app.Activity) { visibleActivities = (visibleActivities - 1).coerceAtLeast(0) }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = applyOrientation(a)
-            override fun onActivityResumed(a: android.app.Activity) { applyOrientation(a); applyFullscreen(a) }
+            override fun onActivityResumed(a: android.app.Activity) {
+                applyOrientation(a); applyFullscreen(a)
+                com.rfsentinel.app.service.ScanForegroundService.appShown(a)
+            }
             override fun onActivityPaused(a: android.app.Activity) {}
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
             override fun onActivityDestroyed(a: android.app.Activity) {}
