@@ -120,12 +120,13 @@ object HwLogs {
     val ouiSpy = HwLog("OUI-SPY over Bluetooth", "ouispy.log")
     val radarDetector = HwLog("Radar detector", "valentineone.log")
     val uniden = HwLog("Uniden scanner", "uniden.log")
+    val watch = HwLog("Watch", "watch.log")
     val meshNode = HwLog("Sentinel Link Meshtastic node", "meshnode.log")
     val link = HwLog("Sentinel Link Bluetooth", "link.log")
     val relay = HwLog("Sentinel Link internet relay", "relay.log")
     val phone = HwLog("Phone Bluetooth and WiFi", "phone.log")
     val preemption = HwLog("Traffic light preemption signals", "preemption.log")
-    val all = listOf(preemption, phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, uniden, meshNode, link, relay)
+    val all = listOf(preemption, phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, radarDetector, uniden, watch, meshNode, link, relay)
 
     /** [log]'s hardware status now, for its report. */
     fun status(log: HwLog): String = when (log) {
@@ -138,6 +139,7 @@ object HwLogs {
         ouiSpy -> com.rfsentinel.app.esp.OuiSpyBle.status
         radarDetector -> com.rfsentinel.app.esp.RadarDetector.status
         uniden -> com.rfsentinel.app.sdr.Uniden.status
+        watch -> com.rfsentinel.app.link.WatchLink.status
         meshNode -> com.rfsentinel.app.link.MeshNode.status
         link -> com.rfsentinel.app.link.PhoneLink.status
         relay -> com.rfsentinel.app.link.MqttRelay.safeStatus

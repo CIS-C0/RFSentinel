@@ -695,6 +695,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
         com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
         com.rfsentinel.app.esp.RadarDetector.start(this)
+        if (Prefs.watchApp(this)) com.rfsentinel.app.link.WatchLink.start(this)
         updateLink()
         updateLocationUpdates()
         startHousekeeping()
@@ -3296,6 +3297,7 @@ class ScanForegroundService : Service() {
         locatingHandler.removeCallbacks(locatingCheck)
         com.rfsentinel.app.esp.EspBoards.stop(this)
         com.rfsentinel.app.sdr.Uniden.onCall = null
+        com.rfsentinel.app.link.WatchLink.stop()
         com.rfsentinel.app.esp.RadarDetector.onNew = null
         com.rfsentinel.app.sdr.Uniden.wants = { false }
         com.rfsentinel.app.sdr.Uniden.position = { null }

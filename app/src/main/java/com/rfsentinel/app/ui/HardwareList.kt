@@ -29,6 +29,7 @@ object HardwareList {
             listOf(OuiSpyBle.status, EspBoards.status).filter { it.isNotBlank() }.joinToString("\n"), SettingsActivity.SECTION_OUISPY),
         Item("Radar detector", "Valentine One, Uniden R4, R8 or R9w, Radenso DS1, older Cobra iRadar: its alerts in the app and the car", RadarDetector.status, SettingsActivity.SECTION_V1),
         Item("Uniden scanner", "The police, fire and EMS calls it receives, by USB or WiFi", com.rfsentinel.app.sdr.Uniden.status, SettingsActivity.SECTION_SCANNER),
+        Item("Wear OS watch", "What is flagged on your wrist, with a vibration for alerts", com.rfsentinel.app.link.WatchLink.status, SettingsActivity.SECTION_WATCH),
         Item("Another phone with RF Sentinel", "Share what each phone hears with Sentinel Link", PhoneLink.status, null)
     )
 

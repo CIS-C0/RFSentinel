@@ -621,6 +621,9 @@ object Prefs {
     /** The phone's position goes to the Uniden scanner, for its location-based scanning (off by default: it replaces the one set there). */
     fun scannerPosition(context: Context): Boolean = bool(context, "scanner_position", false)
     fun setScannerPosition(context: Context, value: Boolean) = setBool(context, "scanner_position", value)
+    /** The Wear OS app on the user's paired watch shows this scan (off by default). */
+    fun watchApp(context: Context): Boolean = bool(context, "watch_app", false)
+    fun setWatchApp(context: Context, value: Boolean) = setBool(context, "watch_app", value)
     /** A Uniden scanner on the WiFi: its address; empty = off. */
     fun scannerAddress(context: Context) = str(context, "scanner_address")
     fun setScannerAddress(context: Context, v: String) = setStr(context, "scanner_address", v)

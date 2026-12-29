@@ -69,6 +69,7 @@ class SettingsActivity : AppCompatActivity() {
         const val SECTION_BOARDS = "boards"
         const val SECTION_OUISPY = "ouispy"
         const val SECTION_V1 = "v1"
+        const val SECTION_WATCH = "watch"
         const val SECTION_SCANNER = "scanner"
         private const val HOME = "home"
         private const val KEY_TRAIL = "trail"
@@ -1372,6 +1373,15 @@ class SettingsActivity : AppCompatActivity() {
         block(SECTION_BOARDS, "ESP32 and mesh boards", null, boards)
         block(SECTION_OUISPY, "OUI-SPY board", null, spy)
         block(SECTION_V1, "Radar detector", null, v1)
+        block(SECTION_WATCH, "Watch", null, column().apply {
+            toggle("Show this scan on my watch", Prefs.watchApp(this@SettingsActivity),
+                "For a Wear OS 3 watch paired with this phone. Install RFSentinel-wear from the release page on GitHub on the watch, start scanning here, then open RF Sentinel " +
+                    "there: it shows what is flagged, vibrates on alerts and can snooze them. Discreet mode counts there too.\n\nIt goes straight over Bluetooth, " +
+                    "encrypted, without a Google service. Not yet tested on a real watch.") {
+                Prefs.setWatchApp(this@SettingsActivity, it)
+                if (it && ScanForegroundService.isRunning) com.rfsentinel.app.link.WatchLink.start(this@SettingsActivity) else com.rfsentinel.app.link.WatchLink.stop()
+            }
+        })
         block(SECTION_SCANNER, "Uniden scanner", "Shows what a Uniden scanner receives: the channel, service, talkgroup and radio, and alerts on it. " +
             "Plug it into the phone's USB while scanning and, if it asks, choose serial mode on its screen.\n\n" +
             "Works with the SDS100, SDS150, SDS200, BCD436HP and BCD536HP. The BCD325P2, BCD996P2, BC125AT, UBC125XLT and UBC126AT " +
@@ -1461,7 +1471,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage("navigation", "Navigation", R.drawable.ic_nav_navigation) { if (Prefs.navVoice(this)) "Spoken directions" else "Silent directions" }
         addPage("radar", "Radar", R.drawable.ic_radar) { if (binding.radarTopGroup.checkedIndex == 1) "North at the top" else "Turns the way you face" }
-        val devices = listOf(SECTION_USB_WIFI, SECTION_USB_BT, "radio", SECTION_BOARDS, SECTION_OUISPY, SECTION_V1, SECTION_SCANNER, "link")
+        val devices = listOf(SECTION_USB_WIFI, SECTION_USB_BT, "radio", SECTION_BOARDS, SECTION_OUISPY, SECTION_V1, SECTION_SCANNER, SECTION_WATCH, "link")
         addPage("hardware", "Hardware", R.drawable.ic_car_usb, pages = devices) {
             devices.filter { connected(it) }.joinToString(", ") { pages.getValue(it).title }.ifEmpty { "Nothing connected" }
         }
@@ -1475,6 +1485,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
         addPage(SECTION_V1, "Radar detector", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.RadarDetector.status, Prefs.radarDetector(this) != null) }
+        addPage(SECTION_WATCH, "Watch", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.link.WatchLink.status, Prefs.watchApp(this)) }
         addPage(SECTION_SCANNER, "Uniden scanner", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.Uniden.status) }
         addPage("link", "Sentinel Link", R.drawable.ic_set_link) { binding.linkStatusText.text.toString().lineSequence().first() }
         addPage("look", "Look & screen", R.drawable.ic_set_palette, blocks = listOf("appearance", "screen")) {
@@ -1495,6 +1506,7 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
         SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
         SECTION_V1 -> Prefs.radarDetector(this) != null
+        SECTION_WATCH -> Prefs.watchApp(this)
         SECTION_SCANNER -> com.rfsentinel.app.sdr.Uniden.status.isNotBlank()
         "link" -> com.rfsentinel.app.link.LinkStore.hasGroup(this)
         else -> false

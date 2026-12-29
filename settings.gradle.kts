@@ -27,3 +27,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "RFSentinel"
 include(":app")
+include(":wear")

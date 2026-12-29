@@ -269,7 +269,7 @@ class UnidenReader(private val port: SerialPort, private val wifi: Boolean = fal
         if (now < tellNext) return
         tellNext = now + 30_000
         val at = Uniden.position() ?: return
-        toldAt?.let { if (com.rfsentinel.app.data.DeviceRegistry.metersBetween(it.first, it.second, at.first, at.second) < MOVED_M) return }
+        toldAt?.let { if (com.rfsentinel.app.service.DeviceRegistry.metersBetween(it.first, it.second, at.first, at.second) < MOVED_M) return }
         val wire = Uniden.moved(ask("LCR", 1_000) { '\r' in it }, at)
         val done = wire != null && !Uniden.REFUSED.containsMatchIn(ask(wire, 1_000) { '\r' in it }.ifEmpty { "ERR\r" })
         HwLogs.uniden.log("position: " + if (done) "sent" else if (wire == null) "the scanner doesn't tell its own" else "refused")
