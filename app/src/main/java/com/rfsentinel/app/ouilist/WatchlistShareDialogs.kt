@@ -57,7 +57,7 @@ object WatchlistShareDialogs {
         // Too big for the link: it goes through public servers, so say so first.
         MaterialAlertDialogBuilder(a)
             .setTitle("Share online?")
-            .setMessage("Too many entries to fit in the link: the encrypted list is left on free public servers, which see your IP address.")
+            .setMessage("Too many entries to fit in the link: the encrypted list is left for up to 7 days on $SERVERS.")
             .setPositiveButton("Share") { _, _ -> upload(a, secret, sealed, n) }
             .setNegativeButton("Cancel", null)
             .show()
@@ -137,12 +137,26 @@ object WatchlistShareDialogs {
         val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
         MaterialAlertDialogBuilder(a)
             .setTitle("Import from code")
-            .setForm(frame, "The code or link someone shared from RF Sentinel. A typed code or a short link fetches the list " +
-                "from free public servers, which see your IP address.")
+            .setForm(frame, "The code or link someone shared from RF Sentinel. A typed code or a short link fetches the " +
+                "encrypted list from $SERVERS.")
             .setPositiveButton("Get entries") { _, _ -> onCode(input.text.toString()) }
             .setNegativeButton("Cancel", null)
             .show()
     }
+
+    /** A share link opened from outside the app: one that holds the whole list opens at once, a short one asks before going online. */
+    fun fetchLink(a: AppCompatActivity, link: String, done: () -> Unit) {
+        if (WatchlistShare.secretOf(link) == null || WatchlistShare.inlineOf(link) != null) { fetch(a, link, done); return }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Get this shared watchlist?")
+            .setMessage("It fetches the encrypted list from $SERVERS.")
+            .setPositiveButton("Get entries") { _, _ -> fetch(a, link, done) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Said before anything goes online. */
+    private val SERVERS = "public MQTT servers (${WatchlistShare.hosts}), which see your IP address"
 
     /** Downloads, opens and, once you agree, adds a share. [done]: after the entries were added. */
     fun fetch(a: AppCompatActivity, code: String, done: () -> Unit) {

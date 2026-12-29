@@ -112,7 +112,7 @@ class OuiListActivity : AppCompatActivity() {
     private fun openShareLink(i: Intent?) {
         val data = i?.data?.toString() ?: return
         i.data = null // once: not again on rotation
-        if (data.startsWith(com.rfsentinel.app.link.WatchlistShare.LINK)) fetchShare(data)
+        if (data.startsWith(com.rfsentinel.app.link.WatchlistShare.LINK)) WatchlistShareDialogs.fetchLink(this, data) { refresh() }
     }
 
     /** Shows [type] in the dropdown and sets the text box up for it. */

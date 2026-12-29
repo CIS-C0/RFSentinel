@@ -24,6 +24,8 @@ object WatchlistShare {
     val SERVERS = listOf(
         Server(MqttRelay.Broker(true, "broker.hivemq.com", 8883)),
         Server(MqttRelay.Broker(true, "public.cloud.shiftr.io", 8883), "public", "public"))
+    /** The servers by name, for what the app says before it uses them. */
+    val hosts get() = SERVERS.joinToString(" and ") { it.broker.host }
     const val MAX_AGE_MS = 7 * 86_400_000L
     /** Under the MQTT reader's 64 KB packet cap. */
     const val MAX_BYTES = 60_000
