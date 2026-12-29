@@ -117,13 +117,15 @@ object AlertPlayer {
         // One as urgent or more is still sounding: that tone stands for this one too, instead of two on top of each other.
         if (beeping && toneGate.foldedFor(rank, now) == 0L) {
             SoundClips.stopAlert()
+            OwnSounds.stop()
             // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.
             duckOthers(context)
             // Our own beeps (1 weak, 2 probable, 3 strong, long-short-long following) at
             // media volume, like Locate: the notification chime was too soft and too quiet.
             val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
             val attrs = toneAttributes(context, inCar)
-            val beepMs = if (Prefs.detectorSound(context)) {
+            val own = OwnSounds.play(context, attrs, OwnSounds.level(rank))
+            val beepMs = if (own > 0) own else if (Prefs.detectorSound(context)) {
                 val chosen = Prefs.detectorEffect(context)
                 val clip = SoundClips.Clip.effect(when {
                     chosen != 0 -> chosen
@@ -154,6 +156,7 @@ object AlertPlayer {
     /** Muted or snoozed: cuts the alert sound and the intro that are playing. */
     fun hush() {
         SoundClips.stopAlert()
+        OwnSounds.stop()
         SoundClips.stopIntro()
         toneGate.clear()
     }
@@ -181,6 +184,7 @@ object AlertPlayer {
     /** Settings preview of a detector effect (0 = the strong one), whatever the alert settings. */
     fun previewEffect(context: Context, effect: Int) {
         main.removeCallbacks(retryPreview)
+        OwnSounds.stop()
         val clip = SoundClips.Clip.effect(effect.takeIf { it != 0 } ?: 1)
         val attrs = toneAttributes(context, false)
         if (SoundClips.playPreview(context, attrs, clip)) return
@@ -191,8 +195,15 @@ object AlertPlayer {
 
     private fun gain(context: Context) = Beeper.gain(Prefs.alertSoundPercent(context))
 
+    /** Settings: [level]'s own sound, as an alert plays it. */
+    fun previewOwn(context: Context, level: OwnSounds.Level): Boolean {
+        stopPreview(false)
+        return OwnSounds.play(context, toneAttributes(context, false), level) > 0
+    }
+
     /** The Settings loudness slider: the strong alert in the sound style in use. */
     fun testSound(context: Context) {
+        if (previewOwn(context, OwnSounds.Level.STRONG)) return
         if (Prefs.detectorSound(context)) previewEffect(context, Prefs.detectorEffect(context))
         else Beeper.play(toneAttributes(context, false), Beeper.pattern(3, false), gain(context))
     }
@@ -203,6 +214,7 @@ object AlertPlayer {
     fun stopPreview(stopIntro: Boolean) {
         main.removeCallbacks(retryPreview)
         SoundClips.stopPreview()
+        OwnSounds.stop()
         if (stopIntro) SoundClips.stopIntro()
     }
 

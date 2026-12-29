@@ -772,6 +772,9 @@ object Prefs {
      * Radar-detector sound effect: 0 = by strength (1 strong, 2 probable, 3 weak, 4 following),
      * 1-4 = always that effect. The proximity beeps use a pulse of the same effect.
      */
+    /** The name of the user's own sound for an alert level ([OwnSounds]). */
+    fun ownSoundName(context: Context, level: String): String = str(context, "own_sound_$level")
+    fun setOwnSoundName(context: Context, level: String, name: String) = sp(context).edit { putString("own_sound_$level", name) }
     fun detectorEffect(context: Context): Int = int(context, "detector_effect", 0).coerceIn(0, 4)
     fun setDetectorEffect(context: Context, value: Int) = setInt(context, "detector_effect", value.coerceIn(0, 4))
 

@@ -76,7 +76,7 @@
                 style="@style/SettingsControl"
                 android:id="@+id/themeGroup" />
 
-            <TextView android:id="@+id/bannerLabel" style="@style/SettingsLabel" android:text="Banner image" />
+            <TextView android:id="@+id/bannerLabel" style="@style/SettingsLabel" android:text="Banner image or GIF" />
 
             <LinearLayout
                 style="@style/SettingsControl"
@@ -664,6 +664,11 @@
                 android:id="@+id/detectorEffectButton"
                 style="@style/SettingsTextButton"
                 android:text="Detector sound effect" />
+
+            <Button
+                android:id="@+id/ownSoundsButton"
+                style="@style/SettingsTextButton"
+                android:text="Your own alert sounds" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"

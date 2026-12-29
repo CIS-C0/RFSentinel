@@ -457,14 +457,9 @@ class MainActivity : AppCompatActivity() {
         if (useArt) {
             binding.themeBanner.visibility = View.GONE
         } else if (com.rfsentinel.app.ui.ThemeManager.hasBanner(this)) {
-            val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, android.graphics.BitmapFactory.Options().apply {
-                // Downsample big images so the header stays light.
-                val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeFile(file.absolutePath, probe)
-                inSampleSize = maxOf(1, probe.outWidth / 1200)
-            })
-            binding.themeBanner.setImageBitmap(bmp)
-            binding.themeBanner.visibility = if (bmp != null) View.VISIBLE else View.GONE
+            val picture = com.rfsentinel.app.ui.ThemeManager.bannerDrawable(this, file)
+            binding.themeBanner.setImageDrawable(picture)
+            binding.themeBanner.visibility = if (picture != null) View.VISIBLE else View.GONE
         } else {
             binding.themeBanner.visibility = View.GONE
         }

@@ -167,6 +167,25 @@ object ThemeManager {
         true
     }.getOrDefault(false)
 
+    /**
+     * [file] as a banner at most 1200 px wide, so the header stays light, or null when it isn't a picture. An animated GIF or
+     * WebP plays (Android 9 and later; before, and with animations off in Android's settings, its first picture shows).
+     */
+    fun bannerDrawable(context: Context, file: java.io.File): android.graphics.drawable.Drawable? {
+        if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
+            val d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(file)) { decoder, info, _ ->
+                decoder.setTargetSampleSize(maxOf(1, info.size.width / 1200))
+            }
+            if (d is android.graphics.drawable.AnimatedImageDrawable && android.animation.ValueAnimator.areAnimatorsEnabled()) d.start()
+            return d
+        }
+        val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, probe)
+        return android.graphics.BitmapFactory.decodeFile(file.absolutePath,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = maxOf(1, probe.outWidth / 1200) })
+            ?.let { android.graphics.drawable.BitmapDrawable(context.resources, it) }
+    }
+
     fun clearBanner(context: Context) {
         globalBannerFile(context).delete()
     }

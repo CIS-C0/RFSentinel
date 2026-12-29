@@ -72,6 +72,7 @@ class SettingsActivity : AppCompatActivity() {
         const val SECTION_SCANNER = "scanner"
         private const val HOME = "home"
         private const val KEY_TRAIL = "trail"
+        private const val KEY_OWN_SOUND = "own_sound_for"
         /** Tag of a fold's box, which starts a setting of its own in the search. */
         private const val FOLD = "fold"
 
@@ -202,6 +203,50 @@ class SettingsActivity : AppCompatActivity() {
             Toast.LENGTH_LONG
         ).show()
         updateBannerButtons()
+    }
+
+    /** The alert whose own sound is being picked; kept through a rotation. */
+    private var ownSoundFor = com.rfsentinel.app.util.OwnSounds.Level.STRONG
+
+    private val ownSoundPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val level = ownSoundFor
+        lifecycleScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.rfsentinel.app.util.OwnSounds.set(this@SettingsActivity, level, uri) }
+            if (ok) com.rfsentinel.app.util.AlertPlayer.previewOwn(this@SettingsActivity, level)
+            else Toast.makeText(this@SettingsActivity, "That file isn't a sound this phone plays, or it's over 5 MB", Toast.LENGTH_LONG).show()
+            chooseOwnSounds()
+        }
+    }
+
+    /** Your own alert sounds: each kind of alert with the sound it uses. */
+    private fun chooseOwnSounds() {
+        if (isFinishing) return
+        val levels = com.rfsentinel.app.util.OwnSounds.Level.entries
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Your own alert sounds")
+            .setItems(levels.map { "${it.label}: ${com.rfsentinel.app.util.OwnSounds.name(this, it) ?: "built-in"}" }.toTypedArray()) { _, i -> ownSound(levels[i]) }
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun ownSound(level: com.rfsentinel.app.util.OwnSounds.Level) {
+        fun pick() { ownSoundFor = level; runCatching { ownSoundPicker.launch("audio/*") }
+            .onFailure { Toast.makeText(this, "No app on this phone can pick a sound file", Toast.LENGTH_LONG).show() } }
+        val name = com.rfsentinel.app.util.OwnSounds.name(this, level) ?: return pick()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("${level.label}: $name")
+            .setItems(arrayOf("Play", "Choose another file", "Back to the built-in sound")) { _, i ->
+                when (i) {
+                    0 -> { com.rfsentinel.app.util.AlertPlayer.previewOwn(this, level); ownSound(level) }
+                    1 -> pick()
+                    else -> { com.rfsentinel.app.util.OwnSounds.clear(this, level); chooseOwnSounds() }
+                }
+            }
+            .setNegativeButton("Back") { _, _ -> com.rfsentinel.app.util.AlertPlayer.stopPreview(false); chooseOwnSounds() }
+            .show()
     }
 
     private val excamPicker = registerForActivityResult(
@@ -1633,6 +1678,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putInt(KEY_OWN_SOUND, ownSoundFor.ordinal)
         outState.putStringArrayList(KEY_TRAIL, trail)
     }
 
@@ -3860,6 +3906,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getInt(KEY_OWN_SOUND)?.let { ownSoundFor = com.rfsentinel.app.util.OwnSounds.Level.entries[it] }
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         // The search field stays pinned above the pages.
         val page = android.widget.LinearLayout(this).apply {
@@ -4044,6 +4091,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.detectorEffectButton.isEnabled = binding.detectorSoundSwitch.isChecked
         binding.detectorSoundSwitch.setOnCheckedChangeListener { _, on -> binding.detectorEffectButton.isEnabled = on }
         binding.detectorEffectButton.setOnClickListener { chooseDetectorEffect() }
+        binding.ownSoundsButton.setOnClickListener { chooseOwnSounds() }
+        info(binding.ownSoundsButton, "A sound file of yours for each kind of alert, copied into the app and played instead of the beeps or " +
+            "the detector effect. Short ones work best: a sound is cut after 5 seconds, and spoken alerts wait for it. " +
+            "The loudness and volume settings above apply to it too.")
         binding.testIntroButton.setOnClickListener {
             introTesting = com.rfsentinel.app.util.AlertPlayer.testIntro(this) {
                 introTesting = false
