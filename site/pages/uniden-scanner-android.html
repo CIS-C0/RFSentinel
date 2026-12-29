@@ -1,4 +1,4 @@
-<!--META {"title": "Uniden Scanner on Android over USB: SDS100, BCD436HP | RF Sentinel", "description": "Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call's channel and talkgroup, with police call alerts. Free, no root.", "nav": "guides", "crumb": "Uniden scanner"} -->
+<!--META {"title": "Uniden Scanner on Android, USB or WiFi: SDS200, BCD536HP | RF Sentinel", "description": "Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call, hold or skip channels, get police call alerts. Free, no root.", "nav": "guides", "crumb": "Uniden scanner"} -->
 <div class="page-head">
   <p class="crumbs"></p>
   <h1>Use a Uniden scanner with an Android phone</h1>
@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<p><b>Which version:</b> 2.62.0 or later. It's experimental: a tester uses it with a BCD536HP, and the other models haven't been tried yet. <a href="{{REPO}}/issues" rel="noopener">Reports are welcome</a>.</p>
+<p><b>Which version:</b> 2.62.0 or later. The scanner's screen, its keys, the location and WiFi need 2.63.0. It's experimental: a tester uses a BCD536HP over USB; the other models, the keys and WiFi haven't been tried on a real scanner yet. <a href="{{REPO}}/issues" rel="noopener">Reports are welcome</a>.</p>
 
 <h2 id="models">Which scanners work</h2>
 <div class="table-wrap"><table>
@@ -27,6 +27,19 @@
 <li>Settings &rarr; <b>Hardware</b> &rarr; <b>Uniden scanner</b> &rarr; <b>Alert on calls</b>: police (the default), police, fire and EMS, or off.</li>
 </ol>
 
+<h2 id="wifi">Connect over WiFi</h2>
+<p>For an SDS200 on your network, or a BCD536HP with its WiFi dongle: the phone's USB port stays free.</p>
+<ol>
+<li>Put the scanner and the phone on the same WiFi, or connect the phone to the scanner's own WiFi.</li>
+<li>Settings &rarr; <b>Hardware</b> &rarr; <b>Uniden scanner</b> &rarr; <b>Connect over WiFi</b> &rarr; <b>Find it on this WiFi</b>, or type its address.</li>
+<li>Save, then start a scan.</li>
+</ol>
+<p>The scanner has no password and doesn't encrypt what it sends, so use a WiFi you trust.</p>
+
+<h2 id="keys">Its screen and keys on the phone</h2>
+<p>Tap the scanner's status on the main screen to see its channel, signal and volume, and to hold, skip or avoid a channel or change the volume. Avoid lasts until the scanner is turned off. This works with the models that tell the service.</p>
+<p><b>Send my location to the scanner</b>, off by default, keeps a scanner that scans by location on the channels around you, without a GPS receiver plugged into it. It replaces the location set on the scanner.</p>
+
 <h2 id="shows">What you get</h2>
 <ul>
 <li>One row per channel under <b>All</b> and <b>Radio</b>, with its service, department and number of calls. Tap it for the talkgroup, frequency and radio.</li>
@@ -36,20 +49,20 @@
 
 <h2 id="limits">Limits</h2>
 <ul>
-<li>The sound stays on the scanner: USB doesn't carry it.</li>
+<li>The sound stays on the scanner.</li>
 <li>Scanners hear far, so a call isn't a sign that someone is near you. For radios transmitting close by, use an <a href="sdr-guide.html">RTL-SDR</a>.</li>
-<li>RF Sentinel only asks what the scanner receives. It changes nothing on it.</li>
+<li>RF Sentinel changes nothing on the scanner by itself, except its location when you turn that on.</li>
 <li>Scanner rules differ by place, and some restrict using one in a vehicle. Check the law where you are.</li>
 </ul>
 
 <h2 id="faq-scanner">Questions</h2>
 <details class="faq" id="q-scanner-sound">
 <summary>Can I hear the scanner through my phone?</summary>
-<div><p>No. Uniden scanners don't send sound over USB, so RF Sentinel shows the calls and the sound stays on the scanner. To hear clear P25 calls on the phone itself, use an RTL-SDR: <a href="p25-scanner.html">P25 scanner on Android</a>.</p></div>
+<div><p>No. RF Sentinel shows the calls and the sound stays on the scanner: it isn't sent over USB. To hear clear P25 calls on the phone itself, use an RTL-SDR: <a href="p25-scanner.html">P25 scanner on Android</a>.</p></div>
 </details>
 <details class="faq" id="q-scanner-program">
 <summary>Can it program my Uniden scanner?</summary>
-<div><p>No. RF Sentinel only reads what the scanner is receiving. Use Uniden's own software to program it.</p></div>
+<div><p>No. RF Sentinel shows what it receives and presses its everyday keys. Use Uniden's own software to program it.</p></div>
 </details>
 <details class="faq" id="q-scanner-sdr">
 <summary>Uniden scanner or RTL-SDR: which is better with RF Sentinel?</summary>

@@ -4302,6 +4302,8 @@ TETRA radios are the encrypted digital radios emergency services carry in much o
 
 | City / highway mode | City mode (a stronger signal needed) |
 
+| Other TETRA bands | Yes, from 2.63.0: 380-385 MHz to start, or another 5 MHz around 400 or 800 MHz in Settings |
+
 | TETRA only mode | Yes: every dongle on 380-385 MHz |
 
 | Other police bands (P25, DMR, NXDN, 700 / 800 MHz) | Yes, with an SDR |
@@ -4526,16 +4528,16 @@ Most phones change their Bluetooth and WiFi address every few minutes or hours. 
 
 ---
 
-# Uniden Scanner on Android over USB: SDS100, BCD436HP | RF Sentinel
+# Uniden Scanner on Android, USB or WiFi: SDS200, BCD536HP | RF Sentinel
 URL: https://cis-c0.github.io/RFSentinel/uniden-scanner-android.html
 
-Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call's channel and talkgroup, with police call alerts. Free, no root.
+Plug a Uniden SDS100, SDS200, BCD436HP or BC125AT into an Android phone: see each call, hold or skip channels, get police call alerts. Free, no root.
 
 ## Use a Uniden scanner with an Android phone
 
 Plug a Uniden scanner into the phone with a USB OTG cable and RF Sentinel lists what it receives: the channel, service, department, talkgroup and frequency, with an alert on police calls. No root and no computer.
 
-Which version: 2.62.0 or later. It's experimental: a tester uses it with a BCD536HP, and the other models haven't been tried yet. Reports are welcome.
+Which version: 2.62.0 or later. The scanner's screen, its keys, the location and WiFi need 2.63.0. It's experimental: a tester uses a BCD536HP over USB; the other models, the keys and WiFi haven't been tried on a real scanner yet. Reports are welcome.
 
 ### Which scanners work
 
@@ -4555,6 +4557,24 @@ Which version: 2.62.0 or later. It's experimental: a tester uses it with a BCD53
 
 - Settings → Hardware → Uniden scanner → Alert on calls: police (the default), police, fire and EMS, or off.
 
+### Connect over WiFi
+
+For an SDS200 on your network, or a BCD536HP with its WiFi dongle: the phone's USB port stays free.
+
+- Put the scanner and the phone on the same WiFi, or connect the phone to the scanner's own WiFi.
+
+- Settings → Hardware → Uniden scanner → Connect over WiFi → Find it on this WiFi, or type its address.
+
+- Save, then start a scan.
+
+The scanner has no password and doesn't encrypt what it sends, so use a WiFi you trust.
+
+### Its screen and keys on the phone
+
+Tap the scanner's status on the main screen to see its channel, signal and volume, and to hold, skip or avoid a channel or change the volume. Avoid lasts until the scanner is turned off. This works with the models that tell the service.
+
+Send my location to the scanner, off by default, keeps a scanner that scans by location on the channels around you, without a GPS receiver plugged into it. It replaces the location set on the scanner.
+
 ### What you get
 
 - One row per channel under All and Radio, with its service, department and number of calls. Tap it for the talkgroup, frequency and radio.
@@ -4565,11 +4585,11 @@ Which version: 2.62.0 or later. It's experimental: a tester uses it with a BCD53
 
 ### Limits
 
-- The sound stays on the scanner: USB doesn't carry it.
+- The sound stays on the scanner.
 
 - Scanners hear far, so a call isn't a sign that someone is near you. For radios transmitting close by, use an RTL-SDR.
 
-- RF Sentinel only asks what the scanner receives. It changes nothing on it.
+- RF Sentinel changes nothing on the scanner by itself, except its location when you turn that on.
 
 - Scanner rules differ by place, and some restrict using one in a vehicle. Check the law where you are.
 
@@ -4578,12 +4598,12 @@ Which version: 2.62.0 or later. It's experimental: a tester uses it with a BCD53
 Q: Can I hear the scanner through my phone?
 A:
 
-No. Uniden scanners don't send sound over USB, so RF Sentinel shows the calls and the sound stays on the scanner. To hear clear P25 calls on the phone itself, use an RTL-SDR: P25 scanner on Android.
+No. RF Sentinel shows the calls and the sound stays on the scanner: it isn't sent over USB. To hear clear P25 calls on the phone itself, use an RTL-SDR: P25 scanner on Android.
 
 Q: Can it program my Uniden scanner?
 A:
 
-No. RF Sentinel only reads what the scanner is receiving. Use Uniden's own software to program it.
+No. RF Sentinel shows what it receives and presses its everyday keys. Use Uniden's own software to program it.
 
 Q: Uniden scanner or RTL-SDR: which is better with RF Sentinel?
 A:

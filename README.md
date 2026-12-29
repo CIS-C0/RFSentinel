@@ -91,6 +91,7 @@
   - [Supported USB WiFi adapters](#usb-wifi-adapter-monitor-mode)
   - [RTL-SDR: two-way radio detection](#rtl-sdr-two-way-radio-transmitting-nearby)
   - [Radar detector: Uniden, Valentine One, Radenso, Cobra](#radar-detector)
+  - [Wear OS watch](#wear-os-watch)
   - [Uniden scanner](#uniden-scanner)
 - [Sentinel Link: phones that share](#sentinel-link-phones-that-share)
   - [Over Meshtastic (LoRa)](#over-meshtastic-lora)
@@ -314,6 +315,7 @@ Everything the app does, grouped by area.
 - **Screen rotation** (Settings → General): normal, auto-rotate **including upside down**, or always upside down with the USB-C port at the top for an antenna or adapter - even on phones like the Pixel that never auto-rotate upside down
 - 9 themes, including the **DedSec** (Watch Dogs 2) and **fsociety** (Mr. Robot) fan themes
 - **Theme maker:** build your own theme - an accent colour the whole palette grows from (the way Material You does), light, dark or pure black, a font (or your own .ttf / .otf), a banner picture, the animated home-screen header with your title, and your own map marker. Export a theme as a file; importing one lets you tick which parts to take (colours, font, banner, header, marker), into a new theme or into one of yours
+- **Your own sounds and banner:** an audio file of yours for each kind of alert (strong, probable, weak, following), and a picture or animated GIF on the home-screen banner
 - **Map marker:** an arrow, chevron or one of 13 cars and bikes in 16 colours and any size, in place of the plain dot
 
 </details>
@@ -867,6 +869,7 @@ catches few of them. To hunt them:
   extra dongles, each takes half of the band (380-382.4 and 382.6-385 MHz). Two
   RTL-SDR Blog V3s work: they're told apart by their USB port.
 - **One SDR**: with a single dongle the TETRA band is watched in two halves, taking turns. Three switches in Settings, all off by default, tune that: **Three hops** (381.2, 382.5 and 383.8 MHz, so the gap in the middle is watched too), **Fast hops** (a turn every 0.45 s instead of 2 s) and **Hold on a burst** (stays on a half while a radio keeps sending there, 10 s at most).
+- **TETRA band** (Settings): another 5 MHz than 380-385 MHz, where your country uses one
 - **TETRA only** (Settings): every dongle, the first one too, watches the TETRA band
   and the other scans pause.
 - A **TETRA bar** on the main screen while one is heard: how strong, Far / Closer /
@@ -951,6 +954,13 @@ with a Radenso DS1; the Uniden and Cobra models haven't been tried on a real det
 talk to their own apps. Radar detectors are banned in some places: check your local laws.
 [Guide with all models](https://cis-c0.github.io/RFSentinel/radar-detector-app.html)
 
+### Wear OS watch
+
+Install `RFSentinel-v…-wear.apk` from the [release page](https://github.com/CIS-C0/RFSentinel/releases) on a Wear OS 3 or later
+watch paired with the phone, turn on Settings → Hardware → *Watch* → *Show this scan on my watch*, start scanning, then open
+RF Sentinel on the watch. It shows what is flagged, vibrates on alerts and can snooze them, straight over Bluetooth, without a
+Google service. Not yet tried on a real watch.
+
 ### Uniden scanner
 
 Plug a Uniden SDS100, SDS150, SDS200, BCD436HP or BCD536HP into the phone with an OTG cable while scanning, and
@@ -960,7 +970,11 @@ department and number of calls; tap it for the talkgroup, frequency and radio. P
 (Settings → Hardware → *Uniden scanner*) adds fire and EMS, or turns alerts off. An alerting call stays at the top of the
 list for 2 minutes, under *Flagged* too, and a busy channel alerts once in 5 minutes.
 
-RF Sentinel only asks the scanner what it receives and changes nothing on it. The scanner does the decoding, P25 Phase 2
+Tap the scanner's status on the main screen for its own screen on the phone, with hold, skip, avoid and volume. An SDS200, or
+a BCD536HP with its WiFi dongle, also connects over WiFi (*Connect over WiFi* in the same place), and the phone can give the
+scanner its location for scanning by location, off by default. Keys, WiFi and location haven't been tried on a real scanner yet.
+
+RF Sentinel changes nothing else on it. The scanner does the decoding, P25 Phase 2
 too when yours can, and keeps the sound: USB doesn't carry it. Scanners hear far, so a call isn't a sign that someone is
 near you. A tester uses it with a BCD536HP; the other models follow the same commands but nobody has tried them yet.
 [Guide with all models](https://cis-c0.github.io/RFSentinel/uniden-scanner-android.html)
