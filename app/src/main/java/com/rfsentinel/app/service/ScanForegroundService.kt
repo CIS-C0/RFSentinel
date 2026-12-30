@@ -624,7 +624,8 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.sdr.SdrRadio.Mode.AIS.takeIf { radioOn && Prefs.sdrAis(this) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.AIRBAND.takeIf { radioOn && Prefs.sdrAirband(this) },
             com.rfsentinel.app.sdr.SdrRadio.Mode.WEATHER.takeIf { radioOn && Prefs.sdrWeather(this) },
-            com.rfsentinel.app.sdr.SdrRadio.Mode.APRS.takeIf { radioOn && Prefs.sdrAprs(this) }
+            com.rfsentinel.app.sdr.SdrRadio.Mode.APRS.takeIf { radioOn && Prefs.sdrAprs(this) },
+            com.rfsentinel.app.sdr.SdrRadio.Mode.ACARS.takeIf { radioOn && Prefs.sdrAcars(this) }
         ).toSet()
         com.rfsentinel.app.sdr.SdrRadio.modes = sdrModes
         com.rfsentinel.app.sdr.SdrRadio.turnMs = com.rfsentinel.app.sdr.SdrRadio.Mode.entries.associateWith { Prefs.sdrTurnS(this, it) * 1000L }
@@ -651,6 +652,8 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onWeather = { a -> pipeline.post { onWeather(a) } }
         com.rfsentinel.app.sdr.SdrRadio.onAprs = { p -> pipeline.post { onAprs(p) } }
         com.rfsentinel.app.sdr.SdrRadio.aprsHz = com.rfsentinel.app.sdr.Aprs.frequency(
+            com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(this), java.util.Locale.getDefault().country)
+        com.rfsentinel.app.sdr.SdrRadio.acarsHz = com.rfsentinel.app.sdr.Acars.channels(
             com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(this), java.util.Locale.getDefault().country)
         com.rfsentinel.app.sdr.SdrRadio.onTpms = { r -> pipeline.post { onTpms(r) } }
         com.rfsentinel.app.sdr.SdrRadio.onSubGhz = { m -> pipeline.post { onSubGhz(m) } }
