@@ -14,8 +14,11 @@ class P25HuntTest {
     /** A transmitter: C4FM [dibits] on repeat at [hz], [amp] in dongle units. */
     private class Carrier(val hz: Long, val amp: Double, val dibits: IntArray) { var phase = 0.0 }
 
-    /** A dongle whose crystal is [ERROR_HZ] off, hearing [carriers] (within its bandwidth) in noise. Time runs on across retunes. */
-    private class FakeDongle(val carriers: List<Carrier>) : SdrDevice {
+    /**
+     * A dongle whose crystal is [ERROR_HZ] off, hearing [carriers] (within its bandwidth) in noise. Time runs on across retunes.
+     * [gap]: samples lost after each plain read, as on a real one; none are while reads are [queued].
+     */
+    private class FakeDongle(val carriers: List<Carrier>, val gap: Int = 0, val queued: Boolean = false) : SdrDevice {
         override val label = "fake"
         override val sampleRate = P25Demod.SAMPLE_RATE
         override val ctlErrors = 0
@@ -33,7 +36,12 @@ class P25HuntTest {
         override fun tune(hz: Long): Boolean { tuned = hz; return true }
         override fun setGain(tenthsDb: Int) {}
         override fun resetBuffer() {}
-        override fun read(buf: ByteArray, len: Int): Int {
+        override fun openStream(size: Int): SdrDevice.Stream? = if (!queued) null else object : SdrDevice.Stream {
+            override fun read(buf: ByteArray) = samples(buf, buf.size)
+            override fun close() {}
+        }
+        override fun read(buf: ByteArray, len: Int): Int = samples(buf, len).also { t += gap }
+        private fun samples(buf: ByteArray, len: Int): Int {
             if (silent) return -1
             val perSymbol = sampleRate / P25Demod.SYMBOL_RATE
             val heard = carriers.filter { abs(it.hz + ERROR_HZ - tuned) < 950_000 && (p25On || it !== carriers[0]) }
@@ -82,6 +90,18 @@ class P25HuntTest {
         assertTrue(logs.any { it.startsWith("P25 try 2/2") && it.contains("control channel (1 NAC seen)") })
         assertTrue(logs.any { it.startsWith("P25 control channel quiet") && it.contains("Sitex") })
         assertTrue(logs.none { it.contains("771.") || it.contains("293") })
+    }
+
+    @Test
+    fun samplesLostBetweenReadsDontHideAControlChannel() {
+        val control = P25TestSignal.SYNC + P25TestSignal.frame(0x293, P25Frame.DUID_TSDU,
+            P25TestSignal.block(network), P25TestSignal.block(grant))
+        fun lock(queued: Boolean) = P25Hunt(FakeDongle(listOf(Carrier(771_106_250L, 20.0, control)), gap = 100, queued = queued),
+            bands = { listOf(P25Hunt.BAND_700) })
+            .hunt(listOf(771_106_250L + ERROR_HZ)) { false }
+        // 50 us after each 4 ms read: no block survives (this is what the hunt did to every channel it tried).
+        assertEquals(null, lock(queued = false))
+        assertEquals(0x293, lock(queued = true)?.nac)
     }
 
     @Test

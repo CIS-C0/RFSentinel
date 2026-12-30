@@ -1767,7 +1767,7 @@ object SdrRadio {
         var gain = gain0; var gainAt = 0L
         val ahead = ReadAhead(sdr, buf.size)
         try {
-            var talker: Int? = null
+            var talker: String? = null
             while (!stop() && !p25Mute && !follow.ended && fails < STALL_CHUNKS && priority == null &&
                 follow.quietS < (if (follow.frames == 0) FOLLOW_START_S else FOLLOW_QUIET_S)) {
                 val hold = p25Hold
@@ -1780,7 +1780,8 @@ object SdrRadio {
                 }
                 follow.feed(buf, n / 2)
                 raw?.takeIf { it.samples < it.rate * P25Record.RAW_MAX_S }?.feed(buf, n / 2)
-                if (follow.talker != talker && rx == null) { talker = follow.talker
+                val now = follow.talker?.let { id -> "$id" + (follow.alias?.let { " · $it" } ?: "") }
+                if (now != talker && rx == null) { talker = now
                     status = "$deviceLabel · P25 · playing ${call.tg?.let { "talkgroup $it" } ?: "a private call"} · radio $talker" + turnNote() }
             }
         } finally { ahead.close(); p25Playing = null; out.stop(); if (gain != gain0) sdr.setGain(gain0) } // stop: what's buffered still plays
@@ -1795,6 +1796,7 @@ object SdrRadio {
         }
         val made = "$who: P25 call " + (if (follow.frames > 0) "played (%.1f s)".format(java.util.Locale.US, follow.frames * 0.18) else "not played") +
             ", ended: $why" + (if (follow.garbled > 0) ", ${follow.garbled} garbled frames skipped" else "") +
+            (if (follow.alias != null) ", talker's name heard" else "") + // never the name itself
             (if (gain != gain0) ", gain lowered to ${gain / 10.0} dB (overload)" else "") + dataNote(follow)
         com.rfsentinel.app.util.HwLogs.sdr.log(made)
         saveRaw(raw, hz, start, "p25", "P25 grant", made, sdr, gain)

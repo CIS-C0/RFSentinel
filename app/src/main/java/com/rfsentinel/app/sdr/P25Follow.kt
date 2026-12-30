@@ -5,10 +5,10 @@ package com.rfsentinel.app.sdr
  * its voice frames ([P25Voice]) through the vocoder ([ImbeDecoder]) to [onSpeech], 20 ms (8 kHz) at a time.
  * [ended] once the call's terminator is heard with no voice right after it, or it turns out encrypted; [quietS]: seconds
  * since the last voice frame. Terminators before any voice don't end it: a site fills a new call's channel with them until
- * its radio talks.
+ * its radio talks. A terminator that says the site took the channel back ends it at once.
  * [lsm]: the LSM path (a symbol's phase change): simulcast sites need it, and real recordings decoded C4FM sites at least as well.
  * [onOtherCall]: another talkgroup's call going on, as the link control announces it (channel, talkgroup), each time
- * after the first; [talker] the radio talking, from its link control.
+ * after the first; [talker] the radio talking, from its link control, and [alias] its name when it sends one (L3Harris).
  * [onPosition]: a radio's GPS position from a data packet on the channel ([P25Pdu]); [dataPackets] how many were heard.
  */
 class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: Boolean = false,
@@ -38,6 +38,11 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
     private var overAt = -1L
     private var talked = false
     var talker: Int? = null; private set
+    /** The [talker]'s name, as far as it was heard; null when it sends none. Only read from clear calls. */
+    var alias: String? = null; private set
+    /** The name's four parts as they come in, and the radio they are from: the one named after the first part, or null. */
+    private val parts = arrayOfNulls<String>(4)
+    private var partsOf: Int? = null
     private val updates = HashSet<Long>()
     var dataPackets = 0; private set
     /** The channel's NAC once two frames in a row said it, for damaged NIDs ([P25Frame.nid]). */
@@ -50,7 +55,12 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
         if (nid != null) { if (nid.nac == nacRead) nac = nid.nac; nacRead = nid.nac }
         when {
             // Of this channel's own network code: a word of noise reads as some NID once in a while, and cut the call.
-            v == null -> if (nid != null && nid.duid in TERMINATORS && (nac == null || nid.nac == nac) && (!talked || overAt < 0)) overAt = samples
+            v == null -> if (nid != null && nid.duid in TERMINATORS && (nac == null || nid.nac == nac)) {
+                if (!talked || overAt < 0) overAt = samples
+                if (talked && nid.duid == TERMINATOR_LC && P25Voice.endLc(P25Frame.stripStatus(f))?.let(::released) == true) {
+                    ended = true; endedBy = "terminator, channel released"
+                }
+            }
             v.encrypted -> {
                 voiceHeard()
                 // A grant that said clear takes a real cipher ID: weak clear calls were cut by two garbled LDU2s alike.
@@ -84,24 +94,58 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
 
     /**
      * LCO 0x00 group voice channel user (who talks), 0x02 group voice channel update (other calls). Standard ones only: the
-     * implicit-MFID flag set, or vendor byte 0 (SDRTrunk's LinkControlWord); protected ones skipped.
+     * implicit-MFID flag set, or vendor byte 0 (SDRTrunk's LinkControlWord); protected ones skipped. And L3Harris's
+     * 0x32 to 0x35, a part of the talker's name each.
      */
     internal fun linkControl(lc: IntArray) {
+        if (lc[0] in ALIAS_LCF && lc[1] == MFID_L3HARRIS) { aliasPart(lc); return }
         if (lc[0] and 0x80 != 0 || (lc[0] and 0x40 == 0 && lc[1] != 0)) return
         when (lc[0] and 0x3F) {
             0x00 -> run {
                 // Reed-Solomon checked ([P25Voice.lc]): one read is enough.
                 val id = lc[6] shl 16 or (lc[7] shl 8) or lc[8]
-                if (id != 0) talker = id
+                if (id != 0) talks(id)
             }
             0x02 -> for ((ch, tg) in listOf((lc[1] shl 8 or lc[2]) to (lc[3] shl 8 or lc[4]), (lc[5] shl 8 or lc[6]) to (lc[7] shl 8 or lc[8])))
                 if (tg != 0 && !updates.add(ch.toLong() shl 16 or tg.toLong())) onOtherCall?.invoke(ch, tg)
         }
     }
 
+    /** Radio [id] talks. The name's parts don't say whose they are, and may start before its radio is named. */
+    private fun talks(id: Int) {
+        if (id != talker) alias = null
+        if (partsOf != null && partsOf != id) parts.fill(null)
+        talker = id
+        partsOf = id.takeIf { parts[0] != null }
+        name()
+    }
+
+    private fun aliasPart(lc: IntArray) {
+        if (!clear) return
+        val k = lc[0] - ALIAS_LCF.first
+        if (k == 0) { parts.fill(null); partsOf = null } else if (parts[0] == null) return
+        parts[k] = lc.drop(2).takeWhile { it != 0 }.joinToString("") { if (it in 0x20..0x7E) it.toChar().toString() else " " }
+        name()
+    }
+
+    /** Shows the name from its first two parts on; one of two parts is sent twice to fill the four. */
+    private fun name() {
+        if (partsOf == null || parts[1] == null) return
+        val got = parts.takeWhile { it != null }
+        val text = got.filterIndexed { i, p -> i < 2 || p != got[i - 2] }.joinToString("").trim()
+        // The radio repeats it: a name already known in full isn't cut short meanwhile.
+        if (text.isNotEmpty() && alias?.startsWith(text) != true) alias = text
+    }
+
+    /** Call termination naming the network, not a radio: the channel is free, the next voice on it is another call's. */
+    private fun released(lc: IntArray) = lc[0] == CALL_TERMINATION && (lc[6] shl 16 or (lc[7] shl 8) or lc[8]) in NETWORK
+
     /** A voice frame came: after a terminator it is another radio's turn, which has to say for itself that it is clear. */
     private fun voiceHeard() {
-        if (talked && overAt >= 0) { clear = false; known = false; lastAlgid = null; held.clear(); imbe.newCall() }
+        if (talked && overAt >= 0) {
+            clear = false; known = false; lastAlgid = null; held.clear(); imbe.newCall()
+            parts.fill(null); partsOf = null; alias = null
+        }
         talked = true; overAt = -1
     }
 
@@ -129,8 +173,15 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
     val quietS get() = (samples - lastVoice).toDouble() / P25Demod.SAMPLE_RATE
 
     companion object {
+        private const val TERMINATOR_LC = 0xF
         /** The end of a call: a terminator, plain or with link control. */
-        private val TERMINATORS = setOf(0x3, 0xF)
+        private val TERMINATORS = setOf(0x3, TERMINATOR_LC)
+        /** Link control formats: call termination (standard), and L3Harris's talker name in four parts of 7 characters. */
+        private const val CALL_TERMINATION = 0x4F
+        private val ALIAS_LCF = 0x32..0x35
+        private const val MFID_L3HARRIS = 0xA4
+        /** Addresses that mean the network itself. */
+        private val NETWORK = setOf(0, 0xFFFFFD, 0xFFFFFF)
         /** Another radio's voice this soon after a terminator is still followed (real calls: within 0.1 s, or not before a new grant). */
         private const val REPLY_S = 0.25
         /** Before any voice, terminators come every 45 ms until the radio talks: gone this long, nobody will. */

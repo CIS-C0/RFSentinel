@@ -63,10 +63,30 @@ object P25Voice {
 
     /** The link control's 72 bits as 9 bytes, or null when it is beyond repair. */
     internal fun lc(d: IntArray, soft: DoubleArray? = null): IntArray? {
-        val w = rsWords(d, 12, soft) ?: return null
+        return bytes(rsWords(d, 12, soft) ?: return null)
+    }
+
+    /** The first 12 hex words' 72 bits as 9 bytes. */
+    private fun bytes(w: IntArray): IntArray {
         val out = IntArray(9)
         for (bit in 0 until 72) out[bit / 8] = out[bit / 8] shl 1 or (w[bit / 6] shr (5 - bit % 6) and 1)
         return out
+    }
+
+    /**
+     * The link control of a terminator that has one (DUID 0xF), as [lc] gives a voice frame's: [d] with its status symbols
+     * out holds the same 24 hex words, two in each of 12 Golay(24,12) words. Null when it is beyond repair.
+     */
+    internal fun endLc(d: IntArray): IntArray? {
+        if (d.size < 32 + 12 * 12) return null
+        val w = IntArray(24)
+        for (i in 0 until 12) {
+            var v = 0
+            for (k in 0 until 12) v = v shl 2 or d[32 + 12 * i + k]
+            val data = golay(v shr 1).first // the 24th bit is a plain parity bit
+            w[2 * i] = data shr 6; w[2 * i + 1] = data and 63
+        }
+        return if (P25ReedSolomon.decode(w, 12) < 0) null else bytes(w)
     }
 
     /**
