@@ -114,4 +114,9 @@ class SentinelBoardProtocolTest {
         assertEquals(false, P.wholeRecords(rec(0x04, bytes(65)).copyOf(3)))
         assertEquals(false, P.wholeRecords(ByteArray(0)))
     }
+
+    @Test fun vehicleRadioIsAskedForOnlyWhenChosen() {
+        assertEquals(7, P.config(true, true)[1].toInt())
+        assertEquals(15, P.config(true, true, v2x = true)[1].toInt())
+    }
 }

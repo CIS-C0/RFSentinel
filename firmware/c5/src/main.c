@@ -12,6 +12,7 @@
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_attr.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -93,6 +94,8 @@ static Quiet quietWifi, quietBle;
 #ifdef RFS_BOARD_DIV
 static bool subOk, subToldLinked; // the CC1101 answered; its absence reported on this link
 #endif
+static atomic_bool v2xOn; // the radio is on 5.9 GHz now, not on WiFi
+static uint32_t v2xMs;    // since when it is on one or the other
 static atomic_uint connectedMs;
 static uint8_t ownAddrType;
 static uint16_t infoHandle, controlHandle, framesHandle;
@@ -151,7 +154,13 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
     uint8_t fc = f[0], ftype = (fc >> 2) & 3, sub = fc >> 4;
     uint32_t now = millis(), window = 5000;
     uint32_t key = mix(f + 10, 6, fc * 2654435761u); // sender + frame kind
-    if (ftype == 0 && (sub == 10 || sub == 12)) {
+    bool v2x = v2xOn;
+    if (v2x) {
+        if (pkt->rx_ctrl.rx_state || !isV2x(f, n))
+            return;
+        key ^= n * 2654435761u; // the length tells a warning from a position, and one with the vehicle's role from one without
+        window = 400;
+    } else if (ftype == 0 && (sub == 10 || sub == 12)) {
         key = mix(f + 4, 6, mix(f + 16, 6, key)); // the app counts deauth floods: up to ten a second per pair
         window = 100;
     } else if (ftype == 0 && (sub == 13 || (sub == 8 && hasRemoteIdIe(f, n)))) {
@@ -167,8 +176,8 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
     }
     if (seen(seenWifi, key, now, window))
         return;
-    uint8_t head[3] = {channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
-    size_t cap = ftype == 2 ? DATA_CAP : WIFI_CAP;
+    uint8_t head[3] = {v2x ? V2X_CHANNEL : channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
+    size_t cap = ftype == 2 && !v2x ? DATA_CAP : WIFI_CAP;
     if (cap > (size_t)maxRecord - 6)
         cap = maxRecord - 6;
     if (n > cap) {
@@ -190,7 +199,7 @@ static bool wanted(uint8_t ch)
 // On the main task, like every other WiFi call: a timer could change channel while the radio is being stopped.
 static void hop(void)
 {
-    if (!wifiOn || millis() - hopMs < dwell10ms * 10u)
+    if (!wifiOn || v2xOn || millis() - hopMs < dwell10ms * 10u)
         return;
     for (int i = 0; i < usableCount; i++) {
         hopAt = (hopAt + 1) % usableCount;
@@ -202,9 +211,21 @@ static void hop(void)
     hopMs = millis();
 }
 
+#if SOC_WIFI_SUPPORT_5G
+// In ESP-IDF's radio library, not in its headers. How to receive 802.11p with them comes from V2X2MAP
+// (github.com/pit711/V2X2MAP, MIT, after opentrafficmap/its-g5-receiver-firmware). Receive only, like all of this firmware.
+void phy_11p_set(int on, int);
+void phy_change_channel(int mhz, int, int, int);
+#endif
+
 static void stopWifi(void)
 {
     esp_wifi_set_promiscuous(false);
+#if SOC_WIFI_SUPPORT_5G
+    if (v2xOn)
+        phy_11p_set(0, 0);
+    v2xOn = false;
+#endif
     esp_wifi_stop();
     esp_wifi_deinit();
     wifiOn = false;
@@ -258,18 +279,89 @@ static bool startWifi(void)
         note("WiFi channels: %d at 2.4 GHz, %d at 5 GHz", usableCount - g5, g5);
         wifiReady = true;
     }
-    hopAt = 0;
+    if (!v2xMs) // a turn on 5.9 GHz resumes where it left, or the last channels of a pass are never heard
+        hopAt = 0;
     while (hopAt + 1 < usableCount && !wanted(usable[hopAt]))
         hopAt++;
     if ((e = esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE)) != ESP_OK)
         return failWifi("channel", e);
     channel = usable[hopAt];
-    note("WiFi listening: %d ms per channel", dwell10ms * 10);
+    if (!v2xMs) // not after each turn on 5.9 GHz
+        note("WiFi listening: %d ms per channel", dwell10ms * 10);
     hopMs = millis();
     quietReset(&quietWifi, wifiHeard, hopMs);
     wifiOn = true;
     return true;
 }
+
+#if SOC_WIFI_SUPPORT_5G
+#define BLOCKED 0x56325821u
+static RTC_NOINIT_ATTR uint32_t v2xBlocked; // survives a restart, not a power cut
+
+// Takes turns between WiFi and 5.9 GHz while the app asks for both. V2X2MAP found that WiFi may not work after 802.11p
+// until the chip restarts, so the driver is started afresh after each turn, and if WiFi stays silent all the same the
+// board restarts and leaves 5.9 GHz alone until it is switched off and on in the app.
+static void takeTurns(void)
+{
+    static WifiBack back;
+    static bool said;
+    bool want = wantFlags & CFG_V2X;
+    if (!want && wantActive)
+        v2xBlocked = 0;
+    if (!want || !wifiOn) {
+        if (v2xOn) {
+            stopWifi();
+            startWifi();
+        }
+        v2xMs = 0;
+        said = false;
+        memset(&back, 0, sizeof back);
+        return;
+    }
+    if (v2xBlocked == BLOCKED) {
+        if (!said)
+            note("5.9 GHz off: WiFi did not come back after it. Switch it off and on to try again");
+        said = true;
+        return;
+    }
+    uint32_t now = millis();
+    if (!v2xMs) {
+        v2xMs = now ? now : 1;
+        back.count = wifiHeard;
+        note("5.9 GHz on: %d s of every %d s", V2X_MS / 1000, (V2X_MS + V2X_WIFI_MS) / 1000);
+    }
+    if (now - v2xMs < (v2xOn ? V2X_MS : V2X_WIFI_MS))
+        return;
+    if (v2xOn) {
+        stopWifi();
+        if (!startWifi())
+            return; // tried again by the main loop
+        back.count = wifiHeard;
+    } else {
+        if (!wifiCameBack(&back, wifiHeard)) {
+            v2xBlocked = BLOCKED;
+            esp_restart();
+        }
+        v2xOn = true;
+        phy_11p_set(1, 0);
+        esp_err_t e = esp_wifi_set_channel(140, WIFI_SECOND_CHAN_NONE); // the nearest one the driver knows
+        if (e != ESP_OK) {
+            v2xBlocked = BLOCKED;
+            said = true;
+            note("5.9 GHz off: channel refused: %s", esp_err_to_name(e));
+            stopWifi();
+            startWifi();
+            return;
+        }
+        phy_change_channel(5900, 1, 0, 0);
+        channel = V2X_CHANNEL;
+    }
+    v2xMs = millis();
+    v2xMs = v2xMs ? v2xMs : 1;
+}
+#else
+static void takeTurns(void) {}
+#endif
 
 // ---- Bluetooth scan: passive, so the board never asks anyone for more. Runs in the host task.
 static int onScan(struct ble_gap_event *ev, void *arg)
@@ -363,6 +455,7 @@ static void stopAll(void)
     while ((p = xRingbufferReceive(ring, &n, 0)))
         vRingbufferReturnItem(ring, p);
     owed = 0;
+    v2xMs = 0;
     memset(seenWifi, 0, sizeof seenWifi); // the next phone gets everything again
     memset(seenBle, 0, sizeof seenBle);
 }
@@ -558,8 +651,8 @@ static void command(const uint8_t *b, size_t n)
 
 static size_t infoText(char *text, size_t cap)
 {
-    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;reset=%d;", (unsigned)PROTOCOL, FW_VERSION,
-             RFS_ENV, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason());
+    snprintf(text, cap, "rfs=%u;fw=%s;mesh=;env=%s;lora=0;wifi=1;bands=%s;reset=%d;%s", (unsigned)PROTOCOL, FW_VERSION,
+             RFS_ENV, SOC_WIFI_SUPPORT_5G ? "2.4+5" : "2.4", (int)esp_reset_reason(), SOC_WIFI_SUPPORT_5G ? "v2x=1;" : "");
     return strlen(text);
 }
 
@@ -898,11 +991,12 @@ void app_main(void)
                 bleOn = startBle();
             if ((wantFlags & CFG_WIFI) && !wifiOn && millis() - lastWifiTryMs > 15000)
                 startWifi();
+            takeTurns();
             if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
                 sendStatus();
             wait = wifiOn || bleOn ? 20 : 250;
             uint32_t on = millis() - hopMs, dwell = dwell10ms * 10u;
-            if (wifiOn && dwell < on + wait)
+            if (wifiOn && !v2xOn && dwell < on + wait)
                 wait = dwell > on ? dwell - on : 1; // change channel on time
         } else if (linked && atomic_exchange(&statusNow, false)) {
             sendStatus();

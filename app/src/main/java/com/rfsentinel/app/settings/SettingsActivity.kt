@@ -785,22 +785,29 @@ class SettingsActivity : AppCompatActivity() {
             "region's rules allow: with RFS-32 0.4.0 on LongFast, 80 devices take about 1 to 2 minutes to show up, longer on a busy " +
             "mesh. MediumFast or ShortFast is several times faster with less range, but every node must use the same preset, and " +
             "nodes on LongFast no longer hear yours. Over Bluetooth or USB it's live. Needs a Sentinel Link group. The board then " +
-            "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.")
+            "keeps the group key and the watch list on its flash, adds the RFSentinel channel if missing, and uses more battery.\n\n" +
+            "Vehicle radio, 5.9 GHz (ESP32-C5 relay, experimental): the board listens to car-to-car radio 2 seconds out of every 8 " +
+            "for emergency vehicles that broadcast. It has one radio, so it hears less WiFi meanwhile, and Bluetooth may suffer too. " +
+            "Needs WiFi on in the same list.")
         button.setOnClickListener { chooseBoardRelay() }
         updateEspStatus()
     }
 
     private fun chooseBoardRelay() {
         val alone = Prefs.boardAloneCapable(this)
+        val v2x = Prefs.boardV2xCapable(this)
         val labels = arrayOf("WiFi networks and devices", "Bluetooth devices", "Devices connected to WiFi networks") +
-            (if (alone) arrayOf("Keep watching without the phone") else emptyArray())
+            (if (alone) arrayOf("Keep watching without the phone") else emptyArray()) +
+            (if (v2x) arrayOf("Vehicle radio, 5.9 GHz · experimental") else emptyArray())
         val checked = booleanArrayOf(Prefs.boardRelayWifi(this), Prefs.boardRelayBle(this), Prefs.boardRelayClients(this)) +
-            (if (alone) booleanArrayOf(Prefs.boardAlone(this)) else BooleanArray(0))
+            (if (alone) booleanArrayOf(Prefs.boardAlone(this)) else BooleanArray(0)) +
+            (if (v2x) booleanArrayOf(Prefs.boardRelayV2x(this)) else BooleanArray(0))
         MaterialAlertDialogBuilder(this)
             .setTitle("What the board relays")
             .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
             .setPositiveButton("Apply") { _, _ ->
                 Prefs.setBoardRelayWifi(this, checked[0]); Prefs.setBoardRelayBle(this, checked[1]); Prefs.setBoardRelayClients(this, checked[2])
+                if (v2x) Prefs.setBoardRelayV2x(this, checked.last())
                 if (alone) {
                     // A board stopped from a phone stays stopped until told, whatever setup it gets.
                     if (checked[3] && !Prefs.boardAlone(this)) com.rfsentinel.app.esp.SentinelBoard.control(com.rfsentinel.app.link.BoardControl.WATCH)
@@ -1267,6 +1274,7 @@ class SettingsActivity : AppCompatActivity() {
                 "position, with an alert when their light bar or siren is on, or when they warn that they're approaching. " +
                 "Ordinary cars are counted, not listed. In North America it only hears the older DSRC radio, including traffic lights " +
                 "giving way to emergency vehicles, not the newer C-V2X. " +
+                "An ESP32-C5 with RFS-32 Relay can do it part of the time: turn it on in the board's relay choices. " +
                 "Receiving V2X may fall under telecom or privacy law where you are."),
         Section("radio", binding.headerRadio, binding.sectionRadio,
             "An RTL-SDR dongle or a HackRF on USB notices two-way radios transmitting nearby from their signal strength. " +

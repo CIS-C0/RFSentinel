@@ -24,6 +24,8 @@ object SentinelBoard {
     @Volatile var onWifi: ((List<MonitorSighting>) -> Unit)? = null
     @Volatile var onBle: ((UsbBluetooth.Report) -> Unit)? = null
     @Volatile var onStatusChanged: (() -> Unit)? = null
+    /** Emergency vehicles a board heard at 5.9 GHz (ESP32-C5 relay). */
+    @Volatile var onV2x: ((List<EspSighting>) -> Unit)? = null
 
     /** A board's link is up: [address] its Bluetooth address (null over USB), [apply] sends it its [BoardRelay.commands]. */
     fun open(address: String?, label: String = "", apply: () -> Unit) = BoardRelay(address, label, apply).also { links += it }
@@ -85,7 +87,10 @@ class BoardRelay internal constructor(val address: String?, private val label: S
 
     private fun log(s: String) = HwLogs.meshRadio.log(if (label.isEmpty()) s else "$label: $s")
     // Handler thread only.
-    private val frames = MonitorFrames()
+    private var frames = MonitorFrames()
+    private val v2x = V2xTracker()
+    private val v2xBatch = LinkedHashMap<String, EspSighting>()
+    private var v2xSent = 0L
     private var lastStatusLog = 0L
     private var wifiFrames = 0L
     private var adverts = 0L
@@ -124,7 +129,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
 
     /** What to ask the board for, from Settings. */
     fun config(context: Context): ByteArray =
-        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context))
+        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context), v2x = Prefs.boardRelayV2x(context))
 
     @Volatile private var flashWanted = false
 
@@ -217,6 +222,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         aloneState = BoardAlone.stateText(info)
         needsRegion = remember && BoardAlone.noRegion(info)
         if (aloneState.isNotEmpty()) log("Board on its own: $aloneState")
+        if (info["v2x"] != null || remember && !others) Prefs.setBoardV2xCapable(context, info["v2x"] == "1")
         if (boardAlone != null || remember && !others) Prefs.setBoardAloneCapable(context, boardAlone != null)
         val mesh = info["mesh"].takeUnless { it.isNullOrEmpty() }
         log("RFS-32 firmware $fw (protocol ${info["rfs"] ?: "?"}, ${mesh?.let { "Meshtastic $it" } ?: "relay only, no Meshtastic"}, " +
@@ -224,7 +230,8 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             (if (mesh != null) ", LoRa ${if (info["lora"] == "1") "found" else "not found"}" else "") + ", " +
             "WiFi relay ${if (info["wifi"] == "0") "unavailable: the board's WiFi or Paxcounter uses the radio" else "available"}")
         val wifi = Prefs.boardRelayWifi(context); val ble = Prefs.boardRelayBle(context)
-        log("Board relay: asking for " + listOfNotNull("WiFi".takeIf { wifi }, "Bluetooth".takeIf { ble }).joinToString(" and ").ifEmpty { "nothing (both off in Settings)" })
+        log("Board relay: asking for " + listOfNotNull("WiFi".takeIf { wifi }, "Bluetooth".takeIf { ble },
+            "5.9 GHz in turns".takeIf { wifi && info["v2x"] == "1" && Prefs.boardRelayV2x(context) }).joinToString(" and ").ifEmpty { "nothing (both off in Settings)" })
         setStatus(if (wifi || ble) "RFS-32 firmware $fw: starting the relay…" else "RFS-32 firmware $fw: relay off in Settings")
     }
 
@@ -257,7 +264,8 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         if (closed) return
         val now = System.currentTimeMillis()
         for (r in P.decode(b)) when (r) {
-            is P.Wifi -> { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }
+            is P.Wifi -> if (r.channel == P.V2X_CHANNEL) v2xFrame(r, now)
+                else { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }
             is P.Ble -> { adverts++; SentinelBoard.ble(this, UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)"), now) }
             is P.Status -> status(r, now)
             is P.Note -> log("Board: ${r.text}")
@@ -266,6 +274,18 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
         frames.report(FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
+        if (v2xBatch.isNotEmpty() && (v2x.urgent || now - v2xSent >= 1_000)) {
+            v2x.urgent = false; v2xSent = now
+            SentinelBoard.onV2x?.invoke(v2xBatch.values.toList())
+            v2xBatch.clear()
+        }
+    }
+
+    private fun v2xFrame(r: P.Wifi, now: Long) {
+        if (v2x.frames == 0L) log("Board: first 5.9 GHz vehicle radio frame heard")
+        val f = r.b.copyOfRange(r.at, r.end)
+        com.rfsentinel.app.usb.PcapRecorder.frame(f, 0, f.size, V2x.CCH_MHZ, r.rssi, now)
+        v2x.frame(f, V2x.CCH_MHZ, r.rssi, now)?.let { v2xBatch[it.mac] = it }
     }
 
     private fun link(r: P.Link) {
@@ -290,8 +310,9 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         val bleRate = rate(s.bleHeard, prev?.bleHeard)
         lastStatus = s; lastStatusAt = now
         val parts = ArrayList<String>()
-        if (s.flags and P.ST_WIFI_ON != 0) parts += "WiFi ch ${s.channel}" + (wifiRate?.let { " · $it frames/s" } ?: "")
+        if (s.flags and P.ST_WIFI_ON != 0) parts += (if (s.channel == P.V2X_CHANNEL) "V2X 5.9 GHz" else "WiFi ch ${s.channel}") + (wifiRate?.let { " · $it frames/s" } ?: "")
         else if (s.flags and P.ST_WIFI_BLOCKED != 0) parts += "WiFi off: the board's WiFi or Paxcounter is on"
+        if (v2x.frames > 0) parts += v2x.summary(now)
         if (s.flags and P.ST_BLE_ON != 0) parts += "Bluetooth" + (bleRate?.let { " · $it adverts/s" } ?: "")
         subGhz?.takeIf { parts.isNotEmpty() }?.let { parts += P.subGhzText(it) }
         val sent = s.wifiSent + s.bleSent
@@ -302,7 +323,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         if (now - lastStatusLog >= LOG_STATUS_MS) {
             lastStatusLog = now
             log("Board relay: up ${s.uptimeS / 60} min, WiFi ${s.wifiHeard} heard / ${s.wifiSent} sent, Bluetooth ${s.bleHeard} heard / " +
-                "${s.bleSent} sent, ${s.dropped} lost, ${s.freeHeapKb} KB free, flags ${s.flags}")
+                "${s.bleSent} sent, ${if (v2x.frames > 0) "5.9 GHz ${v2x.frames} frames, " else ""}${s.dropped} lost, ${s.freeHeapKb} KB free, flags ${s.flags}")
         }
     }
 }
