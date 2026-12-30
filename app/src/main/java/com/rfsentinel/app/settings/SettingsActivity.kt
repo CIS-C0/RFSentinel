@@ -1362,7 +1362,7 @@ class SettingsActivity : AppCompatActivity() {
         val spy = column()
         val v1 = column()
         take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
-            binding.wifiRawGroup, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
+            binding.wifiRawGroup, mt7921FwSwitch, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
         take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
@@ -2063,6 +2063,9 @@ class SettingsActivity : AppCompatActivity() {
         info(usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
             "channels: emergency vehicles, road works and traffic lights that announce themselves, mostly in Europe. Newer US and Chinese cars use a " +
             "cellular radio (C-V2X) no WiFi adapter can hear. Experimental, not tried on a real adapter yet.")
+        info(mt7921FwSwitch, "Experimental, not tried on a real adapter yet. MediaTek's build of December 2026 instead of the one of February 2026 this app " +
+            "normally uses. Raw signals are off with it. If it doesn't start, the usual firmware is loaded instead; the USB WiFi log says which one " +
+            "runs. Downloaded once from kernel.org, which sees your IP address. Applies when the adapter next starts.")
         info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")
         info(binding.usbLogAllSwitch, "The USB WiFi log also lists each device as it is first heard and as it goes: access " +
             "point or client, channel, signal, security, WiFi generation, the maker part of its address or \"random address\", " +
@@ -2118,6 +2121,7 @@ class SettingsActivity : AppCompatActivity() {
         locateFeedbackLabel = label; locateFeedbackGroup = group
     }
     private val usbV2xSwitch by lazy { findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.usbV2xSwitch) }
+    private val mt7921FwSwitch by lazy { findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.mt7921FwSwitch) }
     private val android.widget.RadioGroup.checkedIndex get() = indexOfChild(findViewById(checkedRadioButtonId))
 
     /**
@@ -4302,6 +4306,16 @@ class SettingsActivity : AppCompatActivity() {
         usbV2xSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setUsbV2x(this, on)
             com.rfsentinel.app.usb.Rtl8822buMonitor.v2xOn = on // live, also while scanning
+        }
+        mt7921FwSwitch.isChecked = Prefs.mt7921NewFw(this)
+        mt7921FwSwitch.setOnCheckedChangeListener { _, on ->
+            val missing = if (on) com.rfsentinel.app.usb.Firmware.missing(this, com.rfsentinel.app.usb.Firmware.MT7961_NEWER) else emptyList()
+            if (missing.isEmpty()) Prefs.setMt7921NewFw(this, on)
+            else com.rfsentinel.app.usb.FirmwarePrompt.offer(this, "newer MT7921AU", missing,
+                "Experimental: a newer firmware from the adapter's maker, not tried on a real adapter yet. The usual one is used if it doesn't start.") { here ->
+                Prefs.setMt7921NewFw(this, here)
+                mt7921FwSwitch.isChecked = here
+            }
         }
         binding.rtl5gSwitch.isChecked = Prefs.rtl8821au5g(this)
         binding.rtl5gSwitch.setOnCheckedChangeListener { _, on -> Prefs.setRtl8821au5g(this, on) }

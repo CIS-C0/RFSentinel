@@ -15,10 +15,10 @@ import java.security.MessageDigest
  */
 object Firmware {
 
-    /** One file: its name in assets/usbwifi, its path in linux-firmware, its SHA-256 and its maker's licence there. */
-    data class Blob(val name: String, val path: String, val sha256: String, val size: Int, val licence: String)
+    /** One file: its name in assets/usbwifi, its path in linux-firmware, its SHA-256 and its maker's licence there, at [commit]. */
+    data class Blob(val name: String, val path: String, val sha256: String, val size: Int, val licence: String, val commit: String = COMMIT)
 
-    /** The linux-firmware commit every download comes from: the very files the full build carries. */
+    /** The linux-firmware commit every download comes from, unless its [Blob] names another: the very files the full build carries. */
     const val COMMIT = "e981caea6ed33c48d25b7dbf473327dbd01df163"
     private const val REPO = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"
 
@@ -34,6 +34,15 @@ object Firmware {
         "a276c06c2b772adb50b86639d33c82824ff4c21d617feb78caea74c040b873f6", 92192, "LICENCE.mediatek")
     private val MT7961_RAM = Blob("WIFI_RAM_CODE_MT7961_1.bin", "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
         "b94217a951518a9c14095765f367bc5dd7698f2dc033941d6f18fc2ebd6a2ab9", 792036, "LICENCE.mediatek")
+    /**
+     * MT7921AU: MediaTek's newer build (2026-12-07; the usual one is 2026-02-24), only when chosen in Settings: not tried on
+     * an adapter yet. The I/Q patch ([Mt7921Iq]) is for the usual one. Patch first, then RAM code.
+     */
+    val MT7961_NEWER = listOf(
+        Blob("WIFI_MT7961_patch_mcu_1_2_hdr_20261207.bin", "mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin",
+            "66adf9aef58a44ae8d3b572f81eb8d9c7ca7a67e72d2367ae9c2972a080d7935", 92192, "LICENCE.mediatek", "fa7d56fb81f781d22f82d7930384815872cf7345"),
+        Blob("WIFI_RAM_CODE_MT7961_1_20261207.bin", "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
+            "2a4718927c29a557463a42b7cb79172dac985bf4a2d9889c61c8c1defece48b8", 888788, "LICENCE.mediatek", "fa7d56fb81f781d22f82d7930384815872cf7345"))
     private val RTL8822B = Blob("rtl8822b_fw.bin", "rtw88/rtw8822b_fw.bin",
         "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418", 161240, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8821C = Blob("rtl8821c_fw.bin", "rtw88/rtw8821c_fw.bin",
@@ -73,8 +82,8 @@ object Firmware {
 
     /** Every file the full build carries, which the FOSS build may download. */
     val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
-    /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in. */
-    val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C)
+    /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in ([MT7961_NEWER]: when chosen in Settings). */
+    val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C) + MT7961_NEWER
 
     /** The non-free files a driver needs (none for the drivers that load no firmware or only free files). */
     fun needed(driver: UsbWifi.Driver): List<Blob> = when (driver) {
@@ -89,8 +98,8 @@ object Firmware {
         else -> emptyList()
     }
 
-    fun url(b: Blob) = "$REPO/plain/${b.path}?id=$COMMIT"
-    fun licenceUrl(b: Blob) = "$REPO/plain/LICENSES/${b.licence}?id=$COMMIT"
+    fun url(b: Blob) = "$REPO/plain/${b.path}?id=${b.commit}"
+    fun licenceUrl(b: Blob) = "$REPO/plain/LICENSES/${b.licence}?id=${b.commit}"
 
     private fun dir(context: Context) = File(context.applicationContext.filesDir, "firmware")
 
@@ -99,11 +108,15 @@ object Firmware {
 
     /** The files of [driver] that are neither in this APK nor downloaded yet. */
     fun missing(context: Context, driver: UsbWifi.Driver): List<Blob> =
-        needed(driver).filter { !inAssets(context, it.name) && !File(dir(context), it.name).isFile }
+        missing(context, needed(driver))
+
+    /** Of [blobs], those neither in this APK nor downloaded yet. */
+    fun missing(context: Context, blobs: List<Blob>): List<Blob> =
+        blobs.filter { !inAssets(context, it.name) && !File(dir(context), it.name).isFile }
 
     /** Of the files named [names] (a USB Bluetooth controller's), those neither in this APK nor downloaded yet. */
     fun missingFiles(context: Context, names: List<String>): List<Blob> =
-        ALL.filter { it.name in names && !inAssets(context, it.name) && !File(dir(context), it.name).isFile }
+        missing(context, ALL.filter { it.name in names })
 
     /** A file from assets/usbwifi, or one downloaded earlier (checked again before use). */
     fun read(context: Context, name: String): ByteArray {

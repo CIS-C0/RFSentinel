@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > External hardware: the MT7921AU's newer firmware. Included without an id, like settings_usb_v2x. -->
+<com.google.android.material.switchmaterial.SwitchMaterial xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SettingsControl"
+    android:id="@+id/mt7921FwSwitch"
+    android:text="MT7921AU: newer firmware" />

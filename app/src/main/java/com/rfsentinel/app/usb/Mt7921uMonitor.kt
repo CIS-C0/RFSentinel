@@ -86,14 +86,16 @@ class Mt7921uMonitor {
             if (chip != CHIP_ID_7961) { onStatus("$chipName: not an MT7921 (chip %04x)".format(chip)); return }
 
             onStatus("$chipName · loading firmware…")
-            val patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
-            val stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+            var newer = newerFirmware(ctx) // Settings: MediaTek's newer build, while it starts
+            var patch = newer?.first ?: Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
+            var stockRam = newer?.second ?: Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
             // Raw signals: MediaTek's firmware with Mtk79ICAP's I/Q patch, made in memory from the checked file.
             val rest = DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), DropGuard.rawHangs(ctx), System.currentTimeMillis())
             if (rest) UsbWifi.log("MT7921AU: raw signals paused for ${DropGuard.rawRestMs(DropGuard.rawHangs(ctx)) / 86_400_000} days - the adapter hung right after a raw capture; WiFi scanning carries on")
-            val iqRam = if (rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
+            fun iqOf(stock: ByteArray) = if (rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stock).also {
                 UsbWifi.log("MT7921AU: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
             }
+            var iqRam = iqOf(stockRam)
             var ram = iqRam ?: stockRam
             iqFw = iqRam != null; iqLoaded = iqFw; iq = Iq()
             avoid = DropGuard.starting(ctx, device)
@@ -101,6 +103,17 @@ class Mt7921uMonitor {
             radioRestarts = 0; restartRadio = false; fastHop = true
             while (true) {
                 var err = bringUp(patch, ram)
+                if (newer != null) {
+                    if (err == null) UsbWifi.log("MT7921AU: running the newer firmware chosen in Settings")
+                    else {
+                        UsbWifi.log("MT7921AU: the newer firmware didn't start ($err) - back to the usual one")
+                        newer = null; newerFailed = true
+                        patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin"); stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+                        iqRam = iqOf(stockRam); ram = iqRam ?: stockRam; iqFw = iqRam != null; iqLoaded = iqFw
+                        UsbWifi.log("MT7921AU: WFSYS reset ${if (wfsysReset()) "done" else "not confirmed"}")
+                        err = bringUp(patch, ram)
+                    }
+                }
                 if (err != null && iqFw) {
                     // Fallback: the adapter keeps working as a WiFi scanner with the unmodified firmware.
                     UsbWifi.log("MT7921AU: the I/Q firmware didn't start ($err) - back to MediaTek's firmware, raw signals off")
@@ -151,6 +164,14 @@ class Mt7921uMonitor {
             running = false
         }
     }
+
+    /** The newer firmware (patch, RAM code) when it's chosen, here, and hasn't failed on this adapter since it was plugged in. */
+    private fun newerFirmware(ctx: Context): Pair<ByteArray, ByteArray>? {
+        if (newerFailed || !com.rfsentinel.app.util.Prefs.mt7921NewFw(ctx)) return null
+        return runCatching { Firmware.MT7961_NEWER.map { Firmware.read(ctx, it.name) }.let { (p, r) -> p to r } }
+            .onFailure { UsbWifi.log("MT7921AU: newer firmware chosen but not usable (${it.message}) - using the usual one") }.getOrNull()
+    }
+    private var newerFailed = false
 
     private var fwStarted = false
     /** The I/Q firmware runs: raw-signal dwells can be taken ([iqTick]); cleared for good after repeated failures. */

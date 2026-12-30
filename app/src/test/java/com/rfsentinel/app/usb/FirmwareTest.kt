@@ -30,4 +30,25 @@ class FirmwareTest {
         assertTrue(Firmware.url(Firmware.needed(UsbWifi.Driver.RT3070).single()).startsWith("https://git.kernel.org/"))
         assertTrue(Firmware.url(Firmware.ALL.first()).endsWith("?id=${Firmware.COMMIT}"))
     }
+
+    @Test
+    fun theNewerMt7921FirmwareIsAnExtraNeverTheDefault() {
+        val usual = Firmware.needed(UsbWifi.Driver.MT7921U)
+        val newer = Firmware.MT7961_NEWER
+        assertEquals("patch, then RAM code: the same files of a later commit", usual.map { it.path }, newer.map { it.path })
+        assertTrue("kept next to the usual files, not over them", usual.none { u -> newer.any { it.name == u.name || it.sha256 == u.sha256 } })
+        assertTrue("found by read()", Firmware.DOWNLOAD_ONLY.containsAll(newer))
+        for (b in newer) {
+            assertTrue(Firmware.url(b).endsWith("?id=${b.commit}")); assertTrue(Firmware.licenceUrl(b).endsWith("?id=${b.commit}"))
+            assertFalse(b.commit == Firmware.COMMIT)
+        }
+    }
+
+    @Test
+    fun everyDownloadIsPinned() {
+        for (b in Firmware.ALL + Firmware.DOWNLOAD_ONLY) {
+            assertTrue(b.name, Regex("[0-9a-f]{64}").matches(b.sha256)); assertTrue(b.name, Regex("[0-9a-f]{40}").matches(b.commit))
+        }
+        assertEquals("one name, one file", (Firmware.ALL + Firmware.DOWNLOAD_ONLY).size, (Firmware.ALL + Firmware.DOWNLOAD_ONLY).map { it.name }.toSet().size)
+    }
 }

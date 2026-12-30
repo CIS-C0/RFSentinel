@@ -1061,6 +1061,8 @@
 
             <include layout="@layout/settings_usb_v2x" />
 
+            <include layout="@layout/settings_usb_mt7921_fw" />
+
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/rtl5gSwitch"

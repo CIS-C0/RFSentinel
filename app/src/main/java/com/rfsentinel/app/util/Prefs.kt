@@ -1116,6 +1116,9 @@ object Prefs {
     /** RTL8812BU / 8822BU: also look for car-to-car radio at 5.9 GHz (experimental, off by default). */
     fun usbV2x(context: Context): Boolean = bool(context, "usb_v2x", false)
     fun setUsbV2x(context: Context, value: Boolean) = setBool(context, "usb_v2x", value)
+    /** MT7921AU: MediaTek's newer firmware instead of the usual one (experimental, off by default; downloaded when chosen). */
+    fun mt7921NewFw(context: Context): Boolean = bool(context, "mt7921_new_fw", false)
+    fun setMt7921NewFw(context: Context, value: Boolean) = setBool(context, "mt7921_new_fw", value)
     fun setRtl8821au5g(context: Context, value: Boolean) = setBool(context, "rtl8821au_5g", value)
 
     /** Hide trusted (whitelisted) devices from the live list and radar (off by default). */
