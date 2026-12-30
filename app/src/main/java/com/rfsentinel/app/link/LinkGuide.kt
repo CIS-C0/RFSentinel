@@ -33,6 +33,9 @@ object LinkGuide {
 
     private fun plain(status: String, name: String) = status.removePrefix(name).trimStart(':', ' ', '·').ifBlank { "starting…" }
 
+    /** After "Connected to …": a time that counts seconds read as a connection that keeps dropping. */
+    fun sent(agoMs: Long): String = if (agoMs < 60_000) ", sending normally" else " · last sent ${agoMs / 60_000} min ago"
+
     fun relay(on: Boolean, scanning: Boolean, status: String): String? = if (!on) null else "Internet relay: " +
         if (!scanning) "starts when you scan" else status.ifBlank { "starting…" }
 }

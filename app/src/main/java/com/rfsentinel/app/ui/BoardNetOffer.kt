@@ -3,8 +3,12 @@ package com.rfsentinel.app.ui
 import android.app.Activity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.esp.SentinelBoard
+import com.rfsentinel.app.link.BoardControl
 import com.rfsentinel.app.link.LinkStore
+import com.rfsentinel.app.link.MqttRelay
+import com.rfsentinel.app.link.PhoneLink
 import com.rfsentinel.app.service.ScanForegroundService
+import com.rfsentinel.app.util.Prefs
 
 /** The board sends over WiFi to the broker, but this phone's own internet relay is off: it would never see any of it. */
 object BoardNetOffer {
@@ -14,6 +18,22 @@ object BoardNetOffer {
 
     /** [missing], and no board linked right now: what it hears isn't reaching this phone. */
     fun wanted(a: Activity) = missing(LinkStore.boardNetOn(a), LinkStore.mqttOn(a), LinkStore.hasGroup(a)) && SentinelBoard.links.none { it.linkedId != null }
+
+    /** The board's card while it is on its own: whether what it hears gets here, or why not. Null: no such board, or it's linked. */
+    fun apart(a: Activity): String? {
+        if (!LinkStore.boardNetOn(a) || !LinkStore.mqttOn(a) || !LinkStore.hasGroup(a) || SentinelBoard.links.any { it.linkedId != null }) return null
+        val last = LinkStore.members(a).filter { BoardControl.isBoard(a, it.id) }.mapNotNull { PhoneLink.lastHeardNet[it.id] }.maxOrNull()
+        return apartText(Prefs.boardAlone(a), MqttRelay.ready, last?.let { System.currentTimeMillis() - it }, LinkStore.boardNetEvery(a))
+    }
+
+    /** [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends. */
+    fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int): String = "RFS-32 board: " + when {
+        !alone -> "it sends nothing by itself, Keep watching without the phone is off"
+        !relayReady -> "waiting for this phone's internet relay to connect"
+        agoMs == null -> "waiting for its first send over WiFi, it can take ${maxOf(1, (everyS + 59) / 60)} min or more"
+        agoMs < 60_000 -> "on its own, heard over the internet just now"
+        else -> "on its own, heard over the internet ${agoMs / 60_000} min ago"
+    }
 
     /** Asks first: the broker sees the phone's IP address. */
     fun show(a: Activity, done: () -> Unit) {

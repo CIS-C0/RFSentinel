@@ -32,6 +32,21 @@ class LinkGuideTest {
     @Test fun bluetoothDropsTheRepeatedName() =
         assertEquals("Bluetooth, close range: waiting for Sentinels", LinkGuide.bluetooth(true, true, "Sentinel Link · waiting for Sentinels"))
 
+    @Test fun aWorkingRelayDoesNotCountSeconds() {
+        assertEquals(LinkGuide.sent(3_000), LinkGuide.sent(50_000))
+        assertEquals(" · last sent 2 min ago", LinkGuide.sent(130_000))
+    }
+
+    @Test fun aBoardOnItsOwnSaysWhetherItGetsHere() {
+        fun t(alone: Boolean = true, ready: Boolean = true, ago: Long? = null, every: Int = 300) =
+            com.rfsentinel.app.ui.BoardNetOffer.apartText(alone, ready, ago, every).removePrefix("RFS-32 board: ")
+        assertEquals("it sends nothing by itself, Keep watching without the phone is off", t(alone = false))
+        assertEquals("waiting for this phone's internet relay to connect", t(ready = false))
+        assertEquals("waiting for its first send over WiFi, it can take 5 min or more", t())
+        assertEquals("waiting for its first send over WiFi, it can take 1 min or more", t(every = 10))
+        assertEquals("on its own, heard over the internet 3 min ago", t(ago = 200_000))
+    }
+
     @Test fun relayShowsOnlyWhenOn() {
         assertNull(LinkGuide.relay(false, true, "x"))
         assertEquals("Internet relay: starts when you scan", LinkGuide.relay(true, false, "x"))

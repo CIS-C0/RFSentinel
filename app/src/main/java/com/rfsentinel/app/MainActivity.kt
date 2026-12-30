@@ -764,7 +764,9 @@ class MainActivity : AppCompatActivity() {
             },
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
                 ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-            com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let(::card),
+            com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let {
+                card(if (com.rfsentinel.app.link.MqttRelay.ready) it.replace("turn it on to link", "only the internet relay links this phone") else it)
+            },
             // The board that only needs its region comes before a node that stays silent: that one is the way out.
             boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode, button = "Set it up") },
             com.rfsentinel.app.esp.SentinelBoard.signInWanted(this)?.let {
@@ -772,6 +774,9 @@ class MainActivity : AppCompatActivity() {
             },
             com.rfsentinel.app.ui.BoardNetOffer.STATUS.takeIf { com.rfsentinel.app.ui.BoardNetOffer.wanted(this) }?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { com.rfsentinel.app.ui.BoardNetOffer.show(this) { updateStatus() } }, button = "Turn on")
+            },
+            com.rfsentinel.app.ui.BoardNetOffer.apart(this)?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java)) })
             },
             meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: ::pairMeshNode, button = button(it)) }
         )
