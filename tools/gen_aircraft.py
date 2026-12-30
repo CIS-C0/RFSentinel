@@ -5,7 +5,7 @@ Unpack these into tools/data/ first (not committed):
   tc/x/carscurr.txt, tc/x/carsownr.txt  https://wwwapps.tc.gc.ca/Saf-Sec-Sur/2/CCARCS-RIACC/download/ccarcsdb.zip
 
 Then run:  python tools/gen_aircraft.py
-Aircraft registered to individuals are never listed.
+Aircraft registered to people are never listed.
 """
 import csv, datetime, os, re
 
@@ -17,6 +17,7 @@ OUT = os.path.join(HERE, '..', 'app', 'src', 'main', 'assets', 'aircraft', 'law_
 LE = re.compile(r"POLICE|SHERIFF|HIGHWAY PATROL|STATE PATROL|\bTROOPER|PUBLIC SAFETY|CONSTABLE|MARSHALS\b|"
                 r"CUSTOMS (AND|&)|BORDER (PROTECTION|SERVICES)|HOMELAND SECURITY|FEDERAL BUREAU OF INVESTIGATION|"
                 r"DRUG ENFORCEMENT|LAW ENFORCEMENT|GENDARMERIE|IMMIGRATION", re.I)
+AGENCY = re.compile(r"(POLICE|SHERIFF\S*) (DEPT|DEPARTMENT|OFFICE)\b", re.I)
 
 def rows(path, enc):
     with open(os.path.join(DATA, path), encoding=enc, newline='') as f:
@@ -33,7 +34,8 @@ for r in faa:
     if not LE.search(name):
         agency = next((r[col[c]] for c in col if c.startswith('OTHER NAMES') and LE.search(r[col[c]])), None)
         name = f'{agency} ({name})' if agency else ''
-    if hexid and kind not in ('1', '4') and name:
+    # Some agencies are filed as an individual by mistake.
+    if hexid and name and (kind not in ('1', '4') or AGENCY.search(name)):
         out[hexid] = ('N' + r[col['N-NUMBER']], name, models.get(r[col['MFR MDL CODE']], ''))
 
 owners = {}
