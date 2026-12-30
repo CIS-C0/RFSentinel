@@ -92,6 +92,8 @@ object Prefs {
 
     fun soundEnabled(context: Context): Boolean = bool(context, "sound_enabled", true)
     fun setSoundEnabled(context: Context, value: Boolean) = setBool(context, "sound_enabled", value)
+    fun soundSameLevel(context: Context): Boolean = bool(context, "sound_same_level", false)
+    fun setSoundSameLevel(context: Context, value: Boolean) = setBool(context, "sound_same_level", value)
 
     /** Which phone volume alert sounds, Locate beeps and the alert voice follow. In the car they always use the car's speakers. */
     enum class AlertVolume(val usage: Int) {

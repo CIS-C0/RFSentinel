@@ -1977,6 +1977,7 @@ class SettingsActivity : AppCompatActivity() {
             "Probable and Strong only don't alert on a vehicle router (Cradlepoint, Sierra Wireless) you hear day after day, " +
             "like one in a shop, unless something else backs it. Weak alerts on all of them.")
         binding.thresholdMedium.text = tagged("Probable", "recommended")
+        info(binding.soundSameLevelSwitch, "An alert of the same level as one still sounding starts the sound again. Off: one sound stands for both. A stronger alert always sounds.")
         info(binding.alertVolumeLabel, "Which volume the alert sounds, Locate beeps and the alert voice follow on the phone. " +
             "Navigation is the volume Maps' directions use (on most phones the media volume), and music dips under it. " +
             "Alarm is often the loudest.\n\nSilent, vibrate and Do Not Disturb still mute alerts. In the car they always " +
@@ -4107,6 +4108,7 @@ class SettingsActivity : AppCompatActivity() {
             else -> 0
         })
         binding.soundSwitch.isChecked = Prefs.soundEnabled(this)
+        binding.soundSameLevelSwitch.bindLive(Prefs.soundSameLevel(this)) { Prefs.setSoundSameLevel(this, it) }
         binding.alertVolumeGroup.checkIndex(Prefs.alertVolume(this).ordinal)
         // Each choice plays the alert sound at that volume.
         binding.alertVolumeGroup.setOnCheckedChangeListener { g, _ ->
