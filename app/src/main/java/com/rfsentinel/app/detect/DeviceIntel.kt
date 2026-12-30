@@ -104,17 +104,17 @@ object DeviceIntel {
         "^technicolor|^tc8717t|^tg1672g" to "Home router - Technicolor", "^hitron-[0-9a-f]{4}" to "Home router - Hitron",
         "^fritz!?box" to "Home router - FRITZ!Box", "^zyxel_[0-9a-f]{4}" to "Home router - Zyxel", "^ubee[0-9a-f]{4}" to "Home router - Ubee",
         // Gadgets that make their own network.
-        "^70mai|^viofo|^blackvue|^thinkware|^nextbase|^vantrue|^rexing|^garmin ?dash|^dashcam|^dash ?cam|^roav|^redtiger|^azdome|^rove_r|^auxcamera_" to "Dashcam",
+        "^70mai|^viofo|^blackvue|^thinkware|^nextbase|^vantrue|^rexing|^garmin ?dash|^dash[ _-]?cam|^hidvr|^roav|^redtiger|^azdome|^rove_r|^auxcamera_" to "Dashcam",
         "^gopro|^gp[0-9]{8}$|^hero\\d+|^insta360|^osmo ?action|^akaso" to "Action camera",
         "^tello-|^dji[-_ ]|^mavic|^spark-|^phantom|^anafi|^skycontroller|^autel|^evo ?ii|^skydio|^parrot" to "Drone / controller",
         // TVs and streaming sticks: their screen-mirroring / setup networks and default names.
-        "\\[tv\\]|\\[lg\\]|^direct-[0-9a-z]{2}-(\\[tv\\]|\\[lg\\]|samsung|lg|bravia|sony|tcl|hisense|vizio|philips|panasonic|sharp|toshiba|" +
+        "\\[tv\\]|\\[lg\\]|^direct-roku-|^direct-[0-9a-z]{2}-(\\[tv\\]|\\[lg\\]|samsung|lg|bravia|sony|tcl|hisense|vizio|philips|panasonic|sharp|toshiba|" +
             "insignia|xiaomi|mi tv|fire ?tv|roku|skyworth|grundig|metz|loewe)|^(sony[ _-]?)?bravia|^lg[_ ]?(webos)?[_ ]?tv|^webos|^vizio|" +
             "^roku-|^roku ?(tv|ultra|express|stick)|^android[_ ]?tv|^google[_ ]?tv|^chromecast|^fire ?tv|^shield[ _-]?(tv|android)|" +
             "^mi[_ ]?box|^tivo|^apple ?tv|samsung ?(smart ?)?tv|^philips ?tv|^hisense ?tv|^tcl ?(smart ?)?tv" to "Smart TV / streaming device",
         "^esp[-_][0-9a-f]{4,6}$|^esp32|^esp8266|^tasmota-|^shelly|^sonoff|^espressif|^wled-|^openmqttgateway" to "IoT board (ESP / smart-home firmware)",
         "^tp-?link_smart|^kasa_|^tapo_|^wemo\\.|^meross_|^smartlife-|^smart ?life|^tuya|^gosund|^govee|^wiz_|^hue-" to "Smart plug / bulb waiting to be set up",
-        "^ring setup|^ring-[0-9a-f]{4}|^nest-|^arlo|^blink-|^wyze|^eufy|^reolink|^ipc[-_]|^ezviz|^hikvision|^imou" to "Security camera / doorbell",
+        "^ring setup|^ring-[0-9a-f]{4}|^nest-|^arlo|^blink-|^wyze|^eufy|^reolink|^ipc[-_]|^ezviz|^hikvision|^imou|^skybell" to "Security camera / doorbell",
         "^nintendo|^switch_|^ps[345]-|^ps ?vita|^xbox|^steam ?deck|^rog ?ally|^legion ?go" to "Game console",
         "^meta ?quest|^quest[ _-]?([23]|pro)|^oculus" to "VR headset"
     ).map { (re, type) -> Regex(re, RegexOption.IGNORE_CASE) to type }
@@ -281,11 +281,14 @@ object DeviceIntel {
     /** Suppliers whose radio modules also go in TVs, appliances and game controllers (LG Innotek in LG TVs,
      *  Alps in controllers): their address alone doesn't make a car. */
     private val COMPONENT_MAKERS = setOf("LG Innotek", "Alps Alpine")
+    /** False for a supplier whose modules go in other things too. */
+    fun isCarOnly(maker: String) = maker !in COMPONENT_MAKERS
+
     /** Network types that say nothing against a car's own WiFi. */
     private val CAR_WIFI_OK_TYPES = setOf("WiFi access point", "Hidden WiFi network", "Vehicle WiFi", "Phone hotspot")
 
     /** Car makers' and infotainment systems' WiFi names (GM's "myChevrolet" / "myBuick", "CHEVROLET 1234", "FordPass"...). */
-    private val CAR_SSID = Regex("tesla|carplay|android auto|\\bcar\\b|\\bmy ?car\\b|^my ?(chevy|gmc|cadillac|buick|ford|kia|vw|audi|bmw)|" +
+    private val CAR_SSID = Regex("tesla|carplay|^carlink|^direct-[0-9a-z]{2}-car[_-]|android auto|\\bcar\\b|\\bmy ?car\\b|^my ?(chevy|gmc|cadillac|buick|ford|kia|vw|audi|bmw)|" +
         "chevrolet|\\bchevy\\b|cadillac|\\bgmc\\b|buick|\\bford ?pass|\\bford\\b|\\bbmw\\b|mercedes|\\baudi\\b|volkswagen|\\bvw\\b|toyota|lexus|" +
         "honda|acura|hyundai|\\bkia\\b|nissan|infiniti|subaru|mazda|\\bjeep\\b|\\bdodge\\b|chrysler|porsche|land ?rover|volvo|rivian|polestar|" +
         "peugeot|renault|citro[eë]n|skoda|\\bopel\\b|vauxhall|\\bfiat\\b|uconnect|onstar|mylink|entune|\\bmbux\\b", RegexOption.IGNORE_CASE)
@@ -300,6 +303,11 @@ object DeviceIntel {
     /** A saved record's type as this version names it: snapshots, traces and history saved before car WiFi
      *  was named by maker read "Vehicle WiFi - <maker>" too. The saved data itself is left as it was. */
     fun savedType(type: String?, vendor: String?, mac: String): String? {
+        // Only a network was ever given these names, so its maker's address says what it is.
+        if (type == "Smart-home / camera device (WiFi)" && (vendor ?: VendorDb.macVendor(mac))?.startsWith("Google", true) == true)
+            return "Home router - $GOOGLE_WIFI"
+        if (type?.startsWith("Hidden WiFi network") == true && !type.endsWith("(hidden network)"))
+            SignatureEngine.cameraMakerOf(mac, vendor)?.let { return cameraNetwork(it, open = false) }
         if (type == null || !(type in OLD_CAR_WIFI_TYPES || type.startsWith("WiFi access point - ") || type.startsWith("Vehicle system (WiFi)"))) return type
         val car = automotiveMaker(vendor ?: VendorDb.macVendor(mac)) ?: return type
         val model = type.substringAfter("Vehicle system (WiFi) - ", "").takeIf { it.isNotEmpty() }
@@ -491,7 +499,8 @@ object DeviceIntel {
     )
 
     private val PHONE_SSID = Regex("iphone|androidap|galaxy|pixel|hotspot|'s phone", RegexOption.IGNORE_CASE)
-    private val DIRECT_SSID = Regex("direct-|printer|hp-print|epson|canon", RegexOption.IGNORE_CASE)
+    private val PRINTER_SSID = Regex("printer|hp-print|epson|canon|brother|pantum|lexmark|xerox|kyocera|^direct-.*(\\bhp\\b|laserjet|officejet|deskjet|-tm-[a-z]\\d|_ql-)",
+        RegexOption.IGNORE_CASE)
     private val CHIPSET_MAKER = Regex("broadcom|qualcomm|mediatek|realtek|intel corp", RegexOption.IGNORE_CASE)
     /** What a network is by its name alone. */
     private val networkType = Memo { ssid ->
@@ -501,10 +510,21 @@ object DeviceIntel {
             else -> ssidType(ssid) ?: when {
                 CAR_SSID.containsMatchIn(ssid) -> "Vehicle WiFi"
                 PHONE_SSID.containsMatchIn(ssid) -> "Phone hotspot"
-                DIRECT_SSID.containsMatchIn(ssid) -> "WiFi Direct / printer"
+                PRINTER_SSID.containsMatchIn(ssid) -> "Printer (WiFi)"
+                ssid.contains("direct-", ignoreCase = true) -> "WiFi Direct device"
                 else -> "WiFi access point"
             }
         }
+    }
+
+    /**
+     * The network a camera maker's device makes under a plain or no name. Cameras join one; what makes it is their
+     * hub, base station or recorder. A camera makes its own only [open], waiting to be set up, except these makers'.
+     */
+    private fun cameraNetwork(maker: String, open: Boolean) = when {
+        maker.startsWith("Phaten") -> "Dashcam"
+        open || maker == "SkyBell" -> "Security camera / doorbell (WiFi)"
+        else -> "Camera hub or recorder - $maker"
     }
 
     private fun identifyWifi(a: Advert, macVendor: String?): Identity {
@@ -552,8 +572,12 @@ object DeviceIntel {
         }
 
         val generic = type == "WiFi access point" || type == "Hidden WiFi network"
-        // A generic SSID says little; the registrant of a fixed BSSID can say more.
-        val byVendor = macVendor?.let { vendorKind(it) }?.takeIf { it in WIFI_VENDOR_KINDS }
+        if (generic && w?.client != true) SignatureEngine.cameraMakerOf(a.mac, macVendor)?.let { maker ->
+            facts += "Identified by" to "address registrant (IEEE)"
+            return Identity(cameraNetwork(maker, open = !ssid.isNullOrEmpty() && w != null && security(w.capabilities) == "Open (no password)"), facts)
+        }
+        // A generic SSID says little; the registrant of a fixed BSSID can say more. Google's own networks are its routers.
+        val byVendor = macVendor?.takeIf { maker(HOME_ROUTER_MAKERS, it) == null }?.let { vendorKind(it) }?.takeIf { it in WIFI_VENDOR_KINDS }
         if (byVendor != null && generic) {
             facts += "Identified by" to "address registrant (IEEE)"
             return Identity("$byVendor (WiFi)" + (ap.model?.let { " - $it" } ?: ""), facts)
@@ -563,7 +587,8 @@ object DeviceIntel {
         // What the beacon itself says the device is: its WPS name or model ("65\" TCL Roku TV"), else an
         // equipment maker's tag (Roku, Nintendo...). Not a router or hotspot name: those are sorted below.
         val byBeacon = listOfNotNull(ap.deviceName, ap.model).firstNotNullOfOrNull { t ->
-            textType(t)?.takeIf { !isRouter(it) && !it.contains("hotspot", true) && !it.contains("wifi", true) }
+            // "Phone / computer": Xiaomi names its routers like its phones, and a phone's hotspot sends no WPS.
+            textType(t)?.takeIf { !isRouter(it) && it != "Phone / computer" && !it.contains("hotspot", true) && !it.contains("wifi", true) }
         }?.let { (if (it == "TV / streaming device") "Smart TV / streaming device" else it) to "WPS name or model in the beacon" }
             ?: ap.equipmentVendors.firstNotNullOfOrNull { v -> vendorKind(v)?.takeIf { it in WIFI_VENDOR_KINDS } }
                 ?.let { it to "equipment maker's tag in the beacon (vendor IE)" }
@@ -616,10 +641,12 @@ object DeviceIntel {
         "^huawei technologies" to "Huawei", "^zte corporation" to "ZTE"
     ).map { (re, name) -> Regex(re, RegexOption.IGNORE_CASE) to name }
 
+    private const val GOOGLE_WIFI = "Google / Nest Wifi"
+
     /** Makers of home routers and mesh systems sold in stores. */
     private val HOME_ROUTER_MAKERS = listOf(
         "^netgear" to "NETGEAR", "^tp-link" to "TP-Link", "^asustek" to "ASUS", "linksys" to "Linksys", "^belkin" to "Belkin",
-        "^d-link" to "D-Link", "tenda technology" to "Tenda", "^mercusys" to "Mercusys", "^eero" to "eero", "^synology" to "Synology"
+        "^d-link" to "D-Link", "^google" to GOOGLE_WIFI, "tenda technology" to "Tenda", "^mercusys" to "Mercusys", "^eero" to "eero", "^synology" to "Synology"
     ).map { (re, name) -> Regex(re, RegexOption.IGNORE_CASE) to name }
 
     /** Makers of business / campus WiFi (their own address or their beacon tags). Aruba's tags carry HPE's registration. */

@@ -2137,7 +2137,7 @@ class MainActivity : AppCompatActivity() {
             title = title,
             ageSec = ageSec,
             fresh = rows.freshness(ageSec, wifiOnly = Advert.Source.BLE !in s.sources),
-            icon = if (best != null && !whitelisted) rows.icon(best.category, best.label, s.deviceType) else rows.icon(s.sources, s.deviceType),
+            icon = if (best != null && !whitelisted) rows.icon(best.category, best.label, s.deviceType) else rows.icon(s.sources, s.deviceType, s.vendor),
             // A flagged row names its radio here, an ordinary one in its tag; and nothing the title already says.
             subtitle = listOfNotNull(rows.subtitle(s.mac, ssid, (s.vendor ?: s.addressType.label.substringBefore(" (")).takeUnless { best != null && rows.repeats(title, it) }),
                 s.sources.joinToString("+") { if (it == Advert.Source.BLE) "BLE" else "WiFi" }.takeIf { tag != radioTag(s) }).joinToString(" · "),

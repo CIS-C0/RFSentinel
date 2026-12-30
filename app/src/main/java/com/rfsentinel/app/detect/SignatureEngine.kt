@@ -105,7 +105,7 @@ object SignatureEngine {
             // More camera / recorder makers, registrants as the IEEE lists them.
             "tiandy technologies|^rhombus (systems|europe)|eagle eye networks|zmodo|^night owl|skybell|wuuk labs|canary connect|" +
             "^blink by amazon|^flir systems|bosch security systems|^idis (co|nederland)|^tvt co|honeywell video|costar video|" +
-            "digital watchdog|speco technologies|jovision",
+            "digital watchdog|speco technologies|jovision|shenzhen glazero",
         RegexOption.IGNORE_CASE
     )
     private const val UUID_REMOTE_ID = 0xFFFA      // ASTM Remote ID (SIG SDO UUID)
@@ -688,13 +688,15 @@ object SignatureEngine {
                     "prove one is flying", "Kismet; Fieldwatch catalog (OffGridPete, MIT)")
         }
         if (!isLocallyAdministered(a.mac)) {
-            val listed = CAMERA_PREFIXES.match(a.mac)
+            // Phaten's WiFi modules are also in wireless CarPlay adapters, which name themselves.
+            val adapter = a.wifi?.client != true && ssid.startsWith("CARLINK", ignoreCase = true)
+            val listed = if (adapter) null else CAMERA_PREFIXES.match(a.mac)
             listed?.let { (prefix, vendor) ->
                 hits += Hit(Category.NETWORK_CAMERA, "$vendor camera, hub or recorder", 65,
                     "WiFi address in $vendor's registered block ${fmtPrefix(prefix)}", "$IEEE; $ACAB")
             }
             // Any other block registered to a camera / security maker.
-            if (listed == null) VendorDb.macVendor(a.mac)?.takeIf { isCameraMaker(it) }?.let { owner ->
+            if (listed == null && !adapter) VendorDb.macVendor(a.mac)?.takeIf { isCameraMaker(it) }?.let { owner ->
                 hits += Hit(Category.NETWORK_CAMERA, "${cameraMaker(owner)} camera, hub or recorder", 60,
                     "WiFi address registered to $owner", "$IEEE; $ACAB")
             }
@@ -735,6 +737,11 @@ object SignatureEngine {
             "$IEEE; $ACAB")
     }
 
+    /** The camera maker a WiFi address belongs to, or null. [vendor]: its IEEE registrant when already known. */
+    internal fun cameraMakerOf(mac: String, vendor: String?): String? =
+        if (isLocallyAdministered(mac)) null else CAMERA_PREFIXES.match(mac)?.second
+            ?: (vendor ?: VendorDb.macVendor(mac))?.takeIf { isCameraMaker(it) }?.let { cameraMaker(it) }
+
     /** A short maker name from an IEEE registrant ("Hangzhou Hikvision Digital Technology Co.,Ltd" -> "Hikvision"). */
     internal fun cameraMaker(owner: String): String {
         val o = owner.lowercase()
@@ -749,7 +756,7 @@ object SignatureEngine {
             "tiandy" to "Tiandy", "rhombus" to "Rhombus", "eagle eye" to "Eagle Eye Networks", "zmodo" to "Zmodo",
             "night owl" to "Night Owl", "skybell" to "SkyBell", "wuuk" to "WUUK", "canary" to "Canary", "flir" to "FLIR",
             "bosch security" to "Bosch Security", "idis" to "IDIS", "tvt" to "TVT", "honeywell video" to "Honeywell",
-            "costar" to "Costar", "digital watchdog" to "Digital Watchdog", "speco" to "Speco", "jovision" to "Jovision"
+            "glazero" to "aosu", "costar" to "Costar", "digital watchdog" to "Digital Watchdog", "speco" to "Speco", "jovision" to "Jovision"
         ).firstOrNull { it.first in o }?.second ?: owner
     }
 

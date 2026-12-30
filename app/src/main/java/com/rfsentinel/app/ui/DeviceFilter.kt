@@ -145,7 +145,7 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
         // older versions' names, so saved snapshots and traces sort the same way).
         private fun kind(re: String): Memo<Boolean> = Regex(re, RegexOption.IGNORE_CASE).let { r -> Memo { r.containsMatchIn(it) } }
         private val TRACKER_TYPE = kind("tracker|find my|airtag|key finder|^tag$|^keyring")
-        private val VEHICLE_TYPE = kind("^vehicle|^motorized vehicle|^train wifi|tire pressure")
+        private val VEHICLE_TYPE = kind("^vehicle|^general motors|^car connectivity|^rivian|^tesla|^motorized vehicle|^train wifi|tire pressure")
         private val AUDIO_TYPE = kind("headphone|earbud|airpods|beats|speaker|soundbar|\\bbuds\\b|audio|(?<!vr )headset|hearing aid|" +
             "bose|jbl|jabra|sennheiser|soundcore|skullcandy|sonos")
         private val CAMERA_TYPE = kind("^(dashcam|action camera|security camera|camera)|body cam|\\bcam(era)?\\b")

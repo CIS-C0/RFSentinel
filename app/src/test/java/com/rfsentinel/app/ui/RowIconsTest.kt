@@ -3,6 +3,7 @@ package com.rfsentinel.app.ui
 import com.rfsentinel.app.R
 import com.rfsentinel.app.detect.Advert
 import com.rfsentinel.app.detect.Category
+import com.rfsentinel.app.detect.DeviceIntel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -38,5 +39,30 @@ class RowIconsTest {
         assertEquals("your own entry: what it is", R.drawable.ic_row_router, DeviceRows.icon(Category.CUSTOM, "Neighbour", "Home router - Bell"))
         assertEquals(R.drawable.ic_nav_flag, DeviceRows.icon(Category.CUSTOM, "Neighbour", "Bluetooth device"))
         assertEquals(R.drawable.ic_row_crash, DeviceRows.icon(Category.POLICE_REPORT, "Accident reported on Waze"))
+    }
+
+    @Test
+    fun aCameraMakersHubIsNotACamera() {
+        val label = "Eufy (Anker) camera, hub or recorder"
+        assertEquals(R.drawable.ic_row_router, DeviceRows.icon(Category.NETWORK_CAMERA, label, "Camera hub or recorder - Eufy (Anker)"))
+        assertEquals(R.drawable.ic_row_cctv, DeviceRows.icon(Category.NETWORK_CAMERA, label, DeviceIntel.WIFI_CLIENT_TYPE))
+        assertEquals(R.drawable.ic_set_camera, DeviceRows.icon(Category.NETWORK_CAMERA, "Phaten (camera OEM) camera, hub or recorder", "Dashcam"))
+    }
+
+    @Test
+    fun aMakerNameSaysWhatItMostlyMakes() {
+        val ble = setOf(Advert.Source.BLE)
+        val wifi = setOf(Advert.Source.WIFI)
+        for ((type, icon) in listOf(
+            "HP Inc. device" to R.drawable.ic_row_print, "Hewlett Packard Enterprise device" to R.drawable.ic_row_router,
+            "Sonos, Inc. device" to R.drawable.ic_row_speaker, "Bose Corporation device" to R.drawable.ic_row_headphones,
+            "General Motors device" to R.drawable.ic_row_car, "LG Innotek device" to R.drawable.ic_row_bluetooth,
+            "Google LLC device" to R.drawable.ic_row_devices, "Google Fast Pair accessory" to R.drawable.ic_row_bluetooth,
+            "Samsung device" to R.drawable.ic_row_devices, "Silicon Laboratories device" to R.drawable.ic_row_bluetooth
+        )) assertEquals(type, icon, DeviceRows.icon(ble, type))
+        assertEquals(R.drawable.ic_row_speaker, DeviceRows.icon(wifi, DeviceIntel.WIFI_CLIENT_TYPE, "Sonos, Inc."))
+        assertEquals("a maker of parts: no guess", R.drawable.ic_row_devices, DeviceRows.icon(wifi, DeviceIntel.WIFI_CLIENT_TYPE, "LG Innotek"))
+        assertEquals(R.drawable.ic_row_devices, DeviceRows.icon(wifi, DeviceIntel.WIFI_CLIENT_TYPE, null))
+        assertEquals("the type wins over the maker", R.drawable.ic_row_router, DeviceRows.icon(wifi, "Home router - Bell", "Sonos, Inc."))
     }
 }

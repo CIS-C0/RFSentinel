@@ -56,7 +56,8 @@ object DeviceRows {
     fun icon(category: Category, label: String? = null, type: String? = null): Int = when (category) {
         Category.BODY_CAM -> R.drawable.ic_row_videocam
         Category.ALPR, Category.OTHER_CAMERA -> R.drawable.ic_set_camera
-        Category.NETWORK_CAMERA -> R.drawable.ic_row_cctv
+        // Their maker's address flags cameras, but also their hub, a dashcam or a car's adapter.
+        Category.NETWORK_CAMERA -> RowIcons.of(type).takeIf { it in NOT_CCTV } ?: R.drawable.ic_row_cctv
         Category.AUDIO_SENSOR -> R.drawable.ic_car_voice
         Category.PUBLIC_SAFETY -> RowIcons.of(label, type).takeIf { it != 0 } ?: R.drawable.ic_row_shield
         Category.POLICE_REPORT -> when (label?.substringBefore(' ')) {
@@ -83,8 +84,11 @@ object DeviceRows {
         }
     }
 
+    private val NOT_CCTV = setOf(R.drawable.ic_row_router, R.drawable.ic_set_camera, R.drawable.ic_row_car)
+
     /** An ordinary row's picture: what it is when that's known, else the radio it was heard on. */
-    fun icon(sources: Set<Advert.Source>, type: String?): Int = RowIcons.of(type).takeIf { it != 0 }
+    fun icon(sources: Set<Advert.Source>, type: String?, vendor: String? = null): Int = RowIcons.ofMaker(type, vendor).takeIf { it != 0 }
+        ?: RowIcons.of(type).takeIf { it != 0 }
         ?: if (Advert.Source.BLE in sources) R.drawable.ic_row_bluetooth else R.drawable.ic_row_wifi
 
     /** [text] starts with the title's own first word ("Axon Enterprise, Inc." under "Axon body camera"): nothing new on the row. */
@@ -161,7 +165,7 @@ object DeviceRows {
         return DeviceRow(
             mac = d.mac,
             title = alias ?: label,
-            icon = if (category != null && !whitelisted) icon(category, label, type) else icon(sources, type),
+            icon = if (category != null && !whitelisted) icon(category, label, type) else icon(sources, type, d.vendor),
             subtitle = subtitle(d.mac, ssid, d.vendor?.takeUnless { category != null && repeats(alias ?: label, it) }),
             meta = (listOf(
                 ProximityUtil.signal(d.bestRssi),
