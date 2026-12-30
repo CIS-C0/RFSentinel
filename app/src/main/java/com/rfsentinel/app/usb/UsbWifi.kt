@@ -63,7 +63,7 @@ object UsbWifi {
     internal const val ACTION_PERMISSION = "com.rfsentinel.app.USB_WIFI_PERMISSION"
 
     /** Driver families. */
-    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU, RTL8821CU, RTL8822CU, RTL8188EU, RTL8188FU }
+    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU, RTL8821CU, RTL8822CU, RTL8188EU, RTL8188FU, MT7601U }
 
     /** A supported adapter: the chip name shown to the user and the driver that runs it. */
     data class Chip(val name: String, val driver: Driver)
@@ -82,6 +82,7 @@ object UsbWifi {
     private val MT10 = Chip("MT7610U", Driver.MT7610U)
     private val ATH = Chip("AR9271", Driver.AR9271)
     private val MT21 = Chip("MT7921AU", Driver.MT7921U)
+    private val MT01 = Chip("MT7601U", Driver.MT7601U)
     private val EU88 = Chip("RTL8188EU / EUS", Driver.RTL8188EU)
     private val AX52 = Chip("RTL8832AU / 8852AU", Driver.RTL8852AU)
 
@@ -89,7 +90,7 @@ object UsbWifi {
      * USB IDs with a working driver: vendor:product -> chip. 88x2bu, 8821cu and 8814au IDs from the
      * Linux rtw88 driver, RTL8187 IDs from rtl8187, RT3070 IDs from rt2800usb (the RT3070
      * driver checks the chip and declines other Ralink chips sharing an ID), MT76x2U IDs from
-     * mt76x2u, RTL8188EU / FU IDs from the OpenBSD urtwn driver, MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), AR9271 IDs
+     * mt76x2u, RTL8188EU / FU IDs from the OpenBSD urtwn driver, MT7601U IDs from its mtw driver (148f:760a stays with the MT7610U), MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), AR9271 IDs
      * from ath9k_htc (not its AR7010 ones, which need other firmware).
      */
     private val SUPPORTED: Map<Pair<Int, Int>, Chip> = mapOf(
@@ -167,6 +168,11 @@ object UsbWifi {
         (0x7392 to 0xb811) to EU88, (0x056e to 0x4008) to EU88, (0x2c4e to 0x0102) to EU88, // Edimax EW-7811Un v2, ELECOM, Mercusys
         (0x2357 to 0x010c) to EU88, (0x0b05 to 0x18f0) to EU88, // TP-Link TL-WN722N v2 / v3, ASUS USB-N10 Nano B1
         (0x0bda to 0xf179) to Chip("RTL8188FU", Driver.RTL8188FU), // generic N150 dongles
+        (0x148f to 0x7601) to MT01, (0x148f to 0x760b) to MT01, (0x148f to 0x760c) to MT01, (0x148f to 0x760d) to MT01, // generic N150 dongles
+        (0x0e8d to 0x760a) to MT01, (0x0e8d to 0x760b) to MT01, (0x13d3 to 0x3431) to MT01, (0x13d3 to 0x3434) to MT01, // MediaTek, AzureWave
+        (0x2717 to 0x4106) to MT01, (0x0b05 to 0x17d3) to MT01, (0x2001 to 0x3d04) to MT01, // Xiaomi, ASUS USB-N10 v2, D-Link DWA-127 B1
+        (0x2955 to 0x0001) to MT01, (0x2955 to 0x1001) to MT01, (0x2955 to 0x1003) to MT01, (0x2a5f to 0x1000) to MT01,
+        (0x7392 to 0x7710) to MT01, // Edimax EW-7711UAn v2
         (0x0bda to 0x8813) to AU14, // ALFA AWUS1900
         (0x056e to 0x400b) to AU14, (0x056e to 0x400d) to AU14, (0x0846 to 0x9054) to AU14, // ELECOM, Netgear A7000
         (0x0b05 to 0x1817) to AU14, (0x0b05 to 0x1852) to AU14, (0x0b05 to 0x1853) to AU14, // ASUS USB-AC68
@@ -674,6 +680,7 @@ object UsbWifi {
                         do { m.run(context, d, chip.name, onStatus, onFrames) } while (m.reopen && !s.stopped && tries++ < 2)
                     } }
                     Driver.AR9271 -> Ar9271Monitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
+                    Driver.MT7601U -> Mt7601uMonitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
                     Driver.RTL8188EU, Driver.RTL8188FU ->
                         Rtl8188eMonitor(if (chip.driver == Driver.RTL8188EU) Rtl8188Chip.RTL8188EU else Rtl8188Chip.RTL8188FU)
                             .let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }

@@ -30,6 +30,8 @@ object Firmware {
         "f7e52492f58088cae50e51a54cca68e4abc5b74f7d0b6b731dbb4c04465a94b6", 81908, "LICENCE.ralink_a_mediatek_company_firmware")
     private val MT7610U = Blob("mt7610u.bin", "mediatek/mt7610u.bin",
         "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760", 80288, "LICENCE.ralink_a_mediatek_company_firmware")
+    private val MT7601U = Blob("mt7601u.bin", "mediatek/mt7601u.bin",
+        "4511b1d840e22aea2bf5fdca419c91c0d94cbfb291b9ac4f8be6d9100d1a7046", 45412, "LICENCE.ralink_a_mediatek_company_firmware")
     private val MT7961_PATCH = Blob("WIFI_MT7961_patch_mcu_1_2_hdr.bin", "mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin",
         "a276c06c2b772adb50b86639d33c82824ff4c21d617feb78caea74c040b873f6", 92192, "LICENCE.mediatek")
     private val MT7961_RAM = Blob("WIFI_RAM_CODE_MT7961_1.bin", "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
@@ -76,7 +78,7 @@ object Firmware {
     )
 
     /** Every file the full build carries, which the FOSS build may download. */
-    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A, RTL8188E, RTL8188F) + BLUETOOTH
+    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A, RTL8188E, RTL8188F, MT7601U) + BLUETOOTH
     /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in. */
     val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C)
 
@@ -85,6 +87,7 @@ object Firmware {
         UsbWifi.Driver.RT3070 -> listOf(RT2870)
         UsbWifi.Driver.MT7612U -> listOf(MT7662_PATCH, MT7662)
         UsbWifi.Driver.MT7610U -> listOf(MT7610U)
+        UsbWifi.Driver.MT7601U -> listOf(MT7601U)
         UsbWifi.Driver.MT7921U -> listOf(MT7961_PATCH, MT7961_RAM)
         UsbWifi.Driver.RTL88X2BU -> listOf(RTL8822B)
         UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)

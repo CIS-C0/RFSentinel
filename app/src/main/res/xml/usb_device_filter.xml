@@ -210,6 +210,22 @@
     <usb-device vendor-id="9047" product-id="268" />
     <usb-device vendor-id="2821" product-id="6384" />
     <usb-device vendor-id="3034" product-id="61817" />
+    <usb-device vendor-id="5263" product-id="30209" />
+    <usb-device vendor-id="5263" product-id="30219" />
+    <usb-device vendor-id="5263" product-id="30220" />
+    <usb-device vendor-id="5263" product-id="30221" />
+    <usb-device vendor-id="3725" product-id="30218" />
+    <usb-device vendor-id="3725" product-id="30219" />
+    <usb-device vendor-id="5075" product-id="13361" />
+    <usb-device vendor-id="5075" product-id="13364" />
+    <usb-device vendor-id="10007" product-id="16646" />
+    <usb-device vendor-id="2821" product-id="6099" />
+    <usb-device vendor-id="8193" product-id="15620" />
+    <usb-device vendor-id="10581" product-id="1" />
+    <usb-device vendor-id="10581" product-id="4097" />
+    <usb-device vendor-id="10581" product-id="4099" />
+    <usb-device vendor-id="10847" product-id="4096" />
+    <usb-device vendor-id="29586" product-id="30480" />
     <!-- RTL-SDR dongles (RtlSdr.IDS) -->
     <usb-device vendor-id="3034" product-id="10290" />
     <usb-device vendor-id="3034" product-id="10296" />

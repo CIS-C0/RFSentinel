@@ -14,7 +14,8 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 - `Mt7921uMonitor.kt` drives MediaTek MT7921AU WiFi 6E adapters (e.g. ALFA AWUS036AXML), 2.4 + 5 + 6 GHz - experimental - with MediaTek's ROM patch and firmware in `assets/usbwifi/WIFI_*MT7961*.bin`.
 - `Ar9271Monitor.kt` and `Ar9271Tables.kt` drive Atheros AR9271 adapters (e.g. ALFA AWUS036NHA) - experimental - with the open ath9k_htc firmware in `assets/usbwifi/htc_9271-1.4.0.fw`.
 - `Rtl8188eMonitor.kt` drives Realtek RTL8188EU / RTL8188EUS (e.g. TP-Link TL-WN722N v2 / v3) and RTL8188FU adapters, 2.4 GHz - experimental, not tried on an adapter yet - with the register tables as text in `assets/usbwifi/rtl8188e_*.txt` and `rtl8188f_*.txt` and Realtek's firmware in `assets/usbwifi/rtlwifi_*.bin`.
-- `BulkRx.kt` is the USB receive loop of the RTL8187, RT3070, RTL8814AU, MT7612U, AR9271 and RTL8188 drivers.
+- `Mt7601uMonitor.kt` and `Mt7601uTables.kt` drive MediaTek MT7601U adapters, 2.4 GHz - experimental, not tried on an adapter yet - with MediaTek's firmware in `assets/usbwifi/mt7601u.bin`.
+- `BulkRx.kt` is the USB receive loop of the RTL8187, RT3070, RTL8814AU, MT7612U, MT7601U, AR9271 and RTL8188 drivers.
 - The FREE-WiLi 2 (an ESP32-C5 WiFi board with a USB console) is read by `esp/EspReader.kt` / `esp/EspReports.kt` (FreeWiliReports), ported from Wardrive Go.
 - `UsbBluetooth.kt`, `HciUsb.kt`, `BtMediatek.kt` and `BtRealtek.kt` use the Bluetooth part of a USB adapter (a Bluetooth dongle, or the Bluetooth side of an MT7921AU or Realtek combo adapter) as a second LE scanner, receive only: standard HCI over USB, with MediaTek's and Realtek's firmware set-up.
 - `MonitorFrames.kt` turns the received 802.11 frames into access points and client devices for all of them.
@@ -39,6 +40,8 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 | AR9271 register tables | Linux `ath9k` (`ar9002_initvals.h`), as used by Wardrive Go | ISC |
 | AR9271 raw signals (`Ar9271Spectral.kt`): spectral-scan registers and set-up, report layout and checks | Linux `ath9k` (`common-spectral.c`, `common-spectral.h`, `ar9002_phy.c`, `hw.c`; Copyright (c) 2008-2013 Atheros Communications / Qualcomm Atheros, Inc.) | ISC |
 | MT7610U bring-up, channel tuning and calibration; register tables in `Mt7610uTables.kt` | Linux `mt76x0` (`initvals.h`, `initvals_init.h`, `initvals_phy.h`, `phy.c`, `init.c`, `usb.c`, `usb_mcu.c`; Ralink Technology, Felix Fietkau, Jakub Kicinski, Stanislaw Gruszka, Lorenzo Bianconi) | GPL-2.0 |
+| MT7601U (start-up, firmware load, MAC / baseband / radio set-up, receiver calibration, channel tuning, receive header and signal) and its register tables in `Mt7601uTables.kt`; the transmitter's calibrations, power, keys and beacon left out, auto-responder off | OpenBSD [`mtw`](https://github.com/openbsd/src/blob/05130e4bf1562bb5b5892c6e2d2e2c5b28c5156b/sys/dev/usb/if_mtw.c): `sys/dev/usb/if_mtw.c` 1.13 (commit 05130e4bf156), `sys/dev/usb/if_mtwvar.h` 1.1 (commit 57a8187dd6ec), `sys/dev/ic/mtwreg.h` 1.2 (commit c06983ae919a); copyright notices and licence below. The Linux `mt7601u` driver is GPL-2.0-only: nothing was taken from it | ISC |
+| MT7601U firmware `mt7601u.bin` (34, unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
 | MeshCore companion radio protocol in `esp/MeshRadio.kt` (written from the protocol, no code copied) | [MeshCore](https://meshcore.co.uk) | MIT |
 | MT7610U firmware `mt7610u.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
 | MT7612U firmware `mt7662.bin` and ROM patch `mt7662_rom_patch.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
@@ -77,12 +80,13 @@ The MT7921AU driver's BSD-3-Clause-Clear licence (copyright notices, conditions 
 disclaimer) is reproduced in full in `assets/usbwifi/LICENCE.mt76-usb-macos`, which ships
 inside the app. No patent rights are granted by that licence.
 
-The ISC licence of the OpenBSD drivers (`if_urtwn.c`, `rtwn.c`, `r92creg.h`):
+The ISC licence of the OpenBSD drivers (`if_urtwn.c`, `rtwn.c`, `r92creg.h`; `if_mtw.c`, `if_mtwvar.h`, `mtwreg.h`):
 
-> Copyright (c) 2010 Damien Bergamini
-> Copyright (c) 2014 Kevin Lo
+> Copyright (c) 2007-2010 Damien Bergamini
+> Copyright (c) 2013-2014 Kevin Lo
 > Copyright (c) 2015 Stefan Sperling
 > Copyright (c) 2016 Nathanial Sloss
+> Copyright (c) 2021 James Hastings
 >
 > Permission to use, copy, modify, and distribute this software for any
 > purpose with or without fee is hereby granted, provided that the above

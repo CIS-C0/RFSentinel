@@ -49,7 +49,7 @@ object WifiProbe {
     internal fun mediatek(asic: Int): Found? = when (asic ushr 16) {
         0x7612, 0x7632, 0x7662 -> Found(UsbWifi.Chip("MT7612U", UsbWifi.Driver.MT7612U), "MT7612U")
         0x7610, 0x7630, 0x7650 -> Found(UsbWifi.Chip("MT7610U", UsbWifi.Driver.MT7610U), "MT7610U")
-        0x7601 -> Found(null, "MT7601U")
+        0x7601 -> Found(UsbWifi.Chip("MT7601U", UsbWifi.Driver.MT7601U), "MT7601U")
         else -> null
     }
 
