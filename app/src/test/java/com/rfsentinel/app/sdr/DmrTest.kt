@@ -27,16 +27,19 @@ class DmrTest {
 
     // ---- a synthetic DMR call ----
 
-    /** A mobile's bursts on the air at [rate]: each in its 30 ms slot, the [other] slot's bursts after them; ±3 = ±0.6 · [sign] plus [dc]. */
-    private fun air(bursts: List<IntArray>, rate: Int, dc: Double, sign: Int, other: List<IntArray> = emptyList()): DoubleArray {
+    /**
+     * A mobile's bursts on the air at [rate]: each in its 30 ms slot, the [other] slot's bursts after them; ±3 = ±0.6 · [sign]
+     * plus [dc]. [marker]: the 12 symbols between two bursts, where a repeater says which slot comes next (TACT, CACH).
+     */
+    private fun air(bursts: List<IntArray>, rate: Int, dc: Double, sign: Int, other: List<IntArray> = emptyList(), marker: () -> Int = { 0 }): DoubleArray {
         val sym = ArrayList<Int>()
         repeat(200) { sym += 0 }
         for ((k, b) in bursts.withIndex()) {
             for (x in b) sym += DigitalAir.symbol(x)
-            repeat(12) { sym += 0 }
+            repeat(12) { sym += marker() }
             val o = other.getOrNull(k)
             for (i in 0 until Dmr.BURST) sym += o?.let { DigitalAir.symbol(it[i]) } ?: 0
-            repeat(12) { sym += 0 }
+            repeat(12) { sym += marker() }
         }
         repeat(400) { sym += 0 }
         val sps = rate.toDouble() / Dmr.BAUD
@@ -146,10 +149,14 @@ class DmrTest {
         val otherLc = lcBits(0, 0x40, 99, 88)
         val other = listOf(dataBurst(Dmr.LC_HEADER, full(otherLc, 0x96))) + superframe(speech, 1, embeddedLc(0x40, 99, 88)) +
             dataBurst(Dmr.LC_END, full(otherLc, 0x99))
-        val dmr = Dmr(32_000) { }
-        for (v in air(ours, 32_000, 0.0, 1, other)) dmr.sample(v)
-        assertEquals(1234, dmr.destination); assertEquals(567, dmr.source); assertEquals(0, dmr.cipher)
-        assertEquals(51, dmr.voiceFrames); assertEquals(0, dmr.encryptedFrames)
+        // The same with a repeater's slot markers all misread: a call is kept by its 60 ms rhythm, never by them.
+        val r = java.util.Random(21)
+        for (marker in listOf({ 0 }, { DigitalAir.symbol(r.nextInt(4)) })) {
+            val dmr = Dmr(32_000) { }
+            for (v in air(ours, 32_000, 0.0, 1, other, marker)) dmr.sample(v)
+            assertEquals(1234, dmr.destination); assertEquals(567, dmr.source); assertEquals(0, dmr.cipher)
+            assertEquals(51, dmr.voiceFrames); assertEquals(0, dmr.encryptedFrames)
+        }
     }
 
     @Test
