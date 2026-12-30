@@ -122,6 +122,48 @@ class TpmsTest {
         assertEquals("a wrong sum", emptyList<Tpms.Reading>(), Tpms.schraderEg53(row("00000000004c900073a2913402530a", 120)))
     }
 
+    /** A message of [data] and [trailer] after the 55 55 55 56 preamble, as sent (the decoder inverts it). */
+    private fun vdoChips(data: IntArray, trailer: List<Int>) =
+        (bitsOf(intArrayOf(0xaa, 0xaa, 0xaa, 0xa9)) + bitsOf(data).flatMap { listOf(1 - it, it) } + trailer).map { 1 - it }.toIntArray()
+
+    @Test
+    fun citroenEndsWithItsTrailer() {
+        val b = intArrayOf(0x12, 0x34, 0x56, 0x78, 0x9a, 0x01, 150, 70, 0x20, 0)
+        b[9] = (1..8).fold(0) { x, k -> x xor b[k] }
+        val trailer = listOf(0, 1, 1, 1, 1, 1, 1, 0)
+        val r = decode(iq(vdoChips(b, trailer), 52e-6, fsk = true)).single { it.protocol == "Citroen" }
+        assertEquals("3456789A", r.id); assertEquals(20.0, r.tempC!!, 0.01)
+        // The same bytes with the code running on: another protocol's message.
+        assertTrue(Tpms.citroen(vdoChips(b, List(12) { it % 2 })).isEmpty())
+    }
+
+    @Test
+    fun hyundaiHotterThanItsRatingIsNoise() {
+        fun msg(temp: Int) = intArrayOf(0x12, 0x34, 0x56, 0x78, 0x9a, 0x01, 150, temp, 0x20, 0).also { it[9] = Tpms.crc8(it, 9, 0x07, 0xaa) }
+        assertEquals("3456789A", Tpms.hyundaiVdo(vdoChips(msg(175), emptyList())).single().id)
+        assertTrue(Tpms.hyundaiVdo(vdoChips(msg(176), emptyList())).isEmpty())
+    }
+
+    @Test
+    fun careudTruckAndMotorcycle() {
+        assertEquals(0xFEE8, Tpms.crc16("123456789".map { it.code }.toIntArray()))
+        fun chips(clear: IntArray, plainIdBytes: Int): IntArray {
+            val key = 0x5c
+            val body = clear.mapIndexed { i, v -> if (i < plainIdBytes) v else v xor key }.toIntArray() + key
+            val crc = Tpms.crc16(body)
+            // Preamble, the sync word, then Manchester with 1 as "10".
+            val sent = bitsOf(intArrayOf(0x55, 0x55, 0x56, 0x96, 0xa5, 0xaa)) +
+                bitsOf(body + intArrayOf(crc shr 8, crc and 0xff)).flatMap { listOf(it, 1 - it) }
+            return sent.toIntArray()
+        }
+        val bike = decode(iq(chips(intArrayOf(0x12, 0x34, 75, 130), 0), 52e-6, fsk = true)).single()
+        assertEquals("Careud", bike.protocol); assertEquals("1234", bike.id)
+        assertEquals(20.0, bike.tempC!!, 0.01); assertEquals(130 * 1.576 - 3, bike.kpa!!, 0.01)
+        val truck = decode(iq(chips(intArrayOf(0xab, 0xcd, 0x12, 0x34, 75, 130), 2), 52e-6, fsk = true)).single()
+        assertEquals("Careud truck", truck.protocol); assertEquals("ABCD1234", truck.id)
+        assertEquals(null, truck.kpa)
+    }
+
     @Test
     fun noiseAloneIsNothing() {
         // 2 s of noise only, and a steady carrier for 200 ms: no bursts decode to a sensor.

@@ -22,7 +22,7 @@
 <tr><td>Snap Spectacles</td><td>Company ID <code>0x03C2</code> or service UUID <code>0xFE45</code></td><td>70</td></tr>
 <tr><td>Vuzix</td><td>Company ID <code>0x060C</code></td><td>70</td></tr>
 <tr><td>HeyCyan SDK glasses</td><td>UUID <code>7905FFF0-B5CE-4E99-A40F-4B1E122D00D0</code>, full 16-byte match</td><td>68</td></tr>
-<tr><td>Meta (corporate)</td><td>Company ID <code>0x01AB</code>, UUID <code>0xFEB7</code> / <code>0xFEB8</code></td><td>45, Quest headsets share it</td></tr>
+<tr><td>Meta (corporate)</td><td>Company ID <code>0x01AB</code>, UUID <code>0xFEB7</code>; <code>0xFEB8</code> alone is most likely a Quest headset</td><td>45, Quest headsets share it; 35 for <code>0xFEB8</code> alone</td></tr>
 </tbody></table></div>
 <p><code>0x058E</code> alone is deliberately not matched: Quest headsets use it too. The HeyCyan rule needs all 16 bytes because Apple's notification service UUID differs from it by only two.</p>
 

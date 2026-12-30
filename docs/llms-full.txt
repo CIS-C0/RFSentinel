@@ -2918,7 +2918,7 @@ Rayhunter runs on a cheap mobile hotspot with root access to the modem's signall
 Q: How do I detect Ray-Ban Meta smart glasses nearby?
 A:
 
-Ray-Ban Meta glasses advertise over Bluetooth LE. RF Sentinel matches Luxottica's company ID 0x0D53 (70), company ID 0x058E together with the META_RB_GLASS token (72), and Meta's corporate company ID 0x01AB / UUIDs 0xFEB7 / 0xFEB8 (45, because Quest headsets share them). Snap Spectacles (0x03C2), Vuzix (0x060C) and HeyCyan-SDK glasses (full 128-bit UUID) are matched too. See the smart glasses guide.
+Ray-Ban Meta glasses advertise over Bluetooth LE. RF Sentinel matches Luxottica's company ID 0x0D53 (70), company ID 0x058E together with the META_RB_GLASS token (72), and Meta's corporate company ID 0x01AB / UUID 0xFEB7 (45, because Quest headsets share them; UUID 0xFEB8 alone is listed at 35 as most likely a Quest headset). Snap Spectacles (0x03C2), Vuzix (0x060C) and HeyCyan-SDK glasses (full 128-bit UUID) are matched too. See the smart glasses guide.
 
 Q: Can it tell if the glasses are recording?
 A:
@@ -4071,7 +4071,7 @@ RF Sentinel listens to those packets passively. It never connects to the glasses
 
 | HeyCyan SDK glasses | UUID 7905FFF0-B5CE-4E99-A40F-4B1E122D00D0, full 16-byte match | 68 |
 
-| Meta (corporate) | Company ID 0x01AB, UUID 0xFEB7 / 0xFEB8 | 45, Quest headsets share it |
+| Meta (corporate) | Company ID 0x01AB, UUID 0xFEB7; 0xFEB8 alone is most likely a Quest headset | 45, Quest headsets share it; 35 for 0xFEB8 alone |
 
 0x058E alone is deliberately not matched: Quest headsets use it too. The HeyCyan rule needs all 16 bytes because Apple's notification service UUID differs from it by only two.
 

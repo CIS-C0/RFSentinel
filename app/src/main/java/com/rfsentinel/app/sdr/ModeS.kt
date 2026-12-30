@@ -292,11 +292,30 @@ object ModeS {
         }
     }
 
-    /** 12-bit altitude field with the Q bit set: 25 ft steps from -1000 ft. Gillham (Q = 0) is left out. */
+    /** 12-bit altitude field: 25 ft steps from -1000 ft with the Q bit set, else Mode C's Gillham code in 100 ft steps. */
     internal fun altitude(a: Int): Int? {
-        if (a == 0 || a and 0x10 == 0) return null
+        if (a == 0) return null
+        if (a and 0x10 == 0) return gillham(a)
         val n = ((a and 0xfe0) ushr 1) or (a and 0x0f)
         return n * 25 - 1000
+    }
+
+    /**
+     * Gillham code, bits C1 A1 C2 A2 C4 A4 B1 Q B2 D2 B4 D4: D2 to B4 are a Gray count of 500 ft, C1 to C4 of the 100 ft
+     * inside it, running backwards in every other 500 ft (as antirez's dump1090). Null for a code that is no altitude.
+     */
+    private fun gillham(a: Int): Int? {
+        fun gray(vararg bits: Int): Int {
+            var g = 0; var n = 0
+            for (b in bits) { g = g xor ((a shr b) and 1); n = (n shl 1) or g }
+            return n
+        }
+        val n500 = gray(2, 0, 10, 8, 6, 5, 3, 1)
+        var n100 = gray(11, 9, 7)
+        if (n100 == 0 || n100 == 5 || n100 == 6) return null
+        if (n100 == 7) n100 = 5
+        if (n500 and 1 == 1) n100 = 6 - n100
+        return n500 * 500 + n100 * 100 - 1300
     }
 
     private fun velocity(icao: Int, sub: Int, bitsAt: (Int, Int) -> Int): Info = when (sub) {

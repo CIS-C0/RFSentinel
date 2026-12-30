@@ -9,7 +9,7 @@ import java.util.UUID
 
 /**
  * The Bluetooth protocol of OUI-SPY "App-Controlled" firmware
- * (lukeswitz/oui-spy-unified-blue, src/protocol.h + ble_gatt.cpp), as far as
+ * (colonelpanichacks/oui-spy-unified-blue, src/protocol.h + ble_gatt.cpp), as far as
  * RF Sentinel uses it: switching detection engines on/off and decoding the
  * detection notifications. Pure Kotlin; unit-tested with packets laid out like
  * the firmware's packDetection().

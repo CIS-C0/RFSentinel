@@ -1478,7 +1478,10 @@ plate-reader locations come from [DeFlock](https://github.com/FoggedLens/deflock
 snapshot of OpenStreetMap, mapped by its volunteers (data © OpenStreetMap
 contributors, ODbL) - thank you. The map is drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native)
 (BSD-2-Clause) on [OpenFreeMap](https://openfreemap.org)'s vector tiles (OpenStreetMap data and [OpenMapTiles](https://openmaptiles.org),
-ODbL / CC-BY 4.0), with the optional [Mapbox Maps SDK](https://docs.mapbox.com/android/maps/) under Mapbox's terms. The
+ODbL / CC-BY 4.0), with the optional [Mapbox Maps SDK](https://docs.mapbox.com/android/maps/) under Mapbox's terms.
+The app also uses AndroidX, Material Components, [Gson](https://github.com/google/gson), [ZXing](https://github.com/zxing/zxing)
+and [osmdroid](https://github.com/osmdroid/osmdroid) (Apache-2.0), [Protocol Buffers](https://github.com/protocolbuffers/protobuf)
+(BSD-3-Clause) and [XZ for Java](https://github.com/tukaani-project/xz-java) (public domain); their licences ship in the APK. The
 DedSec and fsociety theme font is Share Tech
 Mono (SIL Open Font License 1.1). The DedSec theme is an unofficial fan homage to
 Watch Dogs; its header poster uses DedSec imagery. Watch Dogs, DedSec, ctOS and Blume

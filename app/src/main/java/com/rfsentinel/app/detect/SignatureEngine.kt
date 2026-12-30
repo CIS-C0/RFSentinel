@@ -101,7 +101,7 @@ object SignatureEngine {
         "hikvision|zhejiang dahua|ezviz|lorex technology|amcrest|swann communications|wyze labs|^ring llc|arlo technologies|reolink|" +
             "vivint|simplisafe|uniview|vivotek|avigilon|verkada|geovision|mobotix|sunell|march networks|" +
             "ava security|hanwha vision|hanwha techwin|samsung techwin|axis communications|" +
-            "fantasia trading|shenzhen phaten|tp-link.*tapo|" +
+            "fantasia trading|^smart innovation llc|shenzhen phaten|tp-link.*tapo|" +
             // More camera / recorder makers, registrants as the IEEE lists them.
             "tiandy technologies|^rhombus (systems|europe)|eagle eye networks|zmodo|^night owl|skybell|wuuk labs|canary connect|" +
             "^blink by amazon|^flir systems|bosch security systems|^idis (co|nederland)|^tvt co|honeywell video|costar video|" +
@@ -118,7 +118,8 @@ object SignatureEngine {
     private const val UUID_CHIPOLO = 0xFE33        // CHIPOLO d.o.o. (as AirGuard, SEEMOO / TU Darmstadt, Apache-2.0)
     private const val UUID_GOOGLE_FMDN = 0xFEAA    // Google LLC (Eddystone / Find Hub)
     private const val UUID_SPECTACLES = 0xFE45     // Snapchat Inc
-    private val META_UUIDS = setOf(0xFEB7, 0xFEB8) // Meta Platforms, Inc.
+    private const val UUID_META = 0xFEB7       // Meta Platforms, Inc.
+    private const val UUID_META_QUEST = 0xFEB8 // Meta Platforms, Inc.; every capture upstream was a Quest headset
     private val ZEBRA_UUIDS = setOf(0xFE79, 0xFD66) // Zebra Technologies (FE79 = Link-OS printer BLE service)
     private val FORTIN_UUIDS = setOf(0xFDE1, 0xFDCA) // Fortin Electronic Systems (vehicle interface modules)
     private const val UUID_DRAEGER = 0xFCDA        // Draeger
@@ -142,7 +143,7 @@ object SignatureEngine {
                 "381D14" to "Skydio", "EC5BCDE" to "Autel Robotics", "E0B6F58" to "Yuneec",
                 "EC715E" to "Freefly Systems", "B030C8" to "Teal Drones", "001AF9" to "AeroVironment",
                 "8C1F64B07" to "AeroVironment", "34B5F32" to "Inspired Flight", "AC86D17" to "Quantum Systems",
-                "8C1F640F1" to "ideaForge", "8C1F64A2D" to "ACSL", "74B80F" to "Zipline",
+                "8C1F640F1" to "ideaForge", "8C1F64A2D" to "ACSL", "74B80F" to "Zipline", "C85091" to "Performance Drone Works",
                 "24A10D7" to "Cyon Drones", "B44D43A" to "UAV Navigation", "14DD48" to "Shield AI",
                 "E8B470C" to "Anduril Industries", "98AAFC7" to "Hubsan", "6CDFFBE" to "FIMI (Xiaomi drones)",
                 // uAvionix makes the add-on Remote ID and ADS-B modules many drones carry.
@@ -473,10 +474,15 @@ object SignatureEngine {
             }
         }
         // A Quest headset names itself; it has no camera pointed at people.
-        if ((CID_META in a.manufacturerData || META_UUIDS.any { it in allShorts }) && !META_HEADSET.containsMatchIn(name)) {
+        if ((CID_META in a.manufacturerData || UUID_META in allShorts) && !META_HEADSET.containsMatchIn(name)) {
             hits += Hit(Category.GLASSES, "Meta hardware - possibly Ray-Ban Meta glasses", 45,
-                "Meta Platforms company ID 0x01AB or UUID 0xFEB7/0xFEB8 (also used by Quest headsets)",
+                "Meta Platforms company ID 0x01AB or UUID 0xFEB7 (also used by Quest headsets)",
                 "$SIG; $ACAB field capture 2026-07-31")
+        } else if (UUID_META_QUEST in allShorts && !META_HEADSET.containsMatchIn(name)) {
+            // Listed below the alert threshold: the glasses' own ID (0x01AB) is missing.
+            hits += Hit(Category.GLASSES, "Meta device, most likely a Quest headset", 35,
+                "UUID 0xFEB8 without Meta's company ID 0x01AB: all 33 field captures of it were Quest headsets, none were glasses",
+                "$SIG; $ACAB field captures 2026-12")
         }
         return hits
     }
@@ -672,6 +678,15 @@ object SignatureEngine {
             else Hit(Category.DRONE, "Drone broadcasting Remote ID (WiFi)", 95,
                 "ASTM F3411 vendor information element (OUI FA:0B:BC) in the WiFi beacon", ASTM)
         }
+        a.wifi?.infoElements?.forEach { (id, ie) ->
+            if (id != 221) return@forEach
+            if (RemoteId.isChineseIe(ie)) hits += Hit(Category.DRONE, "Drone broadcasting China's Remote ID (WiFi)", 85,
+                "GB 46750 vendor information element (OUI FA:0B:BC, type 0xF0) in the WiFi beacon; its position isn't read",
+                "SignalSweep (B0z0dcl0wn); ESP32 China Remote ID scanner (sd1471123, MIT)")
+            if (RemoteId.isDjiIe(ie)) hits += Hit(Category.DRONE, "DJI aircraft or controller (DroneID beacon)", 60,
+                "DJI's own vendor information element (OUI 26:37:12) in the WiFi beacon. Older DJI aircraft send it; it doesn't " +
+                    "prove one is flying", "Kismet; Fieldwatch catalog (OffGridPete, MIT)")
+        }
         if (!isLocallyAdministered(a.mac)) {
             val listed = CAMERA_PREFIXES.match(a.mac)
             listed?.let { (prefix, vendor) ->
@@ -730,7 +745,7 @@ object SignatureEngine {
             "avigilon" to "Avigilon", "verkada" to "Verkada", "geovision" to "GeoVision", "mobotix" to "Mobotix",
             "sunell" to "Sunell", "march networks" to "March Networks", "ava security" to "Ava Security",
             "hanwha" to "Hanwha Vision", "samsung techwin" to "Hanwha Vision", "axis" to "Axis", "blink" to "Blink (Amazon)",
-            "fantasia trading" to "Eufy (Anker)", "phaten" to "Phaten (camera OEM)", "tapo" to "TP-Link Tapo",
+            "fantasia trading" to "Eufy (Anker)", "smart innovation llc" to "Eufy (Anker)", "phaten" to "Phaten (camera OEM)", "tapo" to "TP-Link Tapo",
             "tiandy" to "Tiandy", "rhombus" to "Rhombus", "eagle eye" to "Eagle Eye Networks", "zmodo" to "Zmodo",
             "night owl" to "Night Owl", "skybell" to "SkyBell", "wuuk" to "WUUK", "canary" to "Canary", "flir" to "FLIR",
             "bosch security" to "Bosch Security", "idis" to "IDIS", "tvt" to "TVT", "honeywell video" to "Honeywell",

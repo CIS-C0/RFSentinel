@@ -176,7 +176,7 @@ dependencies {
     // The map engine (3D driving view): vector maps with a real 3D camera. The Vulkan + OpenGL build picks Vulkan only
     // where the phone has it and OpenGL ES everywhere else (the plain build is Vulkan-only and crashes the app on phones
     // without Vulkan, e.g. Android 9 phones with a PowerVR GE8320).
-    implementation("org.maplibre.gl:android-sdk-vulkan-opengl:13.6.1")
+    implementation("org.maplibre.gl:android-sdk-vulkan-opengl:13.8.1")
     // Optional Mapbox map (Settings > Map > Map provider), full build only; needs MAPBOX_ACCESS_TOKEN in local.properties.
     if (!fossOnly) "fullImplementation"("com.mapbox.maps:android-ndk27:11.32.0")
     // Locate's camera view (ARCore: where the phone is, to the centimetre, while it looks around), full build only.

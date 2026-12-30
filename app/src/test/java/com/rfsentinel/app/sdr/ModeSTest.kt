@@ -162,9 +162,13 @@ class ModeSTest {
     }
 
     @Test
-    fun altitudeNeedsTheQBit() {
+    fun altitudeWithAndWithoutTheQBit() {
         assertNull(ModeS.altitude(0))
         assertNotNull(ModeS.altitude(0x10))
+        // Gillham: every 100 ft from -1200 to 126700 has one code, and neighbours differ by one bit.
+        val codes = (1..0xfff).filter { it and 0x10 == 0 }.mapNotNull { a -> ModeS.altitude(a)?.let { it to a } }.toMap()
+        assertEquals((-1200..126_700 step 100).toSet(), codes.keys)
+        for (ft in -1200 until 126_700 step 100) assertEquals(1, Integer.bitCount(codes[ft]!! xor codes[ft + 100]!!))
     }
 
     @Test

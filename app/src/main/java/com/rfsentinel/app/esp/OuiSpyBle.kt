@@ -476,7 +476,7 @@ object OuiSpyBle {
                         return@post
                     }
                     setStatus("OUI-SPY: this board doesn't run firmware RF Sentinel can read. Flash it with OUI-APEX " +
-                        "(lukeswitz.github.io/oui-spy-unified-blue, your board's (node) line) or OUI SPY for the app (colonelpanichacks.github.io/oui-spy-recon-app/flasher)")
+                        "(github.com/colonelpanichacks/oui-spy-unified-blue, your board's (node) line) or OUI SPY for the app (colonelpanichacks.github.io/oui-spy-recon-app/flasher)")
                     // Let go, and look again now and then: the board may get the right firmware meanwhile.
                     runCatching { g.disconnect(); g.close() }
                     gatt = null

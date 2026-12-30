@@ -58,6 +58,8 @@ Before shipping, the identifiers were checked against these registries:
 | Audio sensor | Only the Raven GPS IDs `0x3101` / `0x3102` (also on an NVIDIA Shield) | 35 | ACAB, SquachWatch issue #41 |
 | Drone | Service data `0xFFFA` with ASTM F3411 app code `0x0D`; decoded | 95 | ASTM F3411 / opendroneid |
 | Drone | WiFi vendor IE with OUI `FA:0B:BC`, type `0x0D` | 95 | ASTM F3411 |
+| Drone | WiFi vendor IE with OUI `FA:0B:BC`, type `0xF0` (China's GB 46750; named, not decoded) | 85 | SignalSweep |
+| Drone | WiFi vendor IE with OUI `26:37:12` (DJI's DroneID beacon, older aircraft; not decoded) | 60 | Kismet; Fieldwatch |
 | Drone | WiFi network starting with `ExpressLRS` (an FPV radio link's setup network; access points only) | 50 | Fieldwatch; ExpressLRS docs |
 | Drone | Drone makers' own IEEE blocks (DJI, Parrot, Skydio, Autel /28, Yuneec /28, Hubsan, FIMI, uAvionix Remote ID modules and others); DJI handhelds named Osmo, OM, RS / Ronin or Mic are left out. A Parrot device that looks for WiFi networks is listed at 35: its car systems do that, its drones make their own | 60 | IEEE / ACAB |
 | Tracker | Apple company ID `0x004C`, type `0x12`, length `0x19` (separated from owner only) | 70 | ACAB; arXiv 2501.17452 |
@@ -66,7 +68,8 @@ Before shipping, the identifiers were checked against these registries:
 | Tracker | Samsung `0xFD59` service data (a SmartTag not set up yet) | 40 | SIG; arXiv 2210.14702 |
 | Glasses | Company ID `0x0D53` (Luxottica), `0x03C2` (Snapchat), `0x060C` (Vuzix); UUID `0xFE45` | 70 | SIG |
 | Glasses | `0x058E` only together with the `META_RB_GLASS` token | 72 | ACAB |
-| Glasses | Company ID `0x01AB` or UUID `0xFEB7` / `0xFEB8` (Meta corporate; also Quest headsets) | 45 | SIG / ACAB |
+| Glasses | Company ID `0x01AB` or UUID `0xFEB7` (Meta corporate; also Quest headsets) | 45 | SIG / ACAB |
+| Glasses | UUID `0xFEB8` without `0x01AB`: most likely a Quest headset, listed only | 35 | SIG / ACAB |
 | Glasses | HeyCyan SDK UUID `7905FFF0-B5CE-4E99-A40F-4B1E122D00D0`, full 16-byte match only | 68 | ACAB |
 | Network camera (off by default) | SSID starting with `ARLO_VMB_` or `NTGR_VMB_` | 88 | ACAB |
 | Network camera (off by default) | Arlo, Blink, Ezviz, Uniview, Amcrest, Wyze, Swann, Night Owl, SkyBell or WUUK blocks (WiFi only) | 65 | IEEE / ACAB |

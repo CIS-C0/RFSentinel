@@ -74,6 +74,15 @@ object RemoteId {
         ie.size >= 4 && Bytes.u8(ie, 0) == 0x6A && Bytes.u8(ie, 1) == 0x5C &&
             Bytes.u8(ie, 2) == 0x35 && Bytes.u8(ie, 3) == 0x01
 
+    /** China's GB 46750 broadcast: ASTM's OUI with type 0xF0 and its own layout, so it is named, never decoded. */
+    fun isChineseIe(ie: ByteArray): Boolean =
+        ie.size >= 4 && Bytes.u8(ie, 0) == 0xFA && Bytes.u8(ie, 1) == 0x0B &&
+            Bytes.u8(ie, 2) == 0xBC && Bytes.u8(ie, 3) == 0xF0
+
+    /** DJI's own DroneID beacon, from older aircraft that may send no Remote ID. Not decoded. */
+    fun isDjiIe(ie: ByteArray): Boolean =
+        ie.size >= 4 && Bytes.u8(ie, 0) == 0x26 && Bytes.u8(ie, 1) == 0x37 && Bytes.u8(ie, 2) == 0x12
+
     /**
      * French TLVs: 2 = French ID (30 chars), 3 = ANSI/CTA-2063 serial, 4/5 = latitude /
      * longitude (int32 big-endian, degrees x 1e5), 6 = altitude MSL (int16 m), 7 = height

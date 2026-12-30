@@ -16,7 +16,7 @@ import kotlin.math.sin
  * [BURST_DB] above the noise to where it stays down for [GAP_S]. Each burst is sliced two ways, by frequency (FSK
  * sensors) and by power (OOK sensors), into chips of each protocol's width, then the protocol decoders look for their
  * frames. The protocols, field layouts and checks follow rtl_433 (GPL-2.0-or-later, Benjamin Larsson, Christian W.
- * Zuckschwerdt and others): Ford, Toyota (PMV-C210 and PMV-107J), Citroen / Peugeot, Hyundai (VDO) and Schrader
+ * Zuckschwerdt and others): Ford, Toyota (PMV-C210 and PMV-107J), Citroen / Peugeot, Hyundai (VDO), Careud and Schrader
  * (GM / Chrysler, Saab / Opel, Subaru, Nissan / Renault, BMW). Every frame must pass its checksum and Manchester code.
  */
 object Tpms {
@@ -232,11 +232,21 @@ object Tpms {
         return r
     }
 
+    /** CRC-16 (0x8005, init 0), MSB first; 0 over a message with its own CRC at the end. */
+    internal fun crc16(m: IntArray): Int {
+        var r = 0
+        for (v in m) {
+            r = r xor (v shl 8)
+            repeat(8) { r = if (r and 0x8000 != 0) ((r shl 1) xor 0x8005) and 0xffff else (r shl 1) and 0xffff }
+        }
+        return r
+    }
+
     private fun hex(v: Long, digits: Int) = "%0${digits}X".format(v)
 
-    // ---- FSK at 52 µs: Ford, Toyota, Citroen, Hyundai VDO ----
+    // ---- FSK at 52 µs: Ford, Toyota, Citroen, Hyundai VDO, Careud ----
 
-    internal fun decodeFsk(b: IntArray): List<Reading> = ford(b) + toyota(b) + citroen(b) + hyundaiVdo(b)
+    internal fun decodeFsk(b: IntArray): List<Reading> = ford(b) + toyota(b) + citroen(b) + hyundaiVdo(b) + careud(b)
 
     /** Ford: preamble 55 55 55 56, 64 bits Manchester: ID 4, pressure, temperature, flags, sum of bytes 0-6. */
     internal fun ford(raw: IntArray): List<Reading> {
@@ -287,7 +297,8 @@ object Tpms {
         var at = search(b0, 0, 0xaaa9L, 16)
         while (at >= 0 && at + 178 <= b0.size) {
             val bits = manchester(b0, at + 16, 88)
-            if (bits.size >= 80) {
+            // The trailer 01111110 ends the Manchester code one bit after the message: a longer run is another protocol.
+            if (bits.size in 80..81) {
                 val b = bytes(bits, 0, 80)
                 var x = 0; for (k in 1..9) x = x xor b[k]
                 if (x == 0 && b[6] != 0 && b[7] != 0) {
@@ -308,12 +319,36 @@ object Tpms {
             val bits = manchester(b0, at + 32, 80)
             if (bits.size >= 80) {
                 val b = bytes(bits, 0, 80)
-                if (crc8(b, 9, 0x07, 0xaa) == b[9]) {
+                // The sensor is rated up to 125 °C: hotter is noise that passed the CRC.
+                if (crc8(b, 9, 0x07, 0xaa) == b[9] && b[7] <= 125 + 50) {
                     val id = (b[1].toLong() shl 24) or (b[2].toLong() shl 16) or (b[3].toLong() shl 8) or b[4].toLong()
                     out += Reading("Hyundai", hex(id, 8), b[6] * 1.375, b[7] - 50.0)
                 }
             }
             at = search(b0, at + 2, 0xaaaaaaa9L, 32)
+        }
+        return out
+    }
+
+    /**
+     * Careud truck (U901-T) and motorcycle (M3-B-WI) sensors: sync word 0x19cf, Manchester, every byte before the key XORed
+     * with it except a truck ID's first two, CRC-16 (0x8005) over the bytes as received. The truck's pressure scale isn't known.
+     */
+    internal fun careud(raw: IntArray): List<Reading> {
+        val out = ArrayList<Reading>()
+        var at = search(raw, 0, 0x5696a5aaL, 32)
+        while (at >= 0) {
+            val bits = inv(manchester(raw, at + 32, 72))
+            val n = intArrayOf(56, 72).firstOrNull { bits.size >= it && crc16(bytes(bits, 0, it)) == 0 }
+            if (n != null) {
+                val b = bytes(bits, 0, n); val key = b[n / 8 - 3]
+                fun plain(back: Int) = b[n / 8 - 3 - back] xor key
+                val id = (plain(4) shl 8 or plain(3)).toLong()
+                val temp = plain(2) - 55.0
+                out += if (n == 72) Reading("Careud truck", hex((b[0].toLong() shl 24) or (b[1].toLong() shl 16) or id, 8), null, temp)
+                else Reading("Careud", hex(id, 4), (plain(1) * 1.576 - 3).coerceAtLeast(0.0), temp)
+            }
+            at = search(raw, at + 2, 0x5696a5aaL, 32)
         }
         return out
     }

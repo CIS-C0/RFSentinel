@@ -200,6 +200,17 @@ class IdentifyMoreTest {
         // A Quest headset isn't camera glasses; Brother's mobile printers say so.
         assertTrue(hits("C1:22:33:44:55:41", "Quest 3", Advert.Source.BLE, mapOf(0x01AB to bytes(1, 2))).none { it.category == Category.GLASSES })
         assertTrue(hits("C1:22:33:44:55:42", null, Advert.Source.BLE, mapOf(0x01AB to bytes(1, 2))).any { it.category == Category.GLASSES })
+        // 0xFEB8 without the glasses' own ID is a Quest headset: listed, below the alert threshold.
+        fun meta(mfg: Map<Int, ByteArray>) = SignatureEngine.classify(Advert("C1:22:33:44:55:44", Advert.Source.BLE, -60, null, mfg,
+            serviceUuids = listOf(Advert.uuid16(0xFEB8)))).filter { it.category == Category.GLASSES }.map { it.confidence }
+        assertEquals(listOf(35), meta(emptyMap())); assertEquals(listOf(45), meta(mapOf(0x01AB to bytes(1, 2))))
+        // DJI's DroneID beacon and China's Remote ID, in a WiFi network's vendor elements.
+        fun drone(vararg ie: Int) = SignatureEngine.classify(Advert("02:22:33:44:55:45", Advert.Source.WIFI, -60, "x",
+            wifi = Advert.WifiInfo(2437, "[WPA2-PSK-CCMP]", null, listOf(221 to bytes(*ie))))).filter { it.category == Category.DRONE }.map { it.confidence }
+        assertEquals(listOf(60), drone(0x26, 0x37, 0x12, 0x58, 0x62, 0x13))
+        assertEquals(listOf(85), drone(0xFA, 0x0B, 0xBC, 0xF0, 0x01, 0x02, 0x03, 0x04, 0x05))
+        assertEquals(emptyList<Int>(), drone(0x00, 0x50, 0xF2, 0x04))
+        assertEquals("Eufy (Anker) camera, hub or recorder", hits("8C:85:80:11:22:33", "cam").first { it.category == Category.NETWORK_CAMERA }.label)
         assertEquals(35, hits("C1:22:33:44:55:43", "RJ-4250WB_1234", Advert.Source.BLE, mapOf(0x0755 to bytes(1, 2)))
             .first { it.label.startsWith("Brother") }.confidence)
     }
