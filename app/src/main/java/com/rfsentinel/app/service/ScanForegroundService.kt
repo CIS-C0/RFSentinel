@@ -2389,7 +2389,7 @@ class ScanForegroundService : Service() {
         wasInteractive = interactive
         val wifiOn = runCatching { (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager).isScanAlwaysAvailable ||
             (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled }.getOrDefault(false)
-        if (wifiOn && wifiWanted() && !wifiBlind &&
+        if (wifiOn && wifiWanted() && !wifiBlind && !wifiEngine.heldByCar &&
             now - maxOf(lastWifiResultAt, wifiStartedAt) > maxOf(wifiSilenceMs, 4 * Prefs.scanIntervalMs(this))
         ) {
             Log.w(TAG, "Watchdog: no WiFi results - restarting the WiFi scan")

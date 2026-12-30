@@ -32,6 +32,9 @@ class WifiScanEngine(
     @Volatile var refused = 0
         private set
 
+    /** Nothing this app can do: a restart wouldn't help, and an external adapter still hears WiFi. */
+    val heldByCar get() = heldByCar(refused, com.rfsentinel.app.car.CarState.connected)
+
     // Since [start], for the log: requests Android took and refused, broadcasts, and networks it handed over.
     private var asked = 0; private var turnedDown = 0; private var broadcasts = 0; private var heard = 0
     /** What came of the requests: tells Android's limit, a radio kept busy and a silent street apart. */
@@ -70,6 +73,14 @@ class WifiScanEngine(
          * Android allows an app 4 scans in 2 minutes unless its throttle is off (Developer options): asked every 5 s, all 4
          * go in the first 15 s and WiFi is deaf for the next 105. Evenly spread, the longest gap is 30 s.
          */
+        /**
+         * Wireless Android Auto runs over the phone's own WiFi, and Android then refuses every scan until it lets go: on
+         * recorded drives the first request was refused, and scans came back the second Android Auto left the car's WiFi.
+         */
+        internal fun heldByCar(refused: Int, car: Boolean) = car && refused >= 3
+        internal fun refusedText(car: Boolean) = if (car) "WiFi: Android refuses scans while Android Auto uses the phone's WiFi"
+            else "WiFi: Android is refusing scan requests (its limit, no location access, or WiFi scanning is off)"
+
         fun pollMs(chosenMs: Long, throttled: Boolean) = if (throttled) maxOf(chosenMs, 30_000L) else chosenMs
     }
 
@@ -107,7 +118,7 @@ class WifiScanEngine(
             val taken = wifiManager.startScan()
             asked++
             if (taken) refused = 0 else { refused++; turnedDown++; com.rfsentinel.app.ui.LiveWindow.wifiRefusedAt = System.currentTimeMillis() }
-            com.rfsentinel.app.util.HwLogs.phone.logStatus("WiFi", if (refused >= 3) "WiFi: Android is refusing scan requests (its limit, no location access, or WiFi scanning is off)" else "WiFi: scanning")
+            com.rfsentinel.app.util.HwLogs.phone.logStatus("WiFi", if (refused >= 3) refusedText(com.rfsentinel.app.car.CarState.connected) else "WiFi: scanning")
             return taken
         } catch (e: Exception) {
             // Throttled or disabled - safe to ignore, next cycle will retry.

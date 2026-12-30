@@ -39,4 +39,13 @@ class WifiScanEngineStartTest {
         assertEquals(2, got.size)
         engine.stop()
     }
+
+    /** Wireless Android Auto holds the phone's WiFi: said as such, and no restart for it. */
+    @Test fun refusalsInTheCarAreAndroidAutos() {
+        assertEquals(true, WifiScanEngine.heldByCar(3, true))
+        assertEquals(false, WifiScanEngine.heldByCar(2, true))
+        assertEquals(false, WifiScanEngine.heldByCar(9, false))
+        assertEquals(true, "Android Auto" in WifiScanEngine.refusedText(true))
+        assertEquals(false, "Android Auto" in WifiScanEngine.refusedText(false))
+    }
 }

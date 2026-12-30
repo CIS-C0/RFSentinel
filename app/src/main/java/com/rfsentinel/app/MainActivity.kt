@@ -1378,7 +1378,8 @@ class MainActivity : AppCompatActivity() {
         swipe.removeCallbacks(refreshOver)
         swipe.isRefreshing = false
         if (refused) com.google.android.material.snackbar.Snackbar.make(binding.root,
-            "Bluetooth is up to date. Android limits WiFi scans: next one in ${((live.wifiScanAt + live.wifiScanMs - now) / 1000).coerceAtLeast(1)} s", 5_000)
+            if (com.rfsentinel.app.car.CarState.connected) "Bluetooth is up to date. Android blocks the phone's WiFi scans during wireless Android Auto"
+            else "Bluetooth is up to date. Android limits WiFi scans: next one in ${((live.wifiScanAt + live.wifiScanMs - now) / 1000).coerceAtLeast(1)} s", 5_000)
             .setTextMaxLines(4).show()
     }
 
