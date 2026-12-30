@@ -66,7 +66,7 @@ object BoardNet {
         "open" -> "online, nothing sent since"
         "portal" -> "that WiFi asks to sign in first"
         "noweb" -> "joined the WiFi, but nothing on the internet answered"
-        "nonet" -> "didn't find that WiFi: check its name, that it has 2.4 GHz, and that the board is close enough"
+        "nonet" -> "didn't find that WiFi. In Sentinel Link, Board sends over your WiFi, choose it from the networks nearby: the board only sees 2.4 GHz. If it has no password, leave that empty"
         "badpass" -> "found the WiFi, but its password was refused"
         "noip" -> "joined the WiFi, but got no address from the router"
         "nowifi" -> "couldn't join the WiFi: check its name and password (2.4 GHz only)"
@@ -76,6 +76,9 @@ object BoardNet {
         "nomemory" -> "not enough memory on this board"
         else -> ""
     }
+
+    /** Under the phone's own relay status, which says nothing of the board's: how its last send went. "" when it has nothing to say. */
+    fun line(on: Boolean, word: String?) = stateText(word).takeIf { on && it.isNotEmpty() }?.let { "\nBoard, last time on its own: $it" }.orEmpty()
 
     fun online(word: String?) = word == "open" || word == "ok"
 

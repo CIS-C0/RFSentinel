@@ -703,7 +703,8 @@ class SentinelLinkActivity : AppCompatActivity() {
             MqttRelay.parse(LinkStore.mqttBroker(this)) == null -> "Not a broker address: mqtts://host or mqtt://host:port"
             !ScanForegroundService.isRunning -> "Starts while scanning"
             else -> MqttRelay.status.ifBlank { "Starting…" } +
-                (MqttRelay.lastSent.takeIf { it > 0 && MqttRelay.ready }?.let { LinkGuide.sent(System.currentTimeMillis() - it) } ?: "")
+                (MqttRelay.lastSent.takeIf { it > 0 && MqttRelay.ready }?.let { LinkGuide.sent(System.currentTimeMillis() - it) } ?: "") +
+                com.rfsentinel.app.esp.BoardNet.line(LinkStore.boardNetOn(this), com.rfsentinel.app.esp.SentinelBoard.links.firstNotNullOfOrNull { it.netWord })
         }
         meshNodeText.text = LinkStore.meshNodeName(this)?.let { "Node: $it" } ?: "No node chosen yet"
         meshStatus.text = when {
