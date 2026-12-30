@@ -8,7 +8,7 @@ package com.rfsentinel.app.usb
  *
  * Ported from the Linux rtw89 driver (drivers/net/wireless/realtek/rtw89, GPL-2.0 OR BSD-3-Clause), in its
  * init order: core.c rtw89_core_start, mac.c (power, DLE / HFC, DMAC / CMAC), fw.c (firmware download, H2C),
- * phy.c (BB / RF / NCTL tables, PHY status, DIG), rtw8852a.c (channel), usb.c (register access, RX).
+ * phy.c (BB / RF / NCTL tables, PHY status, DIG), coex.c (antenna grant), rtw8852a.c (channel), usb.c (register access, RX).
  * Steps that only matter for transmitting (TX power, TSSI, calibrations for TX) are left out; each place
  * says "Deviation:". Experimental: every stage logs lengths and flags only, never frame contents.
  */
@@ -94,6 +94,8 @@ class Rtl8852auMonitor {
 
     private fun rxTick(chip: Chip, now: Long, st: RxState,
                        onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
+        // A restart that failed half-way leaves the chip off: end here, [UsbWifi] opens the adapter afresh.
+        if (!chip.up) throw IOException("restart failed")
         // The debug command receiver in UsbWifi feeds one shared queue for the Realtek drivers.
         while (true) {
             val c = Rtl8822buMonitor.commands.poll() ?: break
@@ -298,6 +300,7 @@ class Rtl8852auMonitor {
             initRfReg()
             checkStop()
             dmInit()
+            grantAntennaToWifi()
             // Deviation: rtw89_mac_set_edcca_mode_bands / cfg_phy_rpt_bands are empty on AX chips; RTS threshold is TX only.
             cfgPpduStatus(true)
             enterMonitor()
@@ -955,6 +958,31 @@ class Rtl8852auMonitor {
             walk("NCTL table", t.nctl, ::configBbReg)
         }
 
+        // --- antenna shared with the chip's Bluetooth (coex.c rtw89_btc_ntfy_init, WiFi-only mode) ---
+
+        /**
+         * After power-on the Bluetooth side owns the antenna switch, and WiFi path B can share its 2.4 GHz antenna.
+         * As Linux's _action_wl_only: WiFi takes the switch and holds the grant, Bluetooth's is off.
+         * Deviation: the rest of rtw89_mac_coex_init and the firmware's time slots only arbitrate between the two
+         * radios, which a fixed grant leaves nothing to do for.
+         */
+        private fun grantAntennaToWifi() {
+            set8(R_AX_GPIO_MUXCFG, B_AX_ENBT)
+            set8(R_AX_BT_COEX_CFG_2 + 1, B_AX_GNT_BT_POLARITY ushr 8)
+            lteWrite(R_AX_LTE_SW_CFG_2, lteRead(R_AX_LTE_SW_CFG_2) and B_AX_WL_RX_CTRL)
+            for (path in 0..1) rfWrite(path, RR_WLSEL, RFREG_MASK, 0) // RF grant debug off
+            lteWrite(R_AX_LTE_SW_CFG_1, GNT_WIFI_ONLY)
+            set8(R_AX_SYS_SDIO_CTRL + 3, B_AX_LTE_MUX_CTRL_PATH ushr 24) // rtw89_mac_cfg_ctrl_path(wl)
+            UsbWifi.log("$label: antenna granted to WiFi (0x%08x, switch 0x%08x)".format(lteRead(R_AX_LTE_SW_CFG_1), r32(R_AX_SYS_SDIO_CTRL)))
+        }
+
+        /** The grant registers sit behind an indirect window; like Linux, a window that isn't ready is reported, then used anyway. */
+        private fun lteReady() {
+            if (!pollOk(50) { r8(R_AX_LTE_CTRL + 3) and 0x20 != 0 }) UsbWifi.log("$label: antenna grant registers not ready")
+        }
+        private fun lteRead(a: Int): Int { lteReady(); w32(R_AX_LTE_CTRL, 0x800f0000.toInt() or a); return r32(R_AX_LTE_RDATA) }
+        private fun lteWrite(a: Int, v: Int) { lteReady(); w32(R_AX_LTE_WDATA, v); w32(R_AX_LTE_CTRL, 0xc00f0000.toInt() or a) }
+
         /** rtw89_mac_cfg_ppdu_status_ax: a PHY status report (signal strength) after each received PPDU. */
         private fun cfgPpduStatus(on: Boolean) {
             checkMacEn(cmac = true)
@@ -1234,6 +1262,9 @@ class Rtl8852auMonitor {
         private const val RF_BASE_B = 0xd000
         private const val RFREG_MASK = 0xfffff
         private const val RR_CFGCH = 0x18
+        private const val RR_WLSEL = 0x02
+        /** rtw89_mac_cfg_gnt, both paths, RF and BB: WiFi's grant forced on, Bluetooth's forced off (LTE_SW_CFG_1). */
+        internal const val GNT_WIFI_ONLY = 0x77007700
         private const val R32_DEAD = 0xdeadbeef.toInt()
         private const val R32_EA = 0xeaeaeaea.toInt()
         private const val MAC_REG_POOL_COUNT = 10
@@ -1346,6 +1377,7 @@ private const val B_AX_DMAC_TBL_EN = 0x200000
 private const val B_AX_EF_ADDR_MASK = 0x7ff0000
 private const val B_AX_EF_CELL_SEL_MASK = 0x300
 private const val B_AX_EF_RDY = 0x20000000
+private const val B_AX_ENBT = 0x20
 private const val B_AX_EP_IDX = 0xf
 private const val B_AX_FEN_BBRSTB = 0x1
 private const val B_AX_FEN_BB_GLB_RSTN = 0x2
@@ -1353,6 +1385,7 @@ private const val B_AX_FS_WDT_INT = 0x100
 private const val B_AX_FS_WDT_INT_MSK = 0x1
 private const val B_AX_FWDL_PATH_RDY = 0x4
 private const val B_AX_FWD_PPDU_STAT_MASK = 0x3
+private const val B_AX_GNT_BT_POLARITY = 0x100
 private const val B_AX_H2C_PATH_RDY = 0x2
 private const val B_AX_HCI_FC_CH12_EN = 0x8
 private const val B_AX_HCI_FC_CH12_FULL_COND_MASK = 0xc00
@@ -1365,6 +1398,7 @@ private const val B_AX_HCI_RXDMA_EN = 0x2
 private const val B_AX_HCI_TXDMA_EN = 0x1
 private const val B_AX_HE_SIGB_CRC_CHK = 0x40
 private const val B_AX_LSIG_PARITY_CHK_EN = 0x4
+private const val B_AX_LTE_MUX_CTRL_PATH = 0x4000000
 private const val B_AX_MACLBK_EN = 0x1
 private const val B_AX_MAC_FUNC_EN = 0x40000000
 private const val B_AX_MAC_SEC_CLK_EN = 0x10000
@@ -1486,6 +1520,7 @@ private const val B_AX_WLRF1_CTRL_1 = 0x200
 private const val B_AX_WLRF1_CTRL_7 = 0x8000
 private const val B_AX_WLRF_CTRL_1 = 0x2
 private const val B_AX_WLRF_CTRL_7 = 0x80
+private const val B_AX_WL_RX_CTRL = 0x100
 private const val B_AX_WMAC_NAV_UPPER_EN = 0x4000000
 private const val B_AX_WMAC_NAV_UPPER_MASK = 0xff00
 private const val B_AX_WMAC_PLCP_UP_NAV_EN = 0x20000
@@ -1590,6 +1625,7 @@ private const val R_AX_ADDR_CAM_CTRL = 0xce34
 private const val R_AX_AGG_LEN_VHT_0 = 0xc618
 private const val R_AX_BOOT_REASON = 0x1e6
 private const val R_AX_BSSID_SRC_CTRL = 0xce4b
+private const val R_AX_BT_COEX_CFG_2 = 0xda34
 private const val R_AX_CCA_CFG_0 = 0xc340
 private const val R_AX_CCA_CONTROL = 0xc390
 private const val R_AX_CH_PAGE_CTRL = 0x8a04
@@ -1617,6 +1653,11 @@ private const val R_AX_HCI_FUNC_EN = 0x8380
 private const val R_AX_HW_RPT_FWD = 0x9c18
 private const val R_AX_IC_PWR_STATE = 0x3f0
 private const val R_AX_INDIR_ACCESS_ENTRY = 0x40000
+private const val R_AX_LTE_CTRL = 0xdaf0
+private const val R_AX_LTE_RDATA = 0xdaf8
+private const val R_AX_LTE_SW_CFG_1 = 0x38
+private const val R_AX_LTE_SW_CFG_2 = 0x3c
+private const val R_AX_LTE_WDATA = 0xdaf4
 private const val R_AX_MAC_LOOPBACK = 0xcc20
 private const val R_AX_MGNT_FLTR = 0xce28
 private const val R_AX_MPDU_PROC = 0x9c00
@@ -1654,6 +1695,7 @@ private const val R_AX_SYS_CFG1 = 0xf0
 private const val R_AX_SYS_CLK_CTRL = 0x8
 private const val R_AX_SYS_FUNC_EN = 0x2
 private const val R_AX_SYS_PW_CTRL = 0x4
+private const val R_AX_SYS_SDIO_CTRL = 0x70
 private const val R_AX_SYS_STATUS1 = 0xf4
 private const val R_AX_SYS_WL_EFUSE_CTRL = 0xa
 private const val R_AX_TCR0 = 0xca00

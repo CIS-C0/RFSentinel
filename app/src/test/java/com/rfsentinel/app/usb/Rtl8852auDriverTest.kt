@@ -146,6 +146,17 @@ class Rtl8852auDriverTest {
         assertNull("not valid", Rtl8852auMonitor.ppduRssi(b, 0, b.size, macInfo = true))
     }
 
+    /** rtw89_mac_cfg_gnt bits (reg.h R_AX_LTE_SW_CFG_1), for path A (S0) and path B (S1, 16 bits up). */
+    @Test
+    fun antennaGrantIsWifiOnly() {
+        val g = Rtl8852auMonitor.GNT_WIFI_ONLY
+        for (s in intArrayOf(0, 16)) {
+            for (ctrl in intArrayOf(8, 10, 12, 14)) assertTrue("forced, bit ${ctrl + s}", g ushr (ctrl + s) and 1 == 1)
+            for (wifi in intArrayOf(9, 13)) assertTrue("WiFi on, bit ${wifi + s}", g ushr (wifi + s) and 1 == 1)
+            for (bt in intArrayOf(11, 15)) assertTrue("Bluetooth off, bit ${bt + s}", g ushr (bt + s) and 1 == 0)
+        }
+    }
+
     @Test
     fun channelSettings() {
         assertEquals(109, Rtl8852auMonitor.scoMapping(1)); assertEquals(106, Rtl8852auMonitor.scoMapping(14))
