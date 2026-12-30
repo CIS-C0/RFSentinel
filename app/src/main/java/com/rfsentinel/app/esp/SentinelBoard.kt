@@ -87,7 +87,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
 
     private fun log(s: String) = HwLogs.meshRadio.log(if (label.isEmpty()) s else "$label: $s")
     // Handler thread only.
-    private var frames = MonitorFrames()
+    private val frames = MonitorFrames()
     private val v2x = V2xTracker()
     private val v2xBatch = LinkedHashMap<String, EspSighting>()
     private var v2xSent = 0L
