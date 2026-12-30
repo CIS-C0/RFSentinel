@@ -893,7 +893,7 @@ class Mt7612uMonitor {
     companion object {
 
         /** 802.11 header length from its frame control (address 4, QoS, HT control). */
-        private fun headerLength(b: ByteArray, d: Int): Int {
+        internal fun headerLength(b: ByteArray, d: Int): Int {
             val fc = b[d].toInt() and 0xff; val fc1 = b[d + 1].toInt() and 0xff
             val type = (fc shr 2) and 3; val sub = (fc shr 4) and 0xf
             var len = 24

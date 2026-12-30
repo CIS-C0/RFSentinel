@@ -22,7 +22,7 @@
 <p><b>Anti-features</b></p>
 <ul>
 <li><b>Non-free network services</b>: the optional Waze police reports come from Waze's own servers or the OpenWeb Ninja API (your own key), and the optional RadioReference lookup uses RadioReference's API (your own account). They are off unless you turn them on.</li>
-<li><b>Non-free add-ons</b>: some USB WiFi adapters (RT3070, MT7610U, MT7612U, MT7921AU, MT7925U, RTL8812BU / 8822BU, RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8832AU / 8852AU) need their maker's firmware, which is not free software. When you plug one in, the app asks before downloading that exact file once from the Linux firmware repository on kernel.org, checked against a fixed SHA-256. Adapters that need no firmware, or free firmware, work without it.</li>
+<li><b>Non-free add-ons</b>: some USB WiFi adapters (RT3070, MT7610U, MT7612U, MT7921AU, MT7925U, RTL8812BU / 8822BU, RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8832AU / 8852AU, RTL8188EU / FU, RTL8192EU, MT7601U) need their maker's firmware, which is not free software. When you plug one in, the app asks before downloading that exact file once from the Linux firmware repository on kernel.org, checked against a fixed SHA-256. Adapters that need no firmware, or free firmware, work without it.</li>
 </ul>
 
 <p>Internet is used only for map data, the known-camera list, routing and search, the community aircraft feeds (adsb.fi, adsb.lol; can be turned off) and the online features you turn on. Source code and documentation: https://github.com/CIS-C0/RFSentinel</p>

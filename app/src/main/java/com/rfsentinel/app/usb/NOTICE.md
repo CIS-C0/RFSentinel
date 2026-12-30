@@ -14,7 +14,9 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 - `Mt7921uMonitor.kt` drives MediaTek MT7921AU WiFi 6E adapters (e.g. ALFA AWUS036AXML), 2.4 + 5 + 6 GHz - experimental - with MediaTek's ROM patch and firmware in `assets/usbwifi/WIFI_*MT7961*.bin`. It also drives MT7925U WiFi 7 adapters (Netgear A8500 / A9000) - experimental, not tried on an adapter yet; neither build carries their firmware: it is downloaded on first use.
 - `Rtl8852auMonitor.kt` and `Rtl8852aTables.kt` drive Realtek RTL8832AU / RTL8852AU WiFi 6 adapters, 2.4 + 5 GHz - experimental.
 - `Ar9271Monitor.kt` and `Ar9271Tables.kt` drive Atheros AR9271 adapters (e.g. ALFA AWUS036NHA) - experimental - with the open ath9k_htc firmware in `assets/usbwifi/htc_9271-1.4.0.fw`.
-- `BulkRx.kt` is the USB receive loop of the RTL8187, RT3070, RTL8814AU, MT7612U and AR9271 drivers.
+- `Rtl8188eMonitor.kt` drives Realtek RTL8188EU / RTL8188EUS (e.g. TP-Link TL-WN722N v2 / v3), RTL8188FU and RTL8192EU (e.g. TP-Link TL-WN823N v2 / v3) adapters, 2.4 GHz - experimental, not tried on an adapter yet - with the register tables as text in `assets/usbwifi/rtl8188e_*.txt`, `rtl8188f_*.txt` and `rtl8192e_*.txt` and Realtek's firmware in `assets/usbwifi/rtlwifi_*.bin`.
+- `Mt7601uMonitor.kt` and `Mt7601uTables.kt` drive MediaTek MT7601U adapters, 2.4 GHz - experimental, not tried on an adapter yet - with MediaTek's firmware in `assets/usbwifi/mt7601u.bin`.
+- `BulkRx.kt` is the USB receive loop of the RTL8187, RT3070, RTL8814AU, MT7612U, MT7601U, AR9271 and RTL8188 / 8192EU drivers.
 - The FREE-WiLi 2 (an ESP32-C5 WiFi board with a USB console) is read by `esp/EspReader.kt` / `esp/EspReports.kt` (FreeWiliReports), ported from Wardrive Go.
 - `UsbBluetooth.kt`, `HciUsb.kt`, `BtMediatek.kt` and `BtRealtek.kt` use the Bluetooth part of a USB adapter (a Bluetooth dongle, or the Bluetooth side of an MT7921AU or Realtek combo adapter) as a second LE scanner, receive only: standard HCI over USB, with MediaTek's and Realtek's firmware set-up.
 - `MonitorFrames.kt` turns the received 802.11 frames into access points and client devices for all of them.
@@ -29,6 +31,8 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 | RTL8812CU / 8822CU (power sequence, MAC set-up, DAC calibration, channel tuning, signal report) and its register tables | Linux `rtw88` (`rtw8822c.c`, `rtw8822c.h`, `rtw8822c_table.c`, `mac.c`, `phy.c`, `coex.c`; Copyright (c) 2018-2019 Realtek Corporation) | GPL-2.0 OR BSD-3-Clause |
 | RTL8811CU / 8821CU (power sequence, FIFO layout, channel tuning, antenna switch, signal report) and its register tables | Linux `rtw88` (`rtw8821c.c`, `rtw8821c.h`, `rtw8821c_table.c`, `mac.c`, `coex.c`; Copyright (c) 2018-2019 Realtek Corporation) | GPL-2.0 OR BSD-3-Clause |
 | RTL8832AU / 8852AU (power sequence, firmware download, MAC / BB / RF set-up, antenna grant, channel tuning, signal report) and its register tables | Linux `rtw89` (`core.c`, `mac.c`, `fw.c`, `phy.c`, `coex.c`, `efuse.c`, `usb.c`, `rtw8852a.c`, `rtw8852a_table.c`; checked against commit ec8fa15f156e; Copyright (c) 2019-2020, 2025 Realtek Corporation) | GPL-2.0 OR BSD-3-Clause |
+| RTL8188EU / 8188FU / 8192EU (power-on, packet memory, firmware load, MAC / baseband / radio set-up, channel tuning, receive descriptor and signal report) and their register tables | OpenBSD [`urtwn`](https://github.com/openbsd/src/blob/8d226cac19f6b71eeb8f68e9b1db0b83fb6b11fa/sys/dev/usb/if_urtwn.c) / `rtwn`: `sys/dev/usb/if_urtwn.c` 1.115 and `sys/dev/ic/r92creg.h` 1.32 (commit 8d226cac19f6), `sys/dev/ic/rtwn.c` 1.63 (commit 1af8a7f83725); copyright notices and licence below. The Linux `rtl8xxxu` driver is GPL-2.0-only: nothing was taken from it | ISC |
+| RTL8188EU / 8188FU / 8192EU firmware `rtlwifi_rtl8188eufw.bin` (28.0), `rtlwifi_rtl8188fufw.bin` (4.0) and `rtlwifi_rtl8192eu_nic.bin` (35.7) (unmodified, from linux-firmware `rtlwifi/`) | Realtek Semiconductor Corp. | Redistributable binary, see `assets/usbwifi/LICENCE.rtlwifi_firmware.txt` |
 | RTL8822B firmware image and phydm BB / AGC / RF tables | Realtek rtl88x2bu Linux driver, as extracted by devourer | Realtek firmware / GPL-2.0 |
 | RTL8187L / 8187B bring-up, RTL8225 / RTL8225Z2 radio tuning and RX descriptor handling | Linux kernel `rtl8187` driver (Michael Wu, Andrea Merello, Herton Ronaldo Krzesinski, Hin-Tak Leung, Larry Finger; register values from Realtek's r8187 driver), with Kismet's [Android PCAP Capture](https://www.kismetwireless.net/android-pcap/) (Mike Kershaw / Dragorn; signal-strength work by Jinghao Shi, via Gabriel Nyman's AndroidPCAP fork) as the USB reference | GPL-2.0 |
 | RT3070 userspace USB driver (firmware load, MAC / BBP / RF init, channel tuning, RX parsing) | [Wardrive Go](https://github.com/RocketGod-git/wardrive-go) by RocketGod, following the Linux `rt2800usb` / `rt2800lib` driver (rt2x00 project) | GPL-3.0 / GPL-2.0-or-later |
@@ -38,6 +42,8 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 | AR9271 register tables | Linux `ath9k` (`ar9002_initvals.h`), as used by Wardrive Go | ISC |
 | AR9271 raw signals (`Ar9271Spectral.kt`): spectral-scan registers and set-up, report layout and checks | Linux `ath9k` (`common-spectral.c`, `common-spectral.h`, `ar9002_phy.c`, `hw.c`; Copyright (c) 2008-2013 Atheros Communications / Qualcomm Atheros, Inc.) | ISC |
 | MT7610U bring-up, channel tuning and calibration; register tables in `Mt7610uTables.kt` | Linux `mt76x0` (`initvals.h`, `initvals_init.h`, `initvals_phy.h`, `phy.c`, `init.c`, `usb.c`, `usb_mcu.c`; Ralink Technology, Felix Fietkau, Jakub Kicinski, Stanislaw Gruszka, Lorenzo Bianconi) | GPL-2.0 |
+| MT7601U (start-up, firmware load, MAC / baseband / radio set-up, receiver calibration, channel tuning, receive header and signal) and its register tables in `Mt7601uTables.kt`; the transmitter's calibrations, power, keys and beacon left out, auto-responder off | OpenBSD [`mtw`](https://github.com/openbsd/src/blob/05130e4bf1562bb5b5892c6e2d2e2c5b28c5156b/sys/dev/usb/if_mtw.c): `sys/dev/usb/if_mtw.c` 1.13 (commit 05130e4bf156), `sys/dev/usb/if_mtwvar.h` 1.1 (commit 57a8187dd6ec), `sys/dev/ic/mtwreg.h` 1.2 (commit c06983ae919a); copyright notices and licence below. The Linux `mt7601u` driver is GPL-2.0-only: nothing was taken from it | ISC |
+| MT7601U firmware `mt7601u.bin` (34, unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
 | MeshCore companion radio protocol in `esp/MeshRadio.kt` (written from the protocol, no code copied) | [MeshCore](https://meshcore.co.uk) | MIT |
 | MT7610U firmware `mt7610u.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
 | MT7612U firmware `mt7662.bin` and ROM patch `mt7662_rom_patch.bin` (unmodified, from linux-firmware) | Ralink, a MediaTek company | Redistributable binary, see `assets/usbwifi/LICENCE.ralink_a_mediatek_company_firmware` |
@@ -78,6 +84,26 @@ https://github.com/qca/open-ath9k-htc-firmware).
 The MT7921AU driver's BSD-3-Clause-Clear licence (copyright notices, conditions and
 disclaimer) is reproduced in full in `assets/usbwifi/LICENCE.mt76-usb-macos`, which ships
 inside the app. No patent rights are granted by that licence.
+
+The ISC licence of the OpenBSD drivers (`if_urtwn.c`, `rtwn.c`, `r92creg.h`; `if_mtw.c`, `if_mtwvar.h`, `mtwreg.h`):
+
+> Copyright (c) 2007-2010 Damien Bergamini
+> Copyright (c) 2013-2014 Kevin Lo
+> Copyright (c) 2015 Stefan Sperling
+> Copyright (c) 2016 Nathanial Sloss
+> Copyright (c) 2021 James Hastings
+>
+> Permission to use, copy, modify, and distribute this software for any
+> purpose with or without fee is hereby granted, provided that the above
+> copyright notice and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+> WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+> MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+> ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+> WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+> ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+> OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The MIT license of Mtk79ICAP:
 

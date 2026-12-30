@@ -35,10 +35,12 @@ object WifiProbe {
         0x08 -> Found(UsbWifi.Chip("RTL8814AU", UsbWifi.Driver.RTL8814AU), "RTL8814AU")
         0x0A -> Found(UsbWifi.Chip("RTL8812BU / 8822BU", UsbWifi.Driver.RTL88X2BU), "RTL8812BU / 8822BU")
         0x50 -> Found(UsbWifi.Chip("RTL8832AU / 8852AU", UsbWifi.Driver.RTL8852AU), "RTL8832AU / 8852AU")
-        0x02 -> Found(null, "RTL8188EU"); 0x06 -> Found(null, "RTL8723BU"); 0x07 -> Found(null, "RTL8192EU")
+        0x02 -> Found(UsbWifi.Chip("RTL8188EU / EUS", UsbWifi.Driver.RTL8188EU), "RTL8188EU / EUS")
+        0x06 -> Found(null, "RTL8723BU"); 0x07 -> Found(UsbWifi.Chip("RTL8192EU", UsbWifi.Driver.RTL8192EU), "RTL8192EU")
         0x09 -> Found(UsbWifi.Chip("RTL8811CU / 8821CU", UsbWifi.Driver.RTL8821CU), "RTL8811CU / 8821CU")
         0x13 -> Found(UsbWifi.Chip("RTL8812CU / 8822CU", UsbWifi.Driver.RTL8822CU), "RTL8812CU / 8822CU")
-        0x0C -> Found(null, "RTL8188FU"); 0x0D -> Found(null, "RTL8192FU")
+        0x0C -> Found(UsbWifi.Chip("RTL8188FU", UsbWifi.Driver.RTL8188FU), "RTL8188FU")
+        0x0D -> Found(null, "RTL8192FU")
         0x0F -> Found(null, "RTL8723DU")
         else -> null
     }
@@ -47,7 +49,7 @@ object WifiProbe {
     internal fun mediatek(asic: Int): Found? = when (asic ushr 16) {
         0x7612, 0x7632, 0x7662 -> Found(UsbWifi.Chip("MT7612U", UsbWifi.Driver.MT7612U), "MT7612U")
         0x7610, 0x7630, 0x7650 -> Found(UsbWifi.Chip("MT7610U", UsbWifi.Driver.MT7610U), "MT7610U")
-        0x7601 -> Found(null, "MT7601U")
+        0x7601 -> Found(UsbWifi.Chip("MT7601U", UsbWifi.Driver.MT7601U), "MT7601U")
         else -> null
     }
 

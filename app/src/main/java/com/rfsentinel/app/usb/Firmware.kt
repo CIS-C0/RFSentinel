@@ -30,6 +30,8 @@ object Firmware {
         "f7e52492f58088cae50e51a54cca68e4abc5b74f7d0b6b731dbb4c04465a94b6", 81908, "LICENCE.ralink_a_mediatek_company_firmware")
     private val MT7610U = Blob("mt7610u.bin", "mediatek/mt7610u.bin",
         "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760", 80288, "LICENCE.ralink_a_mediatek_company_firmware")
+    private val MT7601U = Blob("mt7601u.bin", "mediatek/mt7601u.bin",
+        "4511b1d840e22aea2bf5fdca419c91c0d94cbfb291b9ac4f8be6d9100d1a7046", 45412, "LICENCE.ralink_a_mediatek_company_firmware")
     private val MT7961_PATCH = Blob("WIFI_MT7961_patch_mcu_1_2_hdr.bin", "mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin",
         "a276c06c2b772adb50b86639d33c82824ff4c21d617feb78caea74c040b873f6", 92192, "LICENCE.mediatek")
     private val MT7961_RAM = Blob("WIFI_RAM_CODE_MT7961_1.bin", "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
@@ -55,6 +57,12 @@ object Firmware {
         "3deecb31210986d98cdbfb000391e08d602a6eee4ffc883969faa2b907ab03ba", 202600, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8852A = Blob(Rtl8852aTables.FW_NAME, "rtw89/rtw8852a_fw-1.bin",
         "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e", 1958648, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8188E = Blob("rtlwifi_rtl8188eufw.bin", "rtlwifi/rtl8188eufw.bin",
+        "2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4", 15262, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8192E = Blob("rtlwifi_rtl8192eu_nic.bin", "rtlwifi/rtl8192eu_nic.bin",
+        "b15bc955fba2fc3abc093affe62c9f7284a0b84d4f13f8ce55366488dc9aad8b", 32286, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8188F = Blob("rtlwifi_rtl8188fufw.bin", "rtlwifi/rtl8188fufw.bin",
+        "e6189d6d7032b83f0ed4284629c43db66262449a866f33fd329e611239f62e1f", 21020, "LICENCE.rtlwifi_firmware.txt")
 
     /** USB Bluetooth controllers' firmware ([BtMediatek], [BtRealtek]): Realtek's renamed bt_*, as two chips share a name with WiFi files. */
     private val BLUETOOTH = listOf(
@@ -85,7 +93,7 @@ object Firmware {
     )
 
     /** Every file the full build carries, which the FOSS build may download. */
-    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
+    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A, RTL8188E, RTL8188F, MT7601U, RTL8192E) + BLUETOOTH
     /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in ([MT7961_NEWER]: when chosen in Settings). */
     val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C, MT7925_PATCH, MT7925_RAM) + MT7961_NEWER
 
@@ -94,12 +102,16 @@ object Firmware {
         UsbWifi.Driver.RT3070 -> listOf(RT2870)
         UsbWifi.Driver.MT7612U -> listOf(MT7662_PATCH, MT7662)
         UsbWifi.Driver.MT7610U -> listOf(MT7610U)
+        UsbWifi.Driver.MT7601U -> listOf(MT7601U)
         UsbWifi.Driver.MT7921U -> listOf(MT7961_PATCH, MT7961_RAM)
         UsbWifi.Driver.MT7925U -> listOf(MT7925_PATCH, MT7925_RAM)
         UsbWifi.Driver.RTL88X2BU -> listOf(RTL8822B)
         UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)
         UsbWifi.Driver.RTL8822CU -> listOf(RTL8822C)
         UsbWifi.Driver.RTL8852AU -> listOf(RTL8852A)
+        UsbWifi.Driver.RTL8188EU -> listOf(RTL8188E)
+        UsbWifi.Driver.RTL8188FU -> listOf(RTL8188F)
+        UsbWifi.Driver.RTL8192EU -> listOf(RTL8192E)
         else -> emptyList()
     }
 
