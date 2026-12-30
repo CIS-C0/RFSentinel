@@ -28,7 +28,7 @@ class AcarsTest {
     /** AM: a whole 2400 Hz cycle for a bit like the one before, half a 1200 Hz one for a change, rising at the end of a 1. */
     private fun TestRadio.send(bytes: List<Int>, offsetHz: Double, amp: Double, noise: Double, baud: Double = 2_400.0) {
         val bits = bytes.flatMap { b -> (0 until 8).map { b shr it and 1 } }
-        add((bits.size * rate / baud).toInt(), offsetHz, amp, noise, envelope = { k ->
+        add((bits.size * (rate / baud)).toInt(), offsetHz, amp, noise, envelope = { k ->
             val t = k * baud / rate; val i = t.toInt().coerceAtMost(bits.size - 1)
             val before = if (i == 0) 1 else bits[i - 1]
             1 + 0.8 * (if (before == 1) 1 else -1) * sin(2 * PI * (if (bits[i] == before) 1.0 else 0.5) * (t - i))
