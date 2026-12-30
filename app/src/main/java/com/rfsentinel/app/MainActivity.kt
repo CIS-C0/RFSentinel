@@ -770,6 +770,9 @@ class MainActivity : AppCompatActivity() {
             com.rfsentinel.app.esp.SentinelBoard.signInWanted(this)?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware("RFS-32 board: its WiFi asks to sign in", onTap = { com.rfsentinel.app.ui.BoardSignIn.show(this) }, button = "Sign in")
             },
+            com.rfsentinel.app.ui.BoardNetOffer.STATUS.takeIf { com.rfsentinel.app.ui.BoardNetOffer.wanted(this) }?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { com.rfsentinel.app.ui.BoardNetOffer.show(this) { updateStatus() } }, button = "Turn on")
+            },
             meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: ::pairMeshNode, button = button(it)) }
         )
     }

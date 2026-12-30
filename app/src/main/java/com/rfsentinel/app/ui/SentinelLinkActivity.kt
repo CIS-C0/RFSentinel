@@ -871,6 +871,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                         name.error = "The broker's name, username or password is too long for the board"; return@setOnClickListener
                     }
                     save(true); shown.dismiss()
+                    if (BoardNetOffer.missing(true, LinkStore.mqttOn(this), LinkStore.hasGroup(this))) BoardNetOffer.show(this) { recreate() }
                     if (com.rfsentinel.app.esp.SentinelBoard.links.none { it.linkedId != null })
                         Toast.makeText(this, "The board gets it when this phone next connects to it", Toast.LENGTH_LONG).show()
                 }

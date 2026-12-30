@@ -5,6 +5,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LinkGuideTest {
+    @Test fun aBoardSendingOverWifiNeedsThisPhonesRelay() {
+        assertEquals(true, com.rfsentinel.app.ui.BoardNetOffer.missing(on = true, relayOn = false, grouped = true))
+        assertEquals(false, com.rfsentinel.app.ui.BoardNetOffer.missing(on = true, relayOn = true, grouped = true))
+        assertEquals(false, com.rfsentinel.app.ui.BoardNetOffer.missing(on = false, relayOn = false, grouped = true))
+    }
+
     @Test fun phonesCountsOnlyTheOthers() {
         assertEquals("Phones: no other phone in the group yet", LinkGuide.phones(0, 0))
         assertEquals("Phones: 2 linked with this one, 1 close by now", LinkGuide.phones(2, 1))
