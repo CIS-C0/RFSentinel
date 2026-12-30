@@ -63,7 +63,7 @@ object UsbWifi {
     internal const val ACTION_PERMISSION = "com.rfsentinel.app.USB_WIFI_PERMISSION"
 
     /** Driver families. */
-    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU, RTL8821CU, RTL8822CU }
+    enum class Driver { RTL88XXAU, RTL8812AU, RTL88X2BU, RTL8187, RT3070, RTL8814AU, MT7612U, MT7610U, MT7921U, AR9271, RTL8852AU, RTL8821CU, RTL8822CU, MT7925U }
 
     /** A supported adapter: the chip name shown to the user and the driver that runs it. */
     data class Chip(val name: String, val driver: Driver)
@@ -82,13 +82,14 @@ object UsbWifi {
     private val MT10 = Chip("MT7610U", Driver.MT7610U)
     private val ATH = Chip("AR9271", Driver.AR9271)
     private val MT21 = Chip("MT7921AU", Driver.MT7921U)
+    private val MT25 = Chip("MT7925U", Driver.MT7925U)
     private val AX52 = Chip("RTL8832AU / 8852AU", Driver.RTL8852AU)
 
     /**
      * USB IDs with a working driver: vendor:product -> chip. 88x2bu, 8821cu and 8814au IDs from the
      * Linux rtw88 driver, RTL8187 IDs from rtl8187, RT3070 IDs from rt2800usb (the RT3070
      * driver checks the chip and declines other Ralink chips sharing an ID), MT76x2U IDs from
-     * mt76x2u, MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), AR9271 IDs
+     * mt76x2u, MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), MT7925U IDs from mt7925u (not its MT7927), AR9271 IDs
      * from ath9k_htc (not its AR7010 ones, which need other firmware).
      */
     private val SUPPORTED: Map<Pair<Int, Int>, Chip> = mapOf(
@@ -175,6 +176,7 @@ object UsbWifi {
         (0x0e8d to 0x7961) to MT21, // ALFA AWUS036AXML and other MT7921AU (WiFi 6E) dongles
         (0x3574 to 0x6211) to MT21, (0x0846 to 0x9060) to MT21, (0x0846 to 0x9065) to MT21, // Comfast CF-952AX, Netgear A8000 / A7500
         (0x35bc to 0x0107) to MT21, // TP-Link TXE50UH
+        (0x0e8d to 0x7925) to MT25, (0x0846 to 0x9050) to MT25, (0x0846 to 0x9072) to MT25, // MT7925U (WiFi 7): Netgear A8500, A9000
         (0x0cf3 to 0x9271) to ATH, // ALFA AWUS036NHA, TP-Link TL-WN722N v1
         (0x0cf3 to 0x1006) to ATH, (0x0846 to 0x9030) to ATH, (0x07b8 to 0x9271) to ATH, (0x07d1 to 0x3a10) to ATH,
         (0x13d3 to 0x3327) to ATH, (0x13d3 to 0x3328) to ATH, (0x13d3 to 0x3346) to ATH, (0x13d3 to 0x3348) to ATH,
@@ -666,6 +668,10 @@ object UsbWifi {
                     Driver.MT7921U -> Mt7921uMonitor().let { m -> go(m::abort) {
                         var tries = 0
                         do { m.run(context, d, chip.name, onStatus, onFrames) } while (m.reopen && !s.stopped && tries++ < 2)
+                    } }
+                    Driver.MT7925U -> Mt7921uMonitor(c3 = true).let { m -> go(m::abort) {
+                        var tries = 0
+                        do { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } while (m.reopen && !s.stopped && tries++ < 2)
                     } }
                     Driver.AR9271 -> Ar9271Monitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }
                     Driver.RTL8852AU -> Rtl8852auMonitor().let { m -> go(m::abort) { m.run(context, d, "${chip.name} (experimental)", onStatus, onFrames) } }

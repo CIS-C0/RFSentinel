@@ -19,6 +19,7 @@ class WifiProbeTest {
         assertEquals(UsbWifi.chipOf(0x148f, 0x3070)!!.driver, WifiProbe.ralink(0x30700201)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x148f, 0x5370)!!.driver, WifiProbe.ralink(0x53920242)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0e8d, 0x7961)!!.driver, WifiProbe.mt7921(0x00007961)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0e8d, 0x7925)!!.driver, WifiProbe.mt7921(0x00007925)!!.chip!!.driver)
     }
 
     @Test
@@ -26,6 +27,7 @@ class WifiProbeTest {
         assertEquals("RTL8188FU", WifiProbe.realtek(0x0C)!!.name)
         assertNull(WifiProbe.realtek(0x0C)!!.chip)
         assertNull(WifiProbe.ralink(0x35720000)!!.chip)
+        assertNull(WifiProbe.mt7921(0x6639)!!.chip) // MT7927
         assertNull(WifiProbe.mediatek(0x76010000)!!.chip)
     }
 

@@ -43,6 +43,10 @@ object Firmware {
             "66adf9aef58a44ae8d3b572f81eb8d9c7ca7a67e72d2367ae9c2972a080d7935", 92192, "LICENCE.mediatek", "fa7d56fb81f781d22f82d7930384815872cf7345"),
         Blob("WIFI_RAM_CODE_MT7961_1_20261207.bin", "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
             "2a4718927c29a557463a42b7cb79172dac985bf4a2d9889c61c8c1defece48b8", 888788, "LICENCE.mediatek", "fa7d56fb81f781d22f82d7930384815872cf7345"))
+    private val MT7925_PATCH = Blob("WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", "mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin",
+        "8eb46014d2a6b4124472eee7476d995008a6f40b1daffef87eb42f30d98699e1", 188192, "LICENCE.mediatek")
+    private val MT7925_RAM = Blob("WIFI_RAM_CODE_MT7925_1_1.bin", "mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin",
+        "23ff53b4bb639b30481e2e06bb1688569ad1ba971b897936db539882abfbd120", 1392088, "LICENCE.mediatek")
     private val RTL8822B = Blob("rtl8822b_fw.bin", "rtw88/rtw8822b_fw.bin",
         "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418", 161240, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8821C = Blob("rtl8821c_fw.bin", "rtw88/rtw8821c_fw.bin",
@@ -83,7 +87,7 @@ object Firmware {
     /** Every file the full build carries, which the FOSS build may download. */
     val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
     /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in ([MT7961_NEWER]: when chosen in Settings). */
-    val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C) + MT7961_NEWER
+    val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C, MT7925_PATCH, MT7925_RAM) + MT7961_NEWER
 
     /** The non-free files a driver needs (none for the drivers that load no firmware or only free files). */
     fun needed(driver: UsbWifi.Driver): List<Blob> = when (driver) {
@@ -91,6 +95,7 @@ object Firmware {
         UsbWifi.Driver.MT7612U -> listOf(MT7662_PATCH, MT7662)
         UsbWifi.Driver.MT7610U -> listOf(MT7610U)
         UsbWifi.Driver.MT7921U -> listOf(MT7961_PATCH, MT7961_RAM)
+        UsbWifi.Driver.MT7925U -> listOf(MT7925_PATCH, MT7925_RAM)
         UsbWifi.Driver.RTL88X2BU -> listOf(RTL8822B)
         UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)
         UsbWifi.Driver.RTL8822CU -> listOf(RTL8822C)

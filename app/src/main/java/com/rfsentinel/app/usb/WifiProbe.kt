@@ -59,8 +59,13 @@ object WifiProbe {
         else -> null
     }
 
-    /** MediaTek MT7921: HW_CHIPID (0x70010200). */
-    internal fun mt7921(id: Int): Found? = if (id and 0xffff == 0x7961) Found(UsbWifi.Chip("MT7921AU", UsbWifi.Driver.MT7921U), "MT7921AU") else null
+    /** MediaTek MT7921 and later: HW_CHIPID (0x70010200). */
+    internal fun mt7921(id: Int): Found? = when (id and 0xffff) {
+        0x7961 -> Found(UsbWifi.Chip("MT7921AU", UsbWifi.Driver.MT7921U), "MT7921AU")
+        0x7925 -> Found(UsbWifi.Chip("MT7925U", UsbWifi.Driver.MT7925U), "MT7925U")
+        0x6639 -> Found(null, "MT7927")
+        else -> null
+    }
 
     /** Asks the chip on [conn] what it is: reads only, short timeouts. Null: no chip this app knows answered. */
     fun identify(conn: UsbDeviceConnection, vendorId: Int, log: (String) -> Unit): Found? {
