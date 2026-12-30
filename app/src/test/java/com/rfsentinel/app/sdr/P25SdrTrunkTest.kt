@@ -72,6 +72,31 @@ class P25SdrTrunkTest {
     }
 
     @Test
+    fun theTalkersNameGoesToTheRadioThatSentIt() {
+        fun part(k: Int, text: String) = IntArray(9) { if (it == 0) 0x32 + k else if (it == 1) 0xA4 else text.getOrNull(it - 2)?.code ?: 0 }
+        fun user(id: Int) = intArrayOf(0x00, 0x00, 0x00, 0x00, 0x01, 0x2C, 0, 0, id)
+        val f = P25Follow(0.0, grantClear = true) {}
+        // No first part, or no radio named since it: nobody's yet.
+        f.linkControl(user(1)); f.linkControl(part(1, "LOST")); assertEquals(null, f.alias)
+        f.linkControl(part(0, "ENGINE ")); f.linkControl(part(1, "7 WEST")); assertEquals(null, f.alias)
+        f.linkControl(user(1)); assertEquals("ENGINE 7 WEST", f.alias)
+        // Two parts sent twice fill the four; the next round doesn't shorten it.
+        f.linkControl(part(2, "ENGINE ")); f.linkControl(part(3, "7 WEST")); assertEquals("ENGINE 7 WEST", f.alias)
+        f.linkControl(part(0, "ENGINE ")); f.linkControl(user(1)); assertEquals("ENGINE 7 WEST", f.alias)
+        // Another radio: the last one's name and parts are gone, a missing part cuts the name there.
+        f.linkControl(user(2)); assertEquals(2, f.talker); assertEquals(null, f.alias)
+        f.linkControl(part(1, "7 WEST")); assertEquals(null, f.alias)
+        f.linkControl(part(0, "A\u0001B")); f.linkControl(user(2)); f.linkControl(part(1, "C")); f.linkControl(part(3, "D")); assertEquals("A BC", f.alias)
+        // Its parts came before the site named it: not the last radio's.
+        f.linkControl(part(0, "LADDER ")); f.linkControl(part(1, "3")); assertEquals("A BC", f.alias)
+        f.linkControl(user(3)); assertEquals("LADDER 3", f.alias)
+        // Another vendor's formats, and a call not known to be clear, name nobody.
+        f.linkControl(user(4)); f.linkControl(part(0, "X").also { it[1] = 0x90 }); f.linkControl(user(4)); f.linkControl(part(1, "Y")); assertEquals(null, f.alias)
+        val unsure = P25Follow(0.0) {}
+        unsure.linkControl(part(0, "A")); unsure.linkControl(user(1)); unsure.linkControl(part(1, "B")); assertEquals(null, unsure.alias)
+    }
+
+    @Test
     fun ldu1LinkControlWords() {
         val lc = intArrayOf(0x02, 0x10, 0x05, 0x13, 0x88, 0x20, 0x01, 0x00, 0xC8)
         val words = IntArray(12) { w -> var v = 0; for (b in 0 until 6) { val bit = w * 6 + b; v = v shl 1 or (lc[bit / 8] shr (7 - bit % 8) and 1) }; v }

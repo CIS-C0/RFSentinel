@@ -70,6 +70,22 @@ object P25TestSignal {
         return withStatus(d)
     }
 
+    /** A link control's 9 bytes as its 12 hex words. */
+    fun hexWords(lc: IntArray) = IntArray(12) { w -> (0 until 6).fold(0) { v, b -> val bit = w * 6 + b; v shl 1 or (lc[bit / 8] shr (7 - bit % 8) and 1) } }
+
+    /** A terminator with link control [lc] (9 bytes) after its sync, padded to an LDU's length. */
+    fun tdulc(lc: IntArray): IntArray {
+        val d = IntArray(816)
+        dibitsOf(P25Frame.nidCodeword(0x293 shl 4 or 0xF) shl 1, 32).copyInto(d)
+        val data = hexWords(lc); val words = data + P25ReedSolomon.encode(data, 12)
+        for (i in 0 until 12) {
+            val v = words[2 * i] shl 6 or words[2 * i + 1]
+            val golay = v shl 11 or P25Voice.golayParity(v)
+            dibitsOf((golay shl 1 or (Integer.bitCount(golay) and 1)).toLong(), 12).copyInto(d, 32 + 12 * i)
+        }
+        return withStatus(d)
+    }
+
     fun withStatus(d: IntArray): IntArray {
         val data = ArrayDeque(d.toList())
         return IntArray(P25Voice.LDU_DIBITS) { i -> if ((i + 25) % 36 == 0) 2 else data.removeFirst() }

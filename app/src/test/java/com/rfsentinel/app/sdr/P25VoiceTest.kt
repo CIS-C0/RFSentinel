@@ -171,6 +171,39 @@ class P25VoiceTest {
     }
 
     @Test
+    fun aReleasedChannelEndsTheCallAtOnce() {
+        fun frame(d: IntArray) = P25TestSignal.SYNC + d
+        val release = intArrayOf(0x4F, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF)
+        val names = intArrayOf(0x4F, 0, 0, 0, 0, 0, 0x0A, 0x0B, 0x0C) // a radio's own end of transmission
+        // Five wrong dibits, in five of its words, are corrected.
+        val hurt = P25Frame.stripStatus(P25TestSignal.tdulc(release)).also { for (i in 0 until 5) it[33 + 13 * i] = it[33 + 13 * i] xor 3 }
+        assertArrayEquals(release, P25Voice.endLc(hurt))
+        assertNull(P25Voice.endLc(IntArray(816) { (it * it + it / 7) % 4 }))
+
+        val talk = frame(ldu(P25Voice.DUID_LDU1, voice(21))) + frame(ldu(P25Voice.DUID_LDU2, voice(22)))
+        var played = 0
+        val call = P25Follow(250_000.0, grantClear = true) { played++ }
+        // A release from before the call, a reply after a radio's terminator (followed), then the release and another call.
+        chunks(iq(frame(P25TestSignal.tdulc(release)) + talk + frame(P25TestSignal.tdulc(names)) + talk +
+            frame(P25TestSignal.tdulc(release)) + talk + IntArray(60) { it % 4 }), call::feed)
+        assertEquals(36, played)
+        assertEquals("terminator, channel released", call.endedBy)
+    }
+
+    @Test
+    fun theTalkersNameIsReadOffTheAir() {
+        fun part(k: Int, text: String) = IntArray(9) { if (it == 0) 0x32 + k else if (it == 1) 0xA4 else text.getOrNull(it - 2)?.code ?: 0 }
+        val user = intArrayOf(0x00, 0x00, 0x00, 0x00, 0x01, 0x2C, 0x0A, 0x0B, 0x0C)
+        val sent = listOf(part(0, "UNIT 12"), user, part(1, " NORTH"))
+        val call = P25Follow(250_000.0, grantClear = true) {}
+        chunks(iq(IntArray(60) { it % 4 } + sent.withIndex().flatMap { (i, lc) ->
+            (P25TestSignal.SYNC + ldu(P25Voice.DUID_LDU1, voice(30L + i), lc = P25TestSignal.hexWords(lc))).toList() } + IntArray(60) { it % 4 }), call::feed)
+        assertEquals(3, call.frames)
+        assertEquals(0x0A0B0C, call.talker)
+        assertEquals("UNIT 12 NORTH", call.alias)
+    }
+
+    @Test
     fun anEncryptedCallIsKnownFromItsLinkControlAndNeverPlayed() {
         // Link control as 12 six-bit words: service options (byte 2) 0x40 is bit 17, word 2's last bit.
         val encrypted = IntArray(12).also { it[2] = 1 }

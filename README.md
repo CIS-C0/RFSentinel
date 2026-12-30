@@ -1405,7 +1405,7 @@ NXDN; its AMBE+2 frame handling (pitch, silence, tones, lost frames, mutes) foll
 (ISC; its FEC matrices by Edouard Griffiths, GPL-3.0-or-later), NXDN48 from
 [DSD-FME](https://github.com/lwvmobile/dsd-fme) by lwvmobile (ISC; parts from
 [OP25](https://github.com/osmocom/op25), GPL-3.0-or-later), and the P25 call-follow timings come
-from dsd-neo and OP25. The P25 fields, Reed-Solomon and NID decoding were checked against
+from dsd-neo and OP25, P25 talker names (L3Harris) from dsd-neo. The P25 fields, Reed-Solomon and NID decoding were checked against
 SDRTrunk. P25 call transcripts in the GitHub version can use [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 (Georgi Gerganov and contributors, MIT) with OpenAI's Whisper tiny.en model (MIT). Tire-sensor decoders follow [rtl_433](https://github.com/merbanan/rtl_433) (GPL-2.0),
 and *Watch this place* follows [AntiHunter](https://github.com/lukeswitz/AntiHunter)'s rules. The SDR's automatic frequency correction follows
