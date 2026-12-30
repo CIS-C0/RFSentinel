@@ -6,12 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** RTL8188EU / RTL8188FU: USB IDs, tables, receive parsing and the bring-up's register writes; no adapter involved. */
+/** RTL8188EU / RTL8188FU / RTL8192EU: USB IDs, tables, receive parsing and the bring-up's register writes; no adapter involved. */
 class Rtl8188eDriverTest {
 
     private val drivers = mapOf(
         Rtl8188Chip.RTL8188EU to UsbWifi.Driver.RTL8188EU,
-        Rtl8188Chip.RTL8188FU to UsbWifi.Driver.RTL8188FU
+        Rtl8188Chip.RTL8188FU to UsbWifi.Driver.RTL8188FU,
+        Rtl8188Chip.RTL8192EU to UsbWifi.Driver.RTL8192EU
     )
     private val chips = drivers.keys
 
@@ -54,6 +55,8 @@ class Rtl8188eDriverTest {
     fun usbIdsAndFirmware() {
         assertEquals(UsbWifi.Driver.RTL8188EU, UsbWifi.chipOf(0x2357, 0x010c)?.driver) // TL-WN722N v2 / v3
         assertEquals(UsbWifi.Driver.RTL8188FU, UsbWifi.chipOf(0x0bda, 0xf179)?.driver)
+        assertEquals(UsbWifi.Driver.RTL8192EU, UsbWifi.chipOf(0x2357, 0x0109)?.driver) // TL-WN823N v2 / v3
+        for ((chip, driver) in drivers) assertEquals(driver.name, chip.name) // how a driver picks its chip
         for ((chip, driver) in drivers) assertEquals(chip.firmware, Firmware.needed(driver).single().name)
     }
 
@@ -69,6 +72,7 @@ class Rtl8188eDriverTest {
         }
         assertEquals(91 * 2, tables(Rtl8188Chip.RTL8188EU).mac.size); assertEquals(192 * 2, tables(Rtl8188Chip.RTL8188EU).phyReg.size)
         assertEquals(101 * 2, tables(Rtl8188Chip.RTL8188FU).mac.size); assertEquals(207 * 2, tables(Rtl8188Chip.RTL8188FU).phyReg.size)
+        assertEquals(102 * 2, tables(Rtl8188Chip.RTL8192EU).mac.size); assertEquals(208 * 2, tables(Rtl8188Chip.RTL8192EU).phyReg.size)
     }
 
     @Test
@@ -115,7 +119,7 @@ class Rtl8188eDriverTest {
 
     @Test
     fun severalFramesInOneTransfer() {
-        for ((chip, unit) in listOf(Rtl8188Chip.RTL8188EU to 128, Rtl8188Chip.RTL8188FU to 8)) {
+        for ((chip, unit) in listOf(Rtl8188Chip.RTL8188EU to 128, Rtl8188Chip.RTL8188FU to 8, Rtl8188Chip.RTL8192EU to 8)) {
             val first = packet(101, count = 2, sq = 120)
             val padded = first + ByteArray((unit - first.size % unit) % unit)
             val (got, crc, bad) = parse(chip, padded + packet(40, sq = 100))
@@ -139,7 +143,8 @@ class Rtl8188eDriverTest {
         }
         // The firmware's own reports are not frames.
         assertEquals(Triple(emptyList<Any>(), 0, 0), parse(Rtl8188Chip.RTL8188EU, packet(60, d3 = 0x4000)))
-        assertEquals(Triple(emptyList<Any>(), 0, 0), parse(Rtl8188Chip.RTL8188FU, packet(60, d2 = 0x10000000)))
+        for (chip in listOf(Rtl8188Chip.RTL8188FU, Rtl8188Chip.RTL8192EU))
+            assertEquals(Triple(emptyList<Any>(), 0, 0), parse(chip, packet(60, d2 = 0x10000000)))
     }
 
     @Test

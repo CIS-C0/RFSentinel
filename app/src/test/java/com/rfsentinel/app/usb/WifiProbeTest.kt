@@ -14,6 +14,7 @@ class WifiProbeTest {
         assertEquals(UsbWifi.chipOf(0x0bda, 0x8813)!!.driver, WifiProbe.realtek(0x08)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0xb812)!!.driver, WifiProbe.realtek(0x0A)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0x8179)!!.driver, WifiProbe.realtek(0x02)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x818b)!!.driver, WifiProbe.realtek(0x07)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0xf179)!!.driver, WifiProbe.realtek(0x0C)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0x8832)!!.driver, WifiProbe.realtek(0x50)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0e8d, 0x7612)!!.driver, WifiProbe.mediatek(0x76120044)!!.chip!!.driver)

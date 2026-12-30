@@ -1235,7 +1235,7 @@ class SettingsActivity : AppCompatActivity() {
                 "• USB WiFi adapters in monitor mode: longer range, and they hear devices connected to networks. " +
                 "RTL8811AU / 8821AU (ALFA AWUS036ACS), RTL8812BU / 8822BU, RTL8814AU (AWUS1900), MT7612U (AWUS036ACM), " +
                 "MT7921AU (AWUS036AXML, WiFi 6E: 2.4, 5 and 6 GHz), RTL8187 (AWUS036H), RT3070 (AWUS036NH / NEH). " +
-                "Experimental: RTL8812AU (AWUS036ACH), RTL8832AU / 8852AU, RT5370 / RT5372, MT7610U, AR9271 (AWUS036NHA), RTL8188EU / FU, MT7601U. " +
+                "Experimental: RTL8812AU (AWUS036ACH), RTL8832AU / 8852AU, RT5370 / RT5372, MT7610U, AR9271 (AWUS036NHA), RTL8188EU / FU, RTL8192EU, MT7601U. " +
                 "An adapter that isn't listed is recognised by its chip once you allow USB access.\n\n" +
                 "• USB Bluetooth adapters: a second Bluetooth scanner with more range. Most plain dongles work, and the Bluetooth part of " +
                 "MT7921AU, RTL8821AU and RTL8822BU adapters.\n\n" +

@@ -226,6 +226,12 @@
     <usb-device vendor-id="10581" product-id="4099" />
     <usb-device vendor-id="10847" product-id="4096" />
     <usb-device vendor-id="29586" product-id="30480" />
+    <usb-device vendor-id="3034" product-id="33163" />
+    <usb-device vendor-id="3034" product-id="33164" />
+    <usb-device vendor-id="8193" product-id="13081" />
+    <usb-device vendor-id="9047" product-id="263" />
+    <usb-device vendor-id="9047" product-id="264" />
+    <usb-device vendor-id="9047" product-id="265" />
     <!-- RTL-SDR dongles (RtlSdr.IDS) -->
     <usb-device vendor-id="3034" product-id="10290" />
     <usb-device vendor-id="3034" product-id="10296" />
