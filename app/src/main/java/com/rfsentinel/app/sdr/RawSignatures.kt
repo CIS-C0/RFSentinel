@@ -67,6 +67,11 @@ object RawSignatures {
     private const val SOLID_MS = 8
     private const val HELD_SPAN_MHZ = 25
     private const val HELD_WINDOW_MS = 90_000L
+    /**
+     * This many short stays for each held one: a quick hopper (cordless phone) that came back to a channel by chance, not a slow one.
+     * Simulated, a priority radio stays under 6 (its stays cut by a look's edge, and the short looks), a phone on 20 to 75 channels over 45.
+     */
+    private const val BRIEF_PER_HELD = 15
     /** After a new held signal, a shared radio looks more often for this long, once per gap at most: it's a matter of seconds when driving by. */
     private const val FOLLOW_MS = 30_000L
     private const val FOLLOW_GAP_MS = 120_000L
@@ -123,6 +128,7 @@ object RawSignatures {
 
         private val moves = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of every timed burst, however short
         private val quick = ArrayDeque<Pair<Long, Long>>() // (time, MHz) of those of [SOLID_MS] or more that left within [HELD_MS]
+        private val brief = ArrayDeque<Long>() // times of the same as [quick], kept when an unknown hopper is named
         private var hopperAt = -HELD_WINDOW_MS
         private var followFrom = -FOLLOW_GAP_MS
 
@@ -135,7 +141,7 @@ object RawSignatures {
         /** Not there from the start ([bursts] of [feed]). */
         fun fresh(hz: Long): Boolean = synchronized(this) { rows >= BASELINE_ROWS && !own(burstBaseline, hz / 1_000_000) }
 
-        fun reset() = synchronized(this) { rows = 0; moves.clear(); quick.clear(); hopperAt = -HELD_WINDOW_MS; moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
+        fun reset() = synchronized(this) { rows = 0; moves.clear(); quick.clear(); brief.clear(); hopperAt = -HELD_WINDOW_MS; moved = false; followFrom = -FOLLOW_GAP_MS; baseline.clear(); burstBaseline.clear(); carrierSeen.clear(); ps49Seen.clear(); meshSeen.clear(); cofdmSeen.clear(); hops.clear() }
 
         private fun seen(map: HashMap<Long, ArrayDeque<Int>>, key: Long, near: Int = 1): Int {
             val q = map.getOrPut(key) { ArrayDeque() }
@@ -218,7 +224,7 @@ object RawSignatures {
                     val mhz = hz / 1_000_000
                     if (own(burstBaseline, mhz)) continue
                     moves.addLast(now to mhz)
-                    if (ms in SOLID_MS until HELD_MS) quick.addLast(now to mhz)
+                    if (ms in SOLID_MS until HELD_MS) { quick.addLast(now to mhz); brief.addLast(now) }
                     if (ms < HELD_MS) continue
                     hops.addLast(now to mhz)
                     if (now - followFrom >= FOLLOW_GAP_MS) followFrom = now
@@ -228,15 +234,17 @@ object RawSignatures {
             while (hops.isNotEmpty() && now - hops.first().first > (if (timed) HELD_WINDOW_MS else HOP_WINDOW_MS)) hops.removeFirst()
             while (moves.isNotEmpty() && now - moves.first().first > HELD_WINDOW_MS) moves.removeFirst()
             while (quick.isNotEmpty() && now - quick.first().first > HELD_WINDOW_MS) quick.removeFirst()
+            while (brief.isNotEmpty() && now - brief.first() > HELD_WINDOW_MS) brief.removeFirst()
             val channels = channels(hops)
-            if (if (timed) spread(channels, HELD_CHANNELS, HELD_SPAN_MHZ) else spread(channels, 6, HOP_SPAN_MHZ)) {
+            val quickHopper = longLooks && brief.size > BRIEF_PER_HELD * hops.size
+            if (!quickHopper && if (timed) spread(channels, HELD_CHANNELS, HELD_SPAN_MHZ) else spread(channels, 6, HOP_SPAN_MHZ)) {
                 found += Found(Kind.HOPPER, channels[channels.size / 2] * 1_000_000, 1_000_000L, 0)
-                hops.clear(); moves.clear(); quick.clear(); hopperAt = now
+                hops.clear(); moves.clear(); quick.clear(); brief.clear(); hopperAt = now
             } else if (spread(channels(moves), HELD_CHANNELS, HELD_SPAN_MHZ)) {
                 moved = true; moves.clear()
                 // Not while it may still turn out to be a slow hopper, seen at the end of its stay.
                 val at = channels(quick)
-                if (longLooks && channels.size < 2 && now - hopperAt >= HELD_WINDOW_MS && spread(at, HELD_CHANNELS, HELD_SPAN_MHZ)) {
+                if (longLooks && (quickHopper || channels.size < 2) && now - hopperAt >= HELD_WINDOW_MS && spread(at, HELD_CHANNELS, HELD_SPAN_MHZ)) {
                     found += Found(Kind.UNKNOWN, at[at.size / 2] * 1_000_000, 1_000_000L, 0); quick.clear()
                 }
             }
