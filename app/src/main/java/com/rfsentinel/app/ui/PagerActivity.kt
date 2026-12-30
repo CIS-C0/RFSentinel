@@ -11,6 +11,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.chip.Chip
 import com.rfsentinel.app.databinding.ActivityLogBinding
+import com.rfsentinel.app.online.PoliceAircraft
+import com.rfsentinel.app.sdr.Acars
 import com.rfsentinel.app.sdr.PagerLog
 import com.rfsentinel.app.sdr.RadioSettings
 import com.rfsentinel.app.sdr.SdrRadio
@@ -18,7 +20,7 @@ import com.rfsentinel.app.util.Prefs
 import java.util.Locale
 
 /**
- * Pages the SDR decoded this session (Settings › RTL-SDR radio › Pager messages), newest first. No export or history,
+ * Pages the SDR decoded this session (Settings › RTL-SDR radio › Pager messages) and aircraft messages (ACARS), newest first. No export or history,
  * on purpose: pages can hold private details, so they stay in memory ([PagerLog]).
  */
 class PagerActivity : AppCompatActivity() {
@@ -26,6 +28,8 @@ class PagerActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLogBinding
     private var rows: List<PagerLog.Row> = emptyList()
     private var channels: Map<Long, String> = emptyMap()
+    /** The aircraft on the list now, by [Acars.keys]. */
+    private var planes: Map<String, PoliceAircraft.Plane> = emptyMap()
     private val header by lazy {
         TextView(this).apply {
             textSize = 12f; alpha = 0.8f
@@ -41,11 +45,18 @@ class PagerActivity : AppCompatActivity() {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(it.context).setTitle(m.label)
                 .setMessage(m.why + "\n\nA guess from the page's words, not a certainty.").setPositiveButton("OK", null).show()
         } })
-        root.isClickable = meaning != null
+        // An aircraft's message: tap for where that aircraft is.
+        val plane = r.page.acars?.tail?.let { t -> Acars.keys(t).firstNotNullOfOrNull { planes[it] } }
+        if (plane != null) root.setOnClickListener {
+            startActivity(android.content.Intent(this@PagerActivity, MapActivity::class.java)
+                .putExtra(MapActivity.EXTRA_CENTER_LAT, plane.lat).putExtra(MapActivity.EXTRA_CENTER_LON, plane.lon))
+        }
+        root.isClickable = meaning != null || plane != null
         macText.text = r.page.text.ifEmpty { "Tone only: no message" }
         metaText.text = listOfNotNull(
             channels[r.hz] ?: String.format(Locale.US, "%.4f MHz", r.hz / 1e6),
             "cut off".takeIf { r.page.partial },
+            "on the aircraft list, tap for the map".takeIf { plane != null },
             DateUtils.getRelativeTimeSpanString(r.at, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
         ).joinToString(" · ")
     }
@@ -104,19 +115,22 @@ class PagerActivity : AppCompatActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun refresh() {
         val q = binding.searchInput.text?.toString()?.trim().orEmpty()
-        val all = SdrRadio.pagerLog.rows()
+        val acars = SdrRadio.acarsLog.rows()
+        val all = if (acars.isEmpty()) SdrRadio.pagerLog.rows() else (SdrRadio.pagerLog.rows() + acars).sortedByDescending { it.at }
+        planes = if (acars.isEmpty()) emptyMap() else PoliceAircraft.all().flatMap { s -> Acars.keys(s.plane).map { it to s.plane } }.toMap()
         // Hidden, still counted: they show the channel is decoding.
         val hideTone = Prefs.pagerHideTone(this)
         val tones = if (hideTone) all.count { it.page.text.isBlank() } else 0
         rows = all.filter { r ->
             !(hideTone && r.page.text.isBlank()) &&
-                (q.isEmpty() || r.page.text.contains(q, ignoreCase = true) || r.page.capcode.toString().contains(q))
+                (q.isEmpty() || r.page.text.contains(q, ignoreCase = true) || r.page.capcode.toString().contains(q) ||
+                    r.page.title?.contains(q, ignoreCase = true) == true)
         }
         header.text = SdrRadio.status.ifBlank { "No SDR running" } +
             (if (tones > 0) "\n$tones tone-only page${if (tones == 1) "" else "s"} hidden" else "") +
             "\nKept in memory only, until the app closes: at most ${PagerLog.MAX} pages."
         adapter.notifyDataSetChanged()
-        val pagerOff = SdrRadio.Mode.PAGER !in SdrRadio.modes
+        val pagerOff = SdrRadio.Mode.PAGER !in SdrRadio.modes && SdrRadio.Mode.ACARS !in SdrRadio.modes
         val empty = when {
             rows.isNotEmpty() -> null
             q.isNotEmpty() -> "Nothing matches."

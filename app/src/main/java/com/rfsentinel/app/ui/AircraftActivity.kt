@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.rfsentinel.app.databinding.ActivityLogBinding
 import com.rfsentinel.app.online.PoliceAircraft
+import com.rfsentinel.app.sdr.Acars
 import com.rfsentinel.app.sdr.SdrRadio
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
@@ -31,13 +32,16 @@ class AircraftActivity : AppCompatActivity() {
     private class Row(val seen: PoliceAircraft.Seen, val distanceKm: Double?, val bearingDeg: Double?)
 
     private var rows: List<Row> = emptyList()
+    /** The last ACARS message with a flight number of each aircraft, by [Acars.keys]. */
+    private var acars: Map<String, Acars.Message> = emptyMap()
     private val demo get() = com.rfsentinel.app.BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)
 
     private val adapter = DetectionRows({ rows }) { r ->
         val p = r.seen.plane
         labelText.text = name(p) + if (r.seen.hit != null) "  ·  ${r.seen.hit.label}" else ""
         labelText.setTextColor(if (r.seen.hit != null) POLICE else macText.currentTextColor)
-        macText.text = listOfNotNull(p.type, p.owner, p.registration?.takeIf { it != name(p) }).joinToString(" · ").ifEmpty { p.hex.uppercase() }
+        macText.text = listOfNotNull(p.type, p.owner, p.registration?.takeIf { it != name(p) },
+            Acars.keys(p).firstNotNullOfOrNull { acars[it] }?.let { "ACARS flight ${it.flight}, ${it.tail}" }).joinToString(" · ").ifEmpty { p.hex.uppercase() }
         metaText.text = listOfNotNull(
             r.distanceKm?.let { Units.distance(it * 1000) + (r.bearingDeg?.let { b -> " ${compass(b)}" } ?: "") },
             altitude(p), p.speedKt?.let { String.format(Locale.US, "%.0f kt", it) }, p.trackDeg?.let { "heading ${it.toInt()}°" }
@@ -138,6 +142,9 @@ class AircraftActivity : AppCompatActivity() {
             if (me == null) Row(s, null, null)
             else Row(s, DeviceRegistry.metersBetween(me.first, me.second, p.lat, p.lon) / 1000, bearing(me.first, me.second, p.lat, p.lon))
         }.sortedWith(compareByDescending<Row> { it.seen.hit != null }.thenBy { it.distanceKm ?: Double.MAX_VALUE })
+        // Newest first in the log: the newest one stays.
+        acars = SdrRadio.acarsLog.rows().asReversed().mapNotNull { it.page.acars }.filter { it.flight != null }
+            .flatMap { m -> m.tail?.let { Acars.keys(it) }.orEmpty().map { it to m } }.toMap()
         val visualOn = VisualMode.on(this, VisualMode.Screen.AIRCRAFT)
         val empty = when {
             rows.isNotEmpty() -> null

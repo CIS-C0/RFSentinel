@@ -172,7 +172,8 @@ object SdrRadio {
         TPMS("tire sensors", "TPMS", 0xFFD06BA0.toInt()), SMARTNET("SmartNet", "SmartNet", 0xFF6F7BE0.toInt()),
         UAT("UAT aircraft", "UAT", 0xFFC98A1B.toInt()), AIS("AIS ships", "AIS", 0xFF3FA0C8.toInt()),
         AIRBAND("airband", "Airband", 0xFF6FA84B.toInt()),
-        WEATHER("weather alerts", "Weather", 0xFFE06A4A.toInt()), APRS("APRS", "APRS", 0xFF8C9A3D.toInt())
+        WEATHER("weather alerts", "Weather", 0xFFE06A4A.toInt()), APRS("APRS", "APRS", 0xFF8C9A3D.toInt()),
+        ACARS("ACARS", "ACARS", 0xFF7A8CA0.toInt())
     }
     /** What the SDR does (Settings > RTL-SDR radio); with more than one it takes turns ([turnMs]). */
     @Volatile var modes: Set<Mode> = setOf(Mode.SWEEP)
@@ -350,6 +351,10 @@ object SdrRadio {
     @Volatile var aprsMessages = 0L; private set
     /** The APRS channel where you are (the service sets it from the app's region). */
     @Volatile var aprsHz = Aprs.NORTH_AMERICA_HZ
+    /** The ACARS channels where you are (the service sets them from the app's region). */
+    @Volatile var acarsHz = Acars.NORTH_AMERICA
+    /** Aircraft messages, in memory only like pages and shown with them; apart, so neither pushes the other's out. */
+    val acarsLog = PagerLog()
     /** What each aircraft receiver heard last, and when: one's turn doesn't wipe the other's list. */
     private val aircraftHeard = HashMap<Mode, Triple<Long, List<com.rfsentinel.app.online.PoliceAircraft.Plane>, List<String>>>()
     /** Pages heard, in memory only (the Pager messages screen). */
@@ -952,6 +957,7 @@ object SdrRadio {
                     activity(m); onWeather?.invoke(a)
                 }.run()
                 Mode.APRS -> AprsWatch(turn(sdr, name, m), aprsHz, { aprsMessages++ }) { onAprs?.invoke(it) }.run()
+                Mode.ACARS -> AcarsWatch(turn(sdr, name, m), acarsHz) { a, hz -> acarsLog.add(a.page(), hz, System.currentTimeMillis()) }.run()
             }
         }
         if (sdr.lost) com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: the dongle stopped answering (unplugged?)")

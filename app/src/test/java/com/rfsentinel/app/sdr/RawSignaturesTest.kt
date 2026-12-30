@@ -115,6 +115,21 @@ class RawSignaturesTest {
         assertFalse(w.follow(19_000))
     }
 
+    @Test fun cordlessPhoneBackOnAChannelIsNoPriorityRadio() {
+        // A phone hopping every 10 ms is back on a channel often enough, now and then, to look held for a whole look.
+        fun heard(shortStays: Int): List<Kind> {
+            val w = RawSignatures.Watch("HackRF", longLooks = true)
+            repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }
+            return (1..60).flatMap { k ->
+                val brief = (0 until shortStays).map { (2_403_000_000L + (k * 7L + it * 11L) % 75 * 1_000_000L) to 10 }
+                val held = if (k % 12 == 0) listOf((2_404_000_000L + k * 1_100_000L) to 110) else emptyList()
+                w.feed(quiet, quiet, 1_100L * k, brief + held)
+            }.map { it.kind }
+        }
+        assertEquals(setOf(Kind.UNKNOWN), heard(14).toSet())
+        assertEquals(listOf(Kind.HOPPER), heard(0))
+    }
+
     @Test fun heldSignalIsFollowedForAWhile() {
         val w = RawSignatures.Watch()
         repeat(3) { w.feed(quiet, quiet, it.toLong(), emptyList()) }

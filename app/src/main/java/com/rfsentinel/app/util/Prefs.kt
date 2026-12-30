@@ -938,6 +938,9 @@ object Prefs {
     /** The SDR lists APRS positions. Off by default. */
     fun sdrAprs(context: Context): Boolean = bool(context, "sdr_aprs", false)
     fun setSdrAprs(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_aprs", v) }
+    /** The SDR reads aircraft text messages. Off by default; they stay in memory like pages. */
+    fun sdrAcars(context: Context): Boolean = bool(context, "sdr_acars", false)
+    fun setSdrAcars(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_acars", v) }
     /** The SDR plays aircraft radio. Off by default. */
     fun sdrAirband(context: Context): Boolean = bool(context, "sdr_airband", false)
     fun setSdrAirband(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_airband", v) }
