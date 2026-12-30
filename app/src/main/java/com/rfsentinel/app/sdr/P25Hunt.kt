@@ -472,18 +472,22 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
             var limit = (seconds * P25Demod.SAMPLE_RATE).toLong()
             fun done(stalled: Boolean) = Look(fm, lsm, demod.offsetHz, samples.toDouble() / P25Demod.SAMPLE_RATE,
                 if (samples > 0) clipped.toDouble() / (2 * samples) else 0.0, stalled)
-            while (!enough(fm) && !enough(lsm) && samples < limit) {
-                if (stop()) return null
-                val n = sdr.read(buf)
-                if (n <= 0) {
-                    fm.stalls++
-                    if (++fails >= STALL_READS) return done(true)
-                    continue
+            // Never read, decode, read: 20 us lost after each read (4 ms) breaks every 20 ms block, while the 7 ms header
+            // still reads. Good control channels were called "too weak to decode".
+            ReadAhead(sdr, buf.size).use { ahead ->
+                while (!enough(fm) && !enough(lsm) && samples < limit) {
+                    if (stop()) return null
+                    val n = ahead.read(buf)
+                    if (n <= 0) {
+                        fm.stalls++
+                        if (++fails >= STALL_READS) return done(true)
+                        continue
+                    }
+                    fails = 0
+                    clipped += clips(buf, n)
+                    demod.feed(buf, n / 2); samples += n / 2
+                    if (fm.tsdu + lsm.tsdu > 0) limit = maxOf(limit, (longer * P25Demod.SAMPLE_RATE).toLong())
                 }
-                fails = 0
-                clipped += clips(buf, n)
-                demod.feed(buf, n / 2); samples += n / 2
-                if (fm.tsdu + lsm.tsdu > 0) limit = maxOf(limit, (longer * P25Demod.SAMPLE_RATE).toLong())
             }
             return done(false)
         }
