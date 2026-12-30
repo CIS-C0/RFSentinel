@@ -210,12 +210,13 @@
 <thead><tr><th>Chip</th><th>Channels hopped</th><th>Dwell per channel</th></tr></thead>
 <tbody>
 <tr><td>AR9271</td><td>2.4 GHz, 1, 6, 11 first</td><td>500 ms</td></tr>
-<tr><td>RT3070, RTL8187</td><td>2.4 GHz 1-13</td><td>350 ms</td></tr>
+<tr><td>RT3070, RTL8187, RTL8188EU / FU, RTL8192EU, MT7601U</td><td>2.4 GHz 1-13</td><td>350 ms</td></tr>
 <tr><td>RTL8811AU / 8821AU, RTL8812AU</td><td>1-13, 36-48, 149-165</td><td>350 ms</td></tr>
 <tr><td>RTL8814AU</td><td>1-13, 36-48, 149-165</td><td>125 ms</td></tr>
 <tr><td>RTL8812BU / 8822BU</td><td>1-13, 36-48, 149-165, DFS 52-144</td><td>200 ms</td></tr>
 <tr><td>MT7612U</td><td>1-13, 36-165 including DFS</td><td>125 ms</td></tr>
 <tr><td>MT7921AU</td><td>2.4 + 5 GHz and the 6 GHz preferred scanning channels (5, 21, 37 ... 229), visited less often unless active</td><td>150 ms</td></tr>
+<tr><td>MT7925U (experimental)</td><td>As the MT7921AU</td><td>150 ms</td></tr>
 </tbody>
 </table></div>
 <ul>
@@ -265,6 +266,7 @@
 
 <h2 id="v2x">V2X emergency vehicles</h2>
 <p>An ESP32-C5 running <a href="https://github.com/pit711/V2X2MAP" rel="noopener">V2X2MAP</a> (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is <code>"ITS5"</code>, seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. <code>esp/V2x.kt</code> finds the GeoNetworking ethertype <code>0x8947</code>, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only <b>emergency vehicles</b>: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.</p>
+<p>RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental, not tried on hardware): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.</p>
 
 <h2 id="link">Sentinel Link and Meshtastic</h2>
 <ul>
@@ -279,7 +281,7 @@
 <li>P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental and untested on many systems.</li>
 <li>One dongle covers about 2 MHz at a time: a band is swept, so a short transmission can be missed while the tuner is elsewhere.</li>
 <li>USB power: an SDR or AC WiFi adapter can draw more than some phones give; use a powered hub or Y-cable if it keeps dropping.</li>
-<li>Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU) may not start on every board revision.</li>
+<li>Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU, MT7925U) may not start on every board revision.</li>
 </ul>
 
 <h2 id="faq-tech">Questions</h2>

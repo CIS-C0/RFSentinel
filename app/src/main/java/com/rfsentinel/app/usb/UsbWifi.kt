@@ -95,7 +95,7 @@ object UsbWifi {
      * mt76x2u, RTL8188EU / FU and RTL8192EU IDs from the OpenBSD urtwn driver, MT7601U IDs from its mtw driver (148f:760a stays with the MT7610U), MT7921AU IDs from mt7921u (not its MT7902, which needs other firmware), MT7925U IDs from mt7925u (not its MT7927), AR9271 IDs
      * from ath9k_htc (not its AR7010 ones, which need other firmware).
      */
-    private val SUPPORTED: Map<Pair<Int, Int>, Chip> = mapOf(
+    internal val SUPPORTED: Map<Pair<Int, Int>, Chip> = mapOf(
         (0x0bda to 0x0811) to AU, // ALFA AWUS036ACS and other 88xxau dongles
         (0x0bda to 0x0820) to AU, (0x0bda to 0x0821) to AU, (0x0bda to 0x0823) to AU, (0x0bda to 0x8822) to AU, // the rest of rtw8821au.c
         (0x0bda to 0xa811) to AU, (0x0411 to 0x0242) to AU, (0x0411 to 0x029b) to AU, (0x04bb to 0x0953) to AU, // Buffalo, I-O DATA

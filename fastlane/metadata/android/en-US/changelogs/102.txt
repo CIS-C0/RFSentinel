@@ -3,3 +3,4 @@
 - Wear OS app: what is flagged on your wrist, with a vibration for alerts
 - TETRA: choose the 5 MHz band to watch
 - Your own alert sounds, and an animated GIF as the banner
+- More USB WiFi adapters, experimental

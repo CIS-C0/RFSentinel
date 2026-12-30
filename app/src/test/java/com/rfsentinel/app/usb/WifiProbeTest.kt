@@ -26,6 +26,15 @@ class WifiProbeTest {
         assertEquals(UsbWifi.chipOf(0x0e8d, 0x7925)!!.driver, WifiProbe.mt7921(0x00007925)!!.chip!!.driver)
     }
 
+    /** Android offers to open RF Sentinel for every listed adapter: usb_device_filter.xml has them all. */
+    @Test
+    fun everyListedAdapterIsInTheUsbFilter() {
+        val inFilter = Regex("vendor-id=\"(\\d+)\" product-id=\"(\\d+)\"")
+            .findAll(java.io.File("src/main/res/xml/usb_device_filter.xml").readText())
+            .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.toSet()
+        assertEquals(emptySet<Pair<Int, Int>>(), UsbWifi.SUPPORTED.keys - inFilter)
+    }
+
     @Test
     fun knownChipsWithoutADriverAreNamedOnly() {
         assertEquals("RTL8192FU", WifiProbe.realtek(0x0D)!!.name)

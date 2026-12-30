@@ -845,7 +845,7 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 
 RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.
 
-RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses.
+RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental and not tried on hardware. Less WiFi is heard meanwhile.
 
 ESP32-DIV V2 (relay only, 2.4 GHz, experimental, not tested on a real board yet): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.
 
@@ -1330,7 +1330,7 @@ In monitor mode an adapter hands over every 802.11 frame it hears, not just its 
 
 | AR9271 | 2.4 GHz, 1, 6, 11 first | 500 ms |
 
-| RT3070, RTL8187 | 2.4 GHz 1-13 | 350 ms |
+| RT3070, RTL8187, RTL8188EU / FU, RTL8192EU, MT7601U | 2.4 GHz 1-13 | 350 ms |
 
 | RTL8811AU / 8821AU, RTL8812AU | 1-13, 36-48, 149-165 | 350 ms |
 
@@ -1341,6 +1341,8 @@ In monitor mode an adapter hands over every 802.11 frame it hears, not just its 
 | MT7612U | 1-13, 36-165 including DFS | 125 ms |
 
 | MT7921AU | 2.4 + 5 GHz and the 6 GHz preferred scanning channels (5, 21, 37 ... 229), visited less often unless active | 150 ms |
+
+| MT7925U (experimental) | As the MT7921AU | 150 ms |
 
 - Receive loop (usb/BulkRx.kt): 16 KB asynchronous USB requests (24 queued for RTL88xxAU, 16 for RTL8822BU), with a synchronous fallback, strict frame boundaries and a guard that resets a stream that keeps returning nothing.
 
@@ -1406,6 +1408,8 @@ RF Sentinel's firmware is Meshtastic plus one module (firmware/src/RFSentinelMod
 
 An ESP32-C5 running V2X2MAP (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is "ITS5", seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. esp/V2x.kt finds the GeoNetworking ethertype 0x8947, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only emergency vehicles: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.
 
+RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental, not tried on hardware): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.
+
 ### Sentinel Link and Meshtastic
 
 - Phone to phone (link/PhoneLink.kt): Bluetooth LE GATT, no system pairing. Phones in a group find each other by a group tag in their advert that changes every 15 min.
@@ -1424,7 +1428,7 @@ An ESP32-C5 running V2X2MAP (MIT) listens to 5.9 GHz vehicle-to-everything messa
 
 - USB power: an SDR or AC WiFi adapter can draw more than some phones give; use a powered hub or Y-cable if it keeps dropping.
 
-- Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU) may not start on every board revision.
+- Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU, MT7925U) may not start on every board revision.
 
 ### Questions
 
@@ -1490,7 +1494,7 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | RFS-32 Mesh (our firmware: Meshtastic + relay) | Bluetooth or USB-C | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser |
 
-| RFS-32 Relay (our firmware, any ESP32-C5 or ESP32-S3) | Bluetooth or USB-C | The same relay without Meshtastic: 2.4 + 5 GHz on a C5, 2.4 GHz on an S3 |
+| RFS-32 Relay (our firmware, any ESP32-C5 or ESP32-S3) | Bluetooth or USB-C | The same relay without Meshtastic: 2.4 + 5 GHz on a C5, 2.4 GHz on an S3. On a C5 it can also listen to 5.9 GHz car-to-car radio in turns with WiFi (off by default, experimental, not tried on hardware) |
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
@@ -1548,13 +1552,21 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
 
+| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental, not tried on an adapter yet | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
+
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
 
+| RTL8192EU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN821N v5 / v6, TL-WN822N v4, TL-WN823N v2 / v3, D-Link DWA-131 E1 |
+
+| MT7601U | 2.4 GHz, experimental, not tried on an adapter yet | - | Xiaomi Mi WiFi, ASUS USB-N10 v2, D-Link DWA-127 B1, Edimax EW-7711UAn v2, generic N150 mini dongles |
+
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
+
+| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
 
 | AR9271 | 2.4 GHz, experimental | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 
@@ -1825,7 +1837,7 @@ How RF Sentinel goes from radio packet to alert. Every rule and threshold here i
 
 - Cell: getAllCellInfo() every 15 s for fake-tower signs.
 
-- External: OUI-Spy / GhostESP / Marauder ESP32 boards over USB or Bluetooth (also through a Flipper Zero), FREE-WiLi 2, and USB WiFi adapters: RTL8811AU / 8821AU, RTL8812AU (experimental), RTL8812BU / 8822BU, RTL8814AU, MT7612U (2.4 + 5 GHz), the WiFi 6E MT7921AU (2.4 + 5 + 6 GHz), RTL8187, RT3070 and, experimental, AR9271; and USB Bluetooth (the Bluetooth part of MT7921AU / RTL8821AU / RTL8822BU combo adapters, or a USB Bluetooth dongle) as a second Bluetooth LE scanner.
+- External: OUI-Spy / GhostESP / Marauder ESP32 boards over USB or Bluetooth (also through a Flipper Zero), FREE-WiLi 2, and USB WiFi adapters: RTL8811AU / 8821AU, RTL8812AU (experimental), RTL8812BU / 8822BU, RTL8814AU, MT7612U (2.4 + 5 GHz), the WiFi 6E MT7921AU (2.4 + 5 + 6 GHz), RTL8187, RT3070 and, experimental, AR9271, RTL8188EU / FU, RTL8192EU, MT7601U and the WiFi 7 MT7925U; and USB Bluetooth (the Bluetooth part of MT7921AU / RTL8821AU / RTL8822BU combo adapters, or a USB Bluetooth dongle) as a second Bluetooth LE scanner.
 
 Nothing is ever transmitted to, connected to or paired with a scanned device.
 
@@ -2174,7 +2186,7 @@ An ESP32-C5 running V2X2MAP by Peter Holzhauser hears European 5.9 GHz vehicle-t
 
 ### WiFi monitor mode on Android without root
 
-On Linux, adapters like the ALFA AWUS036ACH use kernel drivers such as aircrack-ng/rtl8812au, which Android can't load without root. RF Sentinel ships its own receive-only USB drivers instead: the Realtek 88xxau chips (RTL8811AU, RTL8821AU, RTL8812AU), RTL8814AU, MT7612U, RT3070 and AR9271 ported from Wardrive Go (register tables from Realtek's Linux driver), RTL8812BU / RTL8822BU from OpenIPC's devourer, MT7610U and MT7921AU following the Linux mt76 driver, and RTL8187 with Kismet's Android PCAP Capture as reference. Every transmit path and handshake capture was removed. See hardware.
+On Linux, adapters like the ALFA AWUS036ACH use kernel drivers such as aircrack-ng/rtl8812au, which Android can't load without root. RF Sentinel ships its own receive-only USB drivers instead: the Realtek 88xxau chips (RTL8811AU, RTL8821AU, RTL8812AU), RTL8814AU, MT7612U, RT3070 and AR9271 ported from Wardrive Go (register tables from Realtek's Linux driver), RTL8812BU / RTL8822BU from OpenIPC's devourer, MT7610U and MT7921AU following the Linux mt76 driver, RTL8188EU / FU, RTL8192EU and MT7601U from the OpenBSD urtwn and mtw drivers, and RTL8187 with Kismet's Android PCAP Capture as reference. Every transmit path and handshake capture was removed. See hardware.
 
 ### DeFlock
 
@@ -2685,7 +2697,7 @@ Yes. A Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears 
 Q: Can a phone pick up emergency vehicles' car-to-car radio (V2X)?
 A:
 
-In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. North America uses C-V2X, which it can't receive. See V2X.
+In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. RFS-32 Relay on an ESP32-C5 can also listen part of the time (experimental, not tried on hardware). North America uses C-V2X, which it can't receive. See V2X.
 
 Q: Can I see every Bluetooth and WiFi device near me on Android?
 A:
@@ -3163,7 +3175,7 @@ In this order with RF Sentinel:
 Q: Which WiFi antennas and adapters work?
 A:
 
-The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU and RTL8812CU / 8822CU are new and not tried on an adapter yet.
+The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, MT7925U, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U are new and not tried on an adapter yet.
 
 Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.
 
@@ -3220,6 +3232,11 @@ Q: Can I use it with Waze or Google Maps on screen?
 A:
 
 Yes. RF Sentinel's floating threat bubble (needs Display over other apps) sits over any app: green when clear, orange for probable, red for strong or a follower, with the count. Each new alert shows a small card beside it for a few seconds saying what was detected, its type and distance. Tap to open, drag to move. Spoken alerts briefly lower other audio.
+
+Q: Why does the phone find no WiFi during wireless Android Auto?
+A:
+
+Wireless Android Auto runs over the phone's own WiFi. On a Pixel in our tests, Android refused every WiFi scan until Android Auto let go of it. Bluetooth keeps working. RF Sentinel writes it in its phone log. To hear WiFi while you drive, plug in a USB WiFi adapter or an ESP32 board. Android Auto over a cable may leave the phone's WiFi free; we haven't tested that.
 
 Q: Can it start by itself when I get in the car?
 A:
@@ -3508,6 +3525,8 @@ Settings → RTL-SDR radio → Scan with the SDR. Tick any mix:
 | Weather radio alerts (experimental) | Reads the SAME headers of weather radio on 162 MHz. Law enforcement, civil danger and child abduction ones alert, the others are only listed. | What to detect → Two-way radio |
 
 | APRS positions (experimental) | Lists the nearest amateur radio stations that send their position, with a place on the map. | What to detect → Two-way radio |
+
+| ACARS aircraft messages (experimental) | Reads the short text messages between airliners and the ground, with the flight and registration, in Tools → Pager messages. Kept in memory only. | What to detect → Two-way radio |
 
 One SDR hears one thing at a time. With more than one ticked, it takes turns (60 s each by default, 30 to 300 s, set per scan under each one's "Time for" slider), and each scan hears nothing while another has its turn. Tick only one to give it all the time. "idle: no scan ticked" in the status means nothing is ticked.
 
@@ -4707,7 +4726,7 @@ Receive-only: RF Sentinel never transmits, injects or deauthenticates with the a
 
 ### Adapters that work
 
-Supported chips: RTL8811AU / RTL8821AU, RTL8812AU, RTL8812BU / RTL8822BU, RTL8814AU, MT7612U, MT7921AU (WiFi 6E), RTL8187, RT3070 and, experimental, AR9271. The full list with adapter models (ALFA AWUS036ACH, AWUS036ACM, AWUS036AXML, AWUS1900, TP-Link Archer T3U and others) and where to buy: USB WiFi adapters. The ALFA AWUS036AXML and AWUS036ACM are the most tested.
+Supported chips: RTL8811AU / RTL8821AU, RTL8812AU, RTL8812BU / RTL8822BU, RTL8814AU, MT7612U, MT7921AU (WiFi 6E), RTL8187, RT3070 and, experimental, AR9271, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U (WiFi 7). The full list with adapter models (ALFA AWUS036ACH, AWUS036ACM, AWUS036AXML, AWUS1900, TP-Link Archer T3U and others) and where to buy: USB WiFi adapters. The ALFA AWUS036AXML and AWUS036ACM are the most tested.
 
 ### Step by step
 

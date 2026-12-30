@@ -235,6 +235,67 @@
     <usb-device vendor-id="9047" product-id="263" />
     <usb-device vendor-id="9047" product-id="264" />
     <usb-device vendor-id="9047" product-id="265" />
+    <usb-device vendor-id="3034" product-id="2080" />
+    <usb-device vendor-id="3034" product-id="2081" />
+    <usb-device vendor-id="3034" product-id="2083" />
+    <usb-device vendor-id="3034" product-id="34850" />
+    <usb-device vendor-id="3034" product-id="43025" />
+    <usb-device vendor-id="1041" product-id="578" />
+    <usb-device vendor-id="1041" product-id="667" />
+    <usb-device vendor-id="1211" product-id="2387" />
+    <usb-device vendor-id="1390" product-id="16391" />
+    <usb-device vendor-id="1390" product-id="16398" />
+    <usb-device vendor-id="1390" product-id="16399" />
+    <usb-device vendor-id="2118" product-id="36946" />
+    <usb-device vendor-id="3686" product-id="35" />
+    <usb-device vendor-id="8193" product-id="13076" />
+    <usb-device vendor-id="8193" product-id="13080" />
+    <usb-device vendor-id="8217" product-id="43826" />
+    <usb-device vendor-id="8436" product-id="32843" />
+    <usb-device vendor-id="9047" product-id="286" />
+    <usb-device vendor-id="9047" product-id="287" />
+    <usb-device vendor-id="9047" product-id="288" />
+    <usb-device vendor-id="14371" product-id="25161" />
+    <usb-device vendor-id="29586" product-id="43025" />
+    <usb-device vendor-id="29586" product-id="43026" />
+    <usb-device vendor-id="29586" product-id="43027" />
+    <usb-device vendor-id="29586" product-id="46609" />
+    <usb-device vendor-id="3034" product-id="8198" />
+    <usb-device vendor-id="3034" product-id="34609" />
+    <usb-device vendor-id="3034" product-id="34833" />
+    <usb-device vendor-id="3034" product-id="47136" />
+    <usb-device vendor-id="3034" product-id="47147" />
+    <usb-device vendor-id="3034" product-id="51212" />
+    <usb-device vendor-id="3034" product-id="51217" />
+    <usb-device vendor-id="3034" product-id="51232" />
+    <usb-device vendor-id="3034" product-id="51233" />
+    <usb-device vendor-id="3034" product-id="51242" />
+    <usb-device vendor-id="3034" product-id="51243" />
+    <usb-device vendor-id="8193" product-id="13085" />
+    <usb-device vendor-id="29586" product-id="51217" />
+    <usb-device vendor-id="29586" product-id="55313" />
+    <usb-device vendor-id="11342" product-id="261" />
+    <usb-device vendor-id="3034" product-id="51218" />
+    <usb-device vendor-id="3034" product-id="51244" />
+    <usb-device vendor-id="3034" product-id="51246" />
+    <usb-device vendor-id="3034" product-id="55328" />
+    <usb-device vendor-id="3034" product-id="55339" />
+    <usb-device vendor-id="8193" product-id="13097" />
+    <usb-device vendor-id="3034" product-id="34866" />
+    <usb-device vendor-id="3034" product-id="34906" />
+    <usb-device vendor-id="3034" product-id="34908" />
+    <usb-device vendor-id="1041" product-id="786" />
+    <usb-device vendor-id="1390" product-id="16416" />
+    <usb-device vendor-id="2821" product-id="6551" />
+    <usb-device vendor-id="8193" product-id="13089" />
+    <usb-device vendor-id="8193" product-id="13091" />
+    <usb-device vendor-id="8193" product-id="13100" />
+    <usb-device vendor-id="9047" product-id="319" />
+    <usb-device vendor-id="9047" product-id="320" />
+    <usb-device vendor-id="9047" product-id="321" />
+    <usb-device vendor-id="11342" product-id="292" />
+    <usb-device vendor-id="13861" product-id="269" />
+    <usb-device vendor-id="13861" product-id="271" />
     <!-- RTL-SDR dongles (RtlSdr.IDS) -->
     <usb-device vendor-id="3034" product-id="10290" />
     <usb-device vendor-id="3034" product-id="10296" />
