@@ -180,6 +180,9 @@
     <usb-device vendor-id="2118" product-id="36960" />
     <usb-device vendor-id="2118" product-id="36965" />
     <usb-device vendor-id="13756" product-id="263" />
+    <usb-device vendor-id="3725" product-id="31013" />
+    <usb-device vendor-id="2118" product-id="36944" />
+    <usb-device vendor-id="2118" product-id="36978" />
     <usb-device vendor-id="3315" product-id="37489" />
     <usb-device vendor-id="3315" product-id="4102" />
     <usb-device vendor-id="2118" product-id="36912" />

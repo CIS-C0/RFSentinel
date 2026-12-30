@@ -18,6 +18,11 @@ package com.rfsentinel.app.usb
  * endpoint (it's counted as it arrives), frames with a bad checksum are dropped (a
  * corrupted address would show up as a phantom device), and every transmit path
  * (frame injection, TX descriptors) was left out.
+ *
+ * Also the MT7925U (WiFi 7, e.g. Netgear A8500 / A9000), "c3" (connac3) below: the same USB set-up and firmware
+ * download, with other command and receive descriptors, one unified command instead of the MT7921's calibration,
+ * filter and channel ones, and no raw signals. After the same project's mt7925u.py and rxd_connac3.py
+ * (BSD-3-Clause-Clear) and mt76's mt7925 (openwrt/mt76, BSD-3-Clause-Clear). Its firmware is downloaded after asking.
  */
 
 import android.content.Context
@@ -28,7 +33,9 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 
-class Mt7921uMonitor {
+/** [c3]: an MT7925U. */
+class Mt7921uMonitor(private val c3: Boolean = false) {
+    private val tag = if (c3) "MT7925U" else "MT7921AU"
     @Volatile var running = false; private set
     @Volatile private var stop = false
 
@@ -39,6 +46,8 @@ class Mt7921uMonitor {
     private lateinit var epCmd: UsbEndpoint
     private lateinit var epData: UsbEndpoint
     private var seq = 0
+    /** Where a firmware answer carries its status byte. */
+    private val statusAt = if (c3) C3_RXD_STATUS_OFFSET else RXD_STATUS_OFFSET
     @Volatile private var ctlErrors = 0
     private var cmdsSent = 0; private var cmdsAnswered = 0
 
@@ -62,50 +71,63 @@ class Mt7921uMonitor {
         val c = mgr.openDevice(device) ?: run { onStatus("$chipName: couldn't reopen adapter"); running = false; return }
         conn = c
         try {
-            UsbWifi.log("=== MT7921AU bring-up (mt76 mt7921u) ===")
+            UsbWifi.log("=== $tag bring-up (mt76 ${if (c3) "mt7925u" else "mt7921u"}) ===")
             // The WiFi function is the vendor-class interface with 2 bulk IN and 6 bulk OUT endpoints
             // (the others on these adapters are Bluetooth); roles by position, as mt76u_set_endpoints.
             val intf = wifiInterface(device) ?: run {
-                UsbWifi.log("MT7921AU: no interface with class ff/ff/ff and 2 bulk IN + 6 bulk OUT endpoints")
+                UsbWifi.log("$tag: no interface with class ff/ff/ff and 2 bulk IN + 6 bulk OUT endpoints")
                 onStatus("$chipName: WiFi interface not found"); return
             }
-            BulkRx.claim("MT7921AU", c, intf) { stop }
+            BulkRx.claim(tag, c, intf) { stop }
             val (ins, outs) = bulkEndpoints(intf)
             epRx = ins[0]; epCmd = outs[0]; epData = outs[1]
-            UsbWifi.log("MT7921AU: interface ${intf.id}, bulk IN [${ins.joinToString { "0x%02x".format(it.address) }}] " +
+            UsbWifi.log("$tag: interface ${intf.id}, bulk IN [${ins.joinToString { "0x%02x".format(it.address) }}] " +
                 "OUT [${outs.joinToString { "0x%02x".format(it.address) }}]")
             var t0 = System.currentTimeMillis()
 
             val id = rrChecked(HW_CHIPID)
             if (id == null) {
-                UsbWifi.log("MT7921AU: the adapter doesn't answer register reads")
+                UsbWifi.log("$tag: the adapter doesn't answer register reads")
                 reopen = true; onStatus("$chipName: the adapter doesn't answer - unplug it and plug it back in"); return
             }
             val chip = id and 0xffff
-            UsbWifi.log("MT7921AU: chip 0x%04x rev 0x%08x".format(chip, rr(HW_REV)))
-            if (chip != CHIP_ID_7961) { onStatus("$chipName: not an MT7921 (chip %04x)".format(chip)); return }
+            UsbWifi.log("$tag: chip 0x%04x rev 0x%08x".format(chip, rr(HW_REV)))
+            if (chip != (if (c3) CHIP_ID_7925 else CHIP_ID_7961)) { onStatus("$chipName: not an ${if (c3) "MT7925" else "MT7921"} (chip %04x)".format(chip)); return }
 
             onStatus("$chipName · loading firmware…")
-            val patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
-            val stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+            var newer = newerFirmware(ctx) // Settings: MediaTek's newer build, while it starts
+            var patch = newer?.first ?: Firmware.read(ctx, if (c3) "WIFI_MT7925_PATCH_MCU_1_1_hdr.bin" else "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
+            var stockRam = newer?.second ?: Firmware.read(ctx, if (c3) "WIFI_RAM_CODE_MT7925_1_1.bin" else "WIFI_RAM_CODE_MT7961_1.bin")
             // Raw signals: MediaTek's firmware with Mtk79ICAP's I/Q patch, made in memory from the checked file.
-            val rest = DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), DropGuard.rawHangs(ctx), System.currentTimeMillis())
-            if (rest) UsbWifi.log("MT7921AU: raw signals paused for ${DropGuard.rawRestMs(DropGuard.rawHangs(ctx)) / 86_400_000} days - the adapter hung right after a raw capture; WiFi scanning carries on")
-            val iqRam = if (rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
-                UsbWifi.log("MT7921AU: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
+            val rest = !c3 && DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), DropGuard.rawHangs(ctx), System.currentTimeMillis())
+            if (rest) UsbWifi.log("$tag: raw signals paused for ${DropGuard.rawRestMs(DropGuard.rawHangs(ctx)) / 86_400_000} days - the adapter hung right after a raw capture; WiFi scanning carries on")
+            fun iqOf(stock: ByteArray) = if (c3 || rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stock).also {
+                UsbWifi.log("$tag: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
             }
+            var iqRam = iqOf(stockRam)
             var ram = iqRam ?: stockRam
             iqFw = iqRam != null; iqLoaded = iqFw; iq = Iq()
             avoid = DropGuard.starting(ctx, device)
-            if (avoid.isNotEmpty()) UsbWifi.log("MT7921AU: not visiting ${DropGuard.names(avoid)} - the adapter dropped off USB there before")
+            if (avoid.isNotEmpty()) UsbWifi.log("$tag: not visiting ${DropGuard.names(avoid)} - the adapter dropped off USB there before")
             radioRestarts = 0; restartRadio = false; fastHop = true
             while (true) {
                 var err = bringUp(patch, ram)
+                if (newer != null) {
+                    if (err == null) UsbWifi.log("MT7921AU: running the newer firmware chosen in Settings")
+                    else {
+                        UsbWifi.log("MT7921AU: the newer firmware didn't start ($err) - back to the usual one")
+                        newer = null; newerFailed = true
+                        patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin"); stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
+                        iqRam = iqOf(stockRam); ram = iqRam ?: stockRam; iqFw = iqRam != null; iqLoaded = iqFw
+                        UsbWifi.log("$tag: WFSYS reset ${if (wfsysReset()) "done" else "not confirmed"}")
+                        err = bringUp(patch, ram)
+                    }
+                }
                 if (err != null && iqFw) {
                     // Fallback: the adapter keeps working as a WiFi scanner with the unmodified firmware.
-                    UsbWifi.log("MT7921AU: the I/Q firmware didn't start ($err) - back to MediaTek's firmware, raw signals off")
+                    UsbWifi.log("$tag: the I/Q firmware didn't start ($err) - back to MediaTek's firmware, raw signals off")
                     iqFw = false; iqLoaded = false; ram = stockRam
-                    UsbWifi.log("MT7921AU: WFSYS reset ${if (wfsysReset()) "done" else "not confirmed"}")
+                    UsbWifi.log("$tag: WFSYS reset ${if (wfsysReset()) "done" else "not confirmed"}")
                     err = bringUp(patch, ram)
                 }
                 UsbWifi.rawCapable(iqFw)
@@ -113,11 +135,11 @@ class Mt7921uMonitor {
 
                 onStatus("$chipName · starting monitor mode…")
                 val (sniffer, rxPath) = monitorOn(wait = true)
-                if (!sniffer) UsbWifi.log("MT7921AU: sniffer mode not acknowledged (continuing)")
+                if (!sniffer) UsbWifi.log("$tag: sniffer mode not acknowledged (continuing)")
                 val (band0, ch0) = HOP[0]
-                UsbWifi.log("MT7921AU: receive path (both antennas) ${if (rxPath) "set" else "not acknowledged (continuing)"}")
+                if (!c3) UsbWifi.log("$tag: receive path (both antennas) ${if (rxPath) "set" else "not acknowledged (continuing)"}")
                 tune(band0, ch0, wait = true)
-                UsbWifi.log("MT7921AU: started in %d ms - CONN_ON_MISC 0x%08x WLCFG_0 0x%08x, USB errors %d - monitor live ch %d".format(
+                UsbWifi.log("$tag: started in %d ms - CONN_ON_MISC 0x%08x WLCFG_0 0x%08x, USB errors %d - monitor live ch %d".format(
                     System.currentTimeMillis() - t0, rr(CONN_ON_MISC), rr(UDMA_WLCFG_0), ctlErrors, ch0))
                 onStatus("$chipName · live · 2.4 + 5 + 6 GHz monitor")
                 rxLoop(chipName, onFrame, onStatus)
@@ -126,7 +148,7 @@ class Mt7921uMonitor {
                 if (hung && !stop && !unplugged) {
                     val afterRaw = System.currentTimeMillis() - iq.badStopAt < RAW_HANG_MS
                     if (afterRaw) DropGuard.rawHung(ctx)
-                    UsbWifi.log("MT7921AU: the adapter hangs (register reads fail${if (afterRaw) ", right after a raw capture" else ""}) - opening it again")
+                    UsbWifi.log("$tag: the adapter hangs (register reads fail${if (afterRaw) ", right after a raw capture" else ""}) - opening it again")
                     reopen = true; onStatus("$chipName: the adapter stopped answering - unplug it and plug it back in"); return
                 }
                 // The radio heard only faint signals ([rxLoop]): start it again from scratch (bringUp resets it first).
@@ -134,23 +156,31 @@ class Mt7921uMonitor {
                 val afterRaw = System.currentTimeMillis() - iq.badStopAt < RAW_HANG_MS
                 restartRadio = false
                 if (!afterRaw) { radioRestarts++; restartedAt = System.currentTimeMillis() }
-                if (fastHop && !afterRaw) { fastHop = false; UsbWifi.log("MT7921AU: hopping with full calibration from now on") }
-                UsbWifi.log("MT7921AU: restarting the radio" + if (afterRaw) " after a raw capture that didn't stop" else ", number $radioRestarts of this session")
+                if (fastHop && !afterRaw) { fastHop = false; UsbWifi.log("$tag: hopping with full calibration from now on") }
+                UsbWifi.log("$tag: restarting the radio" + if (afterRaw) " after a raw capture that didn't stop" else ", number $radioRestarts of this session")
                 t0 = System.currentTimeMillis()
                 onStatus("$chipName · restarting the radio…")
             }
         } catch (e: Exception) {
-            UsbWifi.log("MT7921AU: bring-up error - ${UsbWifi.describe(e)}")
+            UsbWifi.log("$tag: bring-up error - ${UsbWifi.describe(e)}")
             onStatus("$chipName: error · ${e.message}")
         } finally {
             // Scanning stopped, adapter still plugged in: radio and receiver off, so it stops drawing on the battery.
             // mt792xu_cleanup: the WiFi subsystem reset stops the firmware and the radio.
-            if (stop && fwStarted && !hung) runCatching { UsbWifi.log("MT7921AU: WiFi subsystem off (${if (wfsysReset()) "reset done" else "reset not confirmed"})") }
+            if (stop && fwStarted && !hung) runCatching { UsbWifi.log("$tag: WiFi subsystem off (${if (wfsysReset()) "reset done" else "reset not confirmed"})") }
             fwStarted = false
             runCatching { c.close() }
             running = false
         }
     }
+
+    /** The newer firmware (patch, RAM code) when it's chosen, here, and hasn't failed on this adapter since it was plugged in. */
+    private fun newerFirmware(ctx: Context): Pair<ByteArray, ByteArray>? {
+        if (c3 || newerFailed || !com.rfsentinel.app.util.Prefs.mt7921NewFw(ctx)) return null
+        return runCatching { Firmware.MT7961_NEWER.map { Firmware.read(ctx, it.name) }.let { (p, r) -> p to r } }
+            .onFailure { UsbWifi.log("MT7921AU: newer firmware chosen but not usable (${it.message}) - using the usual one") }.getOrNull()
+    }
+    private var newerFailed = false
 
     private var fwStarted = false
     /** The I/Q firmware runs: raw-signal dwells can be taken ([iqTick]); cleared for good after repeated failures. */
@@ -169,6 +199,9 @@ class Mt7921uMonitor {
      * loop reads them itself). Sniffer and antennas acknowledged.
      */
     private fun monitorOn(wait: Boolean): Pair<Boolean, Boolean> {
+        // mt7925_configure_filter: one filter command, no bitmap edit and no antenna command.
+        if (c3) return (mcuUni(UNI_BAND_CONFIG, c3FilterPayload(MONITOR_FILTER), wait = wait) and
+            mcuUni(UNI_SNIFFER, snifferEnablePayload(true), wait = wait)) to true
         mcuCmd(ceCmd(CE_SET_RX_FILTER), rxFilterPayload(MONITOR_FILTER, 0, 0), wait = false)
         mcuCmd(ceCmd(CE_SET_RX_FILTER), rxFilterPayload(0, FIF_BIT_CLR, MONITOR_DROP_CLEAR), wait = false)
         val sniffer = mcuUni(UNI_SNIFFER, snifferEnablePayload(true), wait = wait)
@@ -196,11 +229,11 @@ class Mt7921uMonitor {
     /** Null when the firmware runs, else what failed. */
     private fun bringUp(patch: ByteArray, ram: ByteArray): String? {
         val misc = rr(CONN_ON_MISC)
-        UsbWifi.log("MT7921AU: CONN_ON_MISC 0x%08x".format(misc))
+        UsbWifi.log("$tag: CONN_ON_MISC 0x%08x".format(misc))
         // Still running from an earlier session (no replug in between): reset the WiFi subsystem first.
         if (misc and FW_N9_RDY != 0) {
             val ok = wfsysReset()
-            UsbWifi.log("MT7921AU: WFSYS reset ${if (ok) "done" else "not confirmed"}, CONN_ON_MISC 0x%08x".format(rr(CONN_ON_MISC)))
+            UsbWifi.log("$tag: WFSYS reset ${if (ok) "done" else "not confirmed"}, CONN_ON_MISC 0x%08x".format(rr(CONN_ON_MISC)))
         }
         ctl(TYPE_VENDOR, VEND_POWER_ON, 0, 1, null, 0)
         if (!poll(CONN_ON_MISC, FW_PWR_ON, FW_PWR_ON, 500)) return "MCU didn't power on"
@@ -208,23 +241,25 @@ class Mt7921uMonitor {
         wr(SWDEF_MODE, 0) // normal operating mode, set before the firmware download
         setBits(UDMA_TX_QSEL, FW_DL_EN)
         mcuCmd(CMD_NIC_POWER_CTRL, byteArrayOf(1, 0, 0, 0), wait = false)
-        if (!poll(CONN_ON_MISC, TOP_MISC_FW_STATE, FW_PWR_ON, 1000)) UsbWifi.log("MT7921AU: MCU not reporting ready for download (continuing)")
+        if (!poll(CONN_ON_MISC, TOP_MISC_FW_STATE, FW_PWR_ON, 1000)) UsbWifi.log("$tag: MCU not reporting ready for download (continuing)")
         loadPatch(patch)?.let { return it }
         loadRam(ram)?.let { return it }
         if (!poll(CONN_ON_MISC, FW_N9_RDY, FW_N9_RDY, 1500)) return "firmware didn't start"
         clearBits(UDMA_TX_QSEL, FW_DL_EN)
-        UsbWifi.log("MT7921AU: firmware running")
+        UsbWifi.log("$tag: firmware running")
         // 5 and 6 GHz stay silent until the firmware has the chip's calibration data.
-        if (mcuCmd(ceCmd(CE_GET_NIC_CAPAB), ByteArray(0), wait = true) == null) return "no answer to the capability query"
-        if (mcuCmd(extCmd(EXT_EFUSE_BUFFER_MODE), byteArrayOf(0, 1, 0, 0), wait = true) == null) return "calibration not accepted"
-        UsbWifi.log("MT7921AU: calibration (efuse) pushed")
+        if (!(if (c3) mcuUni(UNI_CHIP_CONFIG, C3_CAPABILITY, wait = true) else mcuCmd(ceCmd(CE_GET_NIC_CAPAB), ByteArray(0), wait = true) != null))
+            return "no answer to the capability query"
+        if (!(if (c3) mcuUni(UNI_EFUSE_CTRL, C3_EFUSE, wait = true) else mcuCmd(extCmd(EXT_EFUSE_BUFFER_MODE), byteArrayOf(0, 1, 0, 0), wait = true) != null))
+            return "calibration not accepted"
+        UsbWifi.log("$tag: calibration (efuse) pushed")
         fwStarted = true
         // mt792x_mac_init_band: each frame's own signal level in its descriptor ("instantaneous signal reporting"),
         // not the chip's default mode. Logged before and after, to see from a tester's log what it changed.
         for (r in RSCR) {
             val before = rrChecked(r)
             rmw(r, RSCR_RCPI_MODE or RSCR_RCPI_PARAM, RSCR_RCPI_PARAM)
-            UsbWifi.log("MT7921AU: signal reporting register 0x%08x: 0x%08x -> 0x%08x".format(r, before ?: -1, rrChecked(r) ?: -1))
+            UsbWifi.log("$tag: signal reporting register 0x%08x: 0x%08x -> 0x%08x".format(r, before ?: -1, rrChecked(r) ?: -1))
         }
         return null
     }
@@ -266,11 +301,18 @@ class Mt7921uMonitor {
         uhwRmw(SSUSB_EPCTL_CSR_EP_RST_OPT, mask, if (reset) mask else 0)
     }
 
-    /** mt792xu_wfsys_reset with the MT7921 descriptor. */
+    /** mt792xu_wfsys_reset with the MT7921 descriptor, or the MT7925's: another register, and done when a status word reads its one value. */
     private fun wfsysReset(): Boolean {
         setBits(UDMA_WLCFG_0, WL_RX_FLUSH)
         poll(UDMA_WLCFG_0, WL_RX_BUSY or WL_TX_BUSY, 0, 1000)
         epctlRstOpt(false)
+        if (c3) {
+            uhwRmw(C3_WF_SUBSYS_RST, 0, WF_WHOLE_PATH)
+            sleep(20)
+            uhwRmw(C3_WF_SUBSYS_RST, WF_WHOLE_PATH, 0)
+            repeat(10) { if (uhwRr(C3_WFSYS_INIT_DONE_ADDR) == C3_WFSYS_INIT_DONE) return true; sleep(100) }
+            return false
+        }
         uhwRmw(CBTOP_RGU_WF_SUBSYS_RST, 0, WF_WHOLE_PATH)
         sleep(1)
         uhwRmw(CBTOP_RGU_WF_SUBSYS_RST, WF_WHOLE_PATH, 0)
@@ -283,20 +325,20 @@ class Mt7921uMonitor {
     }
 
     private fun loadPatch(blob: ByteArray): String? {
-        val sem = mcuCmd(CMD_PATCH_SEM_CONTROL, le32Bytes(1), wait = true)?.let { it[RXD_STATUS_OFFSET].toInt() and 0xff } ?: -1
-        if (sem == PATCH_IS_DL) { UsbWifi.log("MT7921AU: ROM patch already applied"); return null }
+        val sem = mcuCmd(CMD_PATCH_SEM_CONTROL, le32Bytes(1), wait = true)?.let { it[statusAt].toInt() and 0xff } ?: -1
+        if (sem == PATCH_IS_DL) { UsbWifi.log("$tag: ROM patch already applied"); return null }
         if (sem != PATCH_NOT_DL_SEM_SUCCESS) return "no ROM patch semaphore ($sem)"
         try {
             val secs = parsePatch(blob) ?: return "ROM patch file malformed"
-            UsbWifi.log("MT7921AU: ROM patch '${asciiz(blob, 0, 16)}', ${secs.size} section(s)")
+            UsbWifi.log("$tag: ROM patch '${asciiz(blob, 0, 16)}', ${secs.size} section(s)")
             for (s in secs) {
                 if (s.type and 0xFFFF != 0x2) return "ROM patch section type 0x%x".format(s.type)
                 if (!initDownload(s.addr, s.len, patchDataMode(s.secInfo))) return "ROM patch download refused"
                 if (!sendScatter(blob, s.offs, s.len)) return "ROM patch upload failed"
             }
-            val st = mcuCmd(CMD_PATCH_FINISH_REQ, ByteArray(4), wait = true)?.let { it[RXD_STATUS_OFFSET].toInt() and 0xff } ?: -1
+            val st = mcuCmd(CMD_PATCH_FINISH_REQ, ByteArray(4), wait = true)?.let { it[statusAt].toInt() and 0xff } ?: -1
             if (st != 0) return "ROM patch not started ($st)"
-            UsbWifi.log("MT7921AU: ROM patch applied")
+            UsbWifi.log("$tag: ROM patch applied")
             return null
         } finally {
             mcuCmd(CMD_PATCH_SEM_CONTROL, le32Bytes(0), wait = true)
@@ -306,7 +348,7 @@ class Mt7921uMonitor {
     private fun loadRam(blob: ByteArray): String? {
         val regions = parseRam(blob) ?: return "firmware file malformed"
         val t = blob.size - 36
-        UsbWifi.log("MT7921AU: firmware '${asciiz(blob, t + 7, 10)}' built '${asciiz(blob, t + 17, 15)}', ${regions.size} region(s)")
+        UsbWifi.log("$tag: firmware '${asciiz(blob, t + 7, 10)}' built '${asciiz(blob, t + 17, 15)}', ${regions.size} region(s)")
         var override = 0
         var offset = 0
         for (r in regions) {
@@ -321,7 +363,7 @@ class Mt7921uMonitor {
     }
 
     private fun initDownload(addr: Int, len: Int, mode: Int): Boolean =
-        mcuCmd(if (addr == PATCH_ADDR) CMD_PATCH_START_REQ else CMD_TARGET_ADDRESS_LEN_REQ,
+        mcuCmd(if (addr == PATCH_ADDR || c3 && addr == C3_PATCH_ADDR) CMD_PATCH_START_REQ else CMD_TARGET_ADDRESS_LEN_REQ,
             le32Bytes(addr) + le32Bytes(len) + le32Bytes(mode), wait = true) != null
 
     private fun sendScatter(blob: ByteArray, from: Int, len: Int): Boolean {
@@ -329,7 +371,7 @@ class Mt7921uMonitor {
         while (off < len) {
             val n = minOf(FW_SCATTER_MAX, len - off)
             val f = scatterFrame(blob, from + off, n)
-            if (conn.bulkTransfer(epData, f, f.size, 3000) < 0) { UsbWifi.log("MT7921AU: upload failed at $off of $len B"); return false }
+            if (conn.bulkTransfer(epData, f, f.size, 3000) < 0) { UsbWifi.log("$tag: upload failed at $off of $len B"); return false }
             off += n
         }
         return true
@@ -342,7 +384,7 @@ class Mt7921uMonitor {
     /** Sends [cmd] (a plain command id, or an EXT / CE command word); with [wait], its answer or null. */
     private fun mcuCmd(cmd: Int, payload: ByteArray, wait: Boolean): ByteArray? {
         val s = nextSeq()
-        val f = cmdFrame(cmd, payload, s)
+        val f = cmdFrame(cmd, payload, s, c3)
         cmdsSent++
         if (conn.bulkTransfer(epCmd, f, f.size, 3000) < 0) { ctlErrors++; return null }
         return if (wait) mcuWait(s) else EMPTY
@@ -350,7 +392,7 @@ class Mt7921uMonitor {
 
     private fun mcuUni(cid: Int, payload: ByteArray, wait: Boolean): Boolean {
         val s = nextSeq()
-        val f = uniFrame(cid, payload, s)
+        val f = uniFrame(cid, payload, s, c3)
         cmdsSent++
         if (conn.bulkTransfer(epCmd, f, f.size, 3000) < 0) { ctlErrors++; return false }
         return !wait || mcuWait(s) != null
@@ -362,10 +404,9 @@ class Mt7921uMonitor {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
             val n = conn.bulkTransfer(epRx, buf, buf.size, 500)
-            if (n < MCU_RXD_LEN) continue
-            if (eventSeq(buf, n) == s) { cmdsAnswered++; return buf.copyOf(n) }
+            if (eventSeq(buf, n, c3) == s) { cmdsAnswered++; return buf.copyOf(n) }
         }
-        UsbWifi.log("MT7921AU: no answer to command seq $s")
+        UsbWifi.log("$tag: no answer to command seq $s")
         return null
     }
 
@@ -379,6 +420,8 @@ class Mt7921uMonitor {
     private var fastHop = true
 
     private fun tune(band: Int, ch: Int, wait: Boolean) {
+        // mt7925_change_chanctx: on this chip the sniffer's own channel is the channel switch.
+        if (c3) { if (mcuUni(UNI_SNIFFER, snifferConfigPayload(band, ch), wait)) drops.hop(band, ch, System.currentTimeMillis()); return }
         if (mcuCmd(extCmd(EXT_CHANNEL_SWITCH), chanInfoPayload(band, ch, reason = if (fastHop && !wait) CH_SWITCH_SCAN_BYPASS_DPD else CH_SWITCH_NORMAL), wait) != null) drops.hop(band, ch, System.currentTimeMillis())
         mcuUni(UNI_SNIFFER, snifferConfigPayload(band, ch), wait)
     }
@@ -411,14 +454,14 @@ class Mt7921uMonitor {
     private fun rxLoop(chipName: String, onFrame: (List<MonitorSighting>) -> Unit, onStatus: (String) -> Unit) {
         val st = RxState(avoid)
         val t0 = System.currentTimeMillis(); st.hopAt = t0; st.lastRxAt = t0; st.lastCheck = t0; st.lastFrameAt = t0; st.strongestSince = t0
-        val stats = BulkRx.Stats("MT7921AU")
-        val total = BulkRx.run("MT7921AU", conn, epRx, 16, 16384, { stop || restartRadio || hung }, waitMs = { if (iq.state == IQ_IDLE) 100L else IQ_POLL_MS }, onData = onData@{ b, n ->
+        val stats = BulkRx.Stats(tag)
+        val total = BulkRx.run(tag, conn, epRx, 16, 16384, { stop || restartRadio || hung }, waitMs = { if (iq.state == IQ_IDLE) 100L else IQ_POLL_MS }, onData = onData@{ b, n ->
             stats.transfer(n)
             st.lastRxAt = System.currentTimeMillis(); drops.heard(st.lastRxAt)
-            stats.sample("$n bytes, RXD", b, 0, 24)
+            stats.sample("$n bytes, RXD", b, 0, if (c3) 32 else 24)
             // I/Q blocks are MCU events too: before the answer check.
             if (iqLoaded) Mt7921Iq.block(b, n)?.let { blk -> iqBlock(b, blk); return@onData }
-            val ev = eventSeq(b, n)
+            val ev = eventSeq(b, n, c3)
             if (ev != null) {
                 cmdsAnswered++
                 if (ev == st.pendingSeq) {
@@ -429,7 +472,8 @@ class Mt7921uMonitor {
                 }
                 return@onData
             }
-            val f = parseRx(b, n, onBad = { crc -> if (crc) stats.badChecksum++ else stats.malformed++ }) ?: return@onData
+            val bad = { crc: Boolean -> if (crc) stats.badChecksum++ else stats.malformed++; Unit }
+            val f = (if (c3) parseRxC3(b, n, bad) else parseRx(b, n, bad)) ?: return@onData
             val (hopBand, hopCh) = st.current
             if (f.band == 2 && f.channel > 0) st.heard6[f.channel] = System.currentTimeMillis()
             else if (isDfs(f.band to f.channel)) st.heardDfs[f.channel] = System.currentTimeMillis()
@@ -437,7 +481,7 @@ class Mt7921uMonitor {
             val ch = if (f.channel > 0) monitorChannel(f.band, f.channel) else monitorChannel(hopBand, hopCh)
             stats.frame(f.rssi)
             if (st.deafTries > 0) {
-                UsbWifi.log("MT7921AU: frames back after putting monitor mode back on ${st.deafTries}x")
+                UsbWifi.log("$tag: frames back after putting monitor mode back on ${st.deafTries}x")
                 st.deafTries = 0; onStatus("$chipName · live · 2.4 + 5 + 6 GHz monitor")
             }
             st.lastFrameAt = System.currentTimeMillis()
@@ -459,7 +503,7 @@ class Mt7921uMonitor {
                 st.lastCheck = now
                 // Nothing arriving for a while (not even command answers): put the sniffer back on.
                 if (now - st.lastRxAt > 10_000) {
-                    UsbWifi.log("MT7921AU: receive stalled (${(now - st.lastRxAt) / 1000} s) - restarting the sniffer")
+                    UsbWifi.log("$tag: receive stalled (${(now - st.lastRxAt) / 1000} s) - restarting the sniffer")
                     runCatching { mcuUni(UNI_SNIFFER, snifferEnablePayload(true), wait = false) }
                     st.lastRxAt = now
                 }
@@ -470,17 +514,17 @@ class Mt7921uMonitor {
                     val sdr = com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
                     if (weak && sdr && radioRestarts < MAX_RESTARTS) {
                         // Started next to an SDR starting too: calibrated while short of power? Start again, the SDR now steady.
-                        UsbWifi.log("MT7921AU: only faint signals for ${WEAK_WINDOW_MS / 1000} s (strongest ${st.strongest} dBm) " +
+                        UsbWifi.log("$tag: only faint signals for ${WEAK_WINDOW_MS / 1000} s (strongest ${st.strongest} dBm) " +
                             "while an SDR runs too - restarting the radio")
                         restartRadio = true
                     } else if (weak && !st.weakSaid) {
                         st.weakSaid = true
-                        UsbWifi.log("MT7921AU: only faint signals for ${WEAK_WINDOW_MS / 1000} s (strongest ${st.strongest} dBm)" +
+                        UsbWifi.log("$tag: only faint signals for ${WEAK_WINDOW_MS / 1000} s (strongest ${st.strongest} dBm)" +
                             if (sdr) " while an SDR runs too: the adapter may be short of power on a shared USB port" else "")
                         onStatus("$chipName · live, hearing only faint signals" + if (sdr) " - with the SDR on the same USB port, try a powered USB hub" else "")
                     } else if (!weak && st.strongest > -128 && st.weakSaid) {
                         st.weakSaid = false
-                        UsbWifi.log("MT7921AU: strong signals again (${st.strongest} dBm)")
+                        UsbWifi.log("$tag: strong signals again (${st.strongest} dBm)")
                         onStatus("$chipName · live · 2.4 + 5 + 6 GHz monitor")
                     }
                     st.strongest = -128; st.strongestSince = now
@@ -490,7 +534,7 @@ class Mt7921uMonitor {
                 if (st.deafTries < DEAF_TRIES && now - st.lastFrameAt > DEAF_MS * (st.deafTries + 1)) {
                     st.deafTries++; fastHop = false
                     val sdr = com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
-                    UsbWifi.log(("MT7921AU: no frames for %d s while the firmware answers (CONN_ON_MISC 0x%08x WLCFG_0 0x%08x, " +
+                    UsbWifi.log(("$tag: no frames for %d s while the firmware answers (CONN_ON_MISC 0x%08x WLCFG_0 0x%08x, " +
                         "USB errors %d%s) - monitor mode on again, try %d of %d").format((now - st.lastFrameAt) / 1000,
                         rr(CONN_ON_MISC), rr(UDMA_WLCFG_0), ctlErrors, if (sdr) ", an SDR is running too" else "", st.deafTries, DEAF_TRIES))
                     runCatching { monitorOn(wait = false) }
@@ -498,7 +542,7 @@ class Mt7921uMonitor {
                         if (sdr) " - with the SDR on the same USB port, try a powered USB hub" else "")
                 } else if (st.deafTries >= DEAF_TRIES && now - st.lastFrameAt > DEAF_MS * (DEAF_TRIES + 1) && mayRestart(radioRestarts, now - restartedAt)) {
                     // Monitor mode didn't bring it back: from scratch, SDR or not. Unplugging it by hand did just that.
-                    UsbWifi.log("MT7921AU: still no frames after ${(now - st.lastFrameAt) / 1000} s")
+                    UsbWifi.log("$tag: still no frames after ${(now - st.lastFrameAt) / 1000} s")
                     restartRadio = true
                 }
             }
@@ -512,7 +556,7 @@ class Mt7921uMonitor {
                 if (++st.silentRun >= SILENT_SWITCHES) {
                     st.silentRun = 0
                     val chip = rrChecked(HW_CHIPID)
-                    UsbWifi.log("MT7921AU: $SILENT_SWITCHES channel switches in a row not confirmed (chip ${chip?.let { "0x%04x".format(it and 0xffff) } ?: "doesn't answer"})")
+                    UsbWifi.log("$tag: $SILENT_SWITCHES channel switches in a row not confirmed (chip ${chip?.let { "0x%04x".format(it and 0xffff) } ?: "doesn't answer"})")
                     if (chip == null) ctlFailRun = HUNG_AFTER
                     else if (mayRestart(radioRestarts, now - restartedAt)) restartRadio = true
                 }
@@ -545,7 +589,7 @@ class Mt7921uMonitor {
         if (iq.state == IQ_LIVE) runCatching { wr(Mt7921Iq.IQ_MODE, Mt7921Iq.IQ_MODE_STOP) }
         iq.state = IQ_IDLE
         frames.emit(freshMs(st.plan.size), onFrame)
-        UsbWifi.log("MT7921AU: RX loop stopped ($total B)" + iq.summary())
+        UsbWifi.log("$tag: RX loop stopped ($total B)" + iq.summary())
     }
 
     // ---- raw signals: I/Q dwells (Mt7921Iq, from Mtk79ICAP's iqstream.c) ----
@@ -862,15 +906,18 @@ class Mt7921uMonitor {
 
     companion object {
 
-        /** TXD words 0-1 (length, command type, MCU port; long format, command header) and the inner length. */
-        private fun txdHead(f: ByteArray, at: Int, total: Int) {
+        /** TXD words 0-1 (length, command type, MCU port; long format, command header) and the inner length. [c3]: the header type sits elsewhere, no long format. */
+        private fun txdHead(f: ByteArray, at: Int, total: Int, c3: Boolean) {
             putLe32(f, at, (total and 0xffff) or (2 shl 23) or (0x20 shl 25))
-            putLe32(f, at + 4, (1 shl 31) or (1 shl 16))
+            putLe32(f, at + 4, if (c3) 1 shl 14 else (1 shl 31) or (1 shl 16))
             putLe16(f, at + 32, total - 32)
         }
 
         /** Optional RXD groups: bit in the group mask and size, in reading order (4, 1, 2, 3, 5). */
         private val GROUPS = listOf(8 to 16, 1 to 16, 2 to 8, 4 to 8, 16 to 72)
+
+        /** The same on the MT7925. */
+        private val C3_GROUPS = listOf(8 to 16, 1 to 16, 2 to 16, 4 to 16, 16 to 96)
 
         /** Band (0 = 2.4, 1 = 5, 2 = 6 GHz) and channel of each hop. 6 GHz: the preferred scanning channels. */
         internal val HOP: List<Pair<Int, Int>> =
@@ -959,7 +1006,7 @@ class Mt7921uMonitor {
 
         // ---- registers (mt792x_regs.h) ----
         private const val HW_CHIPID = 0x70010200; private const val HW_REV = 0x70010204
-        private const val CHIP_ID_7961 = 0x7961
+        private const val CHIP_ID_7961 = 0x7961; private const val CHIP_ID_7925 = 0x7925
         private const val CONN_ON_MISC = 0x7C0600F0
         private const val TOP_MISC_FW_STATE = 0x7; private const val FW_PWR_ON = 1 shl 0; private const val FW_N9_RDY = 0x3
         private const val UDMA_TX_QSEL = 0x74000008; private const val FW_DL_EN = 1 shl 3
@@ -981,6 +1028,8 @@ class Mt7921uMonitor {
         private const val WFDMA_HOST_CONFIG = 0x7C027030; private const val HOST_CONFIG_USB_RXEVT_EP4_EN = 1 shl 6
         private const val DMA_SHDL = 0x7C026000
         private const val CBTOP_RGU_WF_SUBSYS_RST = 0x70002000 + 0x600; private const val WF_WHOLE_PATH = 1 shl 0
+        // MT7925 (mt792x_regs.h, mt792x_usb.c): its WiFi subsystem reset, and the word that reads INIT_DONE after it.
+        private const val C3_WF_SUBSYS_RST = 0x70028600; private const val C3_WFSYS_INIT_DONE_ADDR = 0x184C1604; private const val C3_WFSYS_INIT_DONE = 0x00001D1E
         private const val SWDEF_MODE = 0x41F200 + 0x3C
 
         // ---- MCU (mt76_connac_mcu.h, mt7921/mcu.c) ----
@@ -994,6 +1043,11 @@ class Mt7921uMonitor {
         internal const val EXT_CHANNEL_SWITCH = 0x08; internal const val EXT_SET_RX_PATH = 0x4E; internal const val EXT_EFUSE_BUFFER_MODE = 0x21
         internal const val CE_GET_NIC_CAPAB = 0x8A; internal const val CE_SET_RX_FILTER = 0x0A
         internal const val UNI_SNIFFER = 0x24
+        // MT7925 (mt7925/mcu.c): capability query, whole-efuse calibration and receive filter as unified commands.
+        internal const val UNI_BAND_CONFIG = 0x08; internal const val UNI_CHIP_CONFIG = 0x0E; internal const val UNI_EFUSE_CTRL = 0x2D
+        /** | 4 reserved | le16 tag | le16 length from the tag on | body |: NIC_CAPA (3); BUFFER_MODE (2) with efuse mode 0, whole format 1. */
+        internal val C3_CAPABILITY = byteArrayOf(0, 0, 0, 0, 3, 0, 4, 0)
+        internal val C3_EFUSE = byteArrayOf(0, 0, 0, 0, 2, 0, 8, 0, 0, 1, 0, 0)
         private const val MCU_TXD_LEN = 64; private const val UNI_TXD_LEN = 48
         private const val MCU_PKT_ID = 0xA0; private const val Q_QUERY = 0; private const val Q_SET = 1; private const val Q_NA = 3
         private const val S2D_H2N = 0; private const val S2D_H2C = 2
@@ -1001,7 +1055,9 @@ class Mt7921uMonitor {
         private const val MCU_RXD_LEN = 36; private const val RXD_SEQ_OFFSET = 29; private const val RXD_STATUS_OFFSET = 32
         private const val PATCH_IS_DL = 1; private const val PATCH_NOT_DL_SEM_SUCCESS = 2
         private const val FW_SCATTER_MAX = 4096
-        private const val PATCH_ADDR = 0x900000
+        private const val PATCH_ADDR = 0x900000; private const val C3_PATCH_ADDR = 0xE0002800.toInt()
+        /** MT7925: a longer receive descriptor before the same answer header. */
+        private const val C3_MCU_RXD_LEN = 44; private const val C3_RXD_SEQ_OFFSET = 37; private const val C3_RXD_STATUS_OFFSET = 40
 
         // Monitor filters (mt7921/main.c configure_filter, mt76_connac2 RFCR bits).
         /** Enable | pass FCS failures | control | other BSS - frames with a bad checksum are still dropped in [parseRx]. */
@@ -1016,6 +1072,8 @@ class Mt7921uMonitor {
         private const val PKT_TYPE_NORMAL = 2; private const val PKT_TYPE_RX_EVENT = 7; private const val PKT_FLAG_NORMAL_MCU = 1
         private const val RXD1_FCS_ERR = 1 shl 27
         private const val RXD2_HDR_TRANS = 1 shl 13; private const val RXD2_AMSDU_ERR = 1 shl 23; private const val RXD2_MAX_LEN_ERROR = 1 shl 24
+
+        private const val C3_RXD3_FCS_ERR = 1 shl 24; private const val C3_RXD2_HDR_TRANS = 1 shl 7
 
         // ---- firmware ----
 
@@ -1067,7 +1125,7 @@ class Mt7921uMonitor {
         private val EMPTY = ByteArray(0)
 
         /** Frame on the wire: | le32 length | 64-byte MCU TXD | payload | padding to 4 + 4 zero bytes |. */
-        internal fun cmdFrame(cmd: Int, payload: ByteArray, s: Int): ByteArray {
+        internal fun cmdFrame(cmd: Int, payload: ByteArray, s: Int, c3: Boolean = false): ByteArray {
             val cid = cmd and 0xFF
             val ext = (cmd ushr 8) and 0xFF
             val setQuery = if (ext != 0 || cmd and CMD_FIELD_CE != 0) (if (cmd and CMD_FIELD_QUERY != 0) Q_QUERY else Q_SET) else Q_NA
@@ -1075,7 +1133,7 @@ class Mt7921uMonitor {
             val total = MCU_TXD_LEN + payload.size
             val f = ByteArray(padded(4 + total))
             putLe32(f, 0, total and 0xffff)
-            txdHead(f, 4, total)
+            txdHead(f, 4, total, c3)
             putLe16(f, 4 + 34, (1 shl 15) or (0x20 shl 10)) // port MCU, queue RX_Q0
             f[4 + 36] = cid.toByte(); f[4 + 37] = MCU_PKT_ID.toByte(); f[4 + 38] = setQuery.toByte(); f[4 + 39] = s.toByte()
             f[4 + 41] = ext.toByte(); f[4 + 42] = s2d.toByte(); f[4 + 43] = (if (ext != 0) 1 else 0).toByte()
@@ -1084,13 +1142,15 @@ class Mt7921uMonitor {
         }
 
         /** A unified command: | le32 length | 48-byte UNI TXD | payload | padding |. */
-        internal fun uniFrame(cid: Int, payload: ByteArray, s: Int): ByteArray {
+        internal fun uniFrame(cid: Int, payload: ByteArray, s: Int, c3: Boolean = false): ByteArray {
             val total = UNI_TXD_LEN + payload.size
             val f = ByteArray(padded(4 + total))
             putLe32(f, 0, total and 0xffff)
-            txdHead(f, 4, total)
+            txdHead(f, 4, total, c3)
             putLe16(f, 4 + 34, cid)
-            f[4 + 37] = MCU_PKT_ID.toByte(); f[4 + 39] = s.toByte(); f[4 + 42] = S2D_H2N.toByte(); f[4 + 43] = UNI_EXT_ACK.toByte()
+            f[4 + 37] = MCU_PKT_ID.toByte(); f[4 + 39] = s.toByte(); f[4 + 42] = S2D_H2N.toByte()
+            // mt7925_mcu_fill_message: the chip-config answer is its data, no acknowledgement asked.
+            f[4 + 43] = (if (c3 && cid == UNI_CHIP_CONFIG) UNI_EXT_ACK and 1.inv() else UNI_EXT_ACK).toByte()
             System.arraycopy(payload, 0, f, 4 + UNI_TXD_LEN, payload.size)
             return f
         }
@@ -1109,6 +1169,13 @@ class Mt7921uMonitor {
             val p = ByteArray(68)
             p[4] = (if (fif != 0) 1 else 2).toByte()
             putLe32(p, 8, fif); putLe32(p, 12, bitmap); p[16] = bitOp.toByte()
+            return p
+        }
+
+        /** MT7925 SET_MAC80211_RX_FILTER: band 0, tag, length, mode 0 (a whole filter), the filter; no bitmap edit. */
+        internal fun c3FilterPayload(fif: Int): ByteArray {
+            val p = ByteArray(72)
+            putLe16(p, 4, 0x0C); putLe16(p, 6, 68); putLe32(p, 12, fif)
             return p
         }
 
@@ -1152,13 +1219,13 @@ class Mt7921uMonitor {
                                val chain0: Int? = null, val chain1: Int? = null)
 
         /** The sequence number of a firmware answer (event) in this transfer, or null for anything else. */
-        internal fun eventSeq(b: ByteArray, n: Int): Int? {
-            if (n < MCU_RXD_LEN) return null
+        internal fun eventSeq(b: ByteArray, n: Int, c3: Boolean = false): Int? {
+            if (n < (if (c3) C3_MCU_RXD_LEN else MCU_RXD_LEN)) return null
             val rxd0 = le32(b, 0)
             val type = (rxd0 ushr 27) and 0x1F
             val flag = (rxd0 ushr 16) and 0xF
-            if (type != PKT_TYPE_RX_EVENT || flag == PKT_FLAG_NORMAL_MCU) return null
-            return b[RXD_SEQ_OFFSET].toInt() and 0xff
+            if (type != PKT_TYPE_RX_EVENT || flag == PKT_FLAG_NORMAL_MCU || c3 && c3SwFrame(rxd0)) return null
+            return b[if (c3) C3_RXD_SEQ_OFFSET else RXD_SEQ_OFFSET].toInt() and 0xff
         }
 
         /**
@@ -1193,18 +1260,56 @@ class Mt7921uMonitor {
             // Signal: RCPI per antenna (group 5 word 6, else group 3 word 1), to dBm as mt76's to_rssi;
             // an antenna that heard nothing reports 0 (or 255) and is left out.
             val rcpiWord = when { g5 >= 0 -> le32(b, g5 + 24); g3 >= 0 -> le32(b, g3 + 4); else -> null }
-            fun chain(w: Int, c: Int): Int? = ((w ushr (8 * c)) and 0xff).takeIf { it in 1..254 }?.let { it / 2 - 110 }?.takeIf { it < 0 }
             // Two antennas: the word's other two bytes are not chains on this chip (Linux only counts those in its antenna mask).
-            val rssi = rcpiWord?.let { w -> (0 until 2).mapNotNull { chain(w, it) }.maxOrNull() }
+            val rssi = rcpiWord?.let { w -> (0 until 2).mapNotNull { chainDbm(w, it) }.maxOrNull() }
             val start = off + 2 * ((rxd2 ushr 14) and 0x3)
             if (end - start < 10) { onBad(false); return null }
-            val chfreq = (rxd3 ushr 8) and 0xff
-            val (band, ch) = when {
-                chfreq > 180 -> 2 to (chfreq - 181) * 4 + 1
-                chfreq > 14 -> 1 to chfreq
-                else -> 0 to chfreq
+            val (band, ch) = bandChannel((rxd3 ushr 8) and 0xff)
+            return Rx(start, end, rssi, band, ch, rcpiWord?.let { chainDbm(it, 0) }, rcpiWord?.let { chainDbm(it, 1) })
+        }
+
+        /** Antenna [c]'s level in an RCPI word, in dBm (mt76's to_rssi); null when it heard nothing. */
+        private fun chainDbm(w: Int, c: Int): Int? = ((w ushr (8 * c)) and 0xff).takeIf { it in 1..254 }?.let { it / 2 - 110 }?.takeIf { it < 0 }
+
+        /** The descriptor's channel code as band and channel. */
+        private fun bandChannel(chfreq: Int) = when {
+            chfreq > 180 -> 2 to (chfreq - 181) * 4 + 1
+            chfreq > 14 -> 1 to chfreq
+            else -> 0 to chfreq
+        }
+
+        /** MT7925: a software-type descriptor that is a received frame too (mt7925_queue_rx_skb). */
+        private fun c3SwFrame(rxd0: Int) = (rxd0 ushr 16) and 0x380F == 0x3801
+
+        /** [parseRx] for the MT7925 (mt7925_mac_fill_rx): | RXD (32) | optional groups 4, 1, 2, 3, 5 | header offset | frame |. */
+        internal fun parseRxC3(b: ByteArray, n: Int, onBad: (Boolean) -> Unit = {}): Rx? {
+            if (n < 32 || n > b.size) { onBad(false); return null }
+            val rxd0 = le32(b, 0); val rxd1 = le32(b, 4); val rxd2 = le32(b, 8); val rxd3 = le32(b, 12)
+            val type = (rxd0 ushr 27) and 0x1F
+            val flag = (rxd0 ushr 16) and 0xF
+            if (type != PKT_TYPE_NORMAL && !(type == PKT_TYPE_RX_EVENT && flag == PKT_FLAG_NORMAL_MCU) && !c3SwFrame(rxd0)) return null
+            if (rxd3 and C3_RXD3_FCS_ERR != 0) { onBad(true); return null }
+            if (rxd2 and (RXD2_AMSDU_ERR or RXD2_MAX_LEN_ERROR or C3_RXD2_HDR_TRANS) != 0) { onBad(false); return null }
+            val dmaLen = rxd0 and 0xffff
+            if (dmaLen > n) { onBad(false); return null }
+            val end = if (dmaLen in 1 until n) dmaLen else n
+            // Group 5 (rate details) is only there with group 3 (the signal levels).
+            val mask = (rxd1 ushr 16) and 31
+            if (mask and 16 != 0 && mask and 4 == 0) { onBad(false); return null }
+            var off = 32
+            var g3 = -1
+            for ((bit, size) in C3_GROUPS) {
+                if (mask and bit == 0) continue
+                if (off + size > end) { onBad(false); return null }
+                if (bit == 4) g3 = off
+                off += size
             }
-            return Rx(start, end, rssi, band, ch, rcpiWord?.let { chain(it, 0) }, rcpiWord?.let { chain(it, 1) })
+            val rcpiWord = if (g3 >= 0) le32(b, g3 + 12) else null
+            val start = off + 2 * ((rxd2 ushr 13) and 0x7)
+            if (end - start < 10) { onBad(false); return null }
+            val (band, ch) = bandChannel((rxd3 ushr 8) and 0xff)
+            val c0 = rcpiWord?.let { chainDbm(it, 0) }; val c1 = rcpiWord?.let { chainDbm(it, 1) }
+            return Rx(start, end, listOfNotNull(c0, c1).maxOrNull(), band, ch, c0, c1)
         }
 
         /** The channel as [MonitorFrames] takes it: the number on 2.4 / 5 GHz, MHz on 6 GHz (its numbers overlap theirs). */

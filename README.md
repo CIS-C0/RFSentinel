@@ -276,7 +276,7 @@ Everything the app does, grouped by area.
 
 - ESP32 boards over USB OTG (OUI-Spy, GhostESP, Marauder incl. dual-band ESP32-C5 boards, or through a Flipper Zero) or Bluetooth (OUI-SPY App-Controlled) add their detections and extend range
 - **Mesh radios:** a Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears on the map, read-only (experimental, untested on hardware)
-- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz) and **RTL8812CU / RTL8822CU** (2.4 + 5 GHz, experimental). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
+- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **MT7925U** (WiFi 7 adapters, 2.4 + 5 + 6 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz) and **RTL8812CU / RTL8822CU** (2.4 + 5 GHz, experimental). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
 - **Requested networks:** the WiFi names nearby devices ask for (probe requests), from a USB adapter or a Marauder board, in an optional list; **watch** a name to get an alert whenever any device asks for it
 - **USB Bluetooth adapters** as a second Bluetooth LE scanner, no root: the Bluetooth part of an MT7921AU, RTL8821AU or RTL8822BU combo adapter, or a USB Bluetooth dongle (standard controllers, Realtek RTL8761B / 8761C and others), listening only, with LE Coded long range where the chip has it; devices it hears get a **USB BT** badge (Settings → External hardware)
 - **Record frames to .pcap** for Wireshark (Settings → External hardware): every frame a USB WiFi adapter or V2X board hears, with its channel and signal
@@ -717,7 +717,7 @@ scanning and allow USB access on the prompt. RF Sentinel drives it directly
 over Android's USB host API (no root, no kernel driver), puts it in
 **receive-only monitor mode** and hops the channels (2.4 GHz on 88xxau, RTL8187,
 RT3070 and AR9271; 2.4 GHz and 5 GHz on 88x2bu, 8814au, MT7612U and MT7610U; 2.4, 5 and 6 GHz on the
-MT7921AU, 6 GHz on its 15 preferred scanning channels, where access points beacon). Access points
+MT7921AU and MT7925U, 6 GHz on its 15 preferred scanning channels, where access points beacon). Access points
 (beacons, probe responses) and client devices (probe requests, data frames)
 go through RF Sentinel's own rules like everything else, with a purple
 **USB WIFI** badge.
@@ -748,6 +748,7 @@ Realtek RTL8852BU / CU and Intel dongles aren't supported yet.
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
 | MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
+| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental, not tried on an adapter yet | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
@@ -1294,7 +1295,7 @@ firmware of the RT3070, MT7612U, MT7610U, MT7921AU and RTL8812BU / 8822BU adapte
 plugged in, the app asks before downloading those exact files once from
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git)
 (pinned commit, checked against their SHA-256; see `usb/Firmware.kt`). Neither build carries the
-RTL8811CU / 8821CU and RTL8812CU / 8822CU firmware: both ask and download it that way.
+RTL8811CU / 8821CU, RTL8812CU / 8822CU and MT7925U firmware: both ask and download it that way.
 
 In the full flavor, Mapbox is optional: with `MAPBOX_ACCESS_TOKEN=pk...` (your own public token) in
 `local.properties` (git-ignored) the build offers the Mapbox map; without it the app
@@ -1448,7 +1449,7 @@ drivers), and the RTL8187 driver from the Linux rtl8187 driver with Kismet's
 Android PCAP Capture as the USB reference. The MT7610U path follows the Linux mt76x0u driver. The MT7921AU (WiFi 6E) driver is ported from
 [mt76-usb-macos](https://github.com/Network-Weather/mt76-usb-macos) by Network Weather
 (BSD-3-Clause-Clear), a transcription of the MT7921 path of the Linux mt76 driver
-(openwrt/mt76, MediaTek and the mt76 authors, BSD-3-Clause-Clear); its transmit path was left out. Its raw-signal (I/Q) capture follows
+(openwrt/mt76, MediaTek and the mt76 authors, BSD-3-Clause-Clear); its transmit path was left out. The MT7925U (WiFi 7) part follows the same project's MT7925 port and mt76's mt7925. The MT7921AU's raw-signal (I/Q) capture follows
 [Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) by the MtkWifiRev contributors (MIT; driver parts
 BSD-3-Clause-Clear): the firmware patch is applied in memory at each start, never stored. Their firmware (Ralink rt2870.bin,
 MediaTek mt7662, mt7610u and MT7961, open ath9k_htc) is the unmodified linux-firmware images, with

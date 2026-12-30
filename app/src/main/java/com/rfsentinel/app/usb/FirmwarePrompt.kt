@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * FOSS build, and in both builds a chip the app carries no firmware for (RTL8821CU, RTL8822CU): asks before downloading a USB WiFi or Bluetooth chip's non-free firmware ([Firmware]). A notification
+ * FOSS build, and in both builds a chip the app carries no firmware for (RTL8821CU, RTL8822CU, MT7925U): asks before downloading a USB WiFi or Bluetooth chip's non-free firmware ([Firmware]). A notification
  * when the adapter is plugged in; tapping it (or the adapter line in Settings) opens Settings with the question.
  */
 object FirmwarePrompt {
@@ -48,19 +48,19 @@ object FirmwarePrompt {
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
     }
 
-    /** What waits for firmware: its name, the files still missing, and how to start it once they're here. */
-    private class Waiting(val name: String, val blobs: List<Firmware.Blob>, val retry: (Context) -> Unit)
+    /** What waits for firmware: its name, the files still missing, how to start it once they're here, and what to say then. */
+    private class Waiting(val name: String, val blobs: List<Firmware.Blob>, val ready: String = "starting the $name adapter", val retry: (Context) -> Unit)
 
     /** The WiFi adapter first, else the Bluetooth one; null when neither waits (or its files just arrived: started). */
     private fun waiting(context: Context): Waiting? {
         UsbWifi.firmwareNeeded?.let { chip ->
             val blobs = Firmware.missing(context, chip.driver)
-            if (blobs.isNotEmpty()) return Waiting(chip.name, blobs, UsbWifi::retry)
+            if (blobs.isNotEmpty()) return Waiting(chip.name, blobs, retry = UsbWifi::retry)
             UsbWifi.retry(context)
         }
         UsbBluetooth.firmwareNeeded?.let { (chip, files) ->
             val blobs = Firmware.missingFiles(context, files)
-            if (blobs.isNotEmpty()) return Waiting("$chip Bluetooth", blobs, UsbBluetooth::retry)
+            if (blobs.isNotEmpty()) return Waiting("$chip Bluetooth", blobs, retry = UsbBluetooth::retry)
             UsbBluetooth.retry(context)
         }
         return null
@@ -69,17 +69,29 @@ object FirmwarePrompt {
     /** The question, for the adapter waiting for its firmware; false when none is waiting. */
     fun show(activity: AppCompatActivity, onDone: () -> Unit = {}): Boolean {
         val chip = waiting(activity) ?: return false
+        ask(activity, chip, "This adapter needs its maker's firmware to run. That firmware isn't free software, so this " +
+            "build of RF Sentinel doesn't include it.") { onDone() }
+        return true
+    }
+
+    /** Settings: a firmware the adapter can do without ([blobs], missing here). [onDone]: whether it's here now. */
+    fun offer(activity: AppCompatActivity, name: String, blobs: List<Firmware.Blob>, why: String, onDone: (Boolean) -> Unit) {
+        var asked = true
+        ask(activity, Waiting(name, blobs, "used when the adapter next starts") {}, why, onStart = { asked = false }, onDone = onDone)
+            .setOnDismissListener { if (asked) onDone(false) }
+    }
+
+    private fun ask(activity: AppCompatActivity, chip: Waiting, why: String, onStart: () -> Unit = {}, onDone: (Boolean) -> Unit): androidx.appcompat.app.AlertDialog {
         val blobs = chip.blobs
         val kb = blobs.sumOf { it.size } / 1024
         val files = blobs.joinToString("\n") { "• ${it.name}" }
-        MaterialAlertDialogBuilder(activity)
+        return MaterialAlertDialogBuilder(activity)
             .setTitle("Download the ${chip.name} firmware?")
-            .setMessage("This adapter needs its maker's firmware to run. That firmware isn't free software, so this " +
-                "build of RF Sentinel doesn't include it.\n\nRF Sentinel can download it once (about $kb KB) from the " +
+            .setMessage("$why\n\nRF Sentinel can download it once (about $kb KB) from the " +
                 "Linux firmware repository at kernel.org, check it against a fixed fingerprint, and keep it on this " +
                 "phone:\n$files\n\nkernel.org sees your IP address, nothing else. The files stay under their maker's " +
                 "redistribution licence.")
-            .setPositiveButton("Download") { _, _ -> download(activity, chip, blobs, onDone) }
+            .setPositiveButton("Download") { _, _ -> onStart(); download(activity, chip, blobs, onDone) }
             .setNeutralButton("Licence") { _, _ ->
                 runCatching {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Firmware.licenceUrl(blobs.first()))))
@@ -87,10 +99,9 @@ object FirmwarePrompt {
             }
             .setNegativeButton("Not now", null)
             .show()
-        return true
     }
 
-    private fun download(activity: AppCompatActivity, chip: Waiting, blobs: List<Firmware.Blob>, onDone: () -> Unit) {
+    private fun download(activity: AppCompatActivity, chip: Waiting, blobs: List<Firmware.Blob>, onDone: (Boolean) -> Unit) {
         val app = activity.applicationContext
         Toast.makeText(activity, "Downloading the ${chip.name} firmware…", Toast.LENGTH_SHORT).show()
         activity.lifecycleScope.launch {
@@ -99,12 +110,12 @@ object FirmwarePrompt {
                 UsbWifi.log("Firmware for ${chip.name} downloaded and checked")
                 cancel(app)
                 chip.retry(app)
-                Toast.makeText(app, "Firmware ready: starting the ${chip.name} adapter", Toast.LENGTH_SHORT).show()
+                Toast.makeText(app, "Firmware ready: ${chip.ready}", Toast.LENGTH_SHORT).show()
             } else {
                 UsbWifi.log("Firmware download failed: ${UsbWifi.describe(error)}")
                 Toast.makeText(app, "Firmware download failed: ${error.message}", Toast.LENGTH_LONG).show()
             }
-            onDone()
+            onDone(error == null)
         }
     }
 }

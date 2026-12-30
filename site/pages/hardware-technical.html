@@ -158,6 +158,7 @@
 <tr><td>RTL8812BU / 8822BU</td><td>1-13, 36-48, 149-165, DFS 52-144</td><td>200 ms</td></tr>
 <tr><td>MT7612U</td><td>1-13, 36-165 including DFS</td><td>125 ms</td></tr>
 <tr><td>MT7921AU</td><td>2.4 + 5 GHz and the 6 GHz preferred scanning channels (5, 21, 37 ... 229), visited less often unless active</td><td>150 ms</td></tr>
+<tr><td>MT7925U (experimental)</td><td>As the MT7921AU</td><td>150 ms</td></tr>
 </tbody>
 </table></div>
 <ul>
@@ -222,7 +223,7 @@
 <li>P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental and untested on many systems.</li>
 <li>One dongle covers about 2 MHz at a time: a band is swept, so a short transmission can be missed while the tuner is elsewhere.</li>
 <li>USB power: an SDR or AC WiFi adapter can draw more than some phones give; use a powered hub or Y-cable if it keeps dropping.</li>
-<li>Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU) may not start on every board revision.</li>
+<li>Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU, MT7925U) may not start on every board revision.</li>
 </ul>
 
 <h2 id="faq-tech">Questions</h2>
