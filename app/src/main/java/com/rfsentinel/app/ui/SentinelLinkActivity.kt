@@ -807,12 +807,26 @@ class SentinelLinkActivity : AppCompatActivity() {
                 password.setSelection(password.text.length)
             }
         }
+        val times = com.rfsentinel.app.esp.BoardNet.EVERY_S
+        var every = LinkStore.boardNetEvery(this).takeIf { it in times } ?: times.last()
+        fun time(s: Int) = if (s < 60) "$s s" else "${s / 60} min"
+        val everyText = TextView(this).apply { textSize = 14f; setPadding(0, pad(12), 0, 0); text = "Sends every ${time(every)}" }
+        val slider = Slider(this).apply {
+            valueFrom = 0f; valueTo = (times.size - 1).toFloat(); stepSize = 1f; value = times.indexOf(every).toFloat()
+            contentDescription = "Time between two sends"
+            setLabelFormatter { time(times[it.toInt()]) }
+            addOnChangeListener { _, v, _ -> every = times[v.toInt()]; everyText.text = "Sends every ${time(every)}" }
+        }
+        val mac = com.rfsentinel.app.esp.SentinelBoard.links.firstNotNullOfOrNull { l -> l.address?.let(com.rfsentinel.app.esp.BoardNet::routerMac) }
         // Under the fields: with it above them, the password and the buttons were off the screen.
         val more = TextView(this).apply {
             textSize = 14f; setPadding(0, pad(8), 0, pad(8))
             text = com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }
                 ?.takeIf { LinkStore.boardNetOn(this@SentinelLinkActivity) }?.let { "Board: $it\n\n" }.orEmpty() +
-                "It sends at once for a new watchlist match, else every 5 minutes. WiFi listening pauses meanwhile. The packets are " +
+                "A new watchlist match goes out within a minute. While it sends, the board doesn't listen on WiFi, only on Bluetooth: " +
+                "the shorter the time, the more WiFi devices it misses and the more battery it uses. Less than 5 min needs firmware 0.5.4.\n\n" +
+                mac?.let { "In your router's list, the board is $it.\n\n" }.orEmpty() +
+                "The packets are " +
                 "encrypted with the group's key, but the board doesn't check the broker's certificate.\n\n" +
                 "If the WiFi has a sign-in page, like in a hotel or a café, a Sign in button shows up on the Sentinel Link screen: you " +
                 "sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\n" +
@@ -820,7 +834,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "its last try went. Not yet tested on a real board."
         }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see); addView(more)
+            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see); addView(everyText); addView(slider); addView(more)
         }
         fun save(on: Boolean) {
             LinkStore.setBoardNetOn(this, on)
@@ -850,6 +864,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                         name.error = "The board can't find a .local broker: use its IP address"; return@setOnClickListener
                     }
                     LinkStore.setBoardWifi(this, n, p)
+                    LinkStore.setBoardNetEvery(this, every)
                     if (com.rfsentinel.app.esp.BoardNet.setup(n, p, MqttRelay.parse(LinkStore.mqttBroker(this)) ?: run {
                             name.error = "Set a valid broker first"; return@setOnClickListener
                         }, LinkStore.mqttUser(this), LinkStore.mqttPassword(this).orEmpty(), ByteArray(8)) == null) {

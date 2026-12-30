@@ -186,7 +186,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     private fun sources(context: Context): List<Any?> {
         val link = com.rfsentinel.app.link.LinkStore
         return listOf(Prefs.boardAlone(context), link.groupKey(context)?.contentHashCode(), ownName(context), link.meshHops(context),
-            com.rfsentinel.app.oui.OuiWatchlist.version, link.boardNetOn(context), link.boardWifi(context), link.mqttBroker(context), link.mqttUser(context))
+            com.rfsentinel.app.oui.OuiWatchlist.version, link.boardNetOn(context), link.boardWifi(context), link.boardNetEvery(context), link.mqttBroker(context), link.mqttUser(context))
     }
 
     private fun ownName(context: Context) =

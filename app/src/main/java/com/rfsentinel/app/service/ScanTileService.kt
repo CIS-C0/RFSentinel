@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.rfsentinel.app.MainActivity
@@ -39,8 +40,20 @@ class ScanTileService : TileService() {
             // Started from the shade the scan has no location and finds nothing; once the app shows, the service gets it.
             if (!RFSentinelApp.inForeground && !Permissions.scansWithAppClosed(this)) openApp()
         } catch (e: Exception) {
-            // ForegroundServiceStartNotAllowedException on some API levels / OEMs.
+            // ForegroundServiceStartNotAllowedException on some API levels / OEMs: the app may start it once it shows.
+            startAsked = SystemClock.elapsedRealtime()
             openApp()
+        }
+    }
+
+    companion object {
+        private var startAsked = 0L
+
+        /** The tile was tapped just now and Android refused its start: true once, for the app that opened. */
+        fun takeStart(): Boolean {
+            val asked = startAsked
+            startAsked = 0L
+            return asked > 0 && SystemClock.elapsedRealtime() - asked < 30_000
         }
     }
 

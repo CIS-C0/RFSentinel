@@ -570,13 +570,14 @@ void begin(uint8_t *body, size_t &n, uint32_t unix, bool sayName)
         text(body, n, name, nameLen, 24);
 }
 
-bool netDue(const Seen &s, uint32_t now)
+bool netDue(const Seen &s, uint32_t now, uint32_t again)
 {
-    return rfsplan::fullDue({s.at.lastMs, s.netMs, s.netMs}, s.rules, false, now);
+    return rfsplan::fullDue({s.at.lastMs, s.netMs, s.netMs}, s.rules || now - s.netMs >= again, false, now);
 }
 
-// Whole records: watchlist matches first, then everything else in the room left. [net]: for WiFi, with its own sent times.
-int pack(uint8_t *body, size_t &n, uint32_t now, bool net, int &matched)
+// Whole records: watchlist matches first, then everything else in the room left. [net]: for WiFi, with its own sent times,
+// and [again] ms before a repeat.
+int pack(uint8_t *body, size_t &n, uint32_t now, bool net, int &matched, uint32_t again = 0)
 {
     Seen *end = seen + MAX_SEEN + nothers;
     int count = 0;
@@ -585,7 +586,7 @@ int pack(uint8_t *body, size_t &n, uint32_t now, bool net, int &matched)
             Seen *best = nullptr;
             auto sent = [&](const Seen &s) { return net ? s.netMs : s.at.fullMs; };
             for (Seen *s = pass ? seen + MAX_SEEN : seen; s < (pass ? end : seen + MAX_SEEN); s++) {
-                if (!s->used || !(net ? netDue(*s, now) : rfsplan::fullDue(s->at, s->rules, live, now)) ||
+                if (!s->used || !(net ? netDue(*s, now, again) : rfsplan::fullDue(s->at, s->rules, live, now)) ||
                     n + deviceSize(*s) > MAX_BODY)
                     continue;
                 // Never sent before the repeats, then the strongest.
@@ -1019,16 +1020,16 @@ bool resting()
     return saving && millis() % 60000 >= 15000;
 }
 
-bool netDue(bool any)
+bool netDue(bool any, uint32_t again)
 {
     uint32_t now = millis();
     for (Seen *s = seen; seen && s < seen + MAX_SEEN + nothers; s++)
-        if (s->used && (any ? netDue(*s, now) : s->rules && !s->netMs))
+        if (s->used && (any ? netDue(*s, now, again) : s->rules && !s->netMs))
             return true;
     return false;
 }
 
-int netPackets(rfsnet::Packet *to, int max)
+int netPackets(rfsnet::Packet *to, int max, uint32_t again)
 {
     uint32_t now = millis(), unix = getValidTime(RTCQualityFromNet);
     netJobMs = now = now ? now : 1;
@@ -1040,7 +1041,7 @@ int netPackets(rfsnet::Packet *to, int max)
         size_t n = 0;
         int matched = 0;
         begin(body, n, unix, nameLen && !made);
-        if (!pack(body, n, now, true, matched) || !(to[made].len = seal(V_DEVICES, body, n, to[made].b)))
+        if (!pack(body, n, now, true, matched, again) || !(to[made].len = seal(V_DEVICES, body, n, to[made].b)))
             break;
     }
     return made;

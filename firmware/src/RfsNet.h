@@ -8,6 +8,7 @@
 //
 // Setup (CMD_NET, after the command byte): [version u8 = 1][on u8] then, when on: [network][its password][tls u8][host]
 //   [port u16 LE][user][password] (each text: [len u8][UTF-8], at most 32, 63, 64, 64, 64)[topic 8 bytes]
+//   [seconds between two visits / 10, u8: optional, 0 or missing = 5 minutes]
 #pragma once
 
 #include <stddef.h>

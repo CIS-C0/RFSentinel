@@ -343,7 +343,8 @@ object DeviceRegistry {
         }
         val by = when { seqPrev != null -> "same probe fingerprint, frame count carried on"; uuid != null -> "same WPS UUID"; else -> "same advert fingerprint" }
         val carried = synchronized(prev) {
-            (prev.hits.ifEmpty { prev.inherited }).map { h ->
+            // Not "New device" of Watch this place: that watch follows the new address itself, and this would alert again.
+            (prev.hits.ifEmpty { prev.inherited }).filterNot(PlaceWatch::isMatch).map { h ->
                 h.copy(
                     confidence = (h.confidence - 5).coerceAtLeast(0),
                     evidence = "Same device as ${prev.mac} before its address rotated ($by, " +

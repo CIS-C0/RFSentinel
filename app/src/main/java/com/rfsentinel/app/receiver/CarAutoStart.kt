@@ -26,7 +26,7 @@ import com.rfsentinel.app.util.Prefs
 object CarAutoStart {
 
     private const val TAG = "CarAutoStart"
-    /** Wireless Android Auto drops now and then and is back within seconds: only a car gone this long is one you left. */
+    /** "Wait before stopping": wireless Android Auto drops now and then and is back within seconds, only a car gone this long is one you left. */
     private const val LEFT_MS = 60_000L
     private val main = Handler(Looper.getMainLooper())
     private var leaving: Runnable? = null
@@ -72,7 +72,10 @@ object CarAutoStart {
             leaving = null
             // The car's Bluetooth went but Android Auto still runs: its own end stops the scan.
             if (!com.rfsentinel.app.car.CarState.connected) left(app, why)
-        }.also { main.postDelayed(it, LEFT_MS) }
+        }
+        // Posted without the wait too: Android Auto's end is told just before [CarState.connected] says so.
+        if (!Prefs.carStopWait(context)) { main.post(leaving!!); return }
+        main.postDelayed(leaving!!, LEFT_MS)
         com.rfsentinel.app.util.HwLogs.phone.log("The car went ($why): scanning stops in ${LEFT_MS / 1000} s if it isn't back")
     }
 

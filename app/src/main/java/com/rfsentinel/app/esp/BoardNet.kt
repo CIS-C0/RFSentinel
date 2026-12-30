@@ -14,8 +14,12 @@ object BoardNet {
     private const val CMD_NET = 0x08
     val OFF = byteArrayOf(1, 0)
 
+    /** How often it may send, in seconds: what the slider offers. A board before 0.5.4 stays at the last one. */
+    val EVERY_S = listOf(10, 30, 60, 120, 300)
+
     /** The setup, or null when a field doesn't fit what the board takes. */
-    fun setup(wifi: String, wifiPassword: String, broker: MqttRelay.Broker, user: String, password: String, topic: ByteArray): ByteArray? {
+    fun setup(wifi: String, wifiPassword: String, broker: MqttRelay.Broker, user: String, password: String, topic: ByteArray,
+              everyS: Int = EVERY_S.last()): ByteArray? {
         val out = ByteArrayOutputStream()
         fun text(s: String, max: Int): Boolean { val b = s.toByteArray(); if (b.size > max) return false; out.write(b.size); out.write(b); return true }
         out.write(1); out.write(1)
@@ -26,6 +30,7 @@ object BoardNet {
         out.write(broker.port and 0xff); out.write(broker.port shr 8)
         if (!text(user, 64) || !text(password, 64)) return null
         out.write(topic)
+        if (everyS != EVERY_S.last()) out.write((everyS / 10).coerceIn(1, 255)) // older firmware doesn't look past the topic
         return out.toByteArray()
     }
 
@@ -35,7 +40,13 @@ object BoardNet {
         val key = LinkStore.groupKey(c) ?: return OFF
         val broker = MqttRelay.parse(LinkStore.mqttBroker(c)) ?: return OFF
         return setup(LinkStore.boardWifi(c), LinkStore.boardWifiPassword(c), broker, LinkStore.mqttUser(c),
-            LinkStore.mqttPassword(c).orEmpty(), MqttRelay.topicBytes(key)) ?: OFF
+            LinkStore.mqttPassword(c).orEmpty(), MqttRelay.topicBytes(key), LinkStore.boardNetEvery(c)) ?: OFF
+    }
+
+    /** The WiFi address a router shows for the board: two below its Bluetooth one ([bluetooth]), as Espressif numbers its chips. */
+    fun routerMac(bluetooth: String): String? {
+        val last = bluetooth.takeLast(2).toIntOrNull(16)?.takeIf { bluetooth.length == 17 } ?: return null
+        return bluetooth.dropLast(2).uppercase() + "%02X".format((last - 2) and 0xff)
     }
 
     fun command(setup: ByteArray) = byteArrayOf(CMD_NET.toByte()) + setup

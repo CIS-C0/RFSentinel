@@ -204,6 +204,12 @@ static bool homeWifi()
         connect(); giveNet(netSetup(true)); run(300); leave();
         run(500); air(mgmt(0x80, 78, "camera 2")); run(70000);
         CHECK(emuNet.tls && !emuNet.published.empty());
+        // A shorter time from the app: devices still there go out again at that pace, and WiFi listens in between.
+        connect(); giveNet(netSetup() + Bytes(1, 1)); run(300); leave(); run(15000);
+        emuNet.published.clear();
+        int listened = 0;
+        for (int i = 0; i < 120; i++) { air(mgmt(0x80, 90, "net")); run(500); listened += emuWifi.promiscuous; }
+        CHECK(emuNet.published.size() >= 3 && emuNet.published.size() <= 6 && listened > 40);
         connect(); giveNet(Bytes("\1\0", 2)); run(300);
         CHECK(has(info(), "net=0;netst=off;") && !emuFlash.count("/prefs/rfsnet.bin"));
     });

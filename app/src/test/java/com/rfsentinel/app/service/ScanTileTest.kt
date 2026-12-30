@@ -41,6 +41,21 @@ class ScanTileTest {
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
+    @Test fun `refused by Android, the app that opens may start it, once`() {
+        assertEquals(false, ScanTileService.takeStart())
+        ScanForegroundService.isRunning = false
+        val refusing = object : android.content.ContextWrapper(app) {
+            override fun startForegroundService(service: android.content.Intent?) = throw IllegalStateException("refused")
+        }
+        shadowOf(app).grantPermissions(*Permissions.required().toTypedArray())
+        val tile = Robolectric.buildService(ScanTileService::class.java).create().get()
+        org.robolectric.util.ReflectionHelpers.setField(android.content.ContextWrapper::class.java, tile, "mBase", refusing)
+        tile.onClick()
+        assertEquals(MainActivity::class.java.name, shadowOf(app).nextStartedActivity.component?.className)
+        assertTrue(ScanTileService.takeStart())
+        assertEquals(false, ScanTileService.takeStart())
+    }
+
     @Test fun `no location permission, only the app opens`() {
         ScanForegroundService.isRunning = false
         Robolectric.buildService(ScanTileService::class.java).create().get().onClick()

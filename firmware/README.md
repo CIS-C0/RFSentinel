@@ -76,7 +76,7 @@ The app can tell a board to watch, stop or save power (listen 15 s of each minut
 (CMD_CONTROL 0x07) or from afar over the group's LoRa channel (packet version 6, answered with version 7). A command
 counts once, for one board, within 10 minutes when the board has a clock; it is written to flash before it is done.
 CMD_NET (0x08) gives the board a home WiFi and an MQTT broker, off unless the app sends it (`src/RfsNet.cpp`): every
-few minutes it stops listening on WiFi, joins, sends the same sealed packets, and listens again. TLS is encrypted, but
+5 minutes, or down to every 10 seconds if the app says so, it stops listening on WiFi, joins, sends the same sealed packets, and listens again. TLS is encrypted, but
 the broker's certificate is not checked. When the broker can't be reached it asks Android's test address
 (`connectivitycheck.gstatic.com`) over plain HTTP: a network with a sign-in page answers itself, with the page's address.
 CMD_LOOK (0x09) does only that, also while a phone is linked, and sends the address to the app in REC_LINK records.

@@ -416,11 +416,13 @@ class MainActivity : AppCompatActivity() {
             if (f != filter) filterChips[f]?.let { it.isChecked = true; scrollToChip(it) }
         }
         updateStatus()
+        if (com.rfsentinel.app.service.ScanTileService.takeStart() && !ScanForegroundService.isRunning) startScanning()
         // Every time the app comes to the front (this screen can stay alive for days): Settings > Check for updates on app open.
         // First asks once which online services may contact their servers (all off until then).
         if (Prefs.onboardingDone(this)) {
             // A yes to map tiles reopens the screen so its map draws them (the update check runs then).
             if (!Prefs.onlineAsked(this)) com.rfsentinel.app.util.Online.askAll(this) {
+                com.rfsentinel.app.alpr.CameraPrefetch.startIfWaiting(this)
                 if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) recreate()
                 else com.rfsentinel.app.util.UpdateChecker.checkOnStartup(this)
             }

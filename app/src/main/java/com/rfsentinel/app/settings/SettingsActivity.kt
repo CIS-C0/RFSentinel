@@ -1971,7 +1971,8 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
         withUnit(binding.intervalInput, "s")
         info(binding.batteryButton, "Opens Android's battery settings: set RF Sentinel to Unrestricted so scanning keeps going with the screen off.")
-        info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops a minute after you leave, so a short drop of wireless Android Auto changes nothing.")
+        info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops as soon as you leave.")
+        info(binding.carStopWaitSwitch, "When the car disconnects, the scan and its trace go on for a minute, and stop only if the car isn't back. Turn it on if wireless Android Auto drops now and then and ends your scan.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
             "from RF Sentinel, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
             "sound, the spoken alert and the app's own car screens still work, and nothing goes to the phone's notifications either.")
@@ -2022,8 +2023,9 @@ class SettingsActivity : AppCompatActivity() {
             "• Back: one gone that is heard again within the time set. Alerts.\n" +
             "• Moving: one whose signal jumps by the dB set, that many times. Alerts.\n" +
             "The defaults are AntiHunter's: 5 min, -60 dBm, 60 s, 2 min, 5 min, 20 dB, 3 times; 300 m is ours. " +
-            "A phone's new random address linked to its earlier one counts as the same phone. Paused while you're farther than " +
-            "Pause beyond. Keeps what it learned until you turn it off, even if the phone restarts. Changes apply at once.\n\n" +
+            "A phone that only changed its random address isn't new, as far as RF Sentinel can tell. Paused while you're farther than " +
+            "Pause beyond. When you come back, phones and tags around are learned again without an alert for the Learn for time, " +
+            "since their addresses changed meanwhile; devices with a fixed address still alert. Keeps what it learned until you turn it off, even if the phone restarts. Changes apply at once.\n\n" +
             "Signal from: -60 dBm is close, the same room or the next. -70 or -80 catches devices farther away, but also " +
             "neighbours and passers-by: more alerts. -50 only what is very close.\n\n" +
             "Counts what this phone, its USB and ESP32 hardware and Sentinels linked over Bluetooth hear. Not LoRa nodes, nor devices " +
@@ -4078,6 +4080,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.carRecordSwitch.setOnCheckedChangeListener { _, on ->
             if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
         }
+        binding.carStopWaitSwitch.isChecked = Prefs.carStopWait(this)
         binding.carDevicesButton.setOnClickListener { chooseCarDevices() }
         updateCarDevicesText()
         binding.carMusicSwitch.isChecked = Prefs.carMusic(this)
@@ -4599,6 +4602,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setAutoStartOnBoot(this, binding.bootSwitch.isChecked)
         Prefs.setCarAutoStart(this, binding.carAutoSwitch.isChecked)
         Prefs.setCarAutoRecord(this, binding.carRecordSwitch.isChecked)
+        Prefs.setCarStopWait(this, binding.carStopWaitSwitch.isChecked)
         Prefs.setCarMusic(this, binding.carMusicSwitch.isChecked)
 
         categorySwitches.forEach { (c, sw) -> if (c != Category.MOBILE_PRINTER || moved(sw)) Prefs.setCategoryEnabled(this, c, sw.isChecked) }

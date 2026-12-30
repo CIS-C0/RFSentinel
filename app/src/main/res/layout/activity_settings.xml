@@ -229,6 +229,12 @@
                 android:text="Record a trace in the car" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/carStopWaitSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Wait a minute before stopping" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/carMusicSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

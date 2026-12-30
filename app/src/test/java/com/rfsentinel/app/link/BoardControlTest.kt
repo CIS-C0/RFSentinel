@@ -112,6 +112,10 @@ class BoardControlTest {
         val want = byteArrayOf(1, 1, 3) + "net".toByteArray() + byteArrayOf(8) + "password".toByteArray() + byteArrayOf(1, 1) + "h".toByteArray() +
             byteArrayOf(0xB3.toByte(), 0x22, 0, 0) + ByteArray(8) { 9 }
         assertEquals(want.toList(), s.toList())
+        // The time between sends: one more byte, none for the 5 minutes every firmware knows.
+        assertEquals(want.toList() + 1.toByte(), BoardNet.setup("net", "password", b, "", "", ByteArray(8) { 9 }, 10)!!.toList())
+        assertEquals("02:00:00:00:00:FF", BoardNet.routerMac("02:00:00:00:00:01"))
+        assertNull(BoardNet.routerMac("usb"))
         assertEquals("0", BoardAlone.hash(BoardNet.OFF))
         fun seen(name: String, freq: Int, rssi: Int, how: String = "[WPA2-PSK-CCMP][ESS]") = BoardNet.Seen(name, freq, rssi, how)
         assertEquals(listOf("home", "guest"), BoardNet.choices(listOf(seen("guest", 2412, -70, "[ESS]"), seen("home", 5180, -30), seen("home", 2437, -60),

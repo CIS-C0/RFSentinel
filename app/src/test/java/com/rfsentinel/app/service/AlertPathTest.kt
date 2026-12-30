@@ -129,6 +129,19 @@ class AlertPathTest {
         assertTrue(follow.single().at - (t0 + 15 * 60_000) in 0..10_000)
     }
 
+    @Test fun newAtTheWatchedPlaceIsNoFollower() {
+        val d = drive()
+        val mac = "00:00:5E:00:00:06"
+        val new = com.rfsentinel.app.detect.Hit(com.rfsentinel.app.detect.Category.CUSTOM, "New device: phone", 70, "", "${PlaceWatch.SOURCE} on Pixel")
+        for (s in 0 until 20 * 60 step 5) {
+            d.at(10.0 + s * 10.0 / 111_000, 20.0)
+            if (s % 60 == 0) d.evidence(mac, listOf(new), t0 + s * 1000L)
+            d.hear(ble(mac, t0 + s * 1000L))
+        }
+        assertTrue(d.alerts.any { it.title.contains("New device") })
+        assertEquals(emptyList<String>(), d.alerts.filter { it.following }.map { it.title })
+    }
+
     @Test fun shopGearYouPassEveryDayIsNoEmergencyVehicle() {
         val d = drive()
         // The service's own lists load first: they would replace the ones below.

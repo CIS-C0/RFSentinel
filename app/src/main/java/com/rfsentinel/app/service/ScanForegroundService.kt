@@ -1164,8 +1164,9 @@ class ScanForegroundService : Service() {
         maybeLog(a, best, c.vendor, loc, now, via, shop)
         if (!quiet && !shop) maybeAlert(a, best, c.hits, now, via)
         if (!quiet) radarHeard(mac, a.rssi)
-        // Following is about this phone: a device near another Sentinel isn't following it.
-        if (via != null) return
+        // Following is about this phone: a device near another Sentinel isn't following it. New at the watched place isn't either:
+        // back home with a phone that was in the car, every address of it would "follow you".
+        if (via != null || c.hits.all { it.listOnly || PlaceWatch.isMatch(it) }) return
 
         val trackerPaused = best.category == Category.TRACKER && now < Prefs.trackerFollowPausedUntil(this)
         val followMs = Prefs.followMinMinutes(this) * 60_000L
@@ -2135,7 +2136,7 @@ class ScanForegroundService : Service() {
             // Still on since before a restart: back to what it learned (it keeps the place: away if the phone moved).
             val kept = placeFile.takeIf { it.exists() }?.let { f -> runCatching { f.readText() }.getOrNull() }
                 ?.takeIf { it.startsWith("$since\n") }?.substringAfter('\n')
-            if (kept != null && placeWatch.restore(kept, now)) {
+            if (kept != null && placeWatch.restore(kept, now, placeFile.lastModified())) {
                 placeLearnedLogged = !placeWatch.learning(now)
                 Log.i(TAG, "Place watch restored: ${placeWatch.learned} known, ${(now - placeWatch.startedAt) / 60_000} min on")
                 placeStatus("On again after a restart, ${placeWatch.learned} devices known", now)
@@ -2160,7 +2161,7 @@ class ScanForegroundService : Service() {
         // Names for the reports: a device gone isn't on the list any more.
         if (placeNames.size > PLACE_NAMES_MAX) placeNames.clear()
         near.forEach { d -> placeNames[d.mac] = placeName(d) }
-        val events = placeWatch.check(now, here, near.map { d -> PlaceWatch.Device(d.mac, d.rssi, d.lastSeen, d.source.name) }) {
+        val events = placeWatch.check(now, here, near.map { d -> PlaceWatch.Device(d.mac, d.rssi, d.lastSeen, d.source.name, placeKind(d)) }) {
             DeviceRegistry.linkedFrom(it)
         }
         if (!placeWatch.learning(now) && !placeLearnedLogged) {
@@ -2188,7 +2189,17 @@ class ScanForegroundService : Service() {
 
     private fun placeName(d: DeviceRegistry.Snapshot) = d.name ?: d.vendor ?: d.deviceType.takeIf { it.isNotBlank() }
 
-    private fun placeHow(who: String) = "Watch this place on $who (Settings › What to detect › Trackers & followers)"
+    /** [PlaceWatch.Device.kind]. Random static addresses mostly stay, but Apple's Find My devices change them every 15 minutes. */
+    private fun placeKind(d: DeviceRegistry.Snapshot): String? {
+        val fixed = when (d.addressType) {
+            com.rfsentinel.app.detect.AddressType.PUBLIC, com.rfsentinel.app.detect.AddressType.WIFI_GLOBAL -> true
+            com.rfsentinel.app.detect.AddressType.RANDOM_STATIC -> d.vendor?.startsWith("Apple") != true
+            else -> false
+        }
+        return if (fixed) null else "${d.source} ${d.vendor.orEmpty()}"
+    }
+
+    private fun placeHow(who: String) = "${PlaceWatch.SOURCE} on $who (Settings › What to detect › Trackers & followers)"
 
     /**
      * A Watch this place report. A new device gets a "New device" match for [PLACE_HIT_MS]: it alerts, is logged and goes to

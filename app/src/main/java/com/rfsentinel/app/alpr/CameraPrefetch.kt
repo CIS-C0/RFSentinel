@@ -11,6 +11,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.rfsentinel.app.service.ScanForegroundService
+import com.rfsentinel.app.util.Online
 import com.rfsentinel.app.util.Permissions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,20 @@ object CameraPrefetch {
             )
             is State.Failed -> h.showCameraDownload(ctx, "Couldn't download known cameras", s.reason, 0, 0, false)
         }
+    }
+
+    /** Asked for in the first setup, before the question about online services was answered. */
+    private var waiting = false
+
+    /** [start], or once [Online.Service.CAMERAS] is allowed ([startIfWaiting]). */
+    fun startWhenAllowed(context: Context) {
+        waiting = !Online.allowed(Online.Service.CAMERAS)
+        if (!waiting) start(context)
+    }
+
+    fun startIfWaiting(context: Context) {
+        if (waiting && Online.allowed(Online.Service.CAMERAS)) start(context)
+        waiting = false
     }
 
     fun start(context: Context) {

@@ -40,7 +40,8 @@ uint32_t fnv(const uint8_t *p, size_t n);
 bool writeFile(const char *path, const uint8_t *b, size_t n);
 bool removeFile(const char *path);
 size_t readFile(const char *path, uint8_t *b, size_t cap);
-bool netDue(bool any);                          // something to send over WiFi: a new watchlist match, or with [any] anything new
-int netPackets(rfsnet::Packet *to, int max);    // seals up to [max] packets, returns how many
+// Something to send over WiFi: a new watchlist match, or with [any] anything new, or heard on [again] ms after it was sent.
+bool netDue(bool any, uint32_t again);
+int netPackets(rfsnet::Packet *to, int max, uint32_t again); // seals up to [max] packets, returns how many
 void netSent(bool ok);                          // what became of the last ones: when not [ok] they are due again
 } // namespace rfsalone

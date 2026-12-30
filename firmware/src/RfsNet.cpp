@@ -9,6 +9,7 @@
 #include "concurrency/LockGuard.h"
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <algorithm>
 #include <atomic>
 #include <esp_event.h>
 #include <esp_heap_caps.h>
@@ -35,6 +36,7 @@ struct Conf {
     char ssid[33], wifiPass[64], host[65], user[65], pass[65], topic[28];
     bool tls;
     uint16_t port;
+    uint32_t everyMs;
 };
 
 // One visit to the network. The task writes [result] then [done]; the main loop writes [cancel] and frees it after [done].
@@ -90,6 +92,7 @@ bool parse(const uint8_t *b, size_t n, Conf &c)
     strcpy(c.topic, "rfsentinel/");
     for (int i = 0; i < 8; i++)
         snprintf(c.topic + 11 + 2 * i, 3, "%02x", b[p + i]);
+    c.everyMs = p + 8 < n && b[p + 8] ? b[p + 8] * 10000u : EVERY_MS;
     return true;
 }
 
@@ -540,14 +543,15 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
     }
     if (!conf || !mayRun || !radioFree)
         return false;
-    uint32_t wait = fails ? (fails > 5 ? MAX_WAIT_MS : MATCH_MS << fails) : 0; // 2, 4, 8, 16, 30 minutes
-    if (now - lastMs < (wait > MATCH_MS ? wait : MATCH_MS))
+    uint32_t wait = fails ? (fails > 5 ? MAX_WAIT_MS : MATCH_MS << fails) // 2, 4, 8, 16, 30 minutes
+                          : std::min(MATCH_MS, conf->everyMs);
+    if (now - lastMs < wait)
         return false;
-    if (!rfsalone::netDue(now - lastMs >= EVERY_MS))
+    if (!rfsalone::netDue(now - lastMs >= conf->everyMs, conf->everyMs))
         return false;
     lastMs = now;
     job = new (std::nothrow) Job();
-    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS))) {
+    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS, conf->everyMs))) {
         if (start(freeRadio))
             return false;
         rfsalone::netSent(false);

@@ -175,6 +175,51 @@ class AntiHunterIdeasTest {
         assertEquals(listOf("R"), out.map { it.mac })
     }
 
+    private fun apple(mac: String, t: Long) = PlaceWatch.Device(mac, -50, t, "BLE", "BLE Apple")
+
+    @Test
+    fun anUnlinkedNewAddressTakesThePlaceOfOneOfItsKindThatWentSilent() {
+        val w = PlaceWatch()
+        var t = learn(w, null, listOf("A0", "B0"))
+        val out = ArrayList<PlaceWatch.Event>()
+        fun look(vararg on: String) { out += w.check(t, null, on.map { apple(it, t) }) { null }; t += 10_000 }
+        repeat(6) { look("A0", "B0") }
+        repeat(30) { look("A1", "B1") } // both changed at once
+        assertTrue(out.isEmpty())
+        repeat(3) { look("A1", "B1", "C") } // nobody left: a third one
+        assertEquals(listOf("C"), out.map { it.mac })
+        // A visitor comes while one is briefly silent: reported as soon as that one is heard again.
+        out.clear()
+        repeat(3) { look("A1", "B1", "D") }
+        assertTrue(out.isEmpty()) // could be C with a new address
+        repeat(2) { look("A1", "B1", "C", "D") }
+        assertEquals(listOf(PlaceWatch.Kind.NEW to "D"), out.filter { it.kind == PlaceWatch.Kind.NEW }.map { it.kind to it.mac })
+    }
+
+    @Test
+    fun comingHomeOnlyAFixedAddressIsNew() {
+        val home = 10.0 to 20.0
+        val w = PlaceWatch()
+        var t = learn(w, home, listOf("P0"))
+        assertTrue(w.check(t, 10.1 to 20.0, emptyList()) { null }.isEmpty() && w.away)
+        t += 60 * min
+        val out = ArrayList<PlaceWatch.Event>()
+        fun look(vararg on: PlaceWatch.Device) { out += w.check(t, home, on.toList()) { null }; t += 10_000 }
+        repeat(6) { look(apple("P1", t), apple("Q1", t), dev("CAM", t)) }
+        assertEquals(listOf("CAM"), out.map { it.mac })
+        out.clear(); t += PlaceWatch.LEARN_MS
+        repeat(3) { look(apple("P1", t), apple("Q1", t), apple("R", t), dev("CAM", t)) }
+        assertEquals(listOf("R"), out.filter { it.kind == PlaceWatch.Kind.NEW }.map { it.mac })
+        // Off for the night: the same; off for a moment: not.
+        val text = w.save()
+        for ((savedAgo, new) in listOf(8 * 60 * min to emptyList(), min to listOf("S"))) {
+            val r = PlaceWatch()
+            assertTrue(r.restore(text, t, t - savedAgo))
+            val seen = (0 until 3).flatMap { r.check(t + it * 10_000L, home, listOf(apple("S", t + it * 10_000L))) { null } }
+            assertEquals(new, seen.map { it.mac })
+        }
+    }
+
     @Test
     fun goneAfterTwoMinutesBackWithinFiveAndNotLater() {
         val w = PlaceWatch()

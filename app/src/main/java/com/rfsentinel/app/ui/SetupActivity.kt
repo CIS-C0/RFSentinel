@@ -345,7 +345,9 @@ class SetupActivity : AppCompatActivity() {
             "with its progress in your notifications.", small = true)
         // Same radius as in Settings and the map menu.
         binding.page.addView(CameraRadiusSlider.create(this))
-        val btn = button("Download cameras around me now") { com.rfsentinel.app.alpr.CameraPrefetch.start(this) }
+        val btn = button("Download cameras around me now") {
+            com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.CAMERAS) { com.rfsentinel.app.alpr.CameraPrefetch.start(this) }
+        }
         val status = para("", small = true)
         check("Download them when I tap Finish (if not started yet)", prefetchOnFinish) { prefetchOnFinish = it }
         stopObservingPrefetch = com.rfsentinel.app.alpr.CameraPrefetch.observe { s ->
@@ -376,7 +378,7 @@ class SetupActivity : AppCompatActivity() {
         if (step == STEPS - 1 && prefetchOnFinish && prefetch.canRun(this) && !prefetch.isRunning &&
             prefetch.state !is com.rfsentinel.app.alpr.CameraPrefetch.State.Done
         ) {
-            prefetch.start(this) // carries on in the background; progress in the notification
+            prefetch.startWhenAllowed(this) // carries on in the background; progress in the notification
         }
         if (start && Permissions.missingRequired(this).isEmpty() && !ScanForegroundService.isRunning) {
             runCatching { ScanForegroundService.start(this) }

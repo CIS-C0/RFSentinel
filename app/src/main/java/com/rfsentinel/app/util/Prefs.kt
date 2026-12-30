@@ -759,6 +759,9 @@ object Prefs {
     /** Record a trace while in the car (chosen Bluetooth devices, or Android Auto). */
     fun carAutoRecord(context: Context): Boolean = bool(context, "car_auto_record", false)
     fun setCarAutoRecord(context: Context, value: Boolean) = setBool(context, "car_auto_record", value)
+    /** Leaving the car stops the scan after a minute instead of at once, so a short drop of wireless Android Auto doesn't end it. */
+    fun carStopWait(context: Context): Boolean = bool(context, "car_stop_wait", false)
+    fun setCarStopWait(context: Context, value: Boolean) = setBool(context, "car_stop_wait", value)
     /** Start the chosen music app playing when the phone connects to the car's Bluetooth ([carMusicApp]). */
     fun carMusic(context: Context): Boolean = bool(context, "car_music", false)
     fun setCarMusic(context: Context, value: Boolean) = setBool(context, "car_music", value)

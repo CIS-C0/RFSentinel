@@ -208,6 +208,9 @@ object LinkStore {
     // ---- The board sends over the home WiFi by itself ([com.rfsentinel.app.esp.BoardNet])
     fun boardNetOn(c: Context) = sp(c).getBoolean("board_net_on", false)
     fun setBoardNetOn(c: Context, on: Boolean) = sp(c).edit { putBoolean("board_net_on", on) }
+    /** Seconds between the board's sends over WiFi ([com.rfsentinel.app.esp.BoardNet.EVERY_S]). */
+    fun boardNetEvery(c: Context) = sp(c).getInt("board_net_every", com.rfsentinel.app.esp.BoardNet.EVERY_S.last())
+    fun setBoardNetEvery(c: Context, s: Int) = sp(c).edit { putInt("board_net_every", s) }
     fun boardWifi(c: Context): String = sp(c).getString("board_wifi", "") ?: ""
     fun boardWifiPassword(c: Context): String = SecureStore.get(c, "board_wifi_password").orEmpty()
     fun setBoardWifi(c: Context, name: String, password: String) {
