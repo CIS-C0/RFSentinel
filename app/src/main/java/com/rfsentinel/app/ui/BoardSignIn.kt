@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.esp.BoardNet
+import com.rfsentinel.app.esp.BoardRelay
 import com.rfsentinel.app.esp.SentinelBoard
 import com.rfsentinel.app.link.LinkStore
 
@@ -21,10 +22,18 @@ object BoardSignIn {
     private const val ANSWER_MS = 60_000L // the board joins the WiFi (15 s at most) and follows the page's redirects
 
     fun show(activity: Activity) {
-        val board = SentinelBoard.signInWanted(activity) ?: return
+        show(activity, SentinelBoard.signInWanted(activity) ?: return, "Sign in to ${LinkStore.boardWifi(activity)}")
+    }
+
+    /** Tries the WiFi just set, while the board is still linked: the result now, not after minutes away from it. */
+    fun test(activity: Activity, change: () -> Unit, closed: () -> Unit) {
+        show(activity, SentinelBoard.links.firstOrNull { it.linkedId != null } ?: return closed(), "Testing the board's WiFi", change, closed)
+    }
+
+    private fun show(activity: Activity, board: BoardRelay, title: String, change: (() -> Unit)? = null, closed: () -> Unit = {}) {
         val main = Handler(Looper.getMainLooper())
         val d = MaterialAlertDialogBuilder(activity)
-            .setTitle("Sign in to ${LinkStore.boardWifi(activity)}")
+            .setTitle(title)
             .setMessage(BoardNet.ASKING)
             .setPositiveButton("Open page", null)
             .setNeutralButton("Check again", null)
@@ -34,14 +43,18 @@ object BoardSignIn {
         val check = d.getButton(AlertDialog.BUTTON_NEUTRAL)
         var page: String? = null
         var opened = false
+        var wrong = false // the WiFi set doesn't work: the button changes it
         var turn = 0
+        var again = false
 
         fun answer(asked: Int, word: String?, link: String?) {
             if (asked != turn || !d.isShowing) return
             turn++
-            page = BoardNet.signInPage(link)
+            page = BoardNet.signInPage(link).takeIf { change == null || word == "portal" }
+            wrong = change != null && page == null && BoardNet.trouble(word) != null
+            open.text = if (wrong) "Change WiFi" else "Open page"
             d.setMessage(BoardNet.signInText(word, page, opened))
-            open.isEnabled = page != null
+            open.isEnabled = page != null || wrong
             check.isEnabled = true
             if (BoardNet.online(word)) {
                 check.isEnabled = false
@@ -58,6 +71,7 @@ object BoardSignIn {
         }
         check.setOnClickListener { ask() }
         open.setOnClickListener {
+            if (wrong) { again = true; d.dismiss(); change?.invoke(); return@setOnClickListener }
             val uri = Uri.parse(page ?: return@setOnClickListener)
             runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 .onSuccess { opened = true }
@@ -70,7 +84,7 @@ object BoardSignIn {
             else if (away) { away = false; ask() }
         }
         d.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(focus)
-        d.setOnDismissListener { turn++; main.removeCallbacksAndMessages(null) }
+        d.setOnDismissListener { turn++; main.removeCallbacksAndMessages(null); if (!again) closed() }
         ask()
     }
 }

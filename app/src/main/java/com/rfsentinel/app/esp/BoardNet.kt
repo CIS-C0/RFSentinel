@@ -77,12 +77,15 @@ object BoardNet {
         else -> ""
     }
 
+    /** [word] in words when it's a failure the user can do something about, else null. */
+    fun trouble(word: String?) = stateText(word).takeIf { it.isNotEmpty() && word !in setOf("wait", "ok", "open", "busy") }
+
     /** Under the phone's own relay status, which says nothing of the board's: how its last send went. "" when it has nothing to say. */
     fun line(on: Boolean, word: String?) = stateText(word).takeIf { on && it.isNotEmpty() }?.let { "\nBoard, last time on its own: $it" }.orEmpty()
 
     fun online(word: String?) = word == "open" || word == "ok"
 
-    const val ASKING = "Asking the board for the sign-in page. It joins the WiFi again for a moment: up to a minute."
+    const val ASKING = "The board joins the WiFi for a moment to check it: up to a minute."
 
     /** The address the network gave for its sign-in page, when it is one a browser may open. It comes from a stranger. */
     fun signInPage(link: String?): String? {
@@ -103,7 +106,7 @@ object BoardNet {
             "The board never sees what you type." +
             (if (page.startsWith("https", ignoreCase = true)) "" else " This page isn't encrypted: others on the WiFi could read it.") +
             "\n\nIf it doesn't load, connect this phone to the same WiFi first."
-        word == null -> "The board didn't answer. Keep it close and on, then check again."
+        word == null -> "The board didn't answer. Keep it close and on, then check again. This needs firmware 0.5.2 or newer."
         word == "portal" -> "This WiFi asks to sign in, but gave no address for its page, so it can't be opened from here. Another WiFi or your phone's hotspot works."
         else -> "The board: ${stateText(word)}."
     }

@@ -211,10 +211,13 @@ object LinkStore {
     /** Seconds between the board's sends over WiFi ([com.rfsentinel.app.esp.BoardNet.EVERY_S]). */
     fun boardNetEvery(c: Context) = sp(c).getInt("board_net_every", com.rfsentinel.app.esp.BoardNet.EVERY_S.last())
     fun setBoardNetEvery(c: Context, s: Int) = sp(c).edit { putInt("board_net_every", s) }
+    /** The board's word on its last try ([com.rfsentinel.app.esp.BoardNet.stateText]), kept for when it isn't linked. */
+    fun boardNetWord(c: Context): String? = sp(c).getString("board_net_word", null)
+    fun setBoardNetWord(c: Context, word: String?) { if (word != boardNetWord(c)) sp(c).edit { putString("board_net_word", word) } }
     fun boardWifi(c: Context): String = sp(c).getString("board_wifi", "") ?: ""
     fun boardWifiPassword(c: Context): String = SecureStore.get(c, "board_wifi_password").orEmpty()
     fun setBoardWifi(c: Context, name: String, password: String) {
-        sp(c).edit { putString("board_wifi", name) }
+        sp(c).edit { putString("board_wifi", name); remove("board_net_word") }
         SecureStore.put(c, "board_wifi_password", password.ifEmpty { null })
     }
     /** The paired board's firmware can (0.5.0 and later, with a pairing PIN). */

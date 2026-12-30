@@ -776,7 +776,9 @@ class MainActivity : AppCompatActivity() {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { com.rfsentinel.app.ui.BoardNetOffer.show(this) { updateStatus() } }, button = "Turn on")
             },
             com.rfsentinel.app.ui.BoardNetOffer.apart(this)?.let {
-                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java)) })
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = {
+                    startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java).putExtra(com.rfsentinel.app.ui.SentinelLinkActivity.EXTRA_BOARD_WIFI, true))
+                })
             },
             meshStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: ::pairMeshNode, button = button(it)) }
         )

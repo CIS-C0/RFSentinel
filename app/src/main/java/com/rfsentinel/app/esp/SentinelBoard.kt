@@ -241,6 +241,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     private fun details(context: Context, info: Map<String, String>) {
         app = context.applicationContext
         netWord = info["netst"]
+        if (netWord != null) com.rfsentinel.app.link.LinkStore.setBoardNetWord(context, netWord)
         val id = info["id"]?.toULongOrNull(16)?.toLong() ?: return
         linkedId = id
         com.rfsentinel.app.link.BoardControl.received(context, id, info)

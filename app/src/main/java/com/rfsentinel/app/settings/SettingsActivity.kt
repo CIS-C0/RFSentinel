@@ -752,6 +752,10 @@ class SettingsActivity : AppCompatActivity() {
             val on = listOfNotNull("WiFi".takeIf { Prefs.boardRelayWifi(this) }, "Bluetooth".takeIf { Prefs.boardRelayBle(this) })
             b.text = "Board relay: " + on.joinToString(", ").ifEmpty { "off" }
         }
+        boardWifiButton?.let { b ->
+            b.visibility = if (radios.isNotEmpty() && com.rfsentinel.app.link.LinkStore.boardNetCapable(this)) View.VISIBLE else View.GONE
+            b.text = "Board sends over your WiFi: " + if (com.rfsentinel.app.link.LinkStore.boardNetOn(this)) "on" else "off"
+        }
         val detector = Prefs.radarDetector(this)
         v1Text?.text = if (detector == null) "Radar detector: not paired"
         else com.rfsentinel.app.esp.RadarDetector.status.ifBlank { "${Prefs.radarDetectorName(this) ?: Prefs.radarDetectorKind(this).label}: connects while scanning" }
@@ -762,6 +766,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var scannerText: TextView? = null
     private var boardRelayButton: android.widget.Button? = null
+    private var boardWifiButton: android.widget.Button? = null
     private var onlineButton: View? = null
 
     /**
@@ -790,6 +795,12 @@ class SettingsActivity : AppCompatActivity() {
             "for emergency vehicles that broadcast. It has one radio, so it hears less WiFi meanwhile, and Bluetooth may suffer too. " +
             "Needs WiFi on in the same list.")
         button.setOnClickListener { chooseBoardRelay() }
+        val wifi = com.google.android.material.button.MaterialButton(this, null, android.R.attr.borderlessButtonStyle)
+        wifi.setOnClickListener {
+            startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java).putExtra(com.rfsentinel.app.ui.SentinelLinkActivity.EXTRA_BOARD_WIFI, true))
+        }
+        box.addView(wifi, box.indexOfChild(button.parent as? View ?: button).coerceAtLeast(0) + 1, android.widget.LinearLayout.LayoutParams(wrap, wrap))
+        boardWifiButton = wifi
         updateEspStatus()
     }
 
@@ -1372,7 +1383,7 @@ class SettingsActivity : AppCompatActivity() {
         take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
             binding.wifiRawGroup, mt7921FwSwitch, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
-        take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, binding.espStatusText)
+        take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, boardWifiButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
         take(hw, v1, v1Text, v1Button)
         rowIn(hw, binding.sdrStatusText)?.let { hw.removeView(it); blocks.getValue("radio").body.addView(it, 0) }

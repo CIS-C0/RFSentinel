@@ -49,6 +49,8 @@ class SentinelLinkActivity : AppCompatActivity() {
         private const val PICK = "Tap the phone to link with. Both then show 6 digits to compare: anyone can use any name, so the digits decide."
         /** Opened from the "Pair your Meshtastic node" notification: pair now. */
         const val EXTRA_PAIR = "pair_mesh_node"
+        /** Opens straight on the window of the board's WiFi. */
+        const val EXTRA_BOARD_WIFI = "board_wifi"
     }
 
     private lateinit var intro: TextView
@@ -563,6 +565,7 @@ class SentinelLinkActivity : AppCompatActivity() {
             if (LinkStore.boardNetCapable(ctx)) addView(MaterialButton(ctx, null, android.R.attr.borderlessButtonStyle).apply {
                 text = boardWifiLabel()
                 setOnClickListener { boardWifi(this) }
+                boardWifiButton = this
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(MaterialButton(ctx).apply {
                 text = "Sign in to the board's WiFi"
@@ -639,6 +642,10 @@ class SentinelLinkActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_PAIR, false)) {
             intent.removeExtra(EXTRA_PAIR)
             LinkStore.meshNode(this)?.let { pairMeshNode(it) }
+        }
+        if (intent.getBooleanExtra(EXTRA_BOARD_WIFI, false)) {
+            intent.removeExtra(EXTRA_BOARD_WIFI)
+            if (LinkStore.hasGroup(this)) boardWifiButton?.let { boardWifi(it) }
         }
     }
 
@@ -786,6 +793,7 @@ class SentinelLinkActivity : AppCompatActivity() {
     }
 
     private var boardSignIn: MaterialButton? = null
+    private var boardWifiButton: MaterialButton? = null
 
     /** The board sends to the broker by itself over the user's WiFi ([com.rfsentinel.app.esp.BoardNet]). */
     private fun boardWifi(button: MaterialButton) {
@@ -833,8 +841,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "encrypted with the group's key, but the board doesn't check the broker's certificate.\n\n" +
                 "If the WiFi has a sign-in page, like in a hotel or a café, a Sign in button shows up on the Sentinel Link screen: you " +
                 "sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\n" +
-                "To check that it works, take the phone out of the board's reach for a few minutes, then come back here: this says how " +
-                "its last try went. Not yet tested on a real board."
+                "With the board connected, Turn on also tests the WiFi right away and says what's wrong. It sends once the phone is out " +
+                "of its reach or Bluetooth is off. Not yet tested on a real board."
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see); addView(everyText); addView(slider); addView(more)
@@ -880,7 +888,9 @@ class SentinelLinkActivity : AppCompatActivity() {
                         name.error = "The broker's name, username or password is too long for the board"; return@setOnClickListener
                     }
                     save(true); shown.dismiss()
-                    if (BoardNetOffer.missing(true, LinkStore.mqttOn(this), LinkStore.hasGroup(this))) BoardNetOffer.show(this) { recreate() }
+                    BoardSignIn.test(this, change = { boardWifi(button) }) {
+                        if (!isFinishing && BoardNetOffer.missing(true, LinkStore.mqttOn(this), LinkStore.hasGroup(this))) BoardNetOffer.show(this) { recreate() }
+                    }
                     if (com.rfsentinel.app.esp.SentinelBoard.links.none { it.linkedId != null })
                         Toast.makeText(this, "The board gets it when this phone next connects to it", Toast.LENGTH_LONG).show()
                 }
