@@ -32,8 +32,15 @@ class WifiScanEngine(
     @Volatile var refused = 0
         private set
 
+    // Since [start], for the log: requests Android took and refused, broadcasts, and networks it handed over.
+    private var asked = 0; private var turnedDown = 0; private var broadcasts = 0; private var heard = 0
+    /** What came of the requests: tells Android's limit, a radio kept busy and a silent street apart. */
+    private fun tally() = "WiFi so far: $asked scans asked for, $turnedDown refused, $broadcasts results from Android, $heard fresh networks; " +
+        "Android's scan limit ${if (com.rfsentinel.app.util.Prefs.wifiScanThrottled(context)) "on" else "off"}, WiFi " +
+        (if (runCatching { wifiManager.isWifiEnabled }.getOrDefault(false)) "on" else "off")
+
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context?, intent: Intent?) = read(MAX_RESULT_AGE_US)
+        override fun onReceive(ctx: Context?, intent: Intent?) { broadcasts++; read(MAX_RESULT_AGE_US) }
     }
 
     private fun read(maxAgeUs: Long) {
@@ -47,7 +54,7 @@ class WifiScanEngine(
             // Every band, always: the WiFi bands setting is for external adapters only.
             // And only once each: a broadcast without a new scan carries the same results again.
             val fresh = wifiManager.scanResults.filter { nowUs - it.timestamp <= maxAgeUs && it.timestamp > newestUs }
-            if (fresh.isNotEmpty()) { newestUs = fresh.maxOf { it.timestamp }; onResults(fresh) }
+            if (fresh.isNotEmpty()) { newestUs = fresh.maxOf { it.timestamp }; heard += fresh.size; onResults(fresh) }
         } catch (e: SecurityException) {
             // Missing location permission - caller should have requested it already.
         }
@@ -69,6 +76,7 @@ class WifiScanEngine(
     fun start() {
         if (registered) return
         newestUs = 0L; refused = 0
+        asked = 0; turnedDown = 0; broadcasts = 0; heard = 0
         val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
         // Protected system broadcasts still reach NOT_EXPORTED receivers.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -79,6 +87,7 @@ class WifiScanEngine(
 
     fun stop() {
         if (!registered) return
+        com.rfsentinel.app.util.HwLogs.phone.log(tally())
         try {
             context.unregisterReceiver(receiver)
         } catch (e: Exception) {
@@ -96,8 +105,9 @@ class WifiScanEngine(
         try {
             @Suppress("DEPRECATION") // no replacement API; still the only way to request a scan
             val taken = wifiManager.startScan()
-            if (taken) refused = 0 else { refused++; com.rfsentinel.app.ui.LiveWindow.wifiRefusedAt = System.currentTimeMillis() }
-            com.rfsentinel.app.util.HwLogs.phone.logStatus("WiFi", if (refused >= 3) "WiFi: Android is refusing scan requests (its limit, or WiFi scanning is off)" else "WiFi: scanning")
+            asked++
+            if (taken) refused = 0 else { refused++; turnedDown++; com.rfsentinel.app.ui.LiveWindow.wifiRefusedAt = System.currentTimeMillis() }
+            com.rfsentinel.app.util.HwLogs.phone.logStatus("WiFi", if (refused >= 3) "WiFi: Android is refusing scan requests (its limit, no location access, or WiFi scanning is off)" else "WiFi: scanning")
             return taken
         } catch (e: Exception) {
             // Throttled or disabled - safe to ignore, next cycle will retry.

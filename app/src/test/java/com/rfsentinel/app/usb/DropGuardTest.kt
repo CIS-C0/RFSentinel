@@ -32,11 +32,17 @@ class DropGuardTest {
         assertTrue(DropGuard.skipped(s, 1).isEmpty())
         s = DropGuard.add(s, 2 to 197, day)
         assertEquals(setOf(2 to 197), DropGuard.skipped(s, day))
-        s = DropGuard.add(s, 2 to 213, day)                                                  // the next one: once is enough
-        assertEquals(setOf(2 to 197, 2 to 213), DropGuard.skipped(s, day))
+        s = DropGuard.add(s, 2 to 213, day)                                                  // the next one needs two as well
+        assertEquals(setOf(2 to 197), DropGuard.skipped(s, day))
         assertEquals(s, DropGuard.parse(DropGuard.format(s)))
         assertTrue(DropGuard.skipped(s, 32 * day).isEmpty())
         assertTrue(DropGuard.parse("junk;1,2").isEmpty() && DropGuard.parse(null).isEmpty())
+    }
+
+    @Test fun aHubGoingIsSeenByTheOthers() {
+        assertTrue(DropGuard.together("/a", 5_000, mapOf("/a" to 5_000L, "/b" to 4_200L)))
+        assertFalse(DropGuard.together("/a", 5_000, mapOf("/a" to 5_000L, "/b" to 1_000L)))
+        assertFalse(DropGuard.together("/a", 5_000, mapOf("/a" to 5_000L)))
     }
 
     @Test fun aPulledPlugDoesNotCount() {

@@ -83,11 +83,14 @@ class UsbWifiShareTest {
     }
 
     @Test
-    fun rawCapturesRestForADayAfterAHangUnlessChosen() {
+    fun rawCapturesRestAfterAHangUnlessChosen() {
         val auto = com.rfsentinel.app.util.Prefs.WifiRaw.AUTO
-        assertTrue(!DropGuard.rawRests(auto, 0L, 1_000L))
-        assertTrue(DropGuard.rawRests(auto, 1_000L, 2_000L))
-        assertTrue(!DropGuard.rawRests(auto, 1_000L, 1_001L + DropGuard.RAW_REST_MS))
-        assertTrue(!DropGuard.rawRests(com.rfsentinel.app.util.Prefs.WifiRaw.MIX, 1_000L, 2_000L))
+        val day = 24 * 60 * 60_000L
+        assertTrue(!DropGuard.rawRests(auto, 0L, 0, 1_000L))
+        assertTrue(DropGuard.rawRests(auto, 1_000L, 1, 6 * day))
+        assertTrue(!DropGuard.rawRests(auto, 1_000L, 1, 8 * day))
+        assertTrue(DropGuard.rawRests(auto, 1_000L, 2, 29 * day))
+        assertTrue(!DropGuard.rawRests(auto, 1_000L, 2, 31 * day))
+        assertTrue(!DropGuard.rawRests(com.rfsentinel.app.util.Prefs.WifiRaw.MIX, 1_000L, 2, 2_000L))
     }
 }

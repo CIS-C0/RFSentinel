@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
 @org.robolectric.annotation.Config(sdk = [35], application = android.app.Application::class)
 class OwnSoundsTest {
     private val app = ApplicationProvider.getApplicationContext<Context>()

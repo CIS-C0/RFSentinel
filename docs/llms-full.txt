@@ -4725,7 +4725,7 @@ If it stays silent: Settings → External hardware → Export a hardware log, th
 
 ### The adapter shows 0 frames
 
-Some MT7921AU adapters stopped hearing anything until they were unplugged. In the logs we looked at, each hang came right after a raw 2.4 GHz capture that did not stop. RF Sentinel 2.61.0 resets the adapter's radio at once, and rests raw captures for a day on Auto if it still hangs. Other causes, like too little power, are in Car setup.
+Some MT7921AU adapters stopped hearing anything until they were unplugged. In the logs we looked at, each hang came right after a raw 2.4 GHz capture that did not stop. RF Sentinel resets the adapter's radio at once when it still answers. When it doesn't, only unplugging it helps: on Auto, raw captures then rest for a week, or a month from the second time on (a day before 2.63.0). Other causes, like too little power, are in Car setup.
 
 ### Questions
 

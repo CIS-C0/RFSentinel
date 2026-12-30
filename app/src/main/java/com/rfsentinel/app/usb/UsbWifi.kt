@@ -482,6 +482,7 @@ object UsbWifi {
                         ACTION_PERMISSION, UsbAttachActivity.ACTION_READY -> { UsbDenied.answered(intent, deviceOf(intent)); connect(app) }
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                             val d = deviceOf(intent)
+                            d?.let { DropGuard.left(it) }
                             d?.deviceName?.let { probedPaths -= it; askedPaths -= it; probedUnsupported -= it; UsbDenied.paths -= it; failures -= it }
                             if (d != null && sessions.any { it.device == d.deviceName }) {
                                 log("%04x:%04x (%s): Android reports the adapter unplugged (off the USB bus)".format(d.vendorId, d.productId, chipOf(d)?.name))
@@ -683,9 +684,11 @@ object UsbWifi {
                     last = "USB WiFi (${chip.name}): the adapter stopped answering" +
                         (if (listed) " but is still on USB (chip or driver)" else " and left USB (power, cable or hub)") + " - unplug it and plug it back in"
                 }
+                // Only power brings a hung chip back: that stays on screen while the retries go on.
+                val hung = !s.stopped && "unplug it" in last
                 if (!s.stopped) retryWait(context, d, System.currentTimeMillis() - began)?.let { wait ->
                     log("${chip.name}: stopped by itself and still plugged in - starting it again in ${wait / 1000} s")
-                    last = "USB WiFi (${chip.name}): stopped, starting it again…"
+                    if (!hung) last = "USB WiFi (${chip.name}): stopped, starting it again…"
                     main.postDelayed({ if (receiver != null) connect(context, ask = false) }, wait)
                 }
                 sessions -= s

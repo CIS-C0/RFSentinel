@@ -89,8 +89,8 @@ class Mt7921uMonitor {
             val patch = Firmware.read(ctx, "WIFI_MT7961_patch_mcu_1_2_hdr.bin")
             val stockRam = Firmware.read(ctx, "WIFI_RAM_CODE_MT7961_1.bin")
             // Raw signals: MediaTek's firmware with Mtk79ICAP's I/Q patch, made in memory from the checked file.
-            val rest = DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), System.currentTimeMillis())
-            if (rest) UsbWifi.log("MT7921AU: raw signals paused for a day - the adapter hung right after a raw capture; WiFi scanning carries on")
+            val rest = DropGuard.rawRests(UsbWifi.rawMode, DropGuard.rawHungAt(ctx), DropGuard.rawHangs(ctx), System.currentTimeMillis())
+            if (rest) UsbWifi.log("MT7921AU: raw signals paused for ${DropGuard.rawRestMs(DropGuard.rawHangs(ctx)) / 86_400_000} days - the adapter hung right after a raw capture; WiFi scanning carries on")
             val iqRam = if (rest || UsbWifi.rawMode == com.rfsentinel.app.util.Prefs.WifiRaw.OFF) null else Mt7921Iq.patch(stockRam).also {
                 UsbWifi.log("MT7921AU: raw signals " + if (it != null) "on - I/Q firmware patched in memory" else "off - the RAM firmware isn't the build the I/Q patch is for")
             }
