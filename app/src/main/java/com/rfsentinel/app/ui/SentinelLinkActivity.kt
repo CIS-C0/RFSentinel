@@ -821,7 +821,9 @@ class SentinelLinkActivity : AppCompatActivity() {
         // Under the fields: with it above them, the password and the buttons were off the screen.
         val more = TextView(this).apply {
             textSize = 14f; setPadding(0, pad(8), 0, pad(8))
-            text = com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }
+            text = "Keep watching without the phone is off: the board sends nothing by itself. Tap Turn on to start it.\n\n"
+                .takeIf { LinkStore.boardNetOn(this@SentinelLinkActivity) && !com.rfsentinel.app.util.Prefs.boardAlone(this@SentinelLinkActivity) }.orEmpty() +
+                com.rfsentinel.app.esp.SentinelBoard.links.map { it.netState }.firstOrNull { it.isNotEmpty() }
                 ?.takeIf { LinkStore.boardNetOn(this@SentinelLinkActivity) }?.let { "Board: $it\n\n" }.orEmpty() +
                 "A new watchlist match goes out within a minute. While it sends, the board doesn't listen on WiFi, only on Bluetooth: " +
                 "the shorter the time, the more WiFi devices it misses and the more battery it uses. Less than 5 min needs firmware 0.5.4.\n\n" +
@@ -838,6 +840,11 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
         fun save(on: Boolean) {
             LinkStore.setBoardNetOn(this, on)
+            // Without it the board does nothing on its own, over WiFi either.
+            if (on && !com.rfsentinel.app.util.Prefs.boardAlone(this)) {
+                com.rfsentinel.app.esp.SentinelBoard.control(com.rfsentinel.app.link.BoardControl.WATCH)
+                com.rfsentinel.app.util.Prefs.setBoardAlone(this, true)
+            }
             com.rfsentinel.app.esp.SentinelBoard.applyRelay()
             button.text = boardWifiLabel()
             refresh()
@@ -846,7 +853,8 @@ class SentinelLinkActivity : AppCompatActivity() {
             .setTitle("Board sends over your WiFi")
             .setForm(box, "With no phone near, the board joins this WiFi for a few seconds and sends what it heard to the broker above.\n\n" +
                 "The network and the broker see the board's IP address, and anyone holding the board could read the passwords it keeps. " +
-                "A guest network is a good choice.")
+                "A guest network is a good choice.\n\nThis also turns on Keep watching without the phone, in Settings › Hardware: " +
+                "the board listens by itself when the phone leaves, and sends over LoRa too if it has it.")
             .setPositiveButton("Turn on", null)
             .setNegativeButton("Cancel", null)
         if (LinkStore.boardNetOn(this)) dialog.setNeutralButton("Turn off") { _, _ -> LinkStore.setBoardWifi(this, "", ""); save(false) }

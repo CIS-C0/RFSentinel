@@ -12,6 +12,11 @@ class AnswerTest {
     private fun line(ms: Long = 60 * 60_000L, checked: Int = 318, location: Boolean = true, bluetooth: Boolean = true) =
         Answer.quiet(ms, checked, location, bluetooth)
 
+    @Test fun bluetoothOffDoesNotClaimWifiWhenThatIsOffToo() {
+        assertEquals("Only hearing WiFi: Bluetooth is off", Answer.quiet(60_000, 3, true, false, wifiOn = true).title)
+        assertEquals(Answer.NOT_LISTENING, Answer.quiet(60_000, 3, true, false, wifiOn = false).title)
+    }
+
     @Test fun aScanThatCantHearSaysSo() {
         assertEquals(Answer.State.DEAF, line(location = false).state)
         assertEquals(Answer.State.DEAF, line(bluetooth = false).state)

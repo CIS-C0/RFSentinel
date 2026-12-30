@@ -669,7 +669,7 @@ class MainActivity : AppCompatActivity() {
             val locationOff = running && !locationOn() && !demoMode
             val warning = when {
                 locationOff && !bannerDeaf -> LOCATION_OFF
-                running && !bluetoothOn() && !demoMode && !bannerDeaf -> "Scanning WiFi only. Tap to turn on Bluetooth"
+                running && !bluetoothOn() && !demoMode && !bannerDeaf -> (if (ownWifiOn()) "Scanning WiFi only" else com.rfsentinel.app.ui.Answer.NOT_LISTENING) + ". Tap to turn on Bluetooth"
                 else -> listOfNotNull(
                     com.rfsentinel.app.service.CellMonitor.lastAnomaly?.takeIf { now - it.first < 15 * 60_000L }?.second?.title,
                     ScanForegroundService.lastWatchdogRestart?.takeIf { now - it.first < 10 * 60_000L }?.let {
@@ -709,7 +709,7 @@ class MainActivity : AppCompatActivity() {
         val line: CharSequence = when {
             !running -> "Idle. Tap Start to listen for nearby devices"
             locationOff && !bannerDeaf -> "⚠ $LOCATION_OFF"
-            !bluetoothOn() && !demoMode && !bannerDeaf -> "Scanning WiFi only. Tap to turn on Bluetooth"
+            !bluetoothOn() && !demoMode && !bannerDeaf -> (if (ownWifiOn()) "Scanning WiFi only" else com.rfsentinel.app.ui.Answer.NOT_LISTENING) + ". Tap to turn on Bluetooth"
             else -> "Scanning · $deviceCount ${plural(deviceCount, "device", "devices")} nearby" +
                 (if (flaggedCount > 0) " · $flaggedCount flagged" else "") +
                 (com.rfsentinel.app.service.CellMonitor.lastAnomaly
@@ -1067,6 +1067,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+
+    /** This phone's own WiFi scan: on in Settings, and not left to the other Sentinels. */
+    private fun ownWifiOn() = Prefs.wifiEnabled(this) && !com.rfsentinel.app.link.LinkStore.ownSensorsOff(this)
 
     private fun bluetoothOn(): Boolean =
         (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == true
@@ -2240,7 +2243,7 @@ class MainActivity : AppCompatActivity() {
     /** Nothing flagged: what was checked so far, or what stops the scan from hearing (always shown, no X). */
     private fun quietBanner() {
         val line = com.rfsentinel.app.ui.Answer.quiet(System.currentTimeMillis() - DeviceRegistry.sessionStart, DeviceRegistry.checkedCount,
-            locationOn() || demoMode, bluetoothOn() || demoMode)
+            locationOn() || demoMode, bluetoothOn() || demoMode, ownWifiOn())
         if (line.state == com.rfsentinel.app.ui.Answer.State.DEAF) {
             bannerDeaf = true
             showBanner("⚠ ${line.title}", line.detail, 0xFFE0A33A.toInt(), calm = true, closable = false,

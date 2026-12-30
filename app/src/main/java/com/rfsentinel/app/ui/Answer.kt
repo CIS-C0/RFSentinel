@@ -14,13 +14,15 @@ object Answer {
     data class Line(val state: State, val title: String, val detail: String)
 
     const val QUIET = "Nothing flagged in range"
+    const val NOT_LISTENING = "This phone hears no Bluetooth or WiFi"
     const val LOCATION_OFF = "Can't listen: location is off"
     /** The first results take this long: before, "nothing" would only mean "not yet". */
     const val STARTING_MS = 12_000L
 
-    /** The line while nothing is flagged. [listeningMs]: since the scan started; [checked]: devices heard since then. */
-    fun quiet(listeningMs: Long, checked: Int, locationOn: Boolean, bluetoothOn: Boolean): Line = when {
+    /** The line while nothing is flagged. [listeningMs]: since the scan started; [checked]: devices heard since then; [wifiOn]: this phone's own WiFi scan. */
+    fun quiet(listeningMs: Long, checked: Int, locationOn: Boolean, bluetoothOn: Boolean, wifiOn: Boolean = true): Line = when {
         !locationOn -> Line(State.DEAF, LOCATION_OFF, "Android needs it to hear anything. Tap to turn it on.")
+        !bluetoothOn && !wifiOn -> Line(State.DEAF, NOT_LISTENING, "Bluetooth is off, and this phone's WiFi scanning is off in RF Sentinel. Tap to turn Bluetooth on.")
         !bluetoothOn -> Line(State.DEAF, "Only hearing WiFi: Bluetooth is off", "Body cameras and trackers mostly use Bluetooth. Tap to turn it on.")
         listeningMs < STARTING_MS -> Line(State.STARTING, "Listening…", "The first results take a few seconds")
         checked == 0 -> Line(State.STARTING, "Listening, nothing heard yet", "Normal far from homes and people")
