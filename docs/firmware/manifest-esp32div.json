@@ -1,6 +1,6 @@
 {
   "name": "RFS-32 Relay for CiferTech ESP32-DIV V2",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,11 +8,11 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "rfs32-relay-esp32div-0.5.2.part1.bin",
+          "path": "rfs32-relay-esp32div-0.5.3.part1.bin",
           "offset": 0
         },
         {
-          "path": "rfs32-relay-esp32div-0.5.2.part2.bin",
+          "path": "rfs32-relay-esp32div-0.5.3.part2.bin",
           "offset": 61440
         }
       ]
