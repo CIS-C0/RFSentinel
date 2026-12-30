@@ -693,6 +693,7 @@ class ScanForegroundService : Service() {
         // A board running RFS-32 firmware relays the WiFi and Bluetooth it hears (SentinelBoard), over Bluetooth
         // (MeshBle) or USB (EspBoards).
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
+        com.rfsentinel.app.esp.SentinelBoard.onV2x = { list -> pipeline.post { list.forEach(::processEsp) } }
         com.rfsentinel.app.esp.SentinelBoard.onBle = { r -> pipeline.post { processUsbBt(r, board = true) } }
         com.rfsentinel.app.esp.RadarDetector.start(this)
         if (Prefs.watchApp(this)) com.rfsentinel.app.link.WatchLink.start(this)

@@ -72,10 +72,13 @@ enum Command {
 #define RFS_SERIAL_START1 0x94
 #define RFS_SERIAL_START2 0xc5
 
+#define V2X_CHANNEL 180 // 5900 MHz, the control channel of ITS-G5
+
 enum ConfigFlag {
     CFG_WIFI = 0x01,
     CFG_BLE = 0x02,
     CFG_DATA = 0x04,
+    CFG_V2X = 0x08, // ESP32-C5 relay: part of the time on 5.9 GHz (its records say channel [V2X_CHANNEL])
 };
 
 #ifdef __cplusplus

@@ -25,6 +25,7 @@ int main(void)
         if (n > 40 && i % 2) { f[24] = f[36] = 0; f[25] = f[37] = rnd() % 40; }
         hasRemoteIdIe(f, n);
         withName(1, f, n);
+        isV2x(f, n);
         free(f);
     }
     uint8_t p[40] = {0x40};
@@ -35,6 +36,24 @@ int main(void)
     uint8_t b[43] = {0x80};
     memcpy(b + 36, "\xdd\x05\xfa\x0b\xbc\x0d", 6);
     CHECK(hasRemoteIdIe(b, 43) && !hasRemoteIdIe(b, 41));
+
+    uint8_t v[40] = {0x88}; // QoS data, GeoNetworking
+    memcpy(v + 26, "\xaa\xaa\x03\0\0\0\x89\x47", 8);
+    CHECK(isV2x(v, 34) && !isV2x(v, 33));
+    v[0] = 0x08; // without QoS the same bytes are somewhere else
+    CHECK(!isV2x(v, 40));
+    memcpy(v + 24, "\xaa\xaa\x03\0\0\0\x88\xdc", 8);
+    CHECK(isV2x(v, 32));
+    v[31] = 0; // IP: ordinary WiFi
+    CHECK(!isV2x(v, 40));
+
+    WifiBack w = {0};
+    for (int i = 0; i < 50; i++)
+        CHECK(wifiCameBack(&w, 0)); // nothing around from the start: no reason to blame the radio
+    CHECK(wifiCameBack(&w, 9));
+    for (int i = 1; i < V2X_SILENT; i++)
+        CHECK(wifiCameBack(&w, 9));
+    CHECK(!wifiCameBack(&w, 9));
 
     static Seen t[512];
     CHECK(!seen(t, 77, 100, 5000));

@@ -68,6 +68,39 @@ static inline uint32_t withName(uint32_t key, const uint8_t *f, size_t n)
     return mix(f + at + 2, f[at + 1], key);
 }
 
+// ---- 5.9 GHz vehicle radio (802.11p).
+// A data frame that carries GeoNetworking (Europe, 0x8947) or WSMP (North America, 0x88dc): all that is relayed from there.
+static inline bool isV2x(const uint8_t *f, size_t n)
+{
+    static const uint8_t snap[] = {0xaa, 0xaa, 3, 0, 0, 0};
+    if (n < 24 || (f[0] & 0x0c) != 0x08)
+        return false;
+    size_t at = f[0] & 0x80 ? 26 : 24; // QoS data has two bytes more
+    return n >= at + 8 && !memcmp(f + at, snap, 6) &&
+           ((f[at + 6] == 0x89 && f[at + 7] == 0x47) || (f[at + 6] == 0x88 && f[at + 7] == 0xdc));
+}
+
+// One radio does WiFi and 5.9 GHz in turns: most of the time WiFi, since it also needs a moment to come back.
+#define V2X_WIFI_MS 6000 // one pass over all channels at 150 ms each
+#define V2X_MS 2000      // a vehicle sends once a second at least
+#define V2X_SILENT 10    // passes without any WiFi frame, after passes with some: the radio did not come back
+
+typedef struct {
+    uint32_t count;
+    uint8_t silent;
+    bool heard;
+} WifiBack;
+
+// After each WiFi pass, with the frames heard so far. False: WiFi stopped hearing anything since 5.9 GHz is on.
+static inline bool wifiCameBack(WifiBack *w, uint32_t count)
+{
+    bool some = count != w->count;
+    w->count = count;
+    w->heard |= some;
+    w->silent = some || !w->heard ? 0 : w->silent + 1;
+    return w->silent < V2X_SILENT;
+}
+
 // ---- A radio that hears nothing at all for a minute may have stalled: start it again, less often while nothing
 // changes (there may really be nothing around).
 typedef struct {
