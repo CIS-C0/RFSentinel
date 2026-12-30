@@ -27,6 +27,17 @@ class P25LinkTest {
     }
 
     @Test
+    fun aTireSensorHeardBeforeOrAfterTheRadioIsLinked() {
+        val min = 60_000L
+        P25Link.heard(5001, listOf("tpms:A"), 0) // heard just before the radio: the service lists it
+        P25Link.heard(5001, emptyList(), 30 * min); P25Link.sensor("tpms:A", 32 * min) // two minutes after
+        P25Link.sensor("tpms:B", 40 * min) // no radio lately
+        P25Link.heard(5001, emptyList(), 60 * min); P25Link.sensor("tpms:A", 61 * min); P25Link.sensor("tpms:A", 62 * min)
+        assertEquals("Tire sensor rides with P25 radio 5001", P25Link.sensorHit("tpms:A")?.label)
+        assertNull(P25Link.radioFor("tpms:B"))
+    }
+
+    @Test
     fun pairsNotSeenForADayAreForgotten() {
         val min = 60_000L
         for (t in 0 until 3) P25Link.heard(5001, listOf("CAM"), t * 30 * min)

@@ -1077,6 +1077,9 @@ object Prefs {
     fun p25Bands(context: Context): Set<String> =
         sp(context).getStringSet("p25_bands", null)?.takeIf { it.isNotEmpty() } ?: com.rfsentinel.app.sdr.P25Hunt.DEFAULT_KEYS
     fun setP25Bands(context: Context, v: Set<String>) = sp(context).edit { putStringSet("p25_bands", v) }
+    /** P25 › Several systems in turn: minutes on each, 0 for off. */
+    fun p25TurnMinutes(context: Context): Int = sp(context).getInt("p25_turn_minutes", 0)
+    fun setP25TurnMinutes(context: Context, v: Int) = sp(context).edit { putInt("p25_turn_minutes", v) }
     /** Control channels found before, newest first (on the phone only): tried before a band scan. */
     fun p25Known(context: Context): List<com.rfsentinel.app.sdr.P25Hunt.Lock> = sdrPrivate(context).getString("p25_known", "").orEmpty().lines().mapNotNull { l ->
         val f = l.split(',')

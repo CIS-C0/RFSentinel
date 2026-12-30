@@ -18,6 +18,9 @@ object P25Link {
     private const val CONFIDENCE = 60
     private const val KEEP_MS = 24 * 60 * 60_000L
     private const val PRUNE_EVERY = 200
+    /** A tire sensor and a radio heard within this were there together: one SDR takes turns between them. */
+    const val SENSOR_MS = 3 * 60_000L
+    const val SENSOR_SOURCE = "P25 radio near you, the same tire sensor around each time"
     const val SOURCE = "P25 radio near you, the same device around each time"
 
     private class Shared(var times: Int = 0, var last: Long = Long.MIN_VALUE / 2)
@@ -26,9 +29,22 @@ object P25Link {
     private val shared = HashMap<Int, HashMap<String, Shared>>()
     private val anyRadio = HashMap<String, Int>()
     private var calls = 0
+    /** Radio → when it last keyed up near you: a tire sensor sends about once a minute, so it often comes after the radio. */
+    private val radioAt = HashMap<Int, Long>()
 
     /** Radio [radio] keyed up near you at [now] with [macs] in range. */
     @Synchronized fun heard(radio: Int, macs: Collection<String>, now: Long) {
+        radioAt[radio] = now
+        share(radio, macs, now)
+    }
+
+    /** Tire sensor [key] heard at [now]: it was around for the radios of the last [SENSOR_MS]. */
+    @Synchronized fun sensor(key: String, now: Long) {
+        radioAt.values.removeIf { now - it > SENSOR_MS }
+        for (radio in radioAt.keys) share(radio, listOf(key), now)
+    }
+
+    private fun share(radio: Int, macs: Collection<String>, now: Long) {
         val withRadio = shared.getOrPut(radio) { HashMap() }
         for (mac in macs) {
             val p = withRadio.getOrPut(mac) { Shared() }
@@ -70,5 +86,13 @@ object P25Link {
                 "more often than with any other radio. It may be that radio user's phone, body cam or vehicle.", SOURCE)
     }
 
-    @Synchronized fun clear() { shared.clear(); anyRadio.clear() }
+    /** The same for tire sensor [key]: the car it is on. */
+    fun sensorHit(key: String): Hit? = radioFor(key)?.let { (radio, times) ->
+        Hit(Category.PUBLIC_SAFETY, "Tire sensor rides with P25 radio $radio", CONFIDENCE,
+            "P25 radio $radio keyed up near you $times separate times, and this tire sensor was heard around each time - " +
+                "more often than with any other radio. It is probably on that radio user's vehicle. The sensor keeps the same ID, so " +
+                "it can give the vehicle away when the radio is silent.", SENSOR_SOURCE)
+    }
+
+    @Synchronized fun clear() { shared.clear(); anyRadio.clear(); radioAt.clear() }
 }

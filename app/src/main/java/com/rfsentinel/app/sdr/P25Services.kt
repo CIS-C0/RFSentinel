@@ -92,9 +92,35 @@ object P25Services {
         .groupBy { it.tg }.filterValues { l -> l.map { it.name }.distinct().size == 1 }
         .entries.joinToString("\n") { (tg, l) -> "$tg ${l[0].name}" }
 
+    @Volatile private var systemNames: Map<String, String>? = null
+    private fun systemsFile(context: Context) = File(dir(context), "system_names.tsv")
+    private fun systemNames(context: Context): Map<String, String> = systemNames ?: synchronized(this) {
+        systemNames ?: systemsFile(context).takeIf { it.exists() }?.readLines().orEmpty().mapNotNull { l ->
+            l.split('\t').takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
+        }.toMap().also { systemNames = it }
+    }
+
+    /** What you, or RadioReference, call the P25 system with ID [system] ("3A1"); null when nobody named it. */
+    fun systemName(context: Context, system: String): String? = systemNames(context)[system]
+
+    /** Names [system]; a blank [name] forgets it. */
+    @Synchronized fun nameSystem(context: Context, system: String, name: String) {
+        val clean = name.replace(Regex("\\s+"), " ").trim().take(60)
+        val all = if (clean.isEmpty()) systemNames(context) - system else systemNames(context) + (system to clean)
+        val f = systemsFile(context)
+        f.parentFile?.mkdirs()
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(all.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("couldn't save ${f.name}") }
+        systemNames = all
+    }
+
     fun saveOwn(context: Context, system: String, list: List<Entry>) = save(file(context, system, OWN), list)
     fun saveRr(context: Context, system: String, list: List<Entry>) = save(file(context, system, RR), list)
-    fun clear(context: Context) { dir(context).listFiles { f -> f.name.startsWith("services_") }?.forEach { it.delete() } }
+    fun clear(context: Context) {
+        dir(context).listFiles { f -> f.name.startsWith("services_") }?.forEach { it.delete() }
+        systemsFile(context).delete(); systemNames = emptyMap()
+    }
     /** Whether [system] has a list: without one, none of its talkgroups can be told apart. */
     fun listed(context: Context, system: String) = listOf(RR, OWN).any { file(context, system, it).length() > 0 }
     fun any(context: Context) = dir(context).listFiles { f -> f.name.startsWith("services_") && f.length() > 0 }?.isNotEmpty() == true
@@ -156,8 +182,9 @@ object P25Services {
         try {
             val here = listOfNotNull(system, site.rfss, site.site).joinToString("-")
             val heard = (P25History.read(context).filter { it.site == here }.mapNotNull { it.hz } + controlHz).distinct()
-            val list = RadioReference.talkgroupsHeard(context, site, heard)
+            val (name, list) = RadioReference.talkgroupsHeard(context, site, heard)
             saveRr(context, system, list)
+            if (name != null && systemName(context, system) == null) nameSystem(context, system, name)
             log.log("P25 talkgroup services: " + if (list.isEmpty()) "RadioReference doesn't list this system for your region"
                 else "${list.size} from RadioReference, ${list.count { it.service == Service.LAW }} law enforcement")
         } catch (e: kotlinx.coroutines.CancellationException) {

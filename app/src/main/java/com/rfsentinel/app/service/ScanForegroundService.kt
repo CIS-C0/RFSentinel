@@ -630,7 +630,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.modes = sdrModes
         com.rfsentinel.app.sdr.SdrRadio.turnMs = com.rfsentinel.app.sdr.SdrRadio.Mode.entries.associateWith { Prefs.sdrTurnS(this, it) * 1000L }
         com.rfsentinel.app.sdr.SdrRadio.stayOnActivity = Prefs.sdrStay(this)
-        com.rfsentinel.app.sdr.SdrRadio.onP25Call = { tg -> pipeline.post { onP25Call(tg) } }
+        com.rfsentinel.app.sdr.SdrRadio.onP25Call = { tg -> val log = com.rfsentinel.app.sdr.SdrRadio.p25Log; val net = p25Net(log); pipeline.post { onP25Call(tg, log, net) } }
         com.rfsentinel.app.sdr.SdrRadio.p25Inputs = Prefs.p25Inputs(this)
         com.rfsentinel.app.sdr.SdrRadio.p25Record = Prefs.p25Record(this)
         com.rfsentinel.app.sdr.SdrRadio.saveCalls = Prefs.p25SaveCalls(this)
@@ -645,8 +645,8 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.p25Lockout = Prefs.p25Lockout(this)
         com.rfsentinel.app.sdr.SdrRadio.pagerChannel = Prefs.pagerChannel(this)
         com.rfsentinel.app.sdr.SdrRadio.onPagerPage = { page -> pipeline.post { onPagerPage(page) } }
-        com.rfsentinel.app.sdr.SdrRadio.onP25Input = { call, hz, snr -> pipeline.post { onP25Input(call, hz, snr) } }
-        com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> pipeline.post { onP25Nearby(msg, snr, tg) } }
+        com.rfsentinel.app.sdr.SdrRadio.onP25Input = { call, hz, snr -> val net = p25Net(); pipeline.post { onP25Input(call, hz, snr, net) } }
+        com.rfsentinel.app.sdr.SdrRadio.onP25Nearby = { msg, snr, tg -> val net = p25Net(); pipeline.post { onP25Nearby(msg, snr, tg, net) } }
         com.rfsentinel.app.sdr.SdrRadio.onRadioPosition = { p -> pipeline.post { onRadioPosition(p) } }
         com.rfsentinel.app.sdr.SdrRadio.onShip = { s -> pipeline.post { onShip(s) } }
         com.rfsentinel.app.sdr.SdrRadio.onWeather = { a -> pipeline.post { onWeather(a) } }
@@ -2561,23 +2561,37 @@ class ScanForegroundService : Service() {
         NotificationHelper.sendMapAlert(this, key, hit, lat = lat, lon = lon, banner = AlertKind.BANNER !in off, shown = shown)
     }
 
-    /** A call started on a P25 talkgroup: reported when it is one you watch (Settings > RTL-SDR radio). */
-    private fun onP25Call(tg: Int) {
+    /** The name of the P25 system on [log], if it has one. Read as the radio reports: the SDR may be on another system by the time the alert is made. */
+    private fun p25Net(log: com.rfsentinel.app.sdr.P25Log = com.rfsentinel.app.sdr.SdrRadio.p25Log): String? =
+        log.summary().site?.let { com.rfsentinel.app.sdr.P25Services.systemName(this, "%03X".format(it.sysId)) }
+
+    /** What is around you now, for [com.rfsentinel.app.sdr.P25Link]: devices in range that aren't whitelisted, and tire sensors that aren't your car's. */
+    private fun aroundNow(now: Long): List<String> {
+        val own = Prefs.tpmsOwn(this)
+        return DeviceRegistry.snapshot(now)
+            .filter { com.rfsentinel.app.ui.LiveWindow.inRange(it, now) && !WhitelistCache.contains(it.mac) }.map { it.mac } +
+            com.rfsentinel.app.sdr.SdrRadio.tpmsRecent.filterValues { now - it.lastSeen <= com.rfsentinel.app.sdr.P25Link.SENSOR_MS }
+                .keys.map { "tpms:$it" }.filter { it !in own }
+    }
+
+    /** A call started on a P25 talkgroup: reported when it is one you watch (Settings > RTL-SDR radio). [net]: its system's name. */
+    private fun onP25Call(tg: Int, log: com.rfsentinel.app.sdr.P25Log, net: String?) {
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         checkP25Unusual()
         val watched = com.rfsentinel.app.sdr.P25Log.watched(Prefs.p25Talkgroups(this))
         // A patch: watched when it carries a watched talkgroup.
-        val patchOf = if (tg in watched) null else com.rfsentinel.app.sdr.SdrRadio.p25Log.members(tg).firstOrNull { it in watched }
+        val patchOf = if (tg in watched) null else log.members(tg).firstOrNull { it in watched }
         val name = watched[patchOf ?: tg] ?: return
-        val row = com.rfsentinel.app.sdr.SdrRadio.p25Log.rows().firstOrNull { it.tg == tg }
+        val row = log.rows().firstOrNull { it.tg == tg }
         val called = name.ifEmpty { "talkgroup ${patchOf ?: tg}" }
         val detail = (if (patchOf != null) "A call started on P25 talkgroup $patchOf${if (name.isNotEmpty()) " ($name)" else ""}, one you watch, " +
             "patched with others as supergroup $tg. " else "A call started on P25 talkgroup $tg${if (name.isNotEmpty()) " ($name)" else ""}, one you watch. ") +
             (row?.lastSource?.let { "Radio $it keyed up. " } ?: "") +
             (if (row?.emergency == true) "Marked as an emergency call. " else "") +
             (if (row?.encrypted == true) "Encrypted. " else "") +
+            (net?.let { "System: $it. " } ?: "") +
             "Heard on the site's control channel: the radios may be anywhere the site covers, not necessarily near you."
-        val hit = Hit(Category.RADIO, "Talkgroup active: $called", P25_CONFIDENCE, detail, "P25 control channel (signalling only, no voice)")
+        val hit = Hit(Category.RADIO, "Talkgroup active: $called" + (net?.let { " · $it" } ?: ""), P25_CONFIDENCE, detail, "P25 control channel (signalling only, no voice)")
         shareAir(AirNote(AirNote.TALKGROUP, 0, 0, P25_CONFIDENCE, 0, called), urgent = true)
         radioDetection(hit, "P25 TG $tg", 0, System.currentTimeMillis(), "p25:$tg", "Talkgroup $called active",
             P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
@@ -2620,13 +2634,12 @@ class ScanForegroundService : Service() {
     }
 
     /** A call's radio heard strongly on the site's input: it is keying up close to you. */
-    private fun onP25Input(call: com.rfsentinel.app.sdr.P25History.Call, hz: Long, snr: Int) {
+    private fun onP25Input(call: com.rfsentinel.app.sdr.P25History.Call, hz: Long, snr: Int, net: String?) {
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         val now = System.currentTimeMillis()
         // The devices around right now (not your whitelisted ones): one that's here each time this radio is may ride with it.
         call.source?.let { radio ->
-            com.rfsentinel.app.sdr.P25Link.heard(radio, DeviceRegistry.snapshot(now)
-                .filter { com.rfsentinel.app.ui.LiveWindow.inRange(it, now) && !WhitelistCache.contains(it.mac) }.map { it.mac }, now)
+            com.rfsentinel.app.sdr.P25Link.heard(radio, aroundNow(now), now)
         }
         val min = Prefs.radioMinSnr(this)
         val confidence = p25InputConfidence(snr, min)
@@ -2636,11 +2649,12 @@ class ScanForegroundService : Service() {
         val mhz = "%.4f".format(java.util.Locale.US, hz / 1e6)
         val detail = "Radio ${call.source} keyed up on $called and was heard on the site's input ($mhz MHz), $snr dB above the " +
             "noise - $near. On the input only radios transmit, so this one is near you, not just somewhere the site covers." +
-            (if (call.emergency) " Marked as an emergency call." else "") + (if (call.encrypted) " Encrypted." else "")
-        val hit = Hit(Category.RADIO, "P25 radio keyed up $near: $called", confidence, detail,
+            (if (call.emergency) " Marked as an emergency call." else "") + (if (call.encrypted) " Encrypted." else "") +
+            (net?.let { " System: $it." } ?: "")
+        val hit = Hit(Category.RADIO, "P25 radio keyed up $near: $called" + (net?.let { " · $it" } ?: ""), confidence, detail,
             "P25 control channel grant + SDR signal strength on the input (no voice)")
         radioDetection(hit, "P25 radio ${call.source}", snr, now, "p25in:${call.tg ?: call.target}",
-            "Radio keyed up $near, $called", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+            "Radio keyed up $near, $called" + (net?.let { ", $it" } ?: ""), confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
     private val p25NearbyAt = HashMap<Int, Long>()
@@ -2649,14 +2663,13 @@ class ScanForegroundService : Service() {
      * A radio heard calling the site on the control channel's input with nobody talking (switched on, changing talkgroup,
      * status or data): strong enough to be near you. One report per radio per [P25_NEARBY_GAP_MS].
      */
-    private fun onP25Nearby(msg: com.rfsentinel.app.sdr.P25Tsbk.Inbound, snr: Int, tg: Int?) {
+    private fun onP25Nearby(msg: com.rfsentinel.app.sdr.P25Tsbk.Inbound, snr: Int, tg: Int?, net: String?) {
         if (!Prefs.categoryEnabled(this, Category.RADIO)) return
         val now = System.currentTimeMillis()
         if (now - (p25NearbyAt[msg.radio] ?: 0L) < P25_NEARBY_GAP_MS) return
         p25NearbyAt[msg.radio] = now
         if (p25NearbyAt.size > 500) p25NearbyAt.entries.removeAll { now - it.value >= P25_NEARBY_GAP_MS }
-        com.rfsentinel.app.sdr.P25Link.heard(msg.radio, DeviceRegistry.snapshot(now)
-            .filter { com.rfsentinel.app.ui.LiveWindow.inRange(it, now) && !WhitelistCache.contains(it.mac) }.map { it.mac }, now)
+        com.rfsentinel.app.sdr.P25Link.heard(msg.radio, aroundNow(now), now)
         val min = Prefs.radioMinSnr(this)
         val confidence = p25InputConfidence(snr, min)
         val name = tg?.let { com.rfsentinel.app.sdr.P25Log.watched(Prefs.p25Talkgroups(this))[it]?.ifEmpty { null } }
@@ -2664,11 +2677,11 @@ class ScanForegroundService : Service() {
         val near = when { snr >= 40 -> "very close"; snr >= 30 -> "close"; else -> "nearby" }
         val detail = "Radio ${msg.radio} sent the site a ${msg.kind}, heard on the control channel's input $snr dB above the noise - $near. " +
             "Nobody was talking: radios send these on their own (switching on, changing talkgroup, status, data). On the input " +
-            "only radios transmit, so this one is near you." + (on?.let { " Its talkgroup: $it." } ?: "")
-        val hit = Hit(Category.RADIO, "P25 radio $near" + (on?.let { ": $it" } ?: ""), confidence, detail,
+            "only radios transmit, so this one is near you." + (on?.let { " Its talkgroup: $it." } ?: "") + (net?.let { " System: $it." } ?: "")
+        val hit = Hit(Category.RADIO, "P25 radio $near" + (on?.let { ": $it" } ?: "") + (net?.let { " · $it" } ?: ""), confidence, detail,
             "P25 control channel input + SDR signal strength (no voice)")
         radioDetection(hit, "P25 radio ${msg.radio}", snr, now, "p25radio:${msg.radio}",
-            "P25 radio $near", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
+            "P25 radio $near" + (net?.let { ", $it" } ?: ""), confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
     /**
@@ -2823,7 +2836,10 @@ class ScanForegroundService : Service() {
         val key = "tpms:" + r.key
         tpmsFollow.heard(key, null, now, loc.latitude, loc.longitude)
         vehicleHeard(key, null, now, loc.latitude, loc.longitude)
-        if (key !in Prefs.tpmsOwn(this)) matchTpmsBt(r, key, now, loc.latitude, loc.longitude)
+        if (key !in Prefs.tpmsOwn(this)) {
+            matchTpmsBt(r, key, now, loc.latitude, loc.longitude)
+            matchTpmsRadio(r, key, now)
+        }
         if (!Prefs.followerAlerts(this) || key in Prefs.tpmsOwn(this)) return
         val followMs = Prefs.followMinMinutes(this) * 60_000L
         val followM = Prefs.followMinMeters(this).toDouble()
@@ -2897,6 +2913,20 @@ class ScanForegroundService : Service() {
     private val tpmsBtAt = HashMap<String, Long>()
     private val tpmsBtAlerted = HashMap<String, Long>()
     private var tpmsBtSavedAt = 0L
+
+    private val tpmsRadioAt = HashMap<String, Long>()
+
+    /** A tire sensor that was around each time one P25 radio keyed up near you ([com.rfsentinel.app.sdr.P25Link]): that radio's car, talking or not. */
+    private fun matchTpmsRadio(r: com.rfsentinel.app.sdr.Tpms.Reading, key: String, now: Long) {
+        com.rfsentinel.app.sdr.P25Link.sensor(key, now)
+        val hit = com.rfsentinel.app.sdr.P25Link.sensorHit(key) ?: return
+        if (!Prefs.categoryEnabled(this, hit.category) || now - (tpmsRadioAt[key] ?: 0L) < TPMS_BT_ALERT_GAP_MS) return
+        if (tpmsRadioAt.size > 200) tpmsRadioAt.values.removeAll { now - it >= TPMS_BT_ALERT_GAP_MS }
+        tpmsRadioAt[key] = now
+        com.rfsentinel.app.util.HwLogs.sdr.log("tire sensors: one linked to a P25 radio heard near you")
+        radioDetection(hit, "TPMS ${r.protocol} ${r.id}", 0, now, key, "Vehicle with a P25 radio near you",
+            hit.confidence >= Prefs.alertThreshold(this, hit.category))
+    }
 
     /** A tire sensor heard: pair it with the flagged Bluetooth devices heard around now; a pair heard together again is one vehicle. */
     private fun matchTpmsBt(r: com.rfsentinel.app.sdr.Tpms.Reading, key: String, now: Long, lat: Double, lon: Double) {
@@ -2982,7 +3012,7 @@ class ScanForegroundService : Service() {
         if (key in told) return
         Prefs.setP25UnusualAt(this, told + (key to now))
         val called = name ?: "talkgroup ${u.tg}"
-        val detail = "P25 talkgroup ${u.tg}${name?.let { " ($it)" }.orEmpty()} on system ${u.system}: ${u.recent} calls in ${u.minutes} min of " +
+        val detail = "P25 talkgroup ${u.tg}${name?.let { " ($it)" }.orEmpty()} on system ${com.rfsentinel.app.sdr.P25Services.systemName(this, u.system) ?: u.system}: ${u.recent} calls in ${u.minutes} min of " +
             "listening over the last hour" +
             (if (u.new) ", never heard before in ${u.days} days of listening here. "
             else String.format(java.util.Locale.US, ", against %.1f expected from %d days of listening here. ", u.usual, u.days)) +

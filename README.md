@@ -831,7 +831,11 @@ call, and now and then of a signal nothing could name, as WAVs for SDR++, SDRTru
 200 MB at most, on the phone only). Receiving radio
 signalling is legal in many places but not all: check the law where you are. With
 more than one SDR scan ticked (radio sweep, ADS-B, P25, pagers), the dongle takes turns of
-the length you set.
+the length you set. Where more than one P25 system is heard, *Several systems in turn* (off by
+default) stays a few minutes on each and looks for another every 15 minutes; when nothing is
+found, the P25 screen offers VHF, which needs a longer antenna. A system can have a name, from
+RadioReference or your own, shown in its alerts. A tire sensor heard each time the same radio
+transmits near you is linked to that radio.
 
 **Pager messages** (experimental, Settings → *RTL-SDR radio*, off by default): finds
 paging channels and decodes POCSAG (512 / 1200 / 2400 baud) and FLEX pages into

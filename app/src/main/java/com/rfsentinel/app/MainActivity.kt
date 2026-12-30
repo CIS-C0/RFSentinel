@@ -1610,6 +1610,7 @@ class MainActivity : AppCompatActivity() {
             .mapNotNull { (key, t) ->
                 val r = t.reading
                 val title = "Tire sensor · ${r.protocol} ${r.id}"
+                val radio = com.rfsentinel.app.sdr.P25Link.radioFor("tpms:$key")?.first?.takeIf { "tpms:$key" !in own }
                 if (query.isNotBlank() && !title.contains(query.trim(), ignoreCase = true)) return@mapNotNull null
                 val ago = (now - t.lastSeen) / 1000
                 DeviceRow(
@@ -1618,6 +1619,7 @@ class MainActivity : AppCompatActivity() {
                     title = title,
                     subtitle = listOfNotNull(
                         "Your car".takeIf { "tpms:$key" in own },
+                        radio?.let { "Rides with P25 radio $it" },
                         r.kpa?.let { "%.0f kPa (%.0f psi)".format(java.util.Locale.US, it, it * 0.145038) },
                         r.tempC?.let { "%.0f °C".format(java.util.Locale.US, it) },
                         "heard ${t.count}×"

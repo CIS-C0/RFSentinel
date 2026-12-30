@@ -2,5 +2,6 @@
 - It can also get the phone's location for its scanning
 - Wear OS app: what is flagged on your wrist, with a vibration for alerts
 - TETRA: choose the 5 MHz band to watch
+- P25: several systems in turn, VHF, system names
 - Your own alert sounds, and an animated GIF as the banner
 - More USB WiFi adapters, experimental

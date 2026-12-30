@@ -124,16 +124,18 @@ object RadioReference {
     data class TrsDetails(val sid: Int, val country: String, val wacns: Set<Int>, val freqs: List<Long>)
 
     /**
-     * The talkgroups of the system heard at [site], on the frequencies [heard]; empty when RadioReference lists none that
+     * The name and talkgroups of the system heard at [site], on the frequencies [heard]; none when RadioReference lists none that
      * fits it and the region set in the app. Throws when it can't be reached.
      */
-    suspend fun talkgroupsHeard(context: Context, site: P25Tsbk.Site, heard: List<Long>): List<P25Services.Entry> = withContext(Dispatchers.IO) {
+    suspend fun talkgroupsHeard(context: Context, site: P25Tsbk.Site, heard: List<Long>): Pair<String?, List<P25Services.Entry>> = withContext(Dispatchers.IO) {
         val a = auth(context) ?: throw java.io.IOException("RadioReference: no login")
-        val found = systems(a, site.sysId).take(MAX_SYSTEMS).map { s ->
+        val listed = systems(a, site.sysId).take(MAX_SYSTEMS)
+        val found = listed.map { s ->
             val sid = "<sid xsi:type=\"xsd:int\">${s.sid}</sid>"
             parseDetails(s.sid, call("getTrsDetails", sid, a), call("getTrsSites", sid, a))
         }
-        pick(found, site.wacn, heard, com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(context))?.let { talkgroups(a, it) }.orEmpty()
+        pick(found, site.wacn, heard, com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(context))
+            ?.let { sid -> listed.firstOrNull { it.sid == sid }?.name to talkgroups(a, sid) } ?: (null to emptyList())
     }
 
     /** The imported names, "1234 Name" lines ([P25Log.watched] reads them). */

@@ -2722,6 +2722,14 @@ class SettingsActivity : AppCompatActivity() {
                 }
             })
         }
+        slider(0, 15, Prefs.p25TurnMinutes(this), { if (it == 0) "Several systems in turn: off" else "Several systems in turn: $it min each" }) {
+            Prefs.setP25TurnMinutes(this, it)
+        }
+        info(box.getChildAt(box.childCount - 2), "Where more than one P25 system is heard, a town's and a state or provincial police's for " +
+            "example: the SDR stays this long on one, then goes to the next. Every 15 minutes it searches the ticked bands for one " +
+            "more, which takes up to a minute. Calls on the other systems are missed meanwhile. Holding a talkgroup, or a call being " +
+            "played, keeps its system.\n\nWide-area police systems are often on VHF: tick it above. It needs a longer antenna than the " +
+            "one most receivers come with.", "Several systems in turn")
         lines("Watch these talkgroups", "1234 Sheriff dispatch\n2001", Prefs.p25Talkgroups(this),
             "P25: alerts when a call starts on one of them, and names them on the P25 talkgroups screen. One per line: the " +
             "talkgroup number, with an optional name. 23* watches every talkgroup starting with 23 (2300, 2301, 2307...), and * every " +

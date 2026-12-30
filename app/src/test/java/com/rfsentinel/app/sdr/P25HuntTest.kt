@@ -93,6 +93,21 @@ class P25HuntTest {
     }
 
     @Test
+    fun aKnownSystemIsPassedOverWhenLookingForAnother() {
+        val control = P25TestSignal.SYNC + P25TestSignal.frame(0x293, P25Frame.DUID_TSDU,
+            P25TestSignal.block(network), P25TestSignal.block(grant))
+        val hz = 771_106_250L
+        val hunt = P25Hunt(FakeDongle(listOf(Carrier(hz, 20.0, control))), bands = { listOf(P25Hunt.BAND_700) })
+        assertEquals(null, hunt.hunt(skip = listOf(hz + ERROR_HZ)) { false })
+        assertEquals(0, hunt.tried)
+        assertTrue(hunt.nothing)
+        assertEquals(null, hunt.hunt(listOf(774_000_000L), search = false) { false }) // the one channel only: no scan
+        assertEquals(1, hunt.tried)
+        assertTrue(!hunt.nothing)
+        assertEquals(0x293, hunt.hunt { false }?.nac)
+    }
+
+    @Test
     fun samplesLostBetweenReadsDontHideAControlChannel() {
         val control = P25TestSignal.SYNC + P25TestSignal.frame(0x293, P25Frame.DUID_TSDU,
             P25TestSignal.block(network), P25TestSignal.block(grant))

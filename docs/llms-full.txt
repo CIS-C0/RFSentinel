@@ -2295,6 +2295,8 @@ With an RTL-SDR dongle on USB OTG, RF Sentinel follows a P25 trunked system's co
 
 P25 trunked systems (700 / 800 MHz) announce on a control channel which talkgroup gets which voice channel. RF Sentinel finds that channel and reads the announcements. Tools → P25 talkgroups lists each talkgroup with its calls, last channel and radio, and emergency / encrypted flags. Alerts are available for talkgroups you watch, radios nearby, patches and radio GPS positions. On by default in the United States and Canada when an RTL-SDR is plugged in.
 
+Where more than one system is heard, Several systems in turn (off by default) stays a few minutes on each. When nothing is found, RF Sentinel offers VHF too, which needs a longer antenna. A system can have a name, from RadioReference or your own, shown in its alerts.
+
 ### Listening to calls
 
 - Listen to P25 voice (off by default): follows clear calls on the talkgroups you pick and plays them. Encrypted calls are never decoded.

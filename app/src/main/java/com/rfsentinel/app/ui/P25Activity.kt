@@ -112,6 +112,7 @@ class P25Activity : AppCompatActivity() {
         menu.add(0, MENU_CALLS, 2, "Voice history")
         menu.add(0, MENU_EVENTS, 3, "Radio events")
         menu.add(0, MENU_NAMES, 4, "Talkgroup names")
+        if (VHF !in Prefs.p25Bands(this)) menu.add(0, MENU_VHF, 5, "Search VHF too")
         if (Prefs.p25Listen(this) != 0) menu.add(0, MENU_MUTE, 0, if (Prefs.p25Mute(this)) "Unmute" else "Mute")
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         heldInMenu = SdrRadio.p25Hold
@@ -164,6 +165,37 @@ class P25Activity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    /** Wide-area police systems are often on VHF, which isn't searched unless ticked; heard besides another system, they take turns. */
+    private fun askVhf() {
+        val turns = Prefs.p25TurnMinutes(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Search VHF too?")
+            .setMessage("State, provincial and other wide-area police systems are often on VHF, 136-174 MHz. Receiving it well takes a " +
+                "longer antenna than the one most receivers come with: about 50 cm. Each search takes longer.\n\n" +
+                (if (turns == 0) "The SDR will also take turns: $TURN_MINUTES minutes on each system it finds." else "Systems keep taking turns, $turns min each.") +
+                "\n\nBoth are in Settings › Hardware › RTL-SDR radio.")
+            .setPositiveButton("Search VHF") { _, _ ->
+                Prefs.setP25Bands(this, Prefs.p25Bands(this) + VHF)
+                if (turns == 0) Prefs.setP25TurnMinutes(this, TURN_MINUTES)
+                invalidateOptionsMenu(); refresh()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** What to call the system heard now in the list and in alerts. */
+    private fun askSystemName(system: String) {
+        val services = com.rfsentinel.app.sdr.P25Services
+        val input = android.widget.EditText(this).apply { hint = "County police"; setText(services.systemName(this@P25Activity, system).orEmpty()) }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Name system $system")
+            .setForm(input, "Shown here and in its alerts. Leave it empty to remove the name.")
+            .setPositiveButton("Save") { _, _ ->
+                runCatching { services.nameSystem(this, system, input.text.toString()) }.onFailure { toast("Couldn't save the name") }
+                refresh()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     /** Names, and which talkgroups are law enforcement (unusual-activity alerts), from RadioReference or a file. */
     private fun askNames() {
         val rrApi = com.rfsentinel.app.sdr.RadioReference
@@ -171,6 +203,7 @@ class P25Activity : AppCompatActivity() {
         val choices = listOfNotNull<Pair<String, () -> Unit>>(
             "From RadioReference" to { askRadioReference() },
             "From a file" to { askListSystem(); Unit },
+            SdrRadio.p25Log.summary().site?.let { s -> "%03X".format(s.sysId).let { id -> "Name system $id" to { askSystemName(id) } } },
             ("Remove names" to { rrApi.namesFile(this).delete(); services.clear(this); namesChanged() })
                 .takeIf { rrApi.namesFile(this).exists() || services.any(this) })
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Talkgroup names")
@@ -238,10 +271,10 @@ class P25Activity : AppCompatActivity() {
             .onFailure { toast("RadioReference: " + (it.message ?: "lookup failed")) }.getOrNull() ?: return@launch
         when (systems.size) {
             0 -> askSystemNumber(auth, sysId, "RadioReference lists no system with ID %03X. ".format(sysId))
-            1 -> importSystem(auth, systems[0].sid, sysId)
+            1 -> importSystem(auth, systems[0].sid, sysId, systems[0].name)
             else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this@P25Activity)
                 .setTitle("Which system?")
-                .setItems(systems.map { it.name }.toTypedArray()) { _, i -> importSystem(auth, systems[i].sid, sysId) }
+                .setItems(systems.map { it.name }.toTypedArray()) { _, i -> importSystem(auth, systems[i].sid, sysId, systems[i].name) }
                 .setNegativeButton("Cancel", null).show()
         }
     }
@@ -255,14 +288,18 @@ class P25Activity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun importSystem(auth: com.rfsentinel.app.sdr.RadioReference.Auth, sid: Int, sysId: Int?) = lifecycleScope.launch {
+    private fun importSystem(auth: com.rfsentinel.app.sdr.RadioReference.Auth, sid: Int, sysId: Int?, name: String? = null) = lifecycleScope.launch {
         val list = runCatching { com.rfsentinel.app.sdr.RadioReference.talkgroups(auth, sid) }
             .onFailure { toast("RadioReference: " + (it.message ?: "lookup failed")) }.getOrNull() ?: return@launch
         if (list.isEmpty()) { toast("RadioReference lists no talkgroups for this system"); return@launch }
         val names = list.filter { it.name.isNotEmpty() }.associate { it.tg to it.name }
         withContext(Dispatchers.IO) {
             com.rfsentinel.app.sdr.RadioReference.saveNames(this@P25Activity, names)
-            if (sysId != null) com.rfsentinel.app.sdr.P25Services.saveRr(this@P25Activity, "%03X".format(sysId), list)
+            if (sysId != null) with(com.rfsentinel.app.sdr.P25Services) {
+                val system = "%03X".format(sysId)
+                saveRr(this@P25Activity, system, list)
+                if (name != null && systemName(this@P25Activity, system) == null) nameSystem(this@P25Activity, system, name)
+            }
         }
         namesChanged()
         toast("${names.size} talkgroup names from RadioReference")
@@ -307,6 +344,7 @@ class P25Activity : AppCompatActivity() {
         MENU_CALLS -> { VoiceHistory.show(this); true }
         MENU_EVENTS -> { showEvents(); true }
         MENU_NAMES -> { askNames(); true }
+        MENU_VHF -> { askVhf(); true }
         MENU_HOLD -> {
             val tg = SdrRadio.p25Playing?.tg
             when {
@@ -371,7 +409,7 @@ class P25Activity : AppCompatActivity() {
             SdrRadio.p25Hold?.let { "Holding talkgroup $it · other radio uses paused" },
             SdrRadio.status.ifBlank { "No SDR running" },
             s.site?.let { site ->
-                listOfNotNull(site.wacn?.let { "WACN %05X".format(it) }, "system %03X".format(site.sysId),
+                listOfNotNull(com.rfsentinel.app.sdr.P25Services.systemName(this, "%03X".format(site.sysId)), site.wacn?.let { "WACN %05X".format(it) }, "system %03X".format(site.sysId),
                     site.rfss?.let { rfss -> "site $rfss-${site.site}" }).joinToString(" · ")
             },
             if (s.messages > 0) "${s.messages} messages · ${s.registrations} radios registered" else null,
@@ -380,16 +418,20 @@ class P25Activity : AppCompatActivity() {
         ).joinToString("\n")
         adapter.notifyDataSetChanged()
         val p25Off = SdrRadio.Mode.P25 !in SdrRadio.modes && SdrRadio.Mode.SMARTNET !in SdrRadio.modes
+        val offerVhf = SdrRadio.p25Nothing && VHF !in Prefs.p25Bands(this)
         val empty = when {
             rows.isNotEmpty() -> null
             q.isNotEmpty() -> "Nothing matches."
             p25Off -> "P25 is off.\nTap here to open Settings › Hardware › RTL-SDR radio and tick P25 control channel. It runs while scanning, with an RTL-SDR plugged in."
+            offerVhf -> "No P25 system heard on the bands searched.\nTap here to search VHF too: wide-area police systems are often there. It needs a longer antenna."
             else -> "No calls heard yet.\nTalkgroups show up here as the control channel grants them a channel."
         }
         binding.recyclerView.visibility = if (empty == null) View.VISIBLE else View.GONE
         binding.emptyText.text = empty.orEmpty()
         binding.emptyText.visibility = if (empty != null) View.VISIBLE else View.GONE
+        binding.emptyText.isClickable = false // whichever link it had last time
         settingsLink(binding.emptyText, empty != null && q.isEmpty() && p25Off)
+        if (empty != null && q.isEmpty() && !p25Off && offerVhf) binding.emptyText.setOnClickListener { askVhf() }
     }
 
     /** Said for the [systems] without a talkgroup list: nothing tells their police talkgroups from the rest. */
@@ -444,6 +486,10 @@ class P25Activity : AppCompatActivity() {
         private const val MENU_CALLS = 5
         private const val MENU_EVENTS = 6
         private const val MENU_NAMES = 7
+        private const val MENU_VHF = 20
+        private const val VHF = "vhf"
+        /** Minutes on each system when VHF is added: long enough to hear calls, short enough not to miss the other for long. */
+        private const val TURN_MINUTES = 3
         private const val HISTORY_MS = 30_000L
         /** The system the file being picked is for: the picker can outlive this screen. */
         private var listSystem: String? = null

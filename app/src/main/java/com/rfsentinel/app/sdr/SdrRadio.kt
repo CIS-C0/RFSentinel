@@ -246,7 +246,7 @@ object SdrRadio {
             sdr.ppm = ppm
             if (start && ppm != 0.0 || changed) com.rfsentinel.app.util.HwLogs.sdr.log("$deviceLabel: frequency correction " + "%+.1f ppm".format(java.util.Locale.US, ppm))
             // Everything learned so far was heard through the old correction: learn it again.
-            if (changed) { sweepWatch = null; p25Lock = null; pagerHz = null }
+            if (changed) { sweepWatch = null; p25Lock = null; p25Turns.clear(); pagerHz = null }
         }
         freqFix = if (com.rfsentinel.app.util.Prefs.sdrPpmAuto(c) && freqFixes < MAX_FREQ_FIXES) FreqCorrection(sdr.ppm) else null
     }
@@ -331,7 +331,14 @@ object SdrRadio {
     val p25Missed = P25Missed()
     /** Talkgroups and calls heard on the current control channel (the P25 screen). */
     val p25Log: P25Log get() = if (trunkMode == Mode.SMARTNET) smartNetLog else p25OwnLog
-    private val p25OwnLog = P25Log()
+    @Volatile private var p25OwnLog = P25Log()
+    /** With several systems in turn: each one's own list, by network code, so coming back finds it as it was. */
+    private val p25Logs = HashMap<Int, P25Log>()
+    private val p25Turns = P25Turns()
+    /** Settings › P25 › Several systems in turn: this long on each, 0 for off. Holding a talkgroup keeps its system. */
+    private fun p25TurnMs() = if (p25Hold != null) 0L else appContext?.let { com.rfsentinel.app.util.Prefs.p25TurnMinutes(it) * 60_000L } ?: 0L
+    /** The last search found no control channel in the ticked bands (the P25 screen then offers VHF). */
+    @Volatile var p25Nothing = false; private set
     private val smartNetLog = P25Log()
     /** P25 or SmartNet: the trunked system followed last, whose talkgroups the screens show and Hold keeps. */
     @Volatile var trunkMode = Mode.P25; private set
@@ -910,7 +917,7 @@ object SdrRadio {
             status = "RTL-SDR: this tuner isn't supported yet (R820T / R820T2 / R860 / R828D only)"
             return false
         }
-        sweepWatch = null; p25Hunt = null; p25Lock = null; pagerHz = null; smartNetHz = null
+        sweepWatch = null; p25Hunt = null; p25Lock = null; p25Turns.clear(); pagerHz = null; smartNetHz = null
         biasOn = false; freqFixes = 0; adsbGain = AdsbGain()
         applyDeviceSettings(sdr, start = true)
         var tuned = false
@@ -1569,7 +1576,10 @@ object SdrRadio {
             if (known == null) status = "$deviceLabel · P25 · looking for a control channel…" + turnNote()
             // Before a scan: the last one that decoded, the site's other control channels (and its neighbours') as this
             // dongle hears them, then the older ones found on earlier runs.
-            val lock = known ?: hunt.hunt(firstTries(rememberedLocks(), alternates()), stop)
+            val lock = (if (known != null && p25Turns.due(System.currentTimeMillis(), p25TurnMs())) nextSystem(hunt, known, stop) else null)
+                ?: known ?: hunt.hunt(firstTries(rememberedLocks(), alternates()), stop = stop)
+            val back = lock != null && lock === known
+            if (lock != null || !stop()) p25Nothing = lock == null && hunt.nothing
             if (lock == null) {
                 if (stop()) break
                 val wait = if (hunt.weakSeen) P25_WEAK_RETRY_MS else P25_RETRY_MS
@@ -1581,12 +1591,16 @@ object SdrRadio {
             }
             // Frequency and network code stay off the log (together they name the local system), unless "log everything" is on.
             val where = "%.3f MHz · NAC %03X".format(java.util.Locale.US, lock.hz / 1e6, lock.nac)
-            com.rfsentinel.app.util.HwLogs.sdr.log((if (known != null) "$deviceLabel: P25 back on the control channel" else "$deviceLabel: P25 control channel found after ${hunt.tried} tries") +
+            com.rfsentinel.app.util.HwLogs.sdr.log((if (back) "$deviceLabel: P25 back on the control channel" else "$deviceLabel: P25 control channel found after ${hunt.tried} tries") +
                 (if (logAll) " ($where)" else ""))
             p25Lock = lock
-            if (known == null) rememberLock(lock)
-            if (known == null) p25Missed.start(System.currentTimeMillis())
-            if (lock.nac != p25Nac) { p25Log.clear(System.currentTimeMillis()); p25Nac = lock.nac } // another system: a new list
+            if (!back) { rememberLock(lock); p25Missed.start(System.currentTimeMillis()); p25Turns.start(System.currentTimeMillis()) }
+            if (lock.nac != p25Nac) { // another system: a new list, or its own again when they take turns
+                p25Nac = lock.nac
+                if (p25TurnMs() > 0) p25OwnLog = p25Logs.getOrPut(lock.nac) { P25Log() }
+                else { p25Logs.clear(); p25Log.clear(System.currentTimeMillis()) }
+                p25Logs[lock.nac] = p25OwnLog
+            }
             status = "$deviceLabel · P25 · control channel $where" + turnNote()
             var messages = 0; var lastStatus = 0L
             var pending: Pair<P25History.Call, Long>? = null; var lastInput = 0L; var inputs = 0; var heard = 0
@@ -1635,11 +1649,15 @@ object SdrRadio {
             }
             val detourDue = { toFollow != null || toRecord != null || pending?.let { System.currentTimeMillis() - it.first.time >= INPUT_DELAY_MS } == true ||
                 inboundDue(lastInbound) }
-            val lost = hunt.listen(lock, stop, detour, detourDue) {
+            // Never in the middle of a call being played.
+            val leave = { stop() || p25Playing == null && toFollow == null && p25Turns.due(System.currentTimeMillis(), p25TurnMs()) }
+            val lost = hunt.listen(lock, leave, detour, detourDue) {
                 messages++; p25Messages++
                 val now = System.currentTimeMillis()
+                // Two systems can share a network code: their lists stay apart.
+                if (it is P25Tsbk.Site && p25Log.summary().site?.sysId.let { was -> was != null && was != it.sysId }) p25Log.clear(now)
                 for (tg in p25Log.add(it, now)) onP25Call?.invoke(tg)
-                if (it is P25Tsbk.Site) learnFrequency(hunt.carrierHz, p25Log.hz(it.channel))
+                if (it is P25Tsbk.Site) { learnFrequency(hunt.carrierHz, p25Log.hz(it.channel)); p25Turns.heard(it.sysId, lock, alternates(), now) }
                 val calls = p25Log.takeCalls()
                 if (calls.isNotEmpty()) activity(Mode.P25)
                 appContext?.let { c -> P25History.append(c, calls) }
@@ -1687,6 +1705,31 @@ object SdrRadio {
                 (if (followed > 0) ", $followed calls played" else ""))
         }
         speaker?.release(); speaker = null
+    }
+
+    /**
+     * This system's turn is over: the next one's control channel, or null to stay on [here] (none answered). Now and then
+     * the bands are searched for a system not known yet, passing over the channels of those that are.
+     */
+    private fun nextSystem(hunt: P25Hunt, here: P25Hunt.Lock, stop: () -> Boolean): P25Hunt.Lock? {
+        val log = com.rfsentinel.app.util.HwLogs.sdr
+        if (p25Turns.scanDue(System.currentTimeMillis())) {
+            p25Turns.scanned(System.currentTimeMillis())
+            status = "$deviceLabel · P25 · looking for another system…" + turnNote()
+            val skip = p25Turns.channels() + alternates() + here.hz
+            val found = hunt.hunt(rememberedLocks().filter { hz -> skip.none { kotlin.math.abs(it - hz) <= 6_250L } }, skip = skip, stop = stop)
+            log.log("$deviceLabel: P25 turns - searched for another system: ${if (found != null) "one found" else if (stop()) "cut short" else "none"}")
+            if (found != null) return found
+        }
+        for (o in p25Turns.others()) {
+            if (stop()) return null
+            hunt.hunt(listOf(o.hz), search = false, stop = stop)?.let { return it }
+            if (stop()) return null
+            p25Turns.lost(o)
+            log.log("$deviceLabel: P25 turns - a system heard before is silent now")
+        }
+        p25Turns.stay(System.currentTimeMillis())
+        return null
     }
 
     /** Settings › Listen for radios nearby is on, nothing else is waiting, and the last listen to the control channel's input was a while ago. */

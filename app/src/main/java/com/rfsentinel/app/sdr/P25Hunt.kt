@@ -56,8 +56,15 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
 
     private fun where(hz: Long) = if (logAll()) "%.4f MHz".format(java.util.Locale.US, hz / 1e6) else bandLabel(hz, bands())
 
-    /** The control channel heard best here, or null (none on the air, or [stop]). [first]: channels to try before scanning. */
-    fun hunt(first: List<Long> = emptyList(), stop: () -> Boolean): Lock? {
+    /** The last hunt searched the bands with a working receiver and found no control channel, not even a weak one. */
+    @Volatile var nothing = false; private set
+
+    /**
+     * The control channel heard best here, or null (none on the air, or [stop]). [first]: channels to try before scanning,
+     * or the only ones without [search]. [skip]: channels a scan passes over (systems already known).
+     */
+    fun hunt(first: List<Long> = emptyList(), search: Boolean = true, skip: List<Long> = emptyList(), stop: () -> Boolean): Lock? {
+        nothing = false
         hunts++
         hint = null; weakSeen = false
         rejected.entries.removeAll { hunts - it.value >= REJECT_HUNTS }
@@ -78,12 +85,12 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
             if (stop()) return null
             attempt(Candidate(hz, Float.NaN), "known ${i + 1}/${known.size}")?.let { return it }
         }
-        if (stop()) return null
+        if (stop() || !search) return null
         val bands = bands()
         val plan = plan(bands.map { it.range })
         val scan = scan(sdr, plan, stop, WEAK_SNR_DB) ?: return null
         val all = strongest(scan.found.filter { c -> bands.any { c.hz in it.range } })
-            .filter { c -> known.none { abs(it - c.hz) <= MERGE_HZ } }
+            .filter { c -> known.none { abs(it - c.hz) <= MERGE_HZ } && skip.none { abs(it - c.hz) <= MERGE_HZ } }
         val ranked = rank(all, { hz -> rejected.keys.any { abs(it - hz) <= MERGE_HZ } }) { c -> steady(c) }
         recent.addLast(all.map { it.hz }); while (recent.size > RECENT_SCANS) recent.removeFirst()
         val tries = ranked.take(MAX_TRIES)
@@ -99,6 +106,7 @@ class P25Hunt(private val sdr: SdrDevice, private val readAhead: Boolean = false
             attempt(c, "${i + 1}/${tries.size}")?.let { return it }
         }
         weakSeen = weak > 0
+        nothing = !weakSeen && scan.unlocked + scan.short < plan.size
         hint = when {
             weak > 0 -> "a control channel is here but too weak to decode · try a better antenna or spot"
             // Not the antenna's fault, and not a quiet band: the receiver gave nothing to look at.
