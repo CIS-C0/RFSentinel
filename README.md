@@ -276,7 +276,7 @@ Everything the app does, grouped by area.
 
 - ESP32 boards over USB OTG (OUI-Spy, GhostESP, Marauder incl. dual-band ESP32-C5 boards, or through a Flipper Zero) or Bluetooth (OUI-SPY App-Controlled) add their detections and extend range
 - **Mesh radios:** a Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears on the map, read-only (experimental, untested on hardware)
-- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz) and **RTL8812CU / RTL8822CU** (2.4 + 5 GHz, experimental). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
+- **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz), **RTL8812CU / RTL8822CU** (2.4 + 5 GHz) and **RTL8188EU / EUS / FU** (2.4 GHz, e.g. TP-Link TL-WN722N v2 / v3). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
 - **Requested networks:** the WiFi names nearby devices ask for (probe requests), from a USB adapter or a Marauder board, in an optional list; **watch** a name to get an alert whenever any device asks for it
 - **USB Bluetooth adapters** as a second Bluetooth LE scanner, no root: the Bluetooth part of an MT7921AU, RTL8821AU or RTL8822BU combo adapter, or a USB Bluetooth dongle (standard controllers, Realtek RTL8761B / 8761C and others), listening only, with LE Coded long range where the chip has it; devices it hears get a **USB BT** badge (Settings → External hardware)
 - **Record frames to .pcap** for Wireshark (Settings → External hardware): every frame a USB WiFi adapter or V2X board hears, with its channel and signal
@@ -716,7 +716,7 @@ Plug a supported USB WiFi adapter into the phone with an OTG cable while
 scanning and allow USB access on the prompt. RF Sentinel drives it directly
 over Android's USB host API (no root, no kernel driver), puts it in
 **receive-only monitor mode** and hops the channels (2.4 GHz on 88xxau, RTL8187,
-RT3070 and AR9271; 2.4 GHz and 5 GHz on 88x2bu, 8814au, MT7612U and MT7610U; 2.4, 5 and 6 GHz on the
+RT3070, AR9271 and RTL8188EU / FU; 2.4 GHz and 5 GHz on 88x2bu, 8814au, MT7612U and MT7610U; 2.4, 5 and 6 GHz on the
 MT7921AU, 6 GHz on its 15 preferred scanning channels, where access points beacon). Access points
 (beacons, probe responses) and client devices (probe requests, data frames)
 go through RF Sentinel's own rules like everything else, with a purple
@@ -751,6 +751,7 @@ Realtek RTL8852BU / CU and Intel dongles aren't supported yet.
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
+| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
 | AR9271 | 2.4 GHz, experimental; raw signals too (not tried on an adapter yet) | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 | RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
@@ -765,7 +766,7 @@ Confirmed working by testers: MT7921AU WiFi and Bluetooth, an RTL8761BU USB Blue
 <summary><b>Receive-only, the adapter log and single-antenna dongles</b></summary>
 
 The adapter never transmits (on the MT7612U, MT7610U and RT3070 even the automatic ACK
-replies are switched off).
+replies are switched off, and the RTL8188EU / FU's transmitter is never turned on).
 Settings → External hardware shows its status, and **Export USB adapter log** saves a text
 file (app and phone version, the USB devices plugged in, the driver log) to
 send to the developer - no nearby devices' addresses or network names are in it.
@@ -1290,7 +1291,7 @@ always OpenFreeMap. **full** adds the optional Mapbox map (`./gradlew assembleFu
 Both have the same app ID, so either one replaces the other.
 A build of only foss tasks (or `-Prfs.foss=true`) leaves the full flavor out and never
 declares or contacts Mapbox's Maven server. The foss flavor also leaves out the non-free
-firmware of the RT3070, MT7612U, MT7610U, MT7921AU and RTL8812BU / 8822BU adapters: when one is
+firmware of the RT3070, MT7612U, MT7610U, MT7921AU, RTL8188EU / FU and RTL8812BU / 8822BU adapters: when one is
 plugged in, the app asks before downloading those exact files once from
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git)
 (pinned commit, checked against their SHA-256; see `usb/Firmware.kt`). Neither build carries the
@@ -1456,7 +1457,8 @@ their licences in `assets/usbwifi/`; see `usb/NOTICE.md`. The map's anchored poi
 Wardrive Go's approach - thank you.
 
 More, from recent releases: the RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
-BSD-3-Clause), its transmit paths left out. More spy-camera hotspot, dashcam and wardriving-board signatures follow
+BSD-3-Clause), its transmit paths left out. The RTL8188EU / RTL8188FU driver is ported from the OpenBSD urtwn / rtwn
+driver by Damien Bergamini, Stefan Sperling, Kevin Lo and Nathanial Sloss (ISC), receive side only. More spy-camera hotspot, dashcam and wardriving-board signatures follow
 [SquachWatch](https://github.com/skizzophrenic/SquachWatch-CYD) and [SignalSweep](https://github.com/B0z0dcl0wn/SignalSweep) (both GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)
 (GPL-3.0). The DMR code tables were checked against [MMDVMHost](https://github.com/g4klx/MMDVMHost) (GPL-2.0).
 The app also reads [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0) and

@@ -42,6 +42,10 @@ object Firmware {
         "3deecb31210986d98cdbfb000391e08d602a6eee4ffc883969faa2b907ab03ba", 202600, "LICENCE.rtlwifi_firmware.txt")
     private val RTL8852A = Blob(Rtl8852aTables.FW_NAME, "rtw89/rtw8852a_fw-1.bin",
         "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e", 1958648, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8188E = Blob("rtlwifi_rtl8188eufw.bin", "rtlwifi/rtl8188eufw.bin",
+        "2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4", 15262, "LICENCE.rtlwifi_firmware.txt")
+    private val RTL8188F = Blob("rtlwifi_rtl8188fufw.bin", "rtlwifi/rtl8188fufw.bin",
+        "e6189d6d7032b83f0ed4284629c43db66262449a866f33fd329e611239f62e1f", 21020, "LICENCE.rtlwifi_firmware.txt")
 
     /** USB Bluetooth controllers' firmware ([BtMediatek], [BtRealtek]): Realtek's renamed bt_*, as two chips share a name with WiFi files. */
     private val BLUETOOTH = listOf(
@@ -72,7 +76,7 @@ object Firmware {
     )
 
     /** Every file the full build carries, which the FOSS build may download. */
-    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A) + BLUETOOTH
+    val ALL = listOf(RT2870, MT7662_PATCH, MT7662, MT7610U, MT7961_PATCH, MT7961_RAM, RTL8822B, RTL8852A, RTL8188E, RTL8188F) + BLUETOOTH
     /** Files neither build carries: both download them, with your OK, when such an adapter is plugged in. */
     val DOWNLOAD_ONLY = listOf(RTL8821C, RTL8822C)
 
@@ -86,6 +90,8 @@ object Firmware {
         UsbWifi.Driver.RTL8821CU -> listOf(RTL8821C)
         UsbWifi.Driver.RTL8822CU -> listOf(RTL8822C)
         UsbWifi.Driver.RTL8852AU -> listOf(RTL8852A)
+        UsbWifi.Driver.RTL8188EU -> listOf(RTL8188E)
+        UsbWifi.Driver.RTL8188FU -> listOf(RTL8188F)
         else -> emptyList()
     }
 

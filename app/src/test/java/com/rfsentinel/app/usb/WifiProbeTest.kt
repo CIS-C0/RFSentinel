@@ -13,6 +13,8 @@ class WifiProbeTest {
         assertEquals(UsbWifi.chipOf(0x0bda, 0x0811)!!.driver, WifiProbe.realtek(0x05)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0x8813)!!.driver, WifiProbe.realtek(0x08)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0xb812)!!.driver, WifiProbe.realtek(0x0A)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0x8179)!!.driver, WifiProbe.realtek(0x02)!!.chip!!.driver)
+        assertEquals(UsbWifi.chipOf(0x0bda, 0xf179)!!.driver, WifiProbe.realtek(0x0C)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0bda, 0x8832)!!.driver, WifiProbe.realtek(0x50)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x0e8d, 0x7612)!!.driver, WifiProbe.mediatek(0x76120044)!!.chip!!.driver)
         assertEquals(UsbWifi.chipOf(0x148f, 0x7610)!!.driver, WifiProbe.mediatek(0x76100044)!!.chip!!.driver)
@@ -23,8 +25,8 @@ class WifiProbeTest {
 
     @Test
     fun knownChipsWithoutADriverAreNamedOnly() {
-        assertEquals("RTL8188FU", WifiProbe.realtek(0x0C)!!.name)
-        assertNull(WifiProbe.realtek(0x0C)!!.chip)
+        assertEquals("RTL8192FU", WifiProbe.realtek(0x0D)!!.name)
+        assertNull(WifiProbe.realtek(0x0D)!!.chip)
         assertNull(WifiProbe.ralink(0x35720000)!!.chip)
         assertNull(WifiProbe.mediatek(0x76010000)!!.chip)
     }
