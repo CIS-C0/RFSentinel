@@ -139,6 +139,7 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
         // SACCH or FACCH checks, the frames right after it may be weaker.
         if (!ok && facchMsgs.isEmpty() && !active) { badFrames++; return false }
         if (frames > 0) longestGap = maxOf(longestGap, (n - lastFrame).toDouble() / rate)
+        if (!active) ambe.newCall()
         frames++; lastFrame = n
 
         // SACCH: in a superframe of four (the voice channel), or whole (idle and data).
@@ -165,7 +166,7 @@ class Nxdn(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVo
     private fun message(m: IntArray) {
         when (value(m, 2, 6)) {
             VCALL -> if (m.size >= 64) { cipher = value(m, 56, 2); source = value(m, 24, 16); destination = value(m, 40, 16) }
-            TX_REL, DISC -> cipher = -1 // the next call says its own
+            TX_REL, DISC -> { cipher = -1; ambe.newCall() } // the next call says its own
         }
     }
 

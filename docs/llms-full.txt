@@ -1494,7 +1494,7 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
-| OUI-SPY App-Controlled | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
+| OUI-SPY App-Controlled by lukeswitz | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
 
 | GhostESP | USB OTG | The WiFi networks it scans, about every 10 s (no Bluetooth over USB) |
 

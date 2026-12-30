@@ -111,6 +111,17 @@ class TpmsTest {
         assertEquals(20.0, r.tempC!!, 0.01)
     }
 
+    /** rtl_433's two example packets, 120 and 113 bits. */
+    @Test
+    fun schraderGmSensors() {
+        fun row(hex: String, len: Int) = bitsOf(hex.chunked(2).map { it.toInt(16) }.toIntArray()).take(len).toIntArray()
+        val a = Tpms.schraderEg53(row("00000000004c900073a2913401530a", 120)).single()
+        assertEquals("73A29134", a.id); assertEquals(2.75, a.kpa!!, 0.01); assertEquals(23.0, a.tempC!!, 0.01)
+        val b = Tpms.schraderEg53(row("000000004c9000314c1a1c0053e28", 113)).single()
+        assertEquals("314C1A1C", b.id); assertEquals(0.0, b.kpa!!, 0.01)
+        assertEquals("a wrong sum", emptyList<Tpms.Reading>(), Tpms.schraderEg53(row("00000000004c900073a2913402530a", 120)))
+    }
+
     @Test
     fun noiseAloneIsNothing() {
         // 2 s of noise only, and a steady carrier for 200 ms: no bursts decode to a sensor.

@@ -665,7 +665,7 @@ merges into the list with a blue **ESP32** badge.
 |---|---|---|
 | [RFS-32](https://cis-c0.github.io/RFSentinel/esp32-firmware.html) (ours, experimental) | Bluetooth or USB-C | **RFS-32 Mesh** keeps a Meshtastic board a normal node and relays every WiFi network, client device and Bluetooth device it hears; **RFS-32 Relay** does the same on any ESP32-C5 (2.4 + 5 GHz) or any ESP32-S3 (2.4 GHz). Flash it from the browser |
 | [OUI-Spy](https://github.com/colonelpanichacks/oui-spy-unified-blue) (recommended) | USB | Flock-You, Detector, Sky Spy and AXEOFF detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position, Axon equipment |
-| [OUI-SPY App-Controlled](https://github.com/lukeswitz/oui-spy-unified-blue) | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
+| OUI-SPY App-Controlled by lukeswitz | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
 | [GhostESP](https://github.com/GhostESP-Revival/GhostESP) | USB | The WiFi networks it scans, about every 10 s |
 | [FREE-WiLi 2](https://freewili.com) | USB | The WiFi networks its ESP32-C5 scans from its console's WiFi menu (2.4 + 5 GHz) |
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | USB, or through a Flipper Zero | WiFi networks and client devices from its passive beacon and probe sniffers, batched every 2 s; on ESP32-C5 boards (Marauder v8, BFFB v2, LilyGo T-Dongle C5, C5 DevKit) both 2.4 and 5 GHz |
@@ -1457,7 +1457,7 @@ Wardrive Go's approach - thank you.
 
 More, from recent releases: the RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
 BSD-3-Clause), its transmit paths left out. More spy-camera hotspot, dashcam and wardriving-board signatures follow
-SquachWatch (GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)
+[SquachWatch](https://github.com/skizzophrenic/SquachWatch-CYD) and [SignalSweep](https://github.com/B0z0dcl0wn/SignalSweep) (both GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)
 (GPL-3.0). The DMR code tables were checked against [MMDVMHost](https://github.com/g4klx/MMDVMHost) (GPL-2.0).
 The app also reads [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0) and
 [NoModem](https://github.com/jonathanmuller/NoModem) (AGPL-3.0) boards; their firmware is not included. The map's

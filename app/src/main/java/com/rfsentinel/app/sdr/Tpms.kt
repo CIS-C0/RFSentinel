@@ -348,8 +348,8 @@ object Tpms {
             val bits = zeroBit(row)
             when (bits.size) {
                 68 -> out += schraderGg4(bits)
-                120 -> out += schraderEg53(bits)
                 61 -> out += schraderBmw(bits)
+                in 104..129 -> out += schraderEg53(bits)
             }
         }
         return out
@@ -399,13 +399,15 @@ object Tpms {
         return listOf(Reading("Schrader", hex(id, 7), b[5] * 2.5, b[6] - 50.0))
     }
 
-    /** Schrader EG53MA4 (Saab, Opel, Vauxhall, Chevrolet): 120 bits, 40 sync, 24-bit ID, pressure, °F, sum of bytes 0-8. */
+    /** Schrader EG53MA4 and AG6SP4 (Saab, Opel, Vauxhall, Chevrolet): 32 or 40 sync zeros, flags from 0x4c, 32-bit ID, pressure, °C, sum of bytes 0-8. */
     internal fun schraderEg53(bits: IntArray): List<Reading> {
-        val b = bytes(bits, 40, 80)
-        if (b[1] == 0 && b[2] == 0 && b[4] == 0 && b[5] == 0 && b[7] == 0 && b[8] == 0) return emptyList()
+        val at = search(bits, 0, 0x4cL shr 1, 31) // the end of the sync and the 7 bits all known flags start with
+        if (at < 0 || at + 24 + 80 > bits.size) return emptyList()
+        val b = bytes(bits, at + 24, 80)
         if ((b.take(9).sum() and 0xff) != b[9]) return emptyList()
-        val id = (b[4].toLong() shl 16) or (b[5].toLong() shl 8) or b[6].toLong()
-        return listOf(Reading("Schrader EG53MA4", hex(id, 6), b[7] * 2.5, (b[8] - 32) / 1.8))
+        val id = (b[3].toLong() shl 24) or (b[4].toLong() shl 16) or (b[5].toLong() shl 8) or b[6].toLong()
+        if (id == 0L) return emptyList()
+        return listOf(Reading("Schrader EG53MA4", hex(id, 8), b[7] * 2.75, b[8] - 60.0))
     }
 
     /** Schrader BMW (MRXBC5A4): 61 bits after 0x7FFF, 24-bit ID, 9-bit kPa, a 2-bit check, temperature. */

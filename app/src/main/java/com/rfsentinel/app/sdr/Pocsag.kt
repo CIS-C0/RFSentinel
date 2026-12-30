@@ -130,7 +130,7 @@ class Pocsag(private val baud: Int, private val onPage: (PagerLog.Page) -> Unit)
         internal const val BATCH = 16
         private const val SYNC_ERRORS = 2
         private const val MAX_BAD = 6
-        private const val MAX_WORDS = 256
+        private const val MAX_WORDS = 2048
         private const val NUMERIC = "0123456789*U -)("
         private const val DIGITS = "0123456789 -"
 

@@ -309,7 +309,7 @@ class Dmr(private val rate: Int, outRate: Int = MbeSynth.RATE, private val onVoi
         if (flco == GPS_INFO) gpsInfo(data)?.let { onPosition?.invoke(source, it[0], it[1], it[2].takeIf { e -> e >= 0 }) }
     }
 
-    private fun endCall() { cipher = -1; piSeen = 0; fragNext = 0; misses = 0; embRun = 0 }
+    private fun endCall() { cipher = -1; piSeen = 0; fragNext = 0; misses = 0; embRun = 0; ambe.newCall() }
 
     private fun flip() {
         inverted = !inverted; polarityFlips++

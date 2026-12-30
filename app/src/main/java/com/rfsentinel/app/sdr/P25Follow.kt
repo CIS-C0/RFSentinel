@@ -101,7 +101,7 @@ class P25Follow(offsetHz: Double, lsm: Boolean = false, private val grantClear: 
 
     /** A voice frame came: after a terminator it is another radio's turn, which has to say for itself that it is clear. */
     private fun voiceHeard() {
-        if (talked && overAt >= 0) { clear = false; known = false; lastAlgid = null; held.clear() }
+        if (talked && overAt >= 0) { clear = false; known = false; lastAlgid = null; held.clear(); imbe.newCall() }
         talked = true; overAt = -1
     }
 

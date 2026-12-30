@@ -13,6 +13,9 @@ import kotlin.random.Random
  */
 class ImbeDecoder(rnd: Random = Random(1)) : MbeSynth(rnd) {
 
+    /** Another radio talks: nothing of the last one's voice carries over. */
+    fun newCall() = reset()
+
     /** 20 ms of speech from one codeword; [errors]: the bits its error correction fixed. */
     fun decode(bits: ByteArray, errors: Int): ShortArray = speak(parms(bits) && errors <= 5)
 
@@ -117,7 +120,7 @@ class ImbeDecoder(rnd: Random = Random(1)) : MbeSynth(rnd) {
             6f, 0.046500f, 5f, 0.056280f, 5f, 0.047040f, 4f, 0.058000f, 4f, 0.052800f,
             5f, 0.086800f, 5f, 0.056280f, 5f, 0.047040f, 4f, 0.058000f, 4f, 0.052800f,
             5f, 0.086800f, 5f, 0.056280f, 4f, 0.067200f, 4f, 0.058000f, 4f, 0.052800f,
-            5f, 0.086800f, 4f, 0.080400f, 4f, 0.067200f, 4f, 0.068000f, 4f, 0.052800f,
+            5f, 0.086800f, 4f, 0.080400f, 4f, 0.067200f, 4f, 0.058000f, 4f, 0.052800f,
             5f, 0.086800f, 4f, 0.080400f, 4f, 0.067200f, 4f, 0.058000f, 4f, 0.052800f,
             5f, 0.086800f, 4f, 0.080400f, 4f, 0.067200f, 4f, 0.058000f, 3f, 0.085800f,
             5f, 0.086800f, 4f, 0.080400f, 4f, 0.067200f, 3f, 0.094250f, 3f, 0.085800f,

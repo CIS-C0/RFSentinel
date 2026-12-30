@@ -51,6 +51,16 @@ class AmbeDecoderTest {
     }
 
     @Test
+    fun anotherCallStartsFresh() {
+        val still = object : kotlin.random.Random() { override fun nextBits(bitCount: Int) = 0 } // the same "noise" each time
+        val used = AmbeDecoder(still); val fresh = AmbeDecoder(still)
+        repeat(6) { used.decode(ambeFrame(tone(128, 100)).also { f -> for (j in 1..4) f[0][j] = f[0][j] xor 1 }) } // lost, then muted
+        repeat(3) { used.decode(ambeFrame(voice(4))) }
+        used.newCall()
+        repeat(3) { org.junit.Assert.assertArrayEquals("as on a new decoder", fresh.decode(ambeFrame(voice(5))), used.decode(ambeFrame(voice(5)))) }
+    }
+
+    @Test
     fun toneFramesPlayTheTone() {
         val dec = AmbeDecoder()
         val first = dec.decode(ambeFrame(tone(128, 100)))

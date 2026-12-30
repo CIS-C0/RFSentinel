@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], application = android.app.Application::class)
 class WatchLinkTest {
     private val now = System.currentTimeMillis()
     private fun device(mac: String, hits: List<Hit>) = com.rfsentinel.app.service.DeviceRegistry.Snapshot(

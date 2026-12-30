@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], application = android.app.Application::class)
 class OwnSoundsTest {
     private val app = ApplicationProvider.getApplicationContext<Context>()
     private val uri = Uri.parse("content://sounds/1")

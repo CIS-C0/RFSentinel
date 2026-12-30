@@ -43,6 +43,9 @@ class AmbeDecoder(rnd: Random = Random(1)) : MbeSynth(rnd) {
     private var ph1 = 0.0
     private var ph2 = 0.0
 
+    /** Another call starts: nothing of the last one, its errors or a tone left sounding, carries over. */
+    fun newCall() { reset(); errorRate = 0.0; repeats = 0; afresh = false; tone = null; ph1 = 0.0; ph2 = 0.0 }
+
     /** 20 ms of speech from one frame in mbelib's layout: [fr] rows of 24, 23, 11 and 14 bits (bit 0 last sent). */
     fun decode(fr: Array<IntArray>): ShortArray {
         val d = data(fr)
