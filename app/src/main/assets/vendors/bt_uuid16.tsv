@@ -75,6 +75,24 @@
 185E	Voice Assistant
 185F	Generic Voice Assistant
 1860	Tire Pressure Monitoring System
+FC13	OpenBikeControl UG
+FC14	Senti Technologies Private Limited
+FC15	SpartanLync Technologies Corp.
+FC16	Onera B.V.
+FC17	Spotify Europe Ab
+FC18	Apple Inc.
+FC19	Shenzhen Deltron Intelligent Innovation Technology Co., Ltd.
+FC1A	Hitachi Industrial Equipment Systems Co.,Ltd.
+FC1B	InVue Security Products Inc
+FC1C	DS TAGS Group B.V.
+FC1D	BKS GmbH
+FC1E	Atomis Inc.
+FC1F	Eight Sleep Inc.
+FC20	PreStartGo Pty Ltd
+FC21	Plejd AB
+FC22	InPlay, Inc.
+FC23	Helvar Oy Ab
+FC24	Electronics and Telecommunications Research Institute
 FC25	Trackonomy Systems, Inc.
 FC26	Hudl, Inc.
 FC27	Barking Labs Corp.
@@ -83,6 +101,9 @@ FC29	Google LLC
 FC2A	Troo Corporation
 FC2B	Elder Technologies, Inc
 FC2C	Verkada Inc.
+FC2D	Arashi Vision Inc.
+FC2E	Arashi Vision Inc.
+FC2F	Arashi Vision Inc.
 FC30	Arashi Vision Inc.
 FC31	Ford Motor Company
 FC32	InPlay, Inc.
@@ -98,7 +119,9 @@ FC3C	Eforthink Technology Co., Ltd.
 FC3D	Reelables, Inc.
 FC3E	Google LLC
 FC3F	Milwaukee Electric Tools
+FC40	Yoto Limited
 FC41	Yoto Limited
+FC42	Atmosic Technologies, Inc.
 FC43	Atmosic Technologies, Inc.
 FC44	Block, Inc.
 FC45	Mitsubishi Electric Corporation
@@ -154,7 +177,6 @@ FC76	Weber-Stephen Products LLC
 FC77	SING SUN TECHNOLOGY (INTERNATIONAL) LIMITED
 FC78	DHL
 FC79	LG Electronics Inc.
-FC7A	Outshiny India Private Limited
 FC7B	Testo SE & Co. KGaA
 FC7C	Motorola Mobility, LLC
 FC7D	MML US, Inc
@@ -166,8 +188,6 @@ FC82	Zwift, Inc.
 FC83	iHealth Labs, Inc.
 FC84	NINGBO FOTILE KITCHENWARE CO., LTD.
 FC85	Zhejiang Huanfu Technology Co., LTD
-FC86	Samsara Networks, Inc
-FC87	Samsara Networks, Inc
 FC88	CCC del Uruguay
 FC89	Intel Corporation
 FC8A	Intel Corporation
@@ -259,8 +279,6 @@ FCE0	Akciju sabiedriba \"SAF TEHNIKA\
 FCE1	Sony Group Corporation
 FCE2	Baracoda Daily Healthtech
 FCE3	Smith & Nephew Medical Limited
-FCE4	Samsara Networks, Inc
-FCE5	Samsara Networks, Inc
 FCE6	Guard RFID Solutions Inc.
 FCE7	TKH Security B.V.
 FCE8	ITT Industries
@@ -693,7 +711,6 @@ FE97	Tesla Motors Inc.
 FE98	Currant Inc
 FE99	Currant Inc
 FE9A	Estimote
-FE9B	Samsara Networks, Inc
 FE9C	GSI Laboratories, Inc.
 FE9D	Mobiquity Networks Inc
 FE9E	Renesas Design Netherlands B.V.

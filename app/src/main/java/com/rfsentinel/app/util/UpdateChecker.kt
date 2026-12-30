@@ -144,6 +144,27 @@ object UpdateChecker {
         }
     }.getOrDefault(true)
 
+    /** F-Droid and the usual clients of its repositories. */
+    private val FDROID_CLIENTS = setOf(
+        "org.fdroid.fdroid", "org.fdroid.basic", "org.fdroid.fdroid.privileged", "com.looker.droidify",
+        "com.machiavelli.fdroid", "nya.kitsunyan.foxydroid", "com.aurora.adroid"
+    )
+
+    /**
+     * Whether F-Droid, not us, brings this copy its updates: installed by an F-Droid client (its build carries our
+     * signature, being reproducible), or signed with F-Droid's own key, which our APK couldn't replace.
+     */
+    internal fun updatesViaFDroid(flavor: String, signedByUs: Boolean, installer: String?) =
+        flavor == "foss" && (!signedByUs || installer in FDROID_CLIENTS)
+
+    @Suppress("DEPRECATION")
+    private fun installer(context: android.content.Context): String? = runCatching {
+        val pm = context.packageManager
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+            pm.getInstallSourceInfo(context.packageName).installingPackageName
+        else pm.getInstallerPackageName(context.packageName)
+    }.getOrNull()
+
     fun check(activity: AppCompatActivity, silent: Boolean = false) {
         if (!silent) Toast.makeText(activity, "Checking for updates…", Toast.LENGTH_SHORT).show()
         if (checking) return
@@ -166,11 +187,12 @@ object UpdateChecker {
                 return@launch
             }
             val current = BuildConfig.VERSION_NAME.substringBefore('-')
-            if (isNewer(latest.version, current) && BuildConfig.FLAVOR == "foss" && !signedByUs(activity)) {
-                // Built and signed by F-Droid: Android would refuse our APK over it, so F-Droid updates it.
+            if (isNewer(latest.version, current) &&
+                updatesViaFDroid(BuildConfig.FLAVOR, signedByUs(activity), installer(activity))) {
+                // F-Droid's copy: point there.
                 MaterialAlertDialogBuilder(activity)
                     .setTitle("RF Sentinel ${latest.version} is available")
-                    .setMessage("You have $current. This copy was built and signed by F-Droid, so it updates through F-Droid " +
+                    .setMessage("You have $current. This copy comes from F-Droid, so it updates through F-Droid " +
                         "once F-Droid has built the new version.")
                     .setPositiveButton("OK", null)
                     .setNeutralButton("What's new") { _, _ -> open(activity, latest.notesUrl) }

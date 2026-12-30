@@ -602,6 +602,11 @@
                 android:id="@+id/soundSwitch"
                 android:text="Alert sound" />
 
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                style="@style/SettingsControl"
+                android:id="@+id/soundSameLevelSwitch"
+                android:text="Repeat sound for same level" />
+
             <TextView android:id="@+id/alertVolumeLabel" style="@style/SettingsLabel" android:text="Alert volume" />
 
             <RadioGroup

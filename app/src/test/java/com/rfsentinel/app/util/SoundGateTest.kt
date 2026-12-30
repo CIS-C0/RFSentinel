@@ -19,4 +19,12 @@ class SoundGateTest {
         g.clear() // muted: nothing is sounding any more
         assertEquals(0L, g.foldedFor(VoiceQueue.WEAK, 2_100))
     }
+
+    @Test
+    fun theSameLevelCanSoundAgainWhenAsked() {
+        val g = SoundGate()
+        g.sounds(VoiceQueue.PROBABLE, 0, 1_000)
+        assertEquals(0L, g.foldedFor(VoiceQueue.PROBABLE, 100, sameAgain = true))
+        assertEquals(900L, g.foldedFor(VoiceQueue.WEAK, 100, sameAgain = true))
+    }
 }

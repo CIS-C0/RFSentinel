@@ -114,8 +114,9 @@ object AlertPlayer {
         val beeping = AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))
         // An alert matters more than the scan intro.
         if (beeping || willSpeak) SoundClips.stopIntro()
-        // One as urgent or more is still sounding: that tone stands for this one too, instead of two on top of each other.
-        if (beeping && toneGate.foldedFor(rank, now) == 0L) {
+        // One as urgent or more is still sounding: that tone stands for this one too, instead of two on top of each other
+        // (unless the same level may sound again: then it starts over).
+        if (beeping && toneGate.foldedFor(rank, now, Prefs.soundSameLevel(context)) == 0L) {
             SoundClips.stopAlert()
             OwnSounds.stop()
             // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.

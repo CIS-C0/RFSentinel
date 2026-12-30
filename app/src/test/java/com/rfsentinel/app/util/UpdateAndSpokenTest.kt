@@ -23,6 +23,19 @@ class UpdateAndSpokenTest {
         assertTrue(UpdateChecker.isNewer("2.62.0", "2.61.1-pre"))
     }
 
+    @Test
+    fun fdroidCopiesAreSentToFDroid() {
+        fun via(signedByUs: Boolean, installer: String?, flavor: String = "foss") =
+            UpdateChecker.updatesViaFDroid(flavor, signedByUs, installer)
+        assertTrue(via(true, "org.fdroid.fdroid")) // reproducible build: our signature, F-Droid's install
+        assertTrue(via(true, "com.looker.droidify"))
+        assertTrue(via(false, null)) // signed with F-Droid's own key
+        assertFalse(via(true, null))
+        assertFalse(via(true, "com.google.android.packageinstaller"))
+        assertFalse(via(true, "com.rfsentinel.app"))
+        assertFalse(via(true, "org.fdroid.fdroid", flavor = "full"))
+    }
+
     private fun hit(c: Category, label: String) = Hit(c, label, 80, "", "")
 
     @Test
