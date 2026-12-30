@@ -107,11 +107,7 @@ object P25Services {
     @Synchronized fun nameSystem(context: Context, system: String, name: String) {
         val clean = name.replace(Regex("\\s+"), " ").trim().take(60)
         val all = if (clean.isEmpty()) systemNames(context) - system else systemNames(context) + (system to clean)
-        val f = systemsFile(context)
-        f.parentFile?.mkdirs()
-        val tmp = File(f.path + ".tmp")
-        tmp.writeText(all.entries.joinToString("\n") { "${it.key}\t${it.value}" })
-        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("couldn't save ${f.name}") }
+        replace(systemsFile(context), all.entries.joinToString("\n") { "${it.key}\t${it.value}" })
         systemNames = all
     }
 
@@ -125,11 +121,14 @@ object P25Services {
     fun listed(context: Context, system: String) = listOf(RR, OWN).any { file(context, system, it).length() > 0 }
     fun any(context: Context) = dir(context).listFiles { f -> f.name.startsWith("services_") && f.length() > 0 }?.isNotEmpty() == true
 
-    private fun save(f: File, list: List<Entry>) {
+    private fun save(f: File, list: List<Entry>) = replace(f, list.joinToString("\n", transform = ::line))
+
+    private fun replace(f: File, text: String) {
         f.parentFile?.mkdirs()
         val tmp = File(f.path + ".tmp")
-        tmp.writeText(list.joinToString("\n", transform = ::line))
-        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("couldn't save ${f.name}") }
+        tmp.writeText(text)
+        // The second try is for systems that don't rename over an existing file (the tests on Windows).
+        if (!tmp.renameTo(f) && !(f.delete() && tmp.renameTo(f))) { tmp.delete(); throw java.io.IOException("couldn't save ${f.name}") }
     }
 
     internal fun line(e: Entry) = "${e.tg}\t${e.service}\t${e.name.replace(Regex("\\s+"), " ").trim()}"
