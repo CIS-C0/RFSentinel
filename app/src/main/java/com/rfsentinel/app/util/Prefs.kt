@@ -904,6 +904,9 @@ object Prefs {
     /** Radio sweep › Record voice transmissions ([com.rfsentinel.app.sdr.SdrRadio.sweepRecord]). */
     fun radioRecord(context: Context): Boolean = bool(context, "radio_record", false)
     fun setRadioRecord(context: Context, v: Boolean) = setBool(context, "radio_record", v)
+    /** Radio sweep › Skip transmissions without speech ([com.rfsentinel.app.sdr.SdrRadio.sweepSpeechOnly]). */
+    fun radioSpeechOnly(context: Context): Boolean = bool(context, "radio_speech_only", false)
+    fun setRadioSpeechOnly(context: Context, v: Boolean) = setBool(context, "radio_speech_only", v)
     /** Call out "closer" / "farther" after the signal moved this many dB (0 = off). */
     fun radioTrendDb(context: Context): Int = int(context, "radio_trend_db", 6).coerceIn(0, 20)
     fun setRadioTrendDb(context: Context, v: Int) = setInt(context, "radio_trend_db", v.coerceIn(0, 20))

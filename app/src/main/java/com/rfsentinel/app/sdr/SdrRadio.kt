@@ -109,6 +109,7 @@ object SdrRadio {
     private const val PRIORITY_WAIT_MS = 5_000L // a priority call that cut another: looked for this long on the control channel
     private const val PLAY_START_MS = 1_500L    // Play voice transmissions: no voice this long after tuning, it's over (or wasn't one)
     private const val PLAY_QUIET_MS = 6_000L    // the squelch shut this long after voice, back to the sweep (a reply often comes in this time)
+    private const val NO_SPEECH_MS = 30_000L    // a channel left because nobody talked isn't played again for this long
     private const val HOT_MS = 120_000L         // a walkie-talkie channel played is checked often this long after: a reply plays at once
     private const val HOT_CHECK_MS = 400L       // how often, between sweep chunks (~70 ms a look)
     private const val PLAY_MAX_MS = 60_000L     // ...and at most this long, so a stuck carrier doesn't hold the sweep
@@ -418,6 +419,8 @@ object SdrRadio {
     @Volatile var sweepListen = false
     /** Settings › Radio sweep › Record voice transmissions: followed the same way and saved, played aloud only with [sweepListen]. */
     @Volatile var sweepRecord = false
+    /** Settings › Radio sweep › Skip transmissions without speech: one played or recorded where nobody talks ([SpeechCheck]) is left. */
+    @Volatile var sweepSpeechOnly = false
     /** The watched talkgroups (Settings › Watch these talkgroups). */
     @Volatile var p25Watched = P25Log.Watched()
     /** P25 talkgroups › long-press › Priority: their calls play first, and cut a call of another talkgroup that is playing. */
@@ -1229,6 +1232,7 @@ object SdrRadio {
             if (ok) played++
             val now = System.currentTimeMillis()
             if (now - from >= PLAY_MAX_MS) stuck[e.freqHz] = now + STUCK_MS
+            else if (nobodyTalked) stuck[e.freqHz] = now + NO_SPEECH_MS // else its static would be played again at every sweep
             // Nothing heard, or a stuck carrier: no longer checked (it would hold the sweep).
             if (ok && e.walkie && now - from < PLAY_MAX_MS && !skipped(e.freqHz, now)) { hot = e to hz; hotUntil = now + HOT_MS }
             else if (hot?.first?.freqHz == e.freqHz) hot = null
@@ -1413,12 +1417,16 @@ object SdrRadio {
         P25Hunt.candidates(center, psd, rate, 3.0).minByOrNull { kotlin.math.abs(it.hz - e.freqHz) }
             ?.hz?.takeIf { kotlin.math.abs(it - e.freqHz) <= RadioWatch.STEP_HZ } ?: e.freqHz
 
+    /** The last transmission played was left because nobody talked. Sweep thread only. */
+    private var nobodyTalked = false
+
     /**
      * Play voice transmissions: [e], at [hz], played through the speaker until it goes quiet. Analog radios (walkie-talkies,
      * businesses) as narrow FM with its squelch; a P25 or NXDN radio's clear voice decoded, an encrypted one ends it. The sweep
      * goes on after. False when nothing was played.
      */
     private fun playTransmission(sdr: SdrDevice, e: RadioWatch.Event, hz: Long): Boolean {
+        nobodyTalked = false
         val p25 = e.p25Nac != null
         val mhz = "%.4f MHz".format(java.util.Locale.US, hz / 1e6)
         sdr.setSampleRate(if (p25) P25Demod.SAMPLE_RATE else SAMPLE_RATE)
@@ -1439,10 +1447,12 @@ object SdrRadio {
         }
         var nxdn: Nxdn? = null
         var dmr: Dmr? = null
+        var check: SpeechCheck? = null; var open = false
         val demod = if (p25) null else AudioDemod(AudioDemod.modeFor(hz), INPUT_OFFSET_HZ, sdr.sampleRate) { pcm, n ->
             // A digital radio's FM audio is its data's hiss: its decoded voice is played instead.
-            if (nxdn?.sure != true && dmr?.active != true) { heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
+            if (nxdn?.sure != true && dmr?.active != true) { if (open) check?.feed(pcm, n); heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
         }
+        check = demod?.let { SpeechCheck(it.audioRate) }
         // Narrow FM: MDC-1200 bursts name the radio (unit ID) or flag an emergency.
         var mdcUnit: Mdc1200.Packet? = null; var mdcCount = 0
         demod?.takeIf { it.mode == AudioDemod.Mode.NFM }?.let { d ->
@@ -1452,11 +1462,13 @@ object SdrRadio {
             }
             // NXDN digital voice (Kenwood NEXEDGE, Icom IDAS) on the same channel: decoded when clear.
             val nx = Nxdn(d.audioRate, d.audioRate) { pcm ->
+                check?.voice()
                 heard?.add(pcm); out?.write(pcm, 0, pcm.size)
                 aloud()
             }.also { nxdn = it }
             // DMR digital voice (MOTOTRBO, Hytera, most business radios): decoded when clear.
             val dm = Dmr(d.audioRate, d.audioRate) { pcm ->
+                check?.voice()
                 heard?.add(pcm); out?.write(pcm, 0, pcm.size)
                 aloud()
             }.also { dmr = it }
@@ -1493,7 +1505,9 @@ object SdrRadio {
                     gain = P25Hunt.lowerGain(gain); sdr.setGain(gain); gainAt = now
                 }
                 if (demod != null) {
+                    open = demod.open // as the audio about to come out was let through
                     demod.feed(buf, n / 2)
+                    if (sweepSpeechOnly && check?.nobody == true) { nobodyTalked = !check!!.heard; break }
                     nxdn?.takeIf { it.frames >= Nxdn.CONFIRM_FRAMES }?.let { x ->
                         if (x.cipher >= 0) cipher = x.cipher
                         val note = "digital radio (NXDN)" + Nxdn.cipherLabel(cipher).let { if (it.isEmpty()) "" else " · $it" }
@@ -1514,10 +1528,11 @@ object SdrRadio {
                 }
             }
         } finally { ahead.close(); track?.stop(); track?.release() }
-        val secs = if (follow != null) follow.frames * 0.18 else if (cipher > 0) 0.0 else heardMs / 1000.0
+        val secs = if (follow != null) follow.frames * 0.18 else if (cipher > 0 || nobodyTalked) 0.0 else heardMs / 1000.0
         val made = "$deviceLabel: transmission ${if (logAll) "$mhz " else ""}(${e.band.label}) " +
             (if (secs > 0) "${if (track != null) "played" else "recorded"} (%.1f s)".format(java.util.Locale.US, secs) else "not played") +
             (if (follow != null) ", P25" + (follow.endedBy?.let { ", ended: $it" } ?: "") + dataNote(follow) else "") +
+            (if (nobodyTalked) ", left: nobody talking" else "") +
             (nxdn?.takeIf { it.frames > 0 }?.let { x -> nxdnNote(x, cipher) } ?: "") +
             (dmr?.takeIf { it.bursts > 0 || it.dataSyncs > 0 }?.let { x -> dmrNote(x) } ?: "") +
             (if (clipped > 0) ", %.2f%% samples clipped".format(java.util.Locale.US, 100.0 * clipped / maxOf(1L, bytes)) else "") +

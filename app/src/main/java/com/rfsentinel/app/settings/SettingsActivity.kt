@@ -2656,6 +2656,13 @@ class SettingsActivity : AppCompatActivity() {
             "kept, about 4 MB per minute of walkie-talkie voice. Recording radio calls is not allowed everywhere: check the law where you are.") {
             Prefs.setRadioRecord(this, it); com.rfsentinel.app.sdr.SdrRadio.sweepRecord = it
         }
+        box.toggle("Skip transmissions without speech", Prefs.radioSpeechOnly(this),
+            "Experimental. For Play and Record voice transmissions above: when nobody talks in the first 3 seconds (static, a tone, " +
+            "data), the sweep goes on, nothing is kept and that channel is left alone for 30 seconds. After someone talked it waits " +
+            "6 seconds for a reply. Works in any language, on the phone, with nothing to download. A voice buried in static can be " +
+            "missed, and so can someone who starts talking late.") {
+            Prefs.setRadioSpeechOnly(this, it); com.rfsentinel.app.sdr.SdrRadio.sweepSpeechOnly = it
+        }
         box.toggle("Detect cellular transmitters", Prefs.radioCellOn(this),
             "Experimental. Watches the phone / modem side of the LTE bands (uplink) for a transmitter travelling near you: a vehicle modem, a " +
             "Cradlepoint-style router, a camera with a SIM. Energy only, nothing decoded. Adds time to each sweep; " +
