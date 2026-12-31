@@ -122,6 +122,35 @@ table { border-collapse: collapse; width: 100%; font-size: .97rem; margin: 0; }
 th, td { text-align: left; padding: 11px 18px 11px 0; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 8rem; }
 th { font-weight: 600; color: var(--head); }
 td .yes { color: var(--ok); } td .no { color: var(--muted); }
+/* Comparison: a check or a quiet dash per feature; on a phone each firmware is a card that lists only what it has. */
+.compare { border-collapse: separate; border-spacing: 0; margin: 1.4em 0; font-size: 1rem; }
+.compare th, .compare td { min-width: 0; padding: 16px 10px; border: 0; vertical-align: middle; text-align: center; }
+.compare thead th { width: 12.5%; padding: 0 8px 12px; vertical-align: bottom; font-size: .87rem; font-weight: 500; line-height: 1.3; color: var(--muted); }
+.compare tr > th:first-child { width: auto; padding-left: 22px; text-align: left; }
+.compare tbody th { color: var(--head); font-size: 1.06rem; font-weight: 600; line-height: 1.35; }
+.compare small { display: block; margin-top: 3px; font-size: .9rem; font-weight: 400; color: var(--muted); }
+.compare tr:not(.group) + tr > * { border-top: 1px solid var(--line); }
+.compare .group th { padding: 30px 22px 10px; font-size: .92rem; color: var(--muted); }
+.compare .pick .group th { padding-top: 12px; color: var(--accent); }
+.compare .pick tr:not(.group) > * { background: var(--soft); }
+.compare .pick .group + tr > :first-child { border-top-left-radius: 18px; } .compare .pick .group + tr > :last-child { border-top-right-radius: 18px; }
+.compare .pick tr:last-child > :first-child { border-bottom-left-radius: 18px; } .compare .pick tr:last-child > :last-child { border-bottom-right-radius: 18px; }
+.compare i { display: inline-block; vertical-align: middle; }
+.compare .yes i { width: 8px; height: 15px; border: solid var(--accent); border-width: 0 3px 3px 0; border-radius: 1px; transform: translateY(-2px) rotate(42deg); }
+.compare .no i { width: 12px; height: 2px; border-radius: 1px; background: var(--muted); opacity: .45; }
+.compare .own { font-size: .92rem; color: var(--muted); }
+.compare .l { display: none; }
+@media (max-width: 760px) {
+  .compare, .compare tbody { display: block; } .compare thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .compare tr { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 16px 18px; margin-bottom: 10px; border-radius: 18px; background: var(--soft); }
+  .compare .pick tr:not(.group) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .compare tr.group { background: none; padding: 14px 2px 0; }
+  .compare tr > *, .compare .pick tr:not(.group) > *, .compare tr:not(.group) + tr > * { padding: 0; border: 0; background: none; text-align: left; }
+  .compare tr > th:first-child, .compare .group th, .compare .pick .group th { flex: 1 0 100%; padding: 0; }
+  .compare .no { display: none; }
+  .compare .l { display: inline; margin-left: 9px; font-size: .95rem; }
+}
+/* end comparison */
 tr[id^="buy-"]:target td { background: var(--soft); }
 
 /* Pictures */
