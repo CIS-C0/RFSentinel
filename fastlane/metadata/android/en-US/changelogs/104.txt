@@ -1,0 +1,6 @@
+- Boards: new networks and devices show sooner, signals follow several times a second (firmware 0.6.0)
+- Update a board's firmware from the app with a USB cable
+- Restart a board from the app
+- One card per board on its own, by name; its devices stay listed until its next send
+- Tap a Watch this place alert to learn again or stop it
+- Radio sweep: leaves data without speech in about 3 seconds
