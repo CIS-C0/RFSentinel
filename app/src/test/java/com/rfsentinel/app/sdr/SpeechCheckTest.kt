@@ -15,18 +15,19 @@ class SpeechCheckTest {
     private val offset = 250_000L
 
     /** [audio] (±1 is 3 kHz of deviation) sent for [seconds] with [noise], as the sweep hears it. */
-    private fun hear(seconds: Double, noise: Double = 6.0, audio: (Double) -> Double): SpeechCheck {
+    private fun hear(seconds: Double, noise: Double = 6.0, on: (Double) -> Boolean = { true }, audio: (Double) -> Double): SpeechCheck {
         lateinit var d: AudioDemod
         var check: SpeechCheck? = null; var open = false
-        d = AudioDemod(AudioDemod.Mode.NFM, offset, rate) { pcm, n -> if (open) check!!.feed(pcm, n) }
+        d = AudioDemod(AudioDemod.Mode.NFM, offset, rate) { pcm, n -> check!!.feed(pcm, n, open) }
         check = SpeechCheck(d.audioRate)
         val r = java.util.Random(7); var phase = 0.0; var s = 0L
         val buf = ByteArray(32_768)
         while (s < seconds * rate) {
             for (i in 0 until buf.size / 2) {
+                val level = if (on(s.toDouble() / rate)) 60 else 0
                 phase += 2 * PI * (offset + 3_000 * audio(s++.toDouble() / rate)) / rate
-                buf[2 * i] = (127.5 + 60 * cos(phase) + noise * r.nextGaussian()).roundToInt().coerceIn(0, 255).toByte()
-                buf[2 * i + 1] = (127.5 + 60 * sin(phase) + noise * r.nextGaussian()).roundToInt().coerceIn(0, 255).toByte()
+                buf[2 * i] = (127.5 + level * cos(phase) + noise * r.nextGaussian()).roundToInt().coerceIn(0, 255).toByte()
+                buf[2 * i + 1] = (127.5 + level * sin(phase) + noise * r.nextGaussian()).roundToInt().coerceIn(0, 255).toByte()
             }
             open = d.open
             d.feed(buf, buf.size / 2)
@@ -71,6 +72,21 @@ class SpeechCheckTest {
         }
         assertFalse("a noisy carrier", hear(3.3, noise = 60.0) { 0.0 }.heard)
         for (hz in listOf(103.5, 203.5, 250.3)) assertFalse("a noisy $hz Hz squelch tone", hear(3.3, noise = 75.0) { t -> 0.2 * sin(2 * PI * hz * t) }.heard)
+    }
+
+    /** Heard on real channels: a fifth of a second of data every two seconds kept playing for the whole minute. */
+    @Test fun burstsOfDataAreLeftInSecondsToo() {
+        val data = bits(1200)
+        val c = hear(3.3, on = { it % 1.92 < 0.2 }) { t -> if (data(t)) 0.8 else -0.8 }
+        assertFalse(c.heard); assertTrue("${c.quietS} s", c.nobody)
+    }
+
+    @Test fun aReplyAtTheLastMomentGetsToTalk() {
+        val c = SpeechCheck(8_000)
+        c.voice()
+        c.feed(ShortArray(44_000), 44_000, open = false)
+        c.feed(ShortArray(6_000), 6_000); assertFalse("just opened", c.nobody)
+        c.feed(ShortArray(3_000), 3_000); assertTrue(c.nobody)
     }
 
     @Test fun afterSpeechItWaitsLonger() {

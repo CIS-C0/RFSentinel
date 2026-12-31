@@ -23,20 +23,22 @@ class SpeechCheck(rate: Int) {
     private val buf = DoubleArray(size + hi); private var have = 0
     private var sum = 0L; private var summed = 0
     private var last = 0; private var before = 0; private var run = 0; private var min = 0.0; private var max = 0.0
-    private var quiet = 0L
+    private var quiet = 0L; private var openFor = 0L
 
     /** Speech was heard at least once. */
     var heard = false; private set
-    /** Audio given since the last speech (or the start), in seconds. */
+    /** Time since the last speech (or the start), in seconds. */
     val quietS get() = quiet / r
 
     /** Nobody is talking: no speech at the start, or none for a while after some. */
-    val nobody get() = quietS >= if (heard) AFTER_S else START_S
+    val nobody get() = quietS >= (if (heard) AFTER_S else START_S) && (openFor == 0L || openFor >= r) // one just opened gets a second to talk
 
     /** A digital radio's decoded voice: speech for sure. */
     fun voice() { heard = true; quiet = 0 }
 
-    fun feed(pcm: ShortArray, n: Int) {
+    /** The silence of a shut squelch ([open] false) counts too: bursts of data would take half a minute to add up to seconds. */
+    fun feed(pcm: ShortArray, n: Int, open: Boolean = true) {
+        openFor = if (open) openFor + n / step else 0
         for (i in 0 until n) {
             sum += pcm[i]
             if (++summed == step) { sample(sum.toDouble() / step); sum = 0; summed = 0 }

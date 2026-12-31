@@ -1450,7 +1450,7 @@ object SdrRadio {
         var check: SpeechCheck? = null; var open = false
         val demod = if (p25) null else AudioDemod(AudioDemod.modeFor(hz), INPUT_OFFSET_HZ, sdr.sampleRate) { pcm, n ->
             // A digital radio's FM audio is its data's hiss: its decoded voice is played instead.
-            if (nxdn?.sure != true && dmr?.active != true) { if (open) check?.feed(pcm, n); heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
+            if (nxdn?.sure != true && dmr?.active != true) { check?.feed(pcm, n, open); heard?.add(pcm.copyOf(n)); out?.write(pcm, 0, n) }
         }
         check = demod?.let { SpeechCheck(it.audioRate) }
         // Narrow FM: MDC-1200 bursts name the radio (unit ID) or flag an emergency.
