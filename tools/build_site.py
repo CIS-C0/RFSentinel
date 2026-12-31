@@ -261,6 +261,7 @@ def plain_text(fragment):
     t = re.sub(r"<li[^>]*>", "\n- ", t)
     t = re.sub(r"<tr[^>]*>", "\n| ", t)
     t = re.sub(r"</t[dh]>", " | ", t)
+    t = re.sub(r'<span class="l"[^>]*>.*?</span>', "", t).replace("<small>", ": ") # the comparison's phone labels and notes
     t = re.sub(r"<(p|div|br|table|ul|ol)\b[^>]*>", "\n", t)
     t = html.unescape(re.sub(r"<[^>]+>", "", t))
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in t.split("\n")]

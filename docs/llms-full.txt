@@ -851,33 +851,39 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 
 ### Which firmware to choose
 
-Every ESP32 firmware RF Sentinel can read, and what the app gets from it. A board runs one at a time. For most people: RFS-32. Keep your board's own firmware if you use its other features.
+RFS-32 suits most people. Keep the firmware your board has if you use its other features: RF Sentinel reads these too.
 
-| Firmware | Connects by | WiFi | Bluetooth devices | Mesh radio | Good to know |
+| What RF Sentinel gets | No cable needed | WiFi networks | WiFi devices | Bluetooth devices | Meshtastic |
 
-| RFS-32 Relay (ours) | Bluetooth or USB | Networks and devices, 2.4 GHz, plus 5 GHz on an ESP32-C5 | Every device | No | Up to 3 boards at once over Bluetooth. Drones (Remote ID) |
+| Our firmware |
 
-| RFS-32 Mesh (ours) | Bluetooth or USB | Networks and devices, 2.4 GHz | Every device | Yes, Meshtastic | The same, and it can keep watching without the phone |
+| RFS-32 Relay: Any ESP32-S3 board. On an ESP32-C5, 5 GHz WiFi too. | Yes | Yes | Yes | Yes | No |
 
-| OUI-Spy | USB | Only what it detects itself | Only what it detects itself | No | Flock cameras, the board's own watchlist, drones, Axon equipment |
+| RFS-32 Mesh: Keeps watching when your phone leaves. | Yes | Yes | Yes | Yes | Yes |
 
-| OUI-SPY App-Controlled, OUI-APEX (node) | Bluetooth | Networks, with relaying on | Every device, with relaying on | No | Its own detections too. One board at a time; relaying sends probe requests |
+| Other firmwares |
 
-| ESP32 Marauder | USB, or through a Flipper Zero | Networks and devices, plus 5 GHz on an ESP32-C5 | No | No | Only its passive sniffers are used |
+| OUI-Spy: Flock cameras, drones, its own watchlist. | No | Only what it detects itself | No |
 
-| GhostESP | USB | Networks, about every 10 seconds | No | No | |
+| OUI-SPY App-Controlled, OUI-APEX: One board at a time, with relaying on. | Yes | Yes | No | Yes | No |
 
-| FREE-WiLi 2 | USB | Networks, 2.4 + 5 GHz | No | No | Its own device, not a firmware to flash |
+| ESP32 Marauder: 5 GHz too on an ESP32-C5. Works through a Flipper Zero. | No | Yes | Yes | No | No |
 
-| Meshtastic or MeshCore, stock | Bluetooth or USB | No | No | Yes | Mesh nodes on the map. Meshtastic also carries Sentinel Link |
+| GhostESP: A new scan about every 10 seconds. | No | Yes | No | No | No |
 
-| V2X2MAP | USB | No | No | No | Europe, ESP32-C5: emergency vehicles on the 5.9 GHz car-to-car radio |
+| FREE-WiLi 2: A device of its own. 2.4 and 5 GHz. | No | Yes | No | No | No |
 
-| ESP-SDR | USB | Raw 2.4 GHz signals | No | No | Shown in the waterfall |
+#### Boards for one job
 
-| NoModem | USB | No | No | No | ESP32-S3: LTE cell towers |
+- Meshtastic or MeshCore, unmodified: mesh nodes on the map. Meshtastic also carries Sentinel Link.
 
-This is what RF Sentinel uses, not everything each firmware can do. Several of these are experimental in the app.
+- V2X2MAP: emergency vehicles on Europe's 5.9 GHz car-to-car radio, with an ESP32-C5.
+
+- ESP-SDR: raw 2.4 GHz signals in the waterfall.
+
+- NoModem: LTE cell towers, with an ESP32-S3.
+
+This is what RF Sentinel uses, not everything each firmware can do. Several are experimental in the app.
 
 ### Which boards
 
