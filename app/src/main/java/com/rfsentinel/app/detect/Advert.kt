@@ -30,7 +30,9 @@ class Advert(
     val phy: String? = null,
     /** WiFi only. */
     val wifi: WifiInfo? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /** The same advert as less than 2 s ago, from a board that says so several times a second: its signal counts, one more time heard doesn't. */
+    val again: Boolean = false
 ) {
     enum class Source { BLE, WIFI }
 

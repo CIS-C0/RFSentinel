@@ -187,10 +187,11 @@ inline void emuWifiFrame(const uint8_t *f, size_t n, int rssi = -50)
 
 // ---- NimBLE-Arduino 1.4.3: server, characteristics, scan.
 struct ble_gap_conn_desc { uint16_t conn_handle, conn_itvl, conn_latency; struct { bool encrypted; } sec_state; };
-struct EmuLink { std::atomic<bool> up{false}; std::atomic<uint16_t> mtu{517}, itvl{24}; };
+struct EmuLink { std::atomic<uint16_t> latency{0}; std::atomic<bool> up{false}; std::atomic<uint16_t> mtu{517}, itvl{24}; };
 inline EmuLink emuLink;
-inline int ble_gap_conn_find(uint16_t c, ble_gap_conn_desc *d) { if (!emuLink.up) return 7; *d = {c, emuLink.itvl, 0, {true}}; return 0; }
-inline int os_msys_num_free() { return 24; }
+inline int ble_gap_conn_find(uint16_t c, ble_gap_conn_desc *d) { if (!emuLink.up) return 7; *d = {c, emuLink.itvl, emuLink.latency, {true}}; return 0; }
+inline std::atomic<int> emuMbufs{24};
+inline int os_msys_num_free() { return emuMbufs; }
 namespace NIMBLE_PROPERTY { enum { READ = 1, READ_ENC = 2, READ_AUTHEN = 4, WRITE = 8, WRITE_ENC = 16, WRITE_AUTHEN = 32, NOTIFY = 64 }; }
 struct NimBLEAttValue : std::vector<uint8_t> { using std::vector<uint8_t>::vector; size_t length() const { return size(); } };
 struct NimBLECharacteristic;
@@ -226,7 +227,7 @@ struct NimBLEServer {
     NimBLEService svc;
     size_t getConnectedCount() { return emuLink.up; }
     uint16_t getPeerMTU(uint16_t) { return emuLink.up ? emuLink.mtu.load() : 0; }
-    void updateConnParams(uint16_t, uint16_t, uint16_t max, uint16_t, uint16_t) { emuLink.itvl = max; }
+    void updateConnParams(uint16_t, uint16_t, uint16_t max, uint16_t latency, uint16_t) { emuLink.itvl = max; emuLink.latency = latency; }
     NimBLEService *createService(const char *) { return &svc; }
 };
 struct NimBLEAddress { uint8_t b[6], type; const uint8_t *getNative() const { return b; } uint8_t getType() const { return type; } };
@@ -239,7 +240,7 @@ struct NimBLEAdvertisedDevice {
     uint8_t getAdvType() { return kind; }
 };
 struct NimBLEAdvertisedDeviceCallbacks { virtual ~NimBLEAdvertisedDeviceCallbacks() {} virtual void onResult(NimBLEAdvertisedDevice *) = 0; };
-struct EmuBle { std::atomic<bool> up{true}, scanning{false}, inCallback{false}; std::atomic<int> starts{0}, startsAfterDeinit{0}; };
+struct EmuBle { std::atomic<bool> up{true}, scanning{false}, inCallback{false}; std::atomic<int> starts{0}, startsAfterDeinit{0}, interval{0}, window{0}; }; // 0.625 ms
 inline EmuBle emuBle;
 inline int ble_gap_disc_active() { return emuBle.scanning; }
 inline int ble_gap_disc_cancel() { return emuBle.scanning.exchange(false) ? 0 : 2; }
@@ -247,8 +248,8 @@ struct NimBLEScan {
     std::atomic<NimBLEAdvertisedDeviceCallbacks *> cb{nullptr};
     void setAdvertisedDeviceCallbacks(NimBLEAdvertisedDeviceCallbacks *c, bool) { cb = c; }
     void setActiveScan(bool on) { if (on) EMU_DIE("active scan: the board would ask others for more"); }
-    void setInterval(uint16_t) {}
-    void setWindow(uint16_t) {}
+    void setInterval(uint16_t n) { emuBle.interval = n; }
+    void setWindow(uint16_t n) { emuBle.window = n; }
     void setMaxResults(uint8_t) {}
     void setDuplicateFilter(bool) {}
     bool isScanning() { return emuBle.scanning; }

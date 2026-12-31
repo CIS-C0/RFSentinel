@@ -36,7 +36,9 @@ import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.ProximityUtil
 import com.rfsentinel.app.util.applySystemBarInsets
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : AppCompatActivity() {
 
@@ -87,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         /** Location off: Android gives the app no Bluetooth or WiFi results. Tapping the warning opens the setting. */
         private const val LOCATION_OFF = "Location is off, so no devices can be seen. Tap to turn it on"
         private const val REFRESH_MS = 1_000L
+        private const val NEWS_GAP_MS = 300L
         /** The GPS text's size next to the app's name. */
         private const val GPS_SCALE = 0.65f
         private const val WEAK_COLOR = 0xFFB26A00.toInt()
@@ -1119,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Rebuilds the live list / radar once a second while the screen is visible. */
+    /** Rebuilds the live list / radar once a second while the screen is visible, sooner when there is a new device. */
     private fun observeDevices() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1132,8 +1135,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 try {
                     while (true) {
+                        val seen = DeviceRegistry.news.value
+                        val from = android.os.SystemClock.elapsedRealtime()
                         render()
-                        delay(REFRESH_MS)
+                        // Something new is drawn at once, but drawing takes a tenth of the time at most.
+                        val rest = (10 * (android.os.SystemClock.elapsedRealtime() - from)).coerceIn(NEWS_GAP_MS, REFRESH_MS)
+                        delay(rest)
+                        withTimeoutOrNull(REFRESH_MS - rest) { DeviceRegistry.news.first { it != seen } }
                     }
                 } finally {
                     stopWaze()

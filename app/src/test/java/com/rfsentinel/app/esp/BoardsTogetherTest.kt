@@ -25,7 +25,7 @@ class BoardsTogetherTest {
     private val a = "AA:BB:CC:00:00:01"
     private val b = "AA:BB:CC:00:00:02"
 
-    @After fun close() { SentinelBoard.links.toList().forEach { it.close() }; SentinelBoard.onBle = null }
+    @After fun close() { SentinelBoard.links.toList().forEach { it.close() }; SentinelBoard.onBle = null; SentinelBoard.onWifi = null }
 
     @Test fun strongestBoardSpeaksAndRepeatsAreDropped() {
         val m = BoardMerge<String>(5_000)
@@ -57,6 +57,49 @@ class BoardsTogetherTest {
         assertEquals(listOf(-70), got)
         two.close(); two.take(advert(-50, 2, 1, 6))
         assertEquals(listOf(-70), got) // nothing from a link that ended
+    }
+
+    /** A record as the board sends it. */
+    private fun rec(type: Int, vararg b: Byte) = byteArrayOf(type.toByte(), b.size.toByte(), 0) + b
+
+    @Test fun aLevelIsTheLastAdvertAgainAtItsSignal() {
+        val got = ArrayList<Pair<Int, List<Byte>>>()
+        val again = ArrayList<Boolean>()
+        SentinelBoard.onBle = { got += it.rssi to it.data.toList(); again += it.again }
+        val one = SentinelBoard.open(a) {}
+        fun level(rssi: Int, type: Int = 0) = rec(9, type.toByte(), 6, 5, 4, 3, 2, 1, rssi.toByte())
+        one.take(level(-60))
+        assertEquals(0, got.size) // whose advert never came: the board sends it whole within 10 s
+        one.take(advert(-70, 2, 1, 6) + level(-60))
+        one.take(level(-50, type = 1)) // the same address of the other type is another device
+        one.take(advert(-71, 2, 1, 5) + level(-61))
+        assertEquals(listOf(-70 to listOf<Byte>(2, 1, 6), -60 to listOf<Byte>(2, 1, 6), -71 to listOf<Byte>(2, 1, 5), -61 to listOf<Byte>(2, 1, 5)), got)
+        assertEquals(listOf(false, true, false, true), again) // the levels don't count as heard once more
+    }
+
+    @Test fun aNewNetworkShowsAtOnceAndItsLevelsFollow() {
+        val got = ArrayList<com.rfsentinel.app.usb.MonitorSighting>()
+        SentinelBoard.onWifi = { got += it }
+        val one = SentinelBoard.open(a) {}
+        val mac = byteArrayOf(2, 0, 0, 0, 0, 9)
+        val beacon = byteArrayOf(0x80.toByte(), 0, 0, 0) + ByteArray(6) { -1 } + mac + mac + byteArrayOf(0, 0) + ByteArray(12) +
+            byteArrayOf(0, 4) + "Test".toByteArray() + byteArrayOf(3, 1, 6)
+        fun level(channel: Int, rssi: Int) = rec(8, channel.toByte(), *mac, rssi.toByte())
+        one.take(level(6, -50))
+        assertEquals(0, got.size)
+        one.take(rec(1, 6, -70, 0, *beacon))
+        assertEquals(listOf("Test" to -70), got.map { it.ssid to it.rssi })
+        assertEquals(false, got.single().levelOnly)
+        one.take(level(6, -80)); one.take(level(7, -95)); one.take(level(5, -75)) // weaker on a neighbouring channel: only leaking there
+        assertEquals(listOf(-70, -80, -75), got.map { it.rssi })
+        assertTrue(got.drop(1).all { it.levelOnly && it.ssid == "Test" && it.frequencyMhz == 2437 })
+    }
+
+    @Test fun onlyTheFirstSetupOfALinkAsksForEverythingAgain() {
+        val one = SentinelBoard.open(a) {}
+        fun asks() = one.repeat(app).last()[1].toInt() and 0x20 != 0
+        assertEquals(listOf(true, false, false), listOf(asks(), asks(), asks()))
+        assertTrue(SentinelBoard.open(b) {}.commands(app).first()[1].toInt() and 0x20 != 0)
     }
 
     @Test fun aCommandGoesToItsBoardOnly() {

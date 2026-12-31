@@ -62,9 +62,9 @@ class SentinelBoardProtocolTest {
     }
 
     @Test fun configMatchesTheFirmwareCommand() {
-        assertArrayEquals(bytes(0x01, 0x07, 15, 0xff, 0x1f, 0x78, 0x56, 0x34, 0x12), P.config(wifi = true, ble = true, unixS = 0x12345678))
-        assertArrayEquals(bytes(0x01, 0x02, 5, 0x21, 0x04, 0, 0, 0, 0), P.config(wifi = false, ble = true, data = false, dwellMs = 20, channels = 0x421, unixS = 0))
-        assertArrayEquals(bytes(0x01, 0x05, 100, 0, 0, 1, 0, 0, 0), P.config(wifi = true, ble = false, dwellMs = 5000, channels = 0xE000, unixS = 1))
+        assertArrayEquals(bytes(0x01, 0x17, 15, 0xff, 0x1f, 0x78, 0x56, 0x34, 0x12), P.config(wifi = true, ble = true, unixS = 0x12345678))
+        assertArrayEquals(bytes(0x01, 0x12, 5, 0x21, 0x04, 0, 0, 0, 0), P.config(wifi = false, ble = true, data = false, dwellMs = 20, channels = 0x421, unixS = 0))
+        assertArrayEquals(bytes(0x01, 0x35, 100, 0, 0, 1, 0, 0, 0), P.config(wifi = true, ble = false, dwellMs = 5000, channels = 0xE000, unixS = 1, fresh = true))
     }
 
     @Test fun readsTheInfoLine() {
@@ -116,7 +116,7 @@ class SentinelBoardProtocolTest {
     }
 
     @Test fun vehicleRadioIsAskedForOnlyWhenChosen() {
-        assertEquals(7, P.config(true, true)[1].toInt())
-        assertEquals(15, P.config(true, true, v2x = true)[1].toInt())
+        assertEquals(0x17, P.config(true, true)[1].toInt())
+        assertEquals(0x1f, P.config(true, true, v2x = true)[1].toInt())
     }
 }

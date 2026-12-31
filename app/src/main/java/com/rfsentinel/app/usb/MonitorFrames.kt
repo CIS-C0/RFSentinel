@@ -3,9 +3,10 @@ package com.rfsentinel.app.usb
 /**
  * Access points and client devices heard by a USB WiFi adapter in monitor mode,
  * built from raw 802.11 frames. Shared by the USB WiFi drivers; not thread-safe
- * (each driver feeds it from its own RX thread).
+ * (each driver feeds it from its own RX thread). [atOnce]: a device the app knows nothing of is reported without
+ * waiting [NEWS_MS] for the rest of what it sends.
  */
-class MonitorFrames {
+class MonitorFrames(private val atOnce: Boolean = false) {
     /** Also report client devices (probe requests, data frames), not just access points. */
     @Volatile var captureClients = true
 
@@ -46,6 +47,8 @@ class MonitorFrames {
         var id = 0; var firstSeen = 0L; var logged = false
         /** Since when it has something the app wasn't told yet ([report]); 0: nothing. */
         var newsAt = 0L
+        /** What the app was told last; null: nothing yet. */
+        var told: MonitorSighting? = null
     }
 
     /** What one channel heard since the last log line ([diagnose]). */
@@ -64,9 +67,14 @@ class MonitorFrames {
     private var lastEmit = 0L
     /** The oldest [Sighting.newsAt] waiting; 0: none. */
     private var newsAt = 0L
-    private fun news(s: Sighting, now: Long) { if (s.newsAt == 0L) { s.newsAt = now; if (newsAt == 0L) newsAt = now } }
+    /** Among them one the app was told nothing of yet. */
+    private var untold = false
+    private fun news(s: Sighting, now: Long) {
+        if (s.newsAt == 0L) { s.newsAt = now; if (newsAt == 0L) newsAt = now }
+        if (s.told == null) untold = true
+    }
 
-    fun clear() { sightings.clear(); pendingNames.clear(); lastEmit = 0L; newsAt = 0L }
+    fun clear() { sightings.clear(); pendingNames.clear(); lastEmit = 0L; newsAt = 0L; untold = false }
 
     /**
      * One received 802.11 frame in [b] from [d] to [end] (exclusive), heard while tuned
@@ -257,7 +265,7 @@ class MonitorFrames {
         // first own frame instead of showing at a made-up level.
         val batch = sightings.values.filter { now - it.lastSeen < freshMs && (it.isAp || it.heard) }.map(::sighting)
         for (s in sightings.values) s.newsAt = 0L
-        newsAt = 0L
+        newsAt = 0L; untold = false
         sightings.entries.removeAll { now - it.value.lastSeen > pruneMs }
         return batch
     }
@@ -284,7 +292,26 @@ class MonitorFrames {
         upSince = s.upSince,
         dataBytes = s.dataBytes,
         previousMac = s.previous
-    )
+    ).also { s.told = it }
+
+    /**
+     * [mac] heard again on [channel] at [rssi], with nothing new in the frame (a board sends only that then): what the app
+     * was told of it with this signal, or null when there is nothing to tell. The reading counts as it is, where [frame] keeps the
+     * strongest of 2 s: they come several times a second and [com.rfsentinel.app.service.DeviceRegistry] smooths them.
+     */
+    fun signal(mac: String, channel: Int, rssi: Int, now: Long): MonitorSighting? {
+        frameCount.incrementAndGet()
+        val c = chs.getOrPut(channel) { Ch() }
+        c.frames++
+        if (rssi > c.max) c.max = rssi
+        val s = sightings[mac] ?: return null
+        s.lastSeen = now
+        if (!s.heard) { s.heard = true; news(s, now) }
+        // Leaking into a neighbouring channel it is 10 to 30 dB weaker: not a device that moved away.
+        if (channel != s.channel && s.measured && rssi < s.rssi && now - s.rssiAt <= OFF_CHANNEL_MS) return null
+        s.rssi = rssi; s.rssiAt = now; s.measured = true
+        return s.told?.copy(rssi = rssi.coerceIn(-120, -20), levelOnly = true)
+    }
 
     /**
      * Called all the time by the adapter's loop: everything heard goes to the app every [EMIT_MS]; what is new (a device,
@@ -294,8 +321,9 @@ class MonitorFrames {
     fun report(freshMs: Long, now: Long = System.currentTimeMillis(), onFrame: (List<MonitorSighting>) -> Unit) {
         if (lastEmit == 0L) lastEmit = now
         if (now - lastEmit > EMIT_MS) { lastEmit = now; emit(freshMs, now, onFrame) }
-        else if (newsAt != 0L && now - newsAt >= NEWS_MS) {
-            val ready = sightings.values.filter { it.newsAt != 0L && now - it.newsAt >= NEWS_MS }
+        else if (newsAt != 0L && (now - newsAt >= NEWS_MS || atOnce && untold)) {
+            val ready = sightings.values.filter { it.newsAt != 0L && (now - it.newsAt >= NEWS_MS || atOnce && it.told == null) }
+            untold = false
             for (s in ready) s.newsAt = 0L
             newsAt = sightings.values.filter { it.newsAt != 0L }.minOfOrNull { it.newsAt } ?: 0L
             val batch = ready.filter { it.isAp || it.heard }.map(::sighting)
@@ -420,6 +448,8 @@ class MonitorFrames {
         /** Reported for a device whose frames never carried a signal reading. */
         const val NOMINAL_RSSI = -60
         private const val RSSI_WINDOW_MS = 2_000L
+        /** A board is back on a device's own channel within this time. */
+        private const val OFF_CHANNEL_MS = 5_000L
 
         fun validChannel(ch: Int) = ch in 1..14 || ch in 32..177
 

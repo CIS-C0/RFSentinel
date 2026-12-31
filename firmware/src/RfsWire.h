@@ -17,7 +17,7 @@ namespace rfs
 #define RFS_CONTROL_UUID "e5f0b002-5246-5345-4e54-494e454c0000" // write: commands below, up to 512 bytes
 #define RFS_FRAMES_UUID "e5f0b003-5246-5345-4e54-494e454c0000"  // notify: records below
 
-static const char *const FW_VERSION = "0.5.5";
+static const char *const FW_VERSION = "0.6.0";
 static const uint8_t PROTOCOL = 1;
 
 // Each notification holds whole records: [type u8][length u16 LE][payload].
@@ -28,6 +28,8 @@ enum RecordType {
     REC_NOTE = 0x04,   // short ASCII line for the app's hardware log (never addresses or names)
     REC_INFO = 0x05,   // the INFO characteristic's text, answering CMD_INFO (USB has no characteristics)
     REC_LINK = 0x07,   // answers CMD_LOOK, after an info record: [part u8, from 0][parts u8][a piece of the sign-in page's address], "" = none
+    REC_WIFI_LEVEL = 0x08, // [channel u8][address 6][rssi i8]: this sender again, nothing new but its level (CFG_LEVELS)
+    REC_BLE_LEVEL = 0x09,  // [address type u8][address 6, LSB first][rssi i8]: same for its last advert
     REC_SUBGHZ = 0x06, // [signals on 315 MHz u32][on 433.92 MHz u32] since the board started (ESP32-DIV); older apps skip it
 };
 
@@ -78,6 +80,8 @@ enum ConfigFlag {
     CFG_WIFI = 0x01,
     CFG_BLE = 0x02,
     CFG_DATA = 0x04,
+    CFG_LEVELS = 0x10, // the app knows the level records: what it already has comes as those, much more often
+    CFG_FRESH = 0x20,  // the app starts with nothing on this link: everything whole again
     CFG_V2X = 0x08, // ESP32-C5 relay: part of the time on 5.9 GHz (its records say channel [V2X_CHANNEL])
 };
 

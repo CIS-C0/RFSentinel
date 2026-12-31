@@ -1236,7 +1236,7 @@ class ScanForegroundService : Service() {
         val now = System.currentTimeMillis()
         val mac = com.rfsentinel.app.util.MacUtil.normalize(m.mac)
         (if (board) com.rfsentinel.app.esp.HeardBy.esp else com.rfsentinel.app.esp.HeardBy.usb).mark(mac, now)
-        noteProbes(mac, m.probedSsids, m.rssi, now, m.wps, m.fingerprint, m.hiddenNetwork, m.probeSkeleton, m.probeTraits,
+        if (!m.levelOnly) noteProbes(mac, m.probedSsids, m.rssi, now, m.wps, m.fingerprint, m.hiddenNetwork, m.probeSkeleton, m.probeTraits,
             m.previousMac?.let { com.rfsentinel.app.util.MacUtil.normalize(it) })
         val a = Advert(
             // A client has no network name; its WPS device name or model says what it is.

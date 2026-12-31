@@ -229,6 +229,65 @@ static bool windows()
         CHECK(deauth >= 70 && deauth <= 91);
     });
 }
+// An app that knows level records: a frame or an advert once, then only its sender's level, often; everything again for a new link.
+static const Bytes LEVELS("\x01\x17\x0f\xff\x1f", 5), FRESH("\x01\x37\x0f\xff\x1f", 5);
+static bool levelRecords()
+{
+    return power([] {
+        boot(); emuLink.up = true; subscribe(true); write(FRESH); run(200);
+        auto listen = [](uint32_t ms) {
+            got.clear();
+            for (uint32_t t = emuNow; emuNow - t < ms; turn()) {
+                air(mgmt(0x80, 1, "net"), -41); air(mgmt(0xc0, 2, ""), -42); advert(3, "\x04\x09tag", -43);
+            }
+            run(50);
+        };
+        listen(9000);
+        const int most = 9000 / (LEVEL_MS - 16) + 2, least = 9000 / (LEVEL_MS + 40);
+        int wifi = count(REC_WIFI_LEVEL, Bytes("\2\1\2\0\0\1\xd7", 7)), ble = count(REC_BLE_LEVEL, Bytes("\3\0\3\4\5\xc2\xd5", 7));
+        CHECK(count(REC_WIFI, "net") == 1 && count(REC_BLE, "tag") == 1);
+        CHECK(wifi >= least && wifi <= most && ble >= least && ble <= most);
+        CHECK(wifi == count(REC_WIFI_LEVEL) && ble == count(REC_BLE_LEVEL)); // none for a deauth, often sent in someone else's name
+        CHECK(count(REC_WIFI) >= 70);
+        listen(4000);
+        CHECK(count(REC_WIFI, "net") == 1 && count(REC_BLE, "tag") == 1); // whole again after ten seconds
+        write(LEVELS); listen(1000);
+        CHECK(count(REC_WIFI, "net") == 0 && count(REC_BLE, "tag") == 0); // the same link repeats its config
+        write(FRESH); listen(1000);
+        CHECK(count(REC_WIFI, "net") == 1 && count(REC_BLE, "tag") == 1); // the app started again: it has nothing
+        leave(); run(500); emuLink.up = true; subscribe(true); write(LEVELS); run(50); listen(1000);
+        CHECK(count(REC_WIFI, "net") == 1 && count(REC_BLE, "tag") == 1);
+        write(CONFIG); run(50); listen(4000);
+        CHECK(count(REC_WIFI_LEVEL) == 0 && count(REC_BLE_LEVEL) == 0); // an older app gets none
+    });
+}
+static bool crowdedLink()
+{
+    return power([] {
+        boot(); emuLink.up = true; subscribe(true); write(FRESH); run(200);
+        air(mgmt(0x80, 1, "old")); run(11000);
+        got.clear();
+        for (int i = 0; waiting <= CROWDED_BYTES; i++) air(mgmt(0x80, 1000 + i, Bytes(32, 'x')));
+        air(mgmt(0x80, 1, "old"));  // due again, but known
+        air(mgmt(0x80, 9, "new"));
+        run(2000);
+        CHECK(waiting == 0);
+        CHECK(count(REC_WIFI, "old") == 0 && count(REC_WIFI, "new") == 1);
+        air(mgmt(0x80, 1, "old")); run(100);
+        CHECK(count(REC_WIFI, "old") == 1);
+    });
+}
+static bool linkPace()
+{
+    return power([] {
+        boot(); emuLink.itvl = 40; connect(); run(100);
+        CHECK(emuLink.itvl == PACE_MAX && emuLink.latency == LINK_SKIPS); // at once, not after five seconds
+        emuLink.itvl = 40; run(6000);
+        CHECK(emuLink.itvl == PACE_MAX); // Meshtastic slowed it down
+        write("\x02"); run(500);
+        CHECK(emuLink.itvl == 40 && emuLink.latency == 2); // paused: Meshtastic's pace again
+    });
+}
 static bool hopWhileStopping()
 {
     return power([] {
@@ -594,6 +653,9 @@ static const Test TESTS[] = {
     {"relay: repeat windows (network 5 s, deauth 100 ms, advert 2 s)", windows},
     {"WiFi: no channel change while the driver stops", hopWhileStopping},
     {"WiFi: hops over the channels asked for, only those", hopMask},
+    {"relay: what the app has comes back as its level, whole again for a new link", levelRecords},
+    {"relay: a crowded link carries what is new", crowdedLink},
+    {"link: its pace asked at once, given back when paused", linkPace},
     {"WiFi: a start that failed is tried again", wifiRetry},
     {"Bluetooth: the scan can stop while an advert is handled", scanStopInCallback},
     {"Bluetooth: once Meshtastic shut it down, no radio starts again", bluetoothOff},

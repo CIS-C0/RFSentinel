@@ -4,9 +4,11 @@
 hears to the RF Sentinel app, like a USB adapter would. Choose what it relays in the app (Settings → External hardware
 → **Board relay**); no reflashing.
 
-- **WiFi**: listens on channels 1–13 (150 ms each) and sends management frames, deauthentications, drone Remote ID
-  and the addresses of WiFi clients. Repeats are held back on the board (a network every 5 s, Remote ID every second).
-- **Bluetooth**: passive scan, so the board never asks a device for more. Same advert from the same device every 2 s.
+- **WiFi**: listens on channels 1–13 (110 ms each, more often where networks are) and sends management frames, deauthentications, drone Remote ID
+  and the addresses of WiFi clients. What the app already has goes whole again every 10 s and, in between, as a level record of a few
+  bytes each time it is heard (0.6.0 with an app that knows them; otherwise a network every 5 s). Remote ID goes every second.
+- **Bluetooth**: passive scan, so the board never asks a device for more. The same advert again: a level
+  record, whole every 10 s (without them: every 2 s).
 - **Only while linked**: it listens only while RF Sentinel is connected and subscribed, and stops when the phone
   leaves. Nothing is stored on the board.
 - **Locked like Meshtastic**: with a Bluetooth PIN (the default), only the bonded phone can read or steer the relay.
@@ -105,6 +107,8 @@ on each change and attaches the images to published releases.
 
 - `host`: the module on fake hardware, under the address, undefined behaviour and thread sanitizers: phone storms, power cuts,
   60 days of uptime, hostile input, and the app's own bytes (`test/golden`, checked by the app's tests as well).
+- `speed`: how soon and how often each device reaches the app, in simulated streets, next to a timing model of OUI-SPY's
+  default settings; it fails when RFS-32 gets slower than what is written in `test/bench/speed_test.cpp`. No radio in it: a model, not a measurement.
 - `native`: Meshtastic's own Linux build with the module, three nodes on a simulated LoRa channel, Meshtastic's Python client as the phone.
 - `images FOLDER --old FOLDER`: the release images: checksum, chip, update over an older version, boot in QEMU.
 - `qemu IMAGE`: the whole firmware in Espressif's QEMU with an emulated phone (Bumble). The image comes from

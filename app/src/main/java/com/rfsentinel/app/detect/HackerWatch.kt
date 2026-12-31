@@ -340,7 +340,7 @@ object HackerWatch {
             if (mac != a.mac && now - t.last >= FLOOD_QUIET_MS) { gone(mac, t, t.last + FLOOD_QUIET_MS); iter.remove() }
         }
         val t = n.addrs[a.mac]
-        if (t != null) { t.last = now; t.hits++; if (a.rssi > t.best) t.best = a.rssi }
+        if (t != null) { t.last = now; if (!a.again) t.hits++; if (a.rssi > t.best) t.best = a.rssi }
         else {
             if (n.addrs.size >= FLOOD_MAX_ADDRESSES) n.addrs.entries.first().let { (mac, old) -> gone(mac, old, now); n.addrs.remove(mac) }
             n.addrs[a.mac] = TagAddr(now, now, 1, a.rssi, kind == FIND_MY && !findMyKeyValid(a))

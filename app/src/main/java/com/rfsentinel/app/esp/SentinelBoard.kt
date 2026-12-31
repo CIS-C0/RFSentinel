@@ -72,7 +72,7 @@ object SentinelBoard {
 
     internal fun ble(from: BoardRelay, r: UsbBluetooth.Report, now: Long) {
         val rssi = if (links.size < 2) r.rssi else bleMerge.take(from, r.mac, r.rssi, r.data.contentHashCode(), now) ?: return
-        onBle?.invoke(if (rssi == r.rssi) r else UsbBluetooth.Report(r.addr, r.addrType, rssi, r.data, r.connectable, r.phy))
+        onBle?.invoke(if (rssi == r.rssi) r else UsbBluetooth.Report(r.addr, r.addrType, rssi, r.data, r.connectable, r.phy, r.again))
     }
 
     internal fun closed(relay: BoardRelay) {
@@ -88,18 +88,28 @@ object SentinelBoard {
  */
 class BoardRelay internal constructor(val address: String?, private val label: String, val apply: () -> Unit) {
     private companion object {
-        const val FRESH_MS = 8_000L // the board repeats a network at most every 5 s
+        const val FRESH_MS = 8_000L // firmware before 0.6.0 repeats a network at most every 5 s
+        const val FRESH_LEVELS_MS = 2_500L // later ones say each time they hear it
+        const val MAX_ADVERTS = 2_000
+        const val COUNT_MS = 2_000L // how often firmware before 0.6.0 repeats an advert: what counts how often a device is heard relies on it
         const val LOG_STATUS_MS = 60_000L
         const val TRUST_AGAIN_MS = 10 * 60_000L
     }
 
     private fun log(s: String) = HwLogs.meshRadio.log(if (label.isEmpty()) s else "$label: $s")
     // Handler thread only.
-    private val frames = MonitorFrames()
+    private val frames = MonitorFrames(atOnce = true)
     private val v2x = V2xTracker()
     private val v2xBatch = LinkedHashMap<String, EspSighting>()
     private var v2xSent = 0L
     private var lastStatusLog = 0L
+    /** Each Bluetooth device's last advert: a level record is that advert again, at another signal. */
+    private val lastAdverts = object : LinkedHashMap<Long, P.Ble>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, P.Ble>) = size > MAX_ADVERTS
+    }
+    private var levels = false
+    /** Nothing came over this link yet: the board, which may have been running for hours, must send everything whole. */
+    @Volatile private var fresh = true
     private var wifiFrames = 0L
     private var adverts = 0L
     private var lastStatus: P.Status? = null
@@ -138,8 +148,9 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     private fun setStatus(s: String) { if (s != status) { status = s; SentinelBoard.onStatusChanged?.invoke() } }
 
     /** What to ask the board for, from Settings. */
-    fun config(context: Context): ByteArray =
-        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context), v2x = Prefs.boardRelayV2x(context))
+    private fun config(context: Context): ByteArray =
+        P.config(Prefs.boardRelayWifi(context), Prefs.boardRelayBle(context), Prefs.boardRelayClients(context),
+            v2x = Prefs.boardRelayV2x(context), fresh = fresh).also { fresh = false }
 
     @Volatile private var flashWanted = false
 
@@ -281,22 +292,35 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     internal fun take(b: ByteArray) {
         if (closed) return
         val now = System.currentTimeMillis()
+        val again = ArrayList<MonitorSighting>()
         for (r in P.decode(b)) when (r) {
             is P.Wifi -> if (r.channel == P.V2X_CHANNEL) v2xFrame(r, now)
                 else { wifiFrames++; frames.frame(r.b, r.at, r.end, r.channel, r.rssi, now) }
-            is P.Ble -> { adverts++; SentinelBoard.ble(this, UsbBluetooth.Report(r.addr, r.addrType, r.rssi, r.data, r.connectable, "LE 1M (legacy)"), now) }
+            is P.Ble -> { lastAdverts[r.device] = r; r.countedAt = now; advert(r, r.rssi, now, again = false) }
+            is P.WifiLevel -> { levels = true; wifiFrames++; frames.signal(r.mac, r.channel, r.rssi, now)?.let { again += it } }
+            is P.BleLevel -> { levels = true; lastAdverts[r.device]?.let {
+                val again = now - it.countedAt in 0 until COUNT_MS
+                if (!again) it.countedAt = now
+                advert(it, r.rssi, now, again)
+            } }
             is P.Status -> status(r, now)
             is P.Note -> log("Board: ${r.text}")
             is P.SubGhz -> subGhz = r
             is P.Link -> link(r)
             is P.Info -> app?.let { details(it, P.info(r.text.toByteArray())) } // its answer to a command
         }
-        frames.report(FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
+        frames.report(if (levels) FRESH_LEVELS_MS else FRESH_MS, now) { SentinelBoard.wifi(this, it, now) }
+        if (again.isNotEmpty()) SentinelBoard.wifi(this, again, now)
         if (v2xBatch.isNotEmpty() && (v2x.urgent || now - v2xSent >= 1_000)) {
             v2x.urgent = false; v2xSent = now
             SentinelBoard.onV2x?.invoke(v2xBatch.values.toList())
             v2xBatch.clear()
         }
+    }
+
+    private fun advert(r: P.Ble, rssi: Int, now: Long, again: Boolean) {
+        adverts++
+        SentinelBoard.ble(this, UsbBluetooth.Report(r.addr, r.addrType, rssi, r.data, r.connectable, "LE 1M (legacy)", again), now)
     }
 
     private fun v2xFrame(r: P.Wifi, now: Long) {

@@ -64,6 +64,63 @@ int main(void)
     remember(t, 78, 0xffffffffu, 100, true); // the clock wraps after 49 days
     CHECK(seen(t, 78, 50, 100) && !seen(t, 78, 99, 100));
 
+    remember(t, 90, 100, 5000, true);
+    CHECK(!known(t, 91) && known(t, 90));
+    CHECK(!whole(t, 90, 5000, 5000, true, 0) && whole(t, 90, 5100, 5000, true, 0));
+    CHECK(!whole(t, 90, 5100, 5000, true, CROWDED_BYTES + 1) && whole(t, 91, 5100, 5000, true, CROWDED_BYTES + 1)); // crowded: only what is new
+    CHECK(whole(t, 90, 5100, 5000, false, CROWDED_BYTES + 1)); // an older app: as before
+
+    static Level l[256];
+    CHECK(levelDue(l, 0x12345678, 1000) && !levelDue(l, 0x12345678, 1000 + LEVEL_MS - 32) && levelDue(l, 0x12345678, 1000 + LEVEL_MS + 16));
+    CHECK(levelDue(l, 0xffff0001, 0xfffffff0u) && !levelDue(l, 0xffff0001, 40) && levelDue(l, 0xffff0001, 200)); // the clock wraps
+    uint8_t d[24] = {0x08, 0x01};
+    CHECK(tellsLevel(d)); // a device to its router
+    d[1] = 0x02;
+    CHECK(!tellsLevel(d));
+    d[0] = 0x80;
+    CHECK(tellsLevel(d));
+
+    uint8_t bc[60] = {0x80};
+    memcpy(bc + 36, "\0\3net\1\1\x82\3\1\6", 11);
+    CHECK(beaconOf(bc, 60, 6) && !beaconOf(bc, 60, 7) && beaconOf(bc, 24, 9)); // cut short: nothing says otherwise
+    bc[0] = 0x50;
+    CHECK(!beaconOf(bc, 60, 6));
+
+    static HopPlan h; // every channel comes back, those with networks sooner, only the ones asked for
+    uint8_t chans[PLAN_MAX];
+    for (int i = 0; i < PLAN_MAX; i++)
+        chans[i] = i < 13 ? i + 1 : 36 + 4 * i;
+    for (int count = 13; count <= PLAN_MAX; count += PLAN_MAX - 13)
+        for (int round = 0; round < 3; round++) {
+            uint32_t mask = round == 2 ? 0x0421 : 0x1fff, now = 0xffff0000u, last[PLAN_MAX], visits[PLAN_MAX] = {0}, worst = 0;
+            planStart(&h, chans, count, now);
+            for (int i = 0; i < count; i++)
+                last[i] = now;
+            int at = 0;
+            for (int k = 0; k < 20000; k++) {
+                now += STAY_MS;
+                last[at] = now;
+                visits[at]++;
+                uint32_t beacons = round == 1 ? rnd() % 500 : at == 3 ? 30 : 0;
+                at = planNext(&h, chans, count, mask, at, beacons, now);
+                CHECK(at < count && (at >= 13 || (mask & (1u << at))));
+                if (now - last[at] > worst)
+                    worst = now - last[at];
+            }
+            for (int i = 0; i < count; i++)
+                CHECK((visits[i] > 0) == (i >= 13 || (mask & (1u << i)) != 0));
+            CHECK(worst < (uint32_t)count * STAY_MS * 3 + 1000);
+            if (round == 0)
+                CHECK(visits[3] > 3 * visits[0] && visits[0] < visits[1] * 6 / 5); // channel 1's head start wears off
+        }
+
+    Pace pc = {0};
+    CHECK(paceDue(&pc, 5) && paceAsk(&pc, 40, 0, 5) && !paceDue(&pc, 5004) && paceDue(&pc, 5005));
+    for (int i = 0; i < 20; i++)
+        CHECK(paceAsk(&pc, 40, 0, 5005)); // the phone keeps its own pace: asked ever less
+    CHECK(pc.waitMs >= 60000 && pc.waitMs < 120000);
+    CHECK(!paceAsk(&pc, PACE_MAX, LINK_SKIPS, 5005) && pc.waitMs == 5000);
+
     Quiet q;
     quietReset(&q, 5, 0);
     CHECK(!stalled(&q, 5, 59999) && stalled(&q, 5, 60000) && !stalled(&q, 5, 120000) && stalled(&q, 5, 180000));

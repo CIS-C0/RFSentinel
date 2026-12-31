@@ -3,6 +3,7 @@
 """The emulated test bench of the board firmware (Linux or WSL). See firmware/README.md, "Test without a board".
 
     python3 firmware/test/bench.py host            the module on fake hardware, under sanitizers
+    python3 firmware/test/bench.py speed           how fast a device reaches the phone, next to OUI-SPY
     python3 firmware/test/bench.py native          Meshtastic's Linux build with the module: a small LoRa mesh
     python3 firmware/test/bench.py images FOLDER   release images: checked, flashed as the web flasher does, booted in QEMU
     python3 firmware/test/bench.py qemu IMAGE      the whole firmware in QEMU with an emulated phone (image: build.py --emu)
@@ -48,6 +49,14 @@ def host(a):
         print("==", name, flush=True)
         bad += subprocess.run([exe, a.out, os.path.join(HERE, "golden"), "write" if a.golden else ""]).returncode != 0
     return bad
+
+
+def speed(a):
+    """How fast a device reaches the phone, next to OUI-SPY's node firmware."""
+    exe = os.path.join(a.out, "speed_test")
+    subprocess.run(["g++", "-std=c++17", "-O2", "-I" + a.src, "-I" + stubs(a.out, "mesh_fakes.h"), "-I" + os.path.join(HERE, "bench"),
+                    "-o", exe, os.path.join(HERE, "bench/speed_test.cpp"), "-lmbedcrypto", "-lpthread"], check=True)
+    return subprocess.run([exe] + (["old"] if a.old_app else [])).returncode
 
 
 def native(a):
@@ -174,10 +183,11 @@ def images(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["host", "native", "images", "qemu"])
+    p.add_argument("what", choices=["host", "speed", "native", "images", "qemu"])
     p.add_argument("image", nargs="?", help="qemu: the image from build.py --emu; images: the folder")
     p.add_argument("--old", help="images: folder with the images of older versions, to update from")
     p.add_argument("--seconds", type=int, default=40, help="images: how long each one runs")
+    p.add_argument("--old-app", action="store_true", help="speed: with an app that doesn't know the short records")
     p.add_argument("--golden", action="store_true", help="host: write golden/board_to_app.txt again")
     p.add_argument("--cycles", type=int, default=40, help="qemu: phone connections in the storm")
     p.add_argument("--src", default=os.path.join(FW, "src"), help="module sources, to run the bench on an older version")

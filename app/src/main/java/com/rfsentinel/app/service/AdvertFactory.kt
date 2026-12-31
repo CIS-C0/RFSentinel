@@ -135,7 +135,7 @@ object AdvertFactory {
             txPower = tx,
             addressType = addressType,
             connectable = r.connectable,
-            phy = r.phy,
+            phy = r.phy, again = r.again,
             timestamp = now
         )
     }

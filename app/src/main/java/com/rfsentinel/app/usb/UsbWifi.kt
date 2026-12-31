@@ -48,7 +48,9 @@ data class MonitorSighting(
     /** Data bytes it sent while heard. */
     val dataBytes: Long = 0,
     /** The random address this client used before it changed it, when linked ([MonitorFrames]: probe fingerprint and sequence number). */
-    val previousMac: String? = null
+    val previousMac: String? = null,
+    /** Heard again with nothing new but its signal ([MonitorFrames.signal]). */
+    val levelOnly: Boolean = false
 )
 
 /**

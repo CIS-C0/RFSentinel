@@ -50,13 +50,18 @@ std::atomic<uint32_t> wifiHeard, wifiSent, bleHeard, bleSent, dropped;
 std::atomic<uint8_t> channel{1};
 std::atomic<uint16_t> connHandle{NO_CONN};
 
+std::atomic<uint32_t> era;     // part of every key of the filters below: a new one, and everything is sent whole again
+std::atomic<uint32_t> waiting; // bytes in the ring
+std::atomic<uint32_t> beacons; // of networks on the channel listened to
+std::atomic<uint8_t> nowFlags{CFG_WIFI | CFG_BLE | CFG_DATA}; // what applies now: the phone's wishes, or the board's own
+
 // What the phone asked for; the main loop applies it.
 std::atomic<bool> configDirty, wantActive, statusNow, infoNow;
 // The relay was asked for on this subscription. A bonded phone's old subscription comes back by itself when any app on it
 // connects (the Meshtastic app), and that alone must not stop the board from watching for itself.
 std::atomic<bool> asked;
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
-std::atomic<uint8_t> dwell10ms{15};         // 150 ms per channel: one and a half beacon intervals
+std::atomic<uint8_t> dwell10ms{15};         // 150 ms, what every app sends: the board decides itself (STAY_MS)
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
 std::atomic<uint32_t> phoneTime;           // its clock, when the board has none
 
@@ -68,8 +73,8 @@ uint8_t *held; // a record taken from the ring that did not fit the last notific
 size_t heldLen;
 NimBLEServer *server;
 NimBLECharacteristic *framesChr;
-uint32_t lastStatusMs, lastBleTryMs, lastWifiTryMs, lastPaceMs, hopMs;
-bool paceRaised; // the relay asked for a fast link
+uint32_t lastStatusMs, lastBleTryMs, lastWifiTryMs, hopMs;
+Pace pace; // waitMs 0: the relay hasn't asked for its own
 // USB: the app sends [0x94 0xc5 length u16 BE][command] on Meshtastic's serial console (StreamAPI hook);
 // records go back framed the same way, between Meshtastic's own frames. Main loop only.
 Stream *serialOut;
@@ -77,6 +82,7 @@ concurrency::Lock *serialLock;
 uint32_t serialUntil, serialBudgetAt, serialBudget;
 
 Seen seenWifi[512], seenBle[512]; // relay.h: one table per writer task, so no lock
+Level wifiLevels[256], bleLevels[256];
 
 bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body, size_t bodyLen)
 {
@@ -92,8 +98,15 @@ bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body
     memcpy(p + 3, head, headLen);
     if (bodyLen)
         memcpy(p + 3 + headLen, body, bodyLen);
+    waiting += len;
     xRingbufferSendComplete(ring, p);
     return true;
+}
+
+void giveBack(void *item, size_t len)
+{
+    waiting -= len;
+    vRingbufferReturnItem(ring, item);
 }
 
 // A line for the app's hardware log and the serial log. Never addresses, names or places.
@@ -121,25 +134,38 @@ void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t)
         return;
     wifiHeard++;
     uint8_t fc = f[0], ftype = (fc >> 2) & 3, sub = fc >> 4;
+    uint8_t flags = nowFlags, ch = pkt->rx_ctrl.channel;
+    bool levels = flags & CFG_LEVELS;
     uint32_t now = millis(), window = 5000;
-    uint32_t key = mix(f + 10, 6, fc * 2654435761u); // sender + frame kind
+    uint32_t key = mix(f + 10, 6, (fc * 2654435761u) ^ era); // sender + frame kind
+    beacons += beaconOf(f, n, ch);
     if (ftype == 0 && (sub == 10 || sub == 12)) {
+        levels = false; // often sent in someone else's name
         key = mix(f + 4, 6, mix(f + 16, 6, key)); // the app counts deauth floods: up to ten a second per pair
         window = 100;
     } else if (ftype == 0 && (sub == 13 || (sub == 8 && hasRemoteIdIe(f, n)))) {
         window = 1000; // drone Remote ID: a position a second
     } else if (ftype == 2) {
-        if (!(wantFlags & CFG_DATA))
+        if (!(flags & CFG_DATA))
             return;
         key = mix(f + 4, 6, key); // a client talking to its router
     } else if (ftype != 0) {
         return;
     } else {
         key = withName(key, f, n);
+        if (levels && (sub == 8 || sub == 5))
+            window = WHOLE_MS;
     }
-    if (seen(seenWifi, key, now, window))
+    uint32_t who = mix(f + 10, 6, FNV ^ era);
+    uint8_t rssi = (uint8_t)(int8_t)pkt->rx_ctrl.rssi;
+    if (!whole(seenWifi, key, now, window, levels, waiting)) {
+        if (levels && waiting <= CROWDED_BYTES && levelDue(wifiLevels, who, now)) {
+            uint8_t level[8] = {ch, f[10], f[11], f[12], f[13], f[14], f[15], rssi};
+            wifiSent += push(REC_WIFI_LEVEL, level, sizeof level, nullptr, 0);
+        }
         return;
-    uint8_t head[3] = {(uint8_t)pkt->rx_ctrl.channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
+    }
+    uint8_t head[3] = {ch, rssi, 0};
     size_t cap = ftype == 2 ? DATA_CAP : WIFI_CAP;
     if (cap > (size_t)maxRecord - 6)
         cap = maxRecord - 6;
@@ -149,8 +175,11 @@ void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t)
     }
     bool sent = push(REC_WIFI, head, 3, f, n);
     remember(seenWifi, key, now, window, sent);
-    if (sent)
+    if (sent) {
         wifiSent++;
+        if (tellsLevel(f))
+            levelDue(wifiLevels, who, now);
+    }
 }
 
 uint16_t mask()
@@ -159,19 +188,29 @@ uint16_t mask()
     return m ? m : 0x1fff;
 }
 
+constexpr uint8_t CHANNELS[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+HopPlan plan; // main loop only
+uint32_t beaconsBefore;
+
+uint32_t stay() { return stayMs(dwell10ms); }
+
+// Milliseconds until the next change of channel, [most] at most: the main loop is back in time for it.
+int32_t untilHop(int32_t most)
+{
+    int32_t left = (int32_t)(hopMs + stay() - millis());
+    return !wifiOn || left > most ? most : left < 1 ? 1 : left;
+}
+
 // On the main loop, like every other WiFi call: a timer could change channel while the driver is being stopped.
 void hop()
 {
-    if (!wifiOn || millis() - hopMs < dwell10ms * 10u)
+    uint32_t now = millis();
+    if (!wifiOn || now - hopMs < stay())
         return;
-    hopMs = millis();
-    uint16_t m = mask();
-    uint8_t ch = channel;
-    for (int i = 0; i < 13; i++) {
-        ch = ch % 13 + 1;
-        if (m & (1u << (ch - 1)))
-            break;
-    }
+    hopMs = now - hopMs < 2 * stay() ? hopMs + stay() : now; // a turn that came late doesn't make the next stay late too
+    uint32_t heard = beacons;
+    uint8_t ch = CHANNELS[planNext(&plan, CHANNELS, sizeof CHANNELS, mask(), channel - 1, heard - beaconsBefore, hopMs)];
+    beaconsBefore = heard;
     if (ch != channel) {
         channel = ch;
         esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
@@ -229,7 +268,9 @@ bool startWifi()
         rfsalone::wifiFits(true);
     }
     hopMs = millis();
-    note("WiFi listening: %d channels, %d ms each", __builtin_popcount(mask()), dwell10ms * 10);
+    beaconsBefore = beacons;
+    planStart(&plan, CHANNELS, sizeof CHANNELS, hopMs);
+    note("WiFi listening: %d channels, %u ms each", __builtin_popcount(mask()), (unsigned)stay());
     wifiOn = true;
     return true;
 }
@@ -244,20 +285,27 @@ class ScanCallbacks : public NimBLEAdvertisedDeviceCallbacks
         const uint8_t *addr = address.getNative(); // least significant byte first, as HCI sends it
         const uint8_t *p = d->getPayload();
         size_t n = d->getPayloadLength();
-        uint32_t now = millis(), byAddr = mix(addr, 6, FNV), advert = mix(p, n, byAddr);
-        // At most four a second per device, and the same advert once every two seconds.
-        if (seen(seenBle, byAddr, now, 250) || seen(seenBle, advert, now, 2000))
-            return;
+        bool levels = nowFlags & CFG_LEVELS;
+        uint32_t now = millis(), byAddr = mix(addr, 6, FNV ^ era), advert = mix(p, n, byAddr);
+        uint32_t window = levels ? WHOLE_MS : 2000;
         uint8_t head[9];
         head[0] = address.getType();
         memcpy(head + 1, addr, 6);
         head[7] = (uint8_t)(int8_t)d->getRSSI();
+        // At most four a second per device, and the same advert once in [window].
+        if (seen(seenBle, byAddr, now, 250) || !whole(seenBle, advert, now, window, levels, waiting)) {
+            if (levels && waiting <= CROWDED_BYTES && levelDue(bleLevels, byAddr, now))
+                bleSent += push(REC_BLE_LEVEL, head, 8, nullptr, 0);
+            return;
+        }
         head[8] = d->getAdvType();
         bool sent = push(REC_BLE, head, sizeof head, p, n);
         remember(seenBle, byAddr, now, 250, sent);
-        remember(seenBle, advert, now, 2000, sent);
-        if (sent)
+        remember(seenBle, advert, now, window, sent);
+        if (sent) {
             bleSent++;
+            levelDue(bleLevels, byAddr, now);
+        }
     }
 } scanCallbacks;
 
@@ -268,8 +316,8 @@ bool startBle()
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setAdvertisedDeviceCallbacks(&scanCallbacks, true);
     scan->setActiveScan(false);
-    scan->setInterval(160); // listen half the time: the board also keeps its own link and the WiFi radio
-    scan->setWindow(80);
+    scan->setInterval(SCAN_INTERVAL);
+    scan->setWindow(SCAN_WINDOW);
     scan->setMaxResults(0); // keep nothing
     scan->setDuplicateFilter(false);
     lastBleTryMs = millis();
@@ -330,11 +378,12 @@ void stopAll()
     if (bleOn)
         stopBle();
     if (held)
-        vRingbufferReturnItem(ring, held);
+        giveBack(held, heldLen);
     held = nullptr;
     size_t n;
     while (void *p = ring ? xRingbufferReceive(ring, &n, 0) : nullptr)
-        vRingbufferReturnItem(ring, p);
+        giveBack(p, n);
+    era += NEXT_ERA; // the next phone gets everything again
 }
 
 // With no phone linked and "works without the phone" on, the board listens for itself (RfsAlone).
@@ -344,6 +393,7 @@ void apply(bool linked)
 {
     bool active = (linked && wantActive) || (alone(linked) && !restingNow);
     uint8_t flags = alone(linked) ? CFG_WIFI | CFG_BLE | CFG_DATA : (uint8_t)wantFlags;
+    nowFlags = flags;
     // The WiFi radio cannot listen while Meshtastic uses it (network or Paxcounter).
     wifiBlocked = config.network.wifi_enabled || moduleConfig.paxcounter.enabled;
     bool wantWifi = active && (flags & CFG_WIFI) && !wifiBlocked && !rfsnet::busy();
@@ -389,22 +439,22 @@ void serialSend(uint8_t *frame, size_t used)
 }
 
 // Meshtastic slows the link to 30-50 ms once its own app has its config: the relay sharing that link would then
-// trickle. While the relay runs it keeps the link fast (7.5-15 ms); when it stops, Meshtastic's slow pace comes back.
+// trickle. While the relay runs it keeps the pace of relay.h; when it stops, Meshtastic's slow one comes back.
 void keepLinkFast(bool relaying)
 {
     uint16_t c = connHandle;
-    if (c == NO_CONN || millis() - lastPaceMs < 5000)
+    uint32_t now = millis();
+    if (c == NO_CONN || !(relaying ? paceDue(&pace, now) : pace.waitMs != 0))
         return;
-    lastPaceMs = millis();
     ble_gap_conn_desc d;
     if (ble_gap_conn_find(c, &d) != 0)
         return;
-    if (relaying && (d.conn_itvl > 12 || d.conn_latency > 0)) {
-        server->updateConnParams(c, 6, 12, 0, 600);
-        paceRaised = true;
-    } else if (!relaying && paceRaised) {
+    if (relaying) {
+        if (paceAsk(&pace, d.conn_itvl, d.conn_latency, now))
+            server->updateConnParams(c, PACE_MIN, PACE_MAX, LINK_SKIPS, PACE_TIMEOUT);
+    } else {
         server->updateConnParams(c, 24, 40, 2, 600);
-        paceRaised = false;
+        pace = {};
     }
 }
 
@@ -433,7 +483,7 @@ void drain(bool ble, bool usb)
                 memcpy(out + used, held, heldLen);
                 used += heldLen;
             }
-            vRingbufferReturnItem(ring, held);
+            giveBack(held, heldLen);
             held = nullptr;
         }
         if (!used)
@@ -454,6 +504,8 @@ void command(const uint8_t *b, size_t n, bool usb)
     case CMD_CONFIG:
         if (n >= 2)
             wantFlags = b[1];
+        if (n >= 2 && (b[1] & CFG_FRESH))
+            era += NEXT_ERA;
         if (n >= 3)
             dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
         if (n >= 5)
@@ -593,7 +645,7 @@ int32_t RFSentinelModule::runOnce()
         stopAll(); // the phone left: stop listening, keep nothing
         wantActive = false;
         connHandle = NO_CONN;
-        paceRaised = false;
+        pace = {};
         configDirty = true; // works without the phone: listens again for itself
         LOG_INFO("RFSentinel: phone left, relay paused");
     }
@@ -617,9 +669,9 @@ int32_t RFSentinelModule::runOnce()
         size_t n;
         while (void *p = xRingbufferReceive(ring, &n, 0)) {
             rfsalone::record((const uint8_t *)p, n);
-            vRingbufferReturnItem(ring, p);
+            giveBack(p, n);
         }
-        return 50;
+        return untilHop(50);
     }
     if (ble)
         keepLinkFast(wantActive);
@@ -635,7 +687,7 @@ int32_t RFSentinelModule::runOnce()
     if (statusNow.exchange(false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
         sendStatus();
     drain(ble, usb);
-    return wifiOn || bleOn ? 20 : 250;
+    return wifiOn || bleOn ? untilHop(10) : 250;
 }
 
 void rfsentinelBleSetup(NimBLEServer *s)

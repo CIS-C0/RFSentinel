@@ -80,7 +80,10 @@ static atomic_bool configDirty, wantActive, statusNow, infoNow;
 static atomic_uchar serialPort; // where the last USB command came from: PORT_UART, PORT_USJ or 0
 static atomic_uint serialUntil;
 static atomic_uchar wantFlags = CFG_WIFI | CFG_BLE | CFG_DATA;
-static atomic_uchar dwell10ms = 15;      // 150 ms per channel: one and a half beacon intervals
+static atomic_uint era;     // part of every key of the filters below: a new one, and everything is sent whole again
+static atomic_uint waiting; // bytes in the ring
+static atomic_uint beacons; // of networks on the channel listened to
+static atomic_uchar dwell10ms = 15;      // 150 ms, what every app sends: the board decides itself (STAY_MS)
 static atomic_uint channelMask = 0x1fff; // 2.4 GHz channels 1 to 13; 5 GHz always on
 
 // Main task only.
@@ -91,6 +94,9 @@ static size_t heldLen;
 static size_t owed; // bytes of the last USB frame the host has not taken yet
 static uint32_t owedMs, hopMs, lastStatusMs, lastBleTryMs, lastWifiTryMs, lastAdvMs;
 static Quiet quietWifi, quietBle;
+static HopPlan plan;
+static uint32_t beaconsBefore;
+static Pace pace;
 #ifdef RFS_BOARD_DIV
 static bool subOk, subToldLinked; // the CC1101 answered; its absence reported on this link
 #endif
@@ -104,6 +110,7 @@ static char deviceName[20];
 static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 static Seen seenWifi[512], seenBle[512]; // one table per writer task, so no lock
+static Level wifiLevels[256], bleLevels[256];
 
 static bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_t *body, size_t bodyLen)
 {
@@ -119,8 +126,15 @@ static bool push(uint8_t type, const uint8_t *head, size_t headLen, const uint8_
     memcpy(p + 3, head, headLen);
     if (bodyLen)
         memcpy(p + 3 + headLen, body, bodyLen);
+    waiting += len;
     xRingbufferSendComplete(ring, p);
     return true;
+}
+
+static void giveBack(void *item, size_t len)
+{
+    waiting -= len;
+    vRingbufferReturnItem(ring, item);
 }
 
 // A line for the app's hardware log and the serial log. Never addresses, names or places.
@@ -152,31 +166,45 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
         return;
     wifiHeard++;
     uint8_t fc = f[0], ftype = (fc >> 2) & 3, sub = fc >> 4;
+    uint8_t flags = wantFlags, ch = channel;
+    bool levels = flags & CFG_LEVELS;
     uint32_t now = millis(), window = 5000;
-    uint32_t key = mix(f + 10, 6, fc * 2654435761u); // sender + frame kind
+    uint32_t key = mix(f + 10, 6, (fc * 2654435761u) ^ era); // sender + frame kind
     bool v2x = v2xOn;
     if (v2x) {
+        levels = false;
         if (pkt->rx_ctrl.rx_state || !isV2x(f, n))
             return;
         key ^= n * 2654435761u; // the length tells a warning from a position, and one with the vehicle's role from one without
         window = 400;
     } else if (ftype == 0 && (sub == 10 || sub == 12)) {
+        levels = false; // often sent in someone else's name
         key = mix(f + 4, 6, mix(f + 16, 6, key)); // the app counts deauth floods: up to ten a second per pair
         window = 100;
     } else if (ftype == 0 && (sub == 13 || (sub == 8 && hasRemoteIdIe(f, n)))) {
         window = 1000; // drone Remote ID: a position a second
     } else if (ftype == 2) {
-        if (!(wantFlags & CFG_DATA))
+        if (!(flags & CFG_DATA))
             return;
         key = mix(f + 4, 6, key); // a client talking to its router
     } else if (ftype != 0) {
         return;
     } else {
         key = withName(key, f, n);
+        if (levels && (sub == 8 || sub == 5))
+            window = WHOLE_MS;
     }
-    if (seen(seenWifi, key, now, window))
+    beacons += !v2x && beaconOf(f, n, ch);
+    uint32_t who = mix(f + 10, 6, FNV ^ era);
+    uint8_t rssi = (uint8_t)(int8_t)pkt->rx_ctrl.rssi;
+    if (!whole(seenWifi, key, now, window, levels, waiting)) {
+        if (levels && waiting <= CROWDED_BYTES && levelDue(wifiLevels, who, now)) {
+            uint8_t level[8] = {ch, f[10], f[11], f[12], f[13], f[14], f[15], rssi};
+            wifiSent += push(REC_WIFI_LEVEL, level, sizeof level, NULL, 0);
+        }
         return;
-    uint8_t head[3] = {v2x ? V2X_CHANNEL : channel, (uint8_t)(int8_t)pkt->rx_ctrl.rssi, 0};
+    }
+    uint8_t head[3] = {v2x ? V2X_CHANNEL : ch, rssi, 0};
     size_t cap = ftype == 2 && !v2x ? DATA_CAP : WIFI_CAP;
     if (cap > (size_t)maxRecord - 6)
         cap = maxRecord - 6;
@@ -186,29 +214,32 @@ static void onWifiFrame(void *buf, wifi_promiscuous_pkt_type_t kind)
     }
     bool sent = push(REC_WIFI, head, 3, f, n);
     remember(seenWifi, key, now, window, sent);
-    if (sent)
+    if (sent) {
         wifiSent++;
+        if (!v2x && tellsLevel(f))
+            levelDue(wifiLevels, who, now);
+    }
 }
 
-static bool wanted(uint8_t ch)
+static uint32_t mask(void)
 {
     uint32_t m = channelMask & 0x1fff;
-    return ch > 13 || ((m ? m : 0x1fff) & (1u << (ch - 1)));
+    return m ? m : 0x1fff;
 }
+
+static bool wanted(uint8_t ch) { return ch > 13 || (mask() & (1u << (ch - 1))); }
 
 // On the main task, like every other WiFi call: a timer could change channel while the radio is being stopped.
 static void hop(void)
 {
-    if (!wifiOn || v2xOn || millis() - hopMs < dwell10ms * 10u)
+    uint32_t now = millis(), stay = stayMs(dwell10ms), heard = beacons;
+    if (!wifiOn || v2xOn || now - hopMs < stay)
         return;
-    for (int i = 0; i < usableCount; i++) {
-        hopAt = (hopAt + 1) % usableCount;
-        if (wanted(usable[hopAt]))
-            break;
-    }
+    hopMs = now - hopMs < 2 * stay ? hopMs + stay : now; // a turn that came late doesn't make the next stay late too
+    hopAt = planNext(&plan, usable, usableCount, mask(), hopAt, heard - beaconsBefore, hopMs);
+    beaconsBefore = heard;
     if (usable[hopAt] != channel && esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE) == ESP_OK)
         channel = usable[hopAt];
-    hopMs = millis();
 }
 
 #if SOC_WIFI_SUPPORT_5G
@@ -286,9 +317,12 @@ static bool startWifi(void)
     if ((e = esp_wifi_set_channel(usable[hopAt], WIFI_SECOND_CHAN_NONE)) != ESP_OK)
         return failWifi("channel", e);
     channel = usable[hopAt];
-    if (!v2xMs) // not after each turn on 5.9 GHz
-        note("WiFi listening: %d ms per channel", dwell10ms * 10);
     hopMs = millis();
+    beaconsBefore = beacons;
+    if (!v2xMs) { // not after each turn on 5.9 GHz
+        planStart(&plan, usable, usableCount, hopMs);
+        note("WiFi listening: %u ms per channel", (unsigned)stayMs(dwell10ms));
+    }
     quietReset(&quietWifi, wifiHeard, hopMs);
     wifiOn = true;
     return true;
@@ -371,29 +405,35 @@ static int onScan(struct ble_gap_event *ev, void *arg)
     const struct ble_gap_disc_desc *d = &ev->disc;
     bleHeard++;
     const uint8_t *addr = d->addr.val; // least significant byte first, as HCI sends it
-    uint32_t now = millis(), byAddr = mix(addr, 6, FNV);
-    uint32_t advert = mix(d->data, d->length_data, byAddr);
-    // At most four a second per device, and the same advert once every two seconds.
-    if (seen(seenBle, byAddr, now, 250) || seen(seenBle, advert, now, 2000))
-        return 0;
+    bool levels = wantFlags & CFG_LEVELS;
+    uint32_t now = millis(), byAddr = mix(addr, 6, FNV ^ era);
+    uint32_t advert = mix(d->data, d->length_data, byAddr), window = levels ? WHOLE_MS : 2000;
     uint8_t head[9];
     head[0] = d->addr.type;
     memcpy(head + 1, addr, 6);
     head[7] = (uint8_t)d->rssi;
+    // At most four a second per device, and the same advert once in [window].
+    if (seen(seenBle, byAddr, now, 250) || !whole(seenBle, advert, now, window, levels, waiting)) {
+        if (levels && waiting <= CROWDED_BYTES && levelDue(bleLevels, byAddr, now))
+            bleSent += push(REC_BLE_LEVEL, head, 8, NULL, 0);
+        return 0;
+    }
     head[8] = d->event_type;
     bool sent = push(REC_BLE, head, sizeof head, d->data, d->length_data);
     remember(seenBle, byAddr, now, 250, sent);
-    remember(seenBle, advert, now, 2000, sent);
-    if (sent)
+    remember(seenBle, advert, now, window, sent);
+    if (sent) {
         bleSent++;
+        levelDue(bleLevels, byAddr, now);
+    }
     return 0;
 }
 
 static bool startBle(void)
 {
     struct ble_gap_disc_params p = {
-        .itvl = 160, // listen half the time: the board also keeps its own link and the WiFi radio
-        .window = 80,
+        .itvl = SCAN_INTERVAL,
+        .window = SCAN_WINDOW,
         .filter_policy = 0,
         .limited = 0,
         .passive = 1,
@@ -448,16 +488,15 @@ static void stopAll(void)
     if (bleOn)
         stopBle();
     if (held)
-        vRingbufferReturnItem(ring, held);
+        giveBack(held, heldLen);
     held = NULL;
     size_t n;
     void *p;
     while ((p = xRingbufferReceive(ring, &n, 0)))
-        vRingbufferReturnItem(ring, p);
+        giveBack(p, n);
     owed = 0;
     v2xMs = 0;
-    memset(seenWifi, 0, sizeof seenWifi); // the next phone gets everything again
-    memset(seenBle, 0, sizeof seenBle);
+    era += NEXT_ERA; // the next phone gets everything again
 }
 
 static void apply(bool linked)
@@ -534,7 +573,7 @@ static void drain(bool ble, bool usb)
                 memcpy(out + used, held, heldLen);
                 used += heldLen;
             }
-            vRingbufferReturnItem(ring, held);
+            giveBack(held, heldLen);
             held = NULL;
         }
         if (!used)
@@ -553,6 +592,17 @@ static void drain(bool ble, bool usb)
         if (owed)
             return;
     }
+}
+
+static void keepPace(void)
+{
+    uint32_t now = millis(), c = connHandle;
+    struct ble_gap_conn_desc d;
+    if (c == NO_CONN || !paceDue(&pace, now) || ble_gap_conn_find(c, &d) != 0 || !paceAsk(&pace, d.conn_itvl, d.conn_latency, now))
+        return;
+    struct ble_gap_upd_params p = {
+        .itvl_min = PACE_MIN, .itvl_max = PACE_MAX, .latency = LINK_SKIPS, .supervision_timeout = PACE_TIMEOUT};
+    ble_gap_update_params(c, &p);
 }
 
 // ---- Alert LED. A relay runs on any board, so it flashes every usual LED pin of its chip: an addressable
@@ -625,6 +675,8 @@ static void command(const uint8_t *b, size_t n)
     case CMD_CONFIG:
         if (n >= 2)
             wantFlags = b[1];
+        if (n >= 2 && (b[1] & CFG_FRESH))
+            era += NEXT_ERA;
         if (n >= 3)
             dwell10ms = b[2] < 5 ? 5 : (b[2] > 100 ? 100 : b[2]); // 50 ms to 1 s
         if (n >= 5)
@@ -965,6 +1017,7 @@ void app_main(void)
         if (!linked && linkedBefore) {
             stopAll(); // the phone left: stop listening, keep nothing
             wantActive = false;
+            pace = (Pace){0};
             ESP_LOGI(TAG, "relay paused");
         }
         if (linked && !linkedBefore) {
@@ -992,12 +1045,14 @@ void app_main(void)
             if ((wantFlags & CFG_WIFI) && !wifiOn && millis() - lastWifiTryMs > 15000)
                 startWifi();
             takeTurns();
+            if (ble)
+                keepPace();
             if (atomic_exchange(&statusNow, false) || millis() - lastStatusMs > 1000) // once a second: the app shows a live rate
                 sendStatus();
-            wait = wifiOn || bleOn ? 20 : 250;
-            uint32_t on = millis() - hopMs, dwell = dwell10ms * 10u;
-            if (wifiOn && !v2xOn && dwell < on + wait)
-                wait = dwell > on ? dwell - on : 1; // change channel on time
+            wait = wifiOn || bleOn ? 10 : 250;
+            uint32_t on = millis() - hopMs, stay = stayMs(dwell10ms);
+            if (wifiOn && !v2xOn && stay < on + wait)
+                wait = stay > on ? stay - on : 1; // change channel on time
         } else if (linked && atomic_exchange(&statusNow, false)) {
             sendStatus();
         }

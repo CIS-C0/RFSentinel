@@ -14,6 +14,7 @@ import com.rfsentinel.app.detect.Locator
 import com.rfsentinel.app.detect.RemoteId
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.update
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -158,6 +159,9 @@ object DeviceRegistry {
 
     private val tracks = ConcurrentHashMap<String, Track>()
 
+    /** Goes up when a device is heard for the first time or gets its first match: the list is drawn again at once. */
+    val news = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
     @Volatile var sessionStart = 0L
         private set
 
@@ -192,6 +196,7 @@ object DeviceRegistry {
         var isFirst = false
         val t = tracks.compute(a.mac) { _, old -> (old ?: Track(a.mac, now).also { isFirst = true }).also { it.touchedAt = now } }!!
         if (isFirst) linkRotatedAddress(t, a, now)
+        var tell = false
         synchronized(t) {
             PatrolCluster.roleOf(hits, vendor, a.name)?.let { t.role = it }
             t.sources += a.source
@@ -200,7 +205,9 @@ object DeviceRegistry {
             vendor?.let { t.vendor = it }
             // Keep the richest identity: a later advert may lack the fields an earlier one had.
             if (identity.facts.size >= t.identity.facts.size || t.identity.type == "Device") t.identity = identity
+            val flagged = t.hits.isNotEmpty()
             t.hits = mergeHits(t, hits, now)
+            tell = isFirst || !flagged && t.hits.isNotEmpty()
             remoteId?.let { t.remoteId = it }
             broadcast?.let { t.broadcast = it }
             a.wifi?.let { w ->
@@ -256,6 +263,7 @@ object DeviceRegistry {
             if (location != null && !via && known && t.hits.isNotEmpty()) t.posts[""] = Locator.Reading(now, location.lat, location.lon, t.rssi)
         }
         relocate(t, now)
+        if (tell) news.update { it + 1 }
         return isFirst
     }
 

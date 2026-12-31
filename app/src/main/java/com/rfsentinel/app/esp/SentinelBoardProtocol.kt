@@ -22,6 +22,8 @@ object SentinelBoardProtocol {
     private const val REC_INFO = 0x05
     private const val REC_SUBGHZ = 0x06
     private const val REC_LINK = 0x07
+    private const val REC_WIFI_LEVEL = 0x08
+    private const val REC_BLE_LEVEL = 0x09
     private const val STATUS_SIZE = 28
     /** The channel a relay board gives for what it hears at 5.9 GHz ([V2x]). */
     const val V2X_CHANNEL = 180
@@ -40,7 +42,14 @@ object SentinelBoardProtocol {
     class Ble(val addrType: Int, val addr: ByteArray, val rssi: Int, val pduType: Int, val data: ByteArray) : Record() {
         /** ADV_IND and ADV_DIRECT_IND can be connected to. */
         val connectable get() = pduType == 0 || pduType == 1
+        val device get() = device(addrType, addr, 0)
+        /** When it, or a level of it, last counted as heard ([com.rfsentinel.app.detect.Advert.again]). */
+        var countedAt = 0L
     }
+    /** The sender of a WiFi frame ([mac] as [com.rfsentinel.app.usb.MonitorFrames] writes it) heard again: nothing new but its level. */
+    class WifiLevel(val channel: Int, val mac: String, val rssi: Int) : Record()
+    /** The same for a Bluetooth device; [device]: its [Ble.device]. */
+    class BleLevel(val device: Long, val rssi: Int) : Record()
     class Status(val uptimeS: Long, val wifiHeard: Long, val wifiSent: Long, val bleHeard: Long, val bleSent: Long,
                  val dropped: Long, val freeHeapKb: Int, val channel: Int, val flags: Int) : Record()
     class Note(val text: String) : Record()
@@ -55,6 +64,9 @@ object SentinelBoardProtocol {
     private fun u16(b: ByteArray, i: Int) = u8(b, i) or (u8(b, i + 1) shl 8)
     private fun u32(b: ByteArray, i: Int) = u16(b, i).toLong() or (u16(b, i + 2).toLong() shl 16)
 
+    /** A Bluetooth address and its type as one number. */
+    private fun device(type: Int, b: ByteArray, at: Int) = (0 until 6).fold(type.toLong()) { n, i -> (n shl 8) or u8(b, at + i).toLong() }
+
     /** The records in one notification. A record cut off by the link ends the list (it can't be told apart from noise). */
     fun decode(b: ByteArray): List<Record> {
         val out = ArrayList<Record>()
@@ -66,6 +78,8 @@ object SentinelBoardProtocol {
                 REC_WIFI -> if (len >= 3 + 24) out += Wifi(u8(b, d), b[d + 1].toInt(), (u8(b, d + 2) and 1) != 0, b, d + 3, d + len)
                 REC_BLE -> if (len >= 9) out += Ble(u8(b, d), b.copyOfRange(d + 1, d + 7), b[d + 7].toInt(), u8(b, d + 8),
                     b.copyOfRange(d + 9, d + len))
+                REC_WIFI_LEVEL -> if (len >= 8) out += WifiLevel(u8(b, d), com.rfsentinel.app.usb.MonitorFrames.mac(b, d + 1), b[d + 7].toInt())
+                REC_BLE_LEVEL -> if (len >= 8) out += BleLevel(device(u8(b, d), b, d + 1), b[d + 7].toInt())
                 REC_STATUS -> if (len >= STATUS_SIZE) out += Status(u32(b, d), u32(b, d + 4), u32(b, d + 8), u32(b, d + 12),
                     u32(b, d + 16), u32(b, d + 20), u16(b, d + 24), u8(b, d + 26), u8(b, d + 27))
                 REC_NOTE -> out += Note(String(b, d, len, Charsets.US_ASCII).filter { it in ' '..'~' })
@@ -81,11 +95,13 @@ object SentinelBoardProtocol {
     /**
      * Listen for WiFi and/or Bluetooth; [data] adds WiFi clients talking to their router; [channels] bit 0 = channel 1;
      * [v2x] part of the time on 5.9 GHz instead of WiFi (ESP32-C5 relay, others ignore it);
-     * [unixS] the phone's clock, for a board that has none (older firmware ignores it).
+     * [unixS] the phone's clock, for a board that has none (older firmware ignores it);
+     * [fresh] this app has nothing from the board yet: it sends everything whole again. What the app has comes as levels
+     * (0x10, firmware 0.6.0; older ones ignore both).
      */
     fun config(wifi: Boolean, ble: Boolean, data: Boolean = true, dwellMs: Int = 150, channels: Int = 0x1fff,
-               unixS: Long = System.currentTimeMillis() / 1000, v2x: Boolean = false): ByteArray {
-        val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0) or (if (v2x) 8 else 0)
+               unixS: Long = System.currentTimeMillis() / 1000, v2x: Boolean = false, fresh: Boolean = false): ByteArray {
+        val flags = (if (wifi) 1 else 0) or (if (ble) 2 else 0) or (if (data) 4 else 0) or (if (v2x) 8 else 0) or 0x10 or (if (fresh) 0x20 else 0)
         return byteArrayOf(0x01, flags.toByte(), (dwellMs / 10).coerceIn(5, 100).toByte(),
             (channels and 0xff).toByte(), ((channels shr 8) and 0x1f).toByte(),
             unixS.toByte(), (unixS shr 8).toByte(), (unixS shr 16).toByte(), (unixS shr 24).toByte())

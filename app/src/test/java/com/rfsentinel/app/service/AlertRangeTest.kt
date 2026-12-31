@@ -7,6 +7,7 @@ import com.rfsentinel.app.detect.DeviceIntel
 import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.ui.LiveWindow
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,6 +35,14 @@ class AlertRangeTest {
         val s = DeviceRegistry.get("AA:00:00:00:00:01")!!
         assertTrue(LiveWindow.alerting(s, t0 + 5_000))
         assertFalse(LiveWindow.alerting(s, t0 + LiveWindow.BLE_IN_RANGE_MS + 1_000))
+    }
+
+    @Test
+    fun theListHearsOfANewDeviceAndOfAFirstMatchOnly() {
+        val from = DeviceRegistry.news.value
+        fun heard(hits: List<Hit>, at: Long) = DeviceRegistry.report(Advert("AA:00:00:00:00:09", Advert.Source.BLE, -60, "x"), hits, id, null, null, null, t0 + at)
+        val told = listOf(emptyList(), emptyList(), listOf(hit), listOf(hit), emptyList()).mapIndexed { i, hits -> heard(hits, i * 200L); DeviceRegistry.news.value - from }
+        assertEquals(listOf(1L, 1L, 2L, 2L, 2L), told)
     }
 
     @Test

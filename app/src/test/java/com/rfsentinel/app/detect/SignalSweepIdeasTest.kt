@@ -209,6 +209,18 @@ class SignalSweepIdeasTest {
     }
 
     @Test
+    fun aBoardsFrequentLevelsDontMakeAFakeTagLookReal() {
+        var t = 0L
+        repeat(HackerWatch.FLOOD_EVIDENCE) { i ->
+            repeat(20) { n ->
+                val a = airTag("D0:00:00:00:00:%02X".format(i))
+                HackerWatch.tagFlood(Advert(a.mac, a.source, a.rssi, manufacturerData = a.manufacturerData, again = n > 0), t); t += 150
+            }
+        }
+        assertNotNull(HackerWatch.tagFlood(airTag("D1:00:00:00:00:01"), t + HackerWatch.FLOOD_QUIET_MS))
+    }
+
+    @Test
     fun realTagsAndFarAwayOnesAreNoFlood() {
         // Real tags: each keeps its address and is heard again and again.
         var t = 0L

@@ -27,7 +27,7 @@ object UsbBluetooth {
 
     /** One advertising report, as the controller gave it. [addr] is in HCI order (least significant byte first). */
     class Report(val addr: ByteArray, val addrType: Int, val rssi: Int, val data: ByteArray, val connectable: Boolean,
-                 val phy: String?) {
+                 val phy: String?, /** As [com.rfsentinel.app.detect.Advert.again]. */ val again: Boolean = false) {
         /** "AA:BB:CC:DD:EE:FF". */
         val mac get() = (5 downTo 0).joinToString(":") { "%02X".format(addr[it].toInt() and 0xff) }
     }
