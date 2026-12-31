@@ -853,7 +853,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "If the WiFi has a sign-in page, like in a hotel or a café, a Sign in button shows up on the Sentinel Link screen: you " +
                 "sign in on this phone. To find that page, the board asks a Google address, as Android does. Needs firmware 0.5.2.\n\n" +
                 "With the board connected, Turn on also tests the WiFi right away and says what's wrong. It sends once the phone is out " +
-                "of its reach or Bluetooth is off. Not yet tested on a real board."
+                "of its reach or Bluetooth is off."
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(name); addView(password); addView(see); addView(everyText); addView(slider); addView(more)

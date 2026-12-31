@@ -35,6 +35,11 @@ enum class HardwareHelp(val button: String) {
             }
         }
 
+        /** Bluetooth off while the internet relay links this phone: nothing is broken, so no red card and no button (a tap still turns it on). */
+        fun overRelay(status: String, relayReady: Boolean) = if (!relayReady) status else status
+            .replace("Bluetooth is off, turn it on to link", "linked over the internet, Bluetooth off")
+            .replace("Bluetooth is off", "waiting, Bluetooth off")
+
         /** [status] without its "tap here to..." and "tap to...": the button says that part. */
         fun words(status: String) = status.replace(Regex(" - tap (here )?to .*$"), "")
     }

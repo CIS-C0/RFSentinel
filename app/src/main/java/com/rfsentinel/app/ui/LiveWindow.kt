@@ -80,7 +80,7 @@ object LiveWindow {
         if (s.best != null && inRange(s, now)) return true
         // Heard over the mesh: its own time (Settings), by default until the sender repeats it (see HeardBy.peerMesh).
         if (HeardBy.peerMesh.recent(s.mac, now)) {
-            if (HeardBy.peerMesh.within(s.mac, meshMs, now)) return true
+            if (HeardBy.peerMesh.within(s.mac, meshMs, now) || HeardBy.peerBoard.recent(s.mac, now)) return true
             val alsoHere = HeardBy.phone.recent(s.mac, now) || HeardBy.esp.recent(s.mac, now) ||
                 HeardBy.usb.recent(s.mac, now) || HeardBy.usbBt.recent(s.mac, now)
             if (!alsoHere) return false

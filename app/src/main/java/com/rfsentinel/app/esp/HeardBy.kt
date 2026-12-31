@@ -97,6 +97,11 @@ object HeardBy {
     /** Kept until the sender's next resend at the latest ([com.rfsentinel.app.link.MeshOutbox.repeatMs]): LoRa repeats a device only every 15 minutes. */
     val peerMesh = RecentMacs(MESH_HOLD_MS)
     const val MESH_HOLD_MS = 16 * 60_000L
+    /** Sent by a board on its own: until its next send could be here ([boardHoldMs]), however short the list time in Settings. */
+    val peerBoard = PeerMacs()
+
+    /** A board repeats a device at its next send, or the one after when new devices went first; and it needs a minute to get online. */
+    fun boardHoldMs(everyS: Int) = (everyS * 2_000L + 60_000L).coerceAtMost(MESH_HOLD_MS)
 
     /** This phone or its own hardware heard [mac] recently. */
     fun ownRecent(mac: String) = phone.recent(mac) || esp.recent(mac) || usb.recent(mac) || usbBt.recent(mac)

@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MeshTimeoutAndLoRaFilterTest {
-    @After fun reset() { HeardBy.peerMesh.clear(); HeardBy.phone.clear(); HeardBy.esp.clear() }
+    @After fun reset() { HeardBy.peerMesh.clear(); HeardBy.peerBoard.clear(); HeardBy.phone.clear(); HeardBy.esp.clear() }
 
     private fun snap(mac: String, name: String?, lastSeen: Long) = DeviceRegistry.Snapshot(
         mac, Advert.Source.BLE, setOf(Advert.Source.BLE), name, null, "", emptyList(), emptyList(), -70, -70, 0.0,
@@ -30,6 +30,20 @@ class MeshTimeoutAndLoRaFilterTest {
         assertFalse("30 s chosen", LiveWindow.keep(s, now, 30_000, 30_000, meshMs = 30_000))
         HeardBy.phone.mark(mac, now - 5_000)
         assertTrue("this phone hears it too", LiveWindow.keep(s.copy(lastSeen = now - 5_000), now, 30_000, 30_000, meshMs = 30_000))
+    }
+
+    @Test
+    fun aBoardsDevicesStayUntilItsNextSends() {
+        val now = 10_000_000L
+        val mac = "AA:BB:CC:00:00:02"
+        HeardBy.peerMesh.mark(mac, now)
+        HeardBy.peerBoard.mark(mac, "Board", now, HeardBy.boardHoldMs(300))
+        fun kept(afterS: Int) = LiveWindow.keep(snap(mac, null, now), now + afterS * 1000L, 30_000, 30_000, meshMs = 30_000)
+        assertTrue("next send, 5 min", kept(330))
+        assertTrue("the one after", kept(650))
+        assertFalse("gone", kept(661))
+        assertEquals(80_000L, HeardBy.boardHoldMs(10))
+        assertTrue(HeardBy.boardHoldMs(3_000) <= HeardBy.MESH_HOLD_MS)
     }
 
     @Test

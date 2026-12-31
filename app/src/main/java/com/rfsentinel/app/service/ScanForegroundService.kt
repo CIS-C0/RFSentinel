@@ -1604,6 +1604,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.esp.HeardBy.peer.clear()
         com.rfsentinel.app.esp.HeardBy.bySentinel.clear()
         com.rfsentinel.app.esp.HeardBy.peerMesh.clear()
+        com.rfsentinel.app.esp.HeardBy.peerBoard.clear()
         com.rfsentinel.app.online.PoliceAircraft.shared.clear()
     }
 
@@ -1636,11 +1637,18 @@ class ScanForegroundService : Service() {
             latitude = b.lat; longitude = b.lon; time = now
         }
         val heardBy = com.rfsentinel.app.esp.HeardBy
+        // Another phone's board, or one on LoRa: its interval isn't known here, so the longest.
+        val boardMs = if (!byMesh || !com.rfsentinel.app.link.BoardControl.isBoard(this, b.origin)) null
+            else heardBy.boardHoldMs(com.rfsentinel.app.link.LinkStore.run {
+                val c = this@ScanForegroundService
+                if (path == com.rfsentinel.app.link.PhoneLink.Path.NET && boardNetOn(c)) boardNetEvery(c) else com.rfsentinel.app.esp.BoardNet.EVERY_S.last()
+            })
         for (s in b.sightings) {
             val mac = s.advert.mac
             val a = LinkCodec.rebased(s.advert, (s.advert.timestamp + shift).coerceAtMost(now))
             heardBy.peer.mark(mac, via, now, if (byMesh) heardBy.MESH_HOLD_MS else heardBy.WINDOW_MS)
             (if (byMesh) heardBy.peerMesh else heardBy.peerBluetooth).mark(mac, now)
+            boardMs?.let { heardBy.peerBoard.mark(mac, name, now, it) }
             heardBy.bySentinel.mark(name, mac, now, if (byMesh) heardBy.MESH_HOLD_MS else heardBy.WINDOW_MS)
             fun post() { if (at != null) DeviceRegistry.heardFrom(mac, b.origin.toString(), at.latitude, at.longitude, a.rssi, a.timestamp, now) }
             if (s.hits.isNotEmpty()) {

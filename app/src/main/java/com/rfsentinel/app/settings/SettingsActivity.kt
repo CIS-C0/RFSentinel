@@ -3559,10 +3559,11 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setLiveExternalSec(this, it)
         }
         val meshTime = { sec: Int -> if (sec < 60) "$sec s" else if (sec % 60 == 0) "${sec / 60} min" else "${sec / 60} min ${sec % 60} s" }
-        slider({ "Other Sentinels: off the list after ${meshTime(it)}" }, 30, 960, Prefs.liveMeshSec(this),
+        slider({ "Other Sentinels and remote boards: off the list after ${meshTime(it)}" }, 30, 960, Prefs.liveMeshSec(this),
             "How long a device another Sentinel sent over the Meshtastic mesh or the internet relay stays in the list and " +
-                "radar after it arrived. Over the internet relay the sender repeats each device it still hears every 20 s, " +
-                "so any time works. Over the mesh LoRa has little air time: the sender goes through every device it hears in " +
+                "radar after it arrived. Over the internet relay a phone repeats each device it still hears every 20 s, " +
+                "so any time works. An RFS-32 board on its own sends less often, every 5 min unless you chose another time: its devices " +
+                "stay until its next sends could be here, even with a shorter time here. Over the mesh LoRa has little air time: the sender goes through every device it hears in " +
                 "turn, flagged ones first, one packet per send interval, so with many devices a short time can empty the list " +
                 "between repeats. The sender's own setting changes nothing " +
                 "here. Flagged, favourite and following devices stay longer.", 30, meshTime) {
