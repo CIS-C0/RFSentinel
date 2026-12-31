@@ -491,6 +491,10 @@ static bool littleMemory()
         CHECK(!emuWifi.promiscuous && rfsalone::on() && has(info(), "state=nowifi;")); // and it says so when nothing is left to give
         emuFreeHeap = 70000; run(20000);
         CHECK(emuWifi.promiscuous && !has(info(), "state=nowifi;"));
+        emuFreeHeap = 150000; connect(); run(200); leave(); run(200);
+        CHECK(rfsalone::on());
+        emuFreeHeap = 70000; connect(); run(100);
+        CHECK(has(info(), "state=waiting;")); // the phone is back within a second: the old setup makes room before the new one comes
     });
 }
 static bool limits()

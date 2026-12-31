@@ -1105,7 +1105,10 @@ bool loop(bool linked)
     }
     uint32_t now = millis();
     static uint32_t roomMs;
-    if (linked && enabled && onFlash && now - roomMs >= 1000) { // the phone does the watching now, and may send a new setup
+    static bool wasLinked;
+    bool look = b || !wasLinked || now - roomMs >= 1000; // at once when a phone links: its new setup comes right behind
+    wasLinked = linked;
+    if (linked && enabled && onFlash && look) { // the phone does the watching now, and may send a new setup
         roomMs = now;
         if (!psram() && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < LINKED_ROOM) {
             LOG_INFO("RFSentinel: little memory left, the watch setup waits on flash until the phone leaves");
