@@ -932,7 +932,7 @@ Yes. Flash stock Meshtastic with the Meshtastic web flasher. Your node settings 
 Q: Can I flash the board from my phone?
 A:
 
-Yes, with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use Connect and flash. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.
+Yes. In RF Sentinel 2.65 and later: Settings → External hardware → Update a board over USB (new, not yet tested on real boards). Or with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use Connect and flash. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.
 
 Q: Is this the same as OUI-Spy?
 A:
