@@ -26,6 +26,9 @@ object EspBoards {
     /** What stops each one, by USB device name. */
     private val running = HashMap<String, () -> Unit>()
     private val scanners = HashSet<String>()
+    private val threads = HashMap<String, Thread>()
+    /** [BoardFlash] has the board: the scan leaves ESP32 boards alone. */
+    @Volatile private var held = false
     private var receiver: BroadcastReceiver? = null
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private var onSightings: ((List<EspSighting>) -> Unit)? = null
@@ -97,6 +100,22 @@ object EspBoards {
     }
     private const val WIFI_SCANNER = "scanner-wifi"
 
+    /** Hands the ESP32 boards on USB over to [BoardFlash]: stops reading them and waits until their ports are closed. */
+    fun hold() {
+        val busy = synchronized(this) {
+            held = true
+            running.keys.filter { it !in scanners }.onEach(::stopBoard).mapNotNull { threads[it] }
+        }
+        busy.forEach { it.join(5_000) }
+    }
+
+    /** Back to the scan, if one runs. */
+    @Synchronized
+    fun release(context: Context) {
+        held = false
+        if (receiver != null) connectAll(context.applicationContext, ask = false)
+    }
+
     private fun deviceOf(intent: Intent): UsbDevice? =
         if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
@@ -105,7 +124,7 @@ object EspBoards {
     @Synchronized
     private fun connectAll(context: Context, ask: Boolean = true) {
         val mgr = context.getSystemService(UsbManager::class.java) ?: return
-        val boards = runCatching { mgr.deviceList.values.filter { isEsp32(it) || isUniden(it) } }.getOrDefault(emptyList())
+        val boards = runCatching { mgr.deviceList.values.filter { isEsp32(it) && !held || isUniden(it) } }.getOrDefault(emptyList())
         if (boards.isEmpty() && running.isEmpty()) setStatus("")
         // One scanner at a time: a plugged-in one goes before the one on the WiFi.
         if (boards.any(::isUniden)) stopBoard(WIFI_SCANNER)
@@ -159,9 +178,10 @@ object EspBoards {
         val t = Thread({
             runCatching(run).onFailure { log.log("${log.title} stopped: ${com.rfsentinel.app.util.HwLog.describe(it)}") }
             runCatching { port.close() }
-            synchronized(this) { running.remove(name, stop) }
+            synchronized(this) { running.remove(name, stop); threads.remove(name, Thread.currentThread()) }
         }, "serial-$name")
         running[name] = stop
+        threads[name] = t
         t.start()
     }
 

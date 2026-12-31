@@ -15,6 +15,8 @@ interface SerialPort {
     fun close()
     /** Another speed than 115200, where the port can. */
     fun setBaud(baud: Int) {}
+    /** The DTR and RTS lines, where the port has them: they restart an ESP32 into its update mode ([EspFlasher]). */
+    fun setLines(dtr: Boolean, rts: Boolean) {}
 
     /** The USB-serial chips found on ESP32 boards; FREEWILI is the FREE-WiLi 2's console (CDC-ACM), UNIDEN a Uniden scanner. */
     enum class Chip { NATIVE_USB, CP210X, CH34X, CDC_BRIDGE, FREEWILI, UNIDEN }
@@ -108,8 +110,13 @@ class CdcAcmPort(conn: UsbDeviceConnection, private val device: UsbDevice, priva
         if (epIn == null || epOut == null) return false
         control = (comm ?: d).id
         setBaud(115_200)
-        conn.controlTransfer(0x21, 0x22, if (raiseDtr) 0x01 else 0x00, control, null, 0, 1000) // SET_CONTROL_LINE_STATE
+        setLines(raiseDtr, false)
         return true
+    }
+
+    /** SET_CONTROL_LINE_STATE. */
+    override fun setLines(dtr: Boolean, rts: Boolean) {
+        conn.controlTransfer(0x21, 0x22, (if (dtr) 1 else 0) or (if (rts) 2 else 0), control, null, 0, 1000)
     }
 
     /** SET_LINE_CODING, 8N1. */
@@ -126,13 +133,25 @@ class Cp210xPort(conn: UsbDeviceConnection, private val device: UsbDevice) : Bul
         if (!claim(intf)) return false
         findBulk(intf)
         if (epIn == null || epOut == null) return false
-        val i = intf.id
-        conn.controlTransfer(0x41, 0x00, 0x0001, i, null, 0, 1000)                       // IFC_ENABLE
-        val baud = byteArrayOf(0x00, 0xC2.toByte(), 0x01, 0x00)                            // 115200
-        conn.controlTransfer(0x41, 0x1E, 0, i, baud, baud.size, 1000)                     // SET_BAUDRATE
-        conn.controlTransfer(0x41, 0x03, 0x0800, i, null, 0, 1000)                        // SET_LINE_CTL 8N1
-        conn.controlTransfer(0x41, 0x07, 0x0300, i, null, 0, 1000)                        // SET_MHS: DTR, RTS low
+        port = intf.id
+        conn.controlTransfer(0x41, 0x00, 0x0001, port, null, 0, 1000)                    // IFC_ENABLE
+        setBaud(115_200)
+        conn.controlTransfer(0x41, 0x03, 0x0800, port, null, 0, 1000)                     // SET_LINE_CTL 8N1
+        setLines(false, false)
         return true
+    }
+
+    private var port = 0
+
+    /** SET_BAUDRATE. */
+    override fun setBaud(baud: Int) {
+        val b = byteArrayOf(baud.toByte(), (baud shr 8).toByte(), (baud shr 16).toByte(), 0)
+        conn.controlTransfer(0x41, 0x1E, 0, port, b, b.size, 1000)
+    }
+
+    /** SET_MHS, both lines at once. */
+    override fun setLines(dtr: Boolean, rts: Boolean) {
+        conn.controlTransfer(0x41, 0x07, 0x0300 or (if (dtr) 1 else 0) or (if (rts) 2 else 0), port, null, 0, 1000)
     }
 }
 
@@ -148,19 +167,23 @@ class Ch34xPort(conn: UsbDeviceConnection, private val device: UsbDevice) : Bulk
         if (epIn == null || epOut == null) return false
         conn.controlTransfer(0xC0, 0x5F, 0, 0, ByteArray(2), 2, 1000)  // read version
         out(0xA1, 0, 0)                                               // serial init
-        setBaud115200()
+        setBaud(115_200)
         out(0x9A, 0x2518, 0xC3)                                       // LCR: RX + TX on, 8N1
-        setBaud115200()
-        out(0xA4, 0xFF, 0)                                            // modem control: DTR, RTS released
+        setBaud(115_200)
+        setLines(false, false)
         return true
     }
 
     private fun out(request: Int, value: Int, index: Int) =
         conn.controlTransfer(0x40, request, value, index, null, 0, 1000)
 
-    private fun setBaud115200() {
-        // ch341: factor = 0x10000 - 1532620800 / 115200 with divisor 3 (+0x80 = don't wait for a full buffer).
-        val factor = 0x10000 - (1532620800L / 115200).toInt()
+    /** Modem control: a line is raised by a 0. */
+    override fun setLines(dtr: Boolean, rts: Boolean) { out(0xA4, 0xFF and ((if (dtr) 0x20 else 0) or (if (rts) 0x40 else 0)).inv(), 0) }
+
+    /** 115200 baud and up. */
+    override fun setBaud(baud: Int) {
+        // ch341: factor = 0x10000 - 1532620800 / baud with divisor 3 (+0x80 = don't wait for a full buffer).
+        val factor = 0x10000 - (1532620800L / baud).toInt()
         out(0x9A, 0x1312, (factor and 0xFF00) or 0x83)
         out(0x9A, 0x0F2C, factor and 0xFF)
     }

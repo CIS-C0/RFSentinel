@@ -1383,7 +1383,7 @@ class SettingsActivity : AppCompatActivity() {
         take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
             binding.wifiRawGroup, mt7921FwSwitch, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
-        take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, boardWifiButton, binding.espStatusText)
+        take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, boardWifiButton, binding.boardFlashButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
         take(hw, v1, v1Text, v1Button)
         rowIn(hw, binding.sdrStatusText)?.let { hw.removeView(it); blocks.getValue("radio").body.addView(it, 0) }
@@ -4283,6 +4283,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.esp.RadarDetector.onStatusChanged = { runOnUiThread { updateEspStatus() } }
         binding.ouiSpyButton.setOnClickListener { pairOuiSpy() }
         binding.meshRadioButton.setOnClickListener { pairMeshRadio() }
+        binding.boardFlashButton.setOnClickListener { startActivity(Intent(this, com.rfsentinel.app.ui.BoardFlashActivity::class.java)) }
         binding.ouiSpyEnginesButton.setOnClickListener { chooseOuiSpyEngines() }
         binding.linkButton.setOnClickListener { startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java)) }
         binding.linkSaveSwitch.isChecked = Prefs.saveLinked(this)

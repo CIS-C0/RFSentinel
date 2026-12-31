@@ -1033,6 +1033,11 @@
                 style="@style/SettingsTextButton"
                 android:text="Pair mesh radio" />
 
+            <Button
+                android:id="@+id/boardFlashButton"
+                style="@style/SettingsTextButton"
+                android:text="Update a board over USB" />
+
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/ouiSpyPhoneBleSwitch"
                 android:layout_width="match_parent"

@@ -47,6 +47,10 @@ From the browser: <https://cis-c0.github.io/RFSentinel/esp32-firmware.html#flash
 computer, Chrome on Android with an OTG cable). Or download `rfs32-<mesh|relay>-<board>-<version>.factory.bin`
 from the GitHub release and run `esptool --chip auto write_flash 0x0 <file>`.
 
+From the app: Settings, "Update a board over USB". It writes the web flasher's files through the loader in the chip's
+ROM (`EspFlasher.kt`). `EspFlasherTest` also runs against the real ROM: hold Espressif's QEMU in its loader (ESP32: strap
+0x0f on `esp32.gpio`, a blank flash image, `-serial tcp::5573,server,nowait`) and set `RFS_QEMU=5573:tbeam`.
+
 Meshtastic settings survive the flash unless you erase (their area is not written). Bluetooth pairings survive the web
 flasher from 0.4.0 on; a whole `factory.bin` written at 0x0 clears them, so pair again (`esptool erase_flash` first for a
 factory-fresh board).
@@ -72,14 +76,16 @@ a computer and prints how long 80 devices take. The setup blob's last bytes say 
 with an older app the board keeps 0.3.0's packets and pace. INFO ends with `state`, `sent` and `boots` (1 = first start
 since erased).
 
-The app can tell a board to watch, stop or save power (listen 15 s of each minute while alone), over its own link
+The app can tell a board to watch, stop, save power (listen 15 s of each minute while alone) or restart, over its own link
 (CMD_CONTROL 0x07) or from afar over the group's LoRa channel (packet version 6, answered with version 7). A command
 counts once, for one board, within 10 minutes when the board has a clock; it is written to flash before it is done.
 CMD_NET (0x08) gives the board a home WiFi and an MQTT broker, off unless the app sends it (`src/RfsNet.cpp`): every
 5 minutes, or down to every 10 seconds if the app says so, it stops listening on WiFi, joins, sends the same sealed packets, and listens again. TLS is encrypted, but
 the broker's certificate is not checked. When the broker can't be reached it asks Android's test address
 (`connectivitycheck.gstatic.com`) over plain HTTP: a network with a sign-in page answers itself, with the page's address.
-CMD_LOOK (0x09) does only that, also while a phone is linked, and sends the address to the app in REC_LINK records.
+After a failed send it tries again in 1, 2, 4, then every 5 minutes (10 when the network isn't there), sooner after a phone came by.
+When sends that worked before fail for 30 minutes, or one never ends, the board restarts itself, once until a send works again.
+CMD_LOOK (0x09) does only that test, also while a phone is linked, and sends the address to the app in REC_LINK records.
 
 ## Build
 
