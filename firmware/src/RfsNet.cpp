@@ -20,6 +20,8 @@
 #include <new>
 #include <string.h>
 
+extern uint32_t rebootAtMsec; // main.h: Meshtastic restarts the board then
+
 namespace rfsnet
 {
 namespace
@@ -30,7 +32,11 @@ constexpr const char *FILE_NAME = "/prefs/rfsnet.bin";
 constexpr uint32_t JOIN_MS = 15000, REPLY_MS = 8000;
 constexpr size_t ADDRESS_MAX = 512; // a longer sign-in address is not passed on
 constexpr const char *TEST_URL = "http://connectivitycheck.gstatic.com/generate_204"; // answers 204 when nothing is in the way
-constexpr uint32_t MATCH_MS = 60000, EVERY_MS = 5 * 60000, MAX_WAIT_MS = 30 * 60000;
+constexpr const char *AGAIN_FILE = "/prefs/rfsagain.bin";
+constexpr uint32_t MATCH_MS = 60000, EVERY_MS = 5 * 60000;
+constexpr uint32_t SLOWEST_MS = 5 * 60000, AWAY_MS = 10 * 60000; // longest wait after failures; the network isn't there: looking costs listening
+constexpr uint32_t VISIT_MS = 5 * 60000;                       // every step of a visit has its own limit, together under 4 minutes
+constexpr uint32_t RESTART_MS = 30 * 60000;                    // sends that worked before fail for this long: start afresh
 
 struct Conf {
     char ssid[33], wifiPass[64], host[65], user[65], pass[65], topic[28];
@@ -53,6 +59,9 @@ struct Job {
 Conf *conf;                       // main loop only, null: off
 Job *job;                         // main loop only
 uint32_t lastMs, fails;
+uint32_t failMs;                  // when the first of the failed sends in a row ended
+bool failing, everOk;             // since the last send that worked; one worked since the start
+char again[12];                   // why the board restarted itself, "": it didn't
 char *signIn;                     // main loop only: the last sign-in address, null: none
 bool answered;                    // main loop only: a look() ended and the app doesn't know yet
 std::atomic<bool> lookNow;
@@ -115,9 +124,28 @@ bool use(const uint8_t *b, size_t n)
     hash = fresh ? rfsalone::fnv(b, n) : 0;
     word = "wait";
     fails = 0;
+    failing = false;
     free(signIn);
     signIn = nullptr;
     return true;
+}
+
+void failed(uint32_t now)
+{
+    if (!failing)
+        failMs = now;
+    failing = true;
+    fails++;
+}
+
+// What only a power cycle cured: memory in pieces, a task that never ends. Once: not again before a send worked.
+void restart(const char *why, uint32_t now)
+{
+    if (rebootAtMsec || (!everOk && again[0]) || !rfsalone::mayRestart())
+        return;
+    LOG_WARN("RFSentinel: restarting, sending over WiFi doesn't work any more: %s", why);
+    rfsalone::writeFile(AGAIN_FILE, (const uint8_t *)why, strlen(why));
+    rebootAtMsec = now + 3000;
 }
 
 // ---- The task: one visit, then it ends.
@@ -433,6 +461,13 @@ void begin()
     size_t n = rfsalone::readFile(FILE_NAME, b, sizeof b);
     if (n)
         use(b, n);
+    if (rfsalone::readFile(AGAIN_FILE, (uint8_t *)again, sizeof again - 1))
+        rfsalone::removeFile(AGAIN_FILE);
+}
+
+const char *restarted()
+{
+    return again;
 }
 
 void setup(const uint8_t *b, size_t n)
@@ -503,15 +538,25 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
     if (job) {
         if (!(job->look ? mayLook : mayRun))
             job->cancel = true;
-        if (!job->done)
+        if (!job->done) {
+            if (now - lastMs >= VISIT_MS)
+                restart("stuck", now);
             return false;
+        }
         bool ok = !strcmp(job->result, "ok") || !strcmp(job->result, "open");
         if (job->look)
             answered = true;
         else
             rfsalone::netSent(ok);
         if (ok || !job->cancel) {
-            fails = ok ? 0 : job->look ? fails : fails + 1;
+            if (ok)
+                fails = 0;
+            else if (!job->look)
+                failed(now);
+            if (ok && !job->look) {
+                everOk = true;
+                failing = false;
+            }
             if (ok || !strcmp(job->result, "portal")) { // any other trouble says nothing about the page seen before
                 free(signIn);
                 signIn = job->link[0] ? strdup(job->link) : nullptr;
@@ -541,17 +586,23 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
         word = "nomemory";
         return true;
     }
+    if (!mayRun)
+        fails = 0; // a phone came by: no long wait after it leaves
     if (!conf || !mayRun || !radioFree)
         return false;
-    uint32_t wait = fails ? (fails > 5 ? MAX_WAIT_MS : MATCH_MS << fails) // 2, 4, 8, 16, 30 minutes
+    if (fails && everOk && now - failMs >= RESTART_MS)
+        restart(word, now);
+    uint32_t wait = fails ? std::min(strcmp(word, "nonet") ? SLOWEST_MS : AWAY_MS, MATCH_MS << std::min(fails - 1, 4u)) // 1, 2, 4... minutes
                           : std::min(MATCH_MS, conf->everyMs);
     if (now - lastMs < wait)
         return false;
-    if (!rfsalone::netDue(now - lastMs >= conf->everyMs, conf->everyMs))
+    // A visit for a match shifts the next ones: what is nearly due goes along, or it would wait for twice the time.
+    uint32_t repeat = conf->everyMs / 4 * 3;
+    if (!rfsalone::netDue(now - lastMs >= conf->everyMs, repeat))
         return false;
     lastMs = now;
     job = new (std::nothrow) Job();
-    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS, conf->everyMs))) {
+    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS, repeat))) {
         if (start(freeRadio))
             return false;
         rfsalone::netSent(false);
@@ -562,7 +613,7 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
     }
     delete job;
     job = nullptr;
-    fails++;
+    failed(now);
     word = "nomemory";
     return true;
 }

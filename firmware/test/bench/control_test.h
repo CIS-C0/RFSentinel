@@ -237,7 +237,7 @@ static bool wifiTrouble()
                 if (!emuWifi.promiscuous) deaf += emuNow - n;
             }
             CHECK(listening() || rfsnet::busy());
-            CHECK(has(info(), Bytes("netst=") + t.word + ";") && emuTask.made <= 7 && deaf < 7 * 30000); // waits longer each time
+            CHECK(has(info(), Bytes("netst=") + t.word + ";") && emuTask.made <= 15 && (emuTask.made >= 6 || emuTask.noRoom) && deaf < 15 * 30000 && !rebootAtMsec); // it never worked: a restart is no cure
             emuNet = EmuNet(); emuFreeHeap = 150000; emuTask.noRoom = false;
             for (int i = 0; i < 1900; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
             CHECK(has(info(), "netst=ok;") && !emuNet.published.empty() && has(unseal(emuNet.published[0]), "camera"));
@@ -376,6 +376,82 @@ static bool signInPage()
             CHECK(listening() && (!stage || has(info(), "netst=portal;")));
         });
     return ok;
+}
+
+static void hear(int seconds) { for (int i = 0; i < seconds; i++) { air(mgmt(0x80, 1, "camera")); run(1000); } }
+static bool startsAfresh()
+{
+    struct T { const char *word; uint32_t minutes; void (*set)(); };
+    const T dead[] = {{"nomemory", 31, [] { emuFreeHeap = emuTables + 14000; }}, {"stuck", 5, [] { emuNet.hangs = true; }}};
+    bool ok = true;
+    for (const T &t : dead) {
+        ok &= power([&] {
+            boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); run(300); leave(); hear(100);
+            CHECK(has(info(), "netst=ok;"));
+            t.set();
+            uint32_t from = emuNow;
+            while (!rebootAtMsec && emuNow - from < 2 * 3600000) hear(1);
+            CHECK(rebootAtMsec && emuNow - from >= t.minutes * 60000 && emuNow - from < (t.minutes + 12) * 60000);
+            CHECK(emuFlash["/prefs/rfsagain.bin"] == t.word);
+        });
+        ok &= power([&] { // the restart didn't help: no second one
+            boot(); t.set(); hear(2 * 3600);
+            CHECK(!rebootAtMsec && !emuFlash.count("/prefs/rfsagain.bin"));
+            emuNet.hangs = false;
+            got.clear(); connect(); run(500);
+            CHECK(count(REC_NOTE, Bytes("restarted itself, its WiFi sends failed: ") + t.word) == 1);
+        });
+    }
+    ok &= power([] { // an older app needs the clock a restart loses
+        boot(); connect(); giveSetup(setup(RULES, false)); run(300); leave();
+        emuClock = 1790000000; hear(100);
+        CHECK(has(info(), "netst=ok;"));
+        emuNet.exists = false; hear(2 * 3600);
+        CHECK(!rebootAtMsec);
+    });
+    return ok & power([] { // a phone that comes by ends the long wait; sent again within 1.25 times the time, also after a match in between
+        boot(); connect(); giveSetup(setup(RULES)); run(300); leave(); hear(100);
+        emuNet.exists = false; hear(20 * 60);
+        emuNet.exists = true; connect(); run(1000); leave();
+        size_t was = emuNet.published.size();
+        hear(75);
+        CHECK(emuNet.published.size() > was);
+        uint32_t last = emuNow, worst = 0;
+        for (int i = 0; i < 3600; i++) {
+            air(mgmt(0x80, 7, "net"));
+            if (i % 290 == 280) air(mgmt(0x80, 100 + i, "camera"));
+            size_t n = emuNet.published.size();
+            run(1000);
+            for (; n < emuNet.published.size(); n++)
+                if (has(unseal(emuNet.published[n]), Bytes("\2\1\2\0\0\7", 6))) { worst = std::max(worst, emuNow - last); last = emuNow; }
+        }
+        CHECK(worst && worst < 400000);
+    });
+}
+
+static bool restartCommand()
+{
+    bool a = power([] {
+        boot(); connect(); giveSetup(setup(RULES)); run(300); leave(); run(500);
+        mesh(sealed({5, 500}));
+        for (int i = 0; i < 20 && states().empty(); i++) run(500); // the packet after power-on goes first
+        CHECK(states().size() == 1 && (states()[0][9] & 4) && at32(states()[0], 5) == 500 && !rebootAtMsec);
+        run(9000);
+        CHECK(rebootAtMsec && rfsalone::on());
+    });
+    a &= power([] {
+        boot(); run(500);
+        mesh(sealed({5, 500})); run(60000);
+        CHECK(!rebootAtMsec && listening());
+        emuAir.util = 100; mesh(sealed({5, 501})); run(33000); // the answer never gets out
+        CHECK(rebootAtMsec);
+    });
+    return a & power([] {
+        boot(); connect(); run(300); order(5); run(500);
+        CHECK(!rebootAtMsec);
+        run(9000);
+        CHECK(rebootAtMsec);
+    });
 }
 
 extern "C" size_t __sanitizer_get_current_allocated_bytes();

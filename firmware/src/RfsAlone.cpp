@@ -30,6 +30,8 @@
 #include <string.h>
 #include <strings.h>
 
+extern uint32_t rebootAtMsec; // main.h: Meshtastic restarts the board then
+
 namespace rfsalone
 {
 
@@ -143,6 +145,7 @@ Seen *seen; // MAX_SEEN matches, then nothers other devices; only while the setu
 int nothers;
 uint8_t origin[8];
 uint32_t counter, counterEnd, lastSendMs, airMs, lastRefsMs, lastNameMs;
+uint32_t restartMs; // when the command to restart came, 0: none
 std::atomic<uint32_t> boots, sentPackets;
 std::atomic<const char *> why{"off"}; // what the board is doing or waiting for, for the app ([state])
 bool warnedChannel, channelTried;
@@ -754,6 +757,7 @@ uint8_t controlBits()
 // False: it could not be kept on flash, and then nothing changes. [seq]: over LoRa, used up by this.
 bool act(uint8_t command, const uint32_t *seq)
 {
+    static_assert(MAX_COMMAND == 5, "a new command is handled here");
     bool stop = command == 1 ? false : command == 2 ? true : stopped.load();
     bool save = command == 3 ? true : command == 4 ? false : saving.load();
     uint32_t s = seq ? *seq : lastSeq;
@@ -766,6 +770,8 @@ bool act(uint8_t command, const uint32_t *seq)
     lastSeq = s;
     stopped = stop;
     saving = save;
+    if (command == 5)
+        restartMs = millis() | 1;
     return true;
 }
 
@@ -1020,6 +1026,11 @@ bool resting()
     return saving && millis() % 60000 >= 15000;
 }
 
+bool mayRestart()
+{
+    return live;
+}
+
 bool netDue(bool any, uint32_t again)
 {
     uint32_t now = millis();
@@ -1126,6 +1137,12 @@ bool loop(bool linked)
     }
     if (answer && enabled)
         sendState(now);
+    // The answer first, and time to leave the antenna, but a busy channel doesn't hold the restart up for ever.
+    int32_t told = now - restartMs; // signed: the command can come after [now] was read
+    if (restartMs && (told >= 30000 || (!answer && told >= 1000 && (!lastSendMs || now - lastSendMs >= 8000)))) {
+        restartMs = 0;
+        rebootAtMsec = now + 2000;
+    }
     if (!linked && on())
         send(now);
     bool changed = on() != was;

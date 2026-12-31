@@ -63,7 +63,7 @@ struct EmuNet {
     std::string ssid, wifiPass, host, login, topic;
     std::vector<std::string> published, pages; // pages asked for: "host[:port]/path"
     std::map<std::string, std::string> web;    // their answers; any other page says 204, or nothing without [internet]
-    bool internet = true;
+    bool internet = true, hangs = false; // [hangs]: connecting never ends
 };
 inline EmuNet emuNet;
 
@@ -142,6 +142,7 @@ struct WiFiClient {
     int open(int port)
     {
         emuNet.port = port;
+        while (emuNet.hangs) vTaskDelay(1000);
         if (!emuWifi.joined || (port == 1883 ? emuNet.broker == NO_TCP : !emuNet.internet && emuNet.web.empty())) {
             vTaskDelay(5000);
             return 0;

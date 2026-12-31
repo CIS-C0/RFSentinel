@@ -601,6 +601,8 @@ int32_t RFSentinelModule::runOnce()
         configDirty = true; // the phone asked before it subscribed, or the board was listening for itself
         note("last start: %s, %u s ago, lowest free memory %u KB", resetText(esp_reset_reason()), (unsigned)(millis() / 1000),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+        if (rfsnet::restarted()[0])
+            note("the board restarted itself, its WiFi sends failed: %s", rfsnet::restarted());
     }
     linkedBefore = linked;
     if (configDirty.exchange(false))

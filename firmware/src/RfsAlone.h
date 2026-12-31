@@ -14,7 +14,7 @@
 // The blob is kept on the board's flash (it holds the group key: the user turns this on knowing that).
 //
 // Commands to the board (over LoRa sealed with the group key, or over the phone's own link): 0 state only, 1 watch,
-// 2 stop watching, 3 power saving on, 4 power saving off. Kept on flash.
+// 2 stop watching, 3 power saving on, 4 power saving off (kept on flash), 5 restart, once the answer is out.
 #pragma once
 
 #include "RfsNet.h"
@@ -23,7 +23,7 @@
 
 namespace rfsalone
 {
-constexpr uint8_t MAX_COMMAND = 4;
+constexpr uint8_t MAX_COMMAND = 5;
 void begin();                              // main loop, once: loads the saved setup
 void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the command byte), from any task
 bool on();                                 // a setup is loaded and the board may watch
@@ -36,6 +36,7 @@ void record(const uint8_t *r, size_t n);   // one relay record ([type][len u16][
 bool loop(bool linked);                    // main loop: applies a new setup, sends what matched; true when on() changed
 
 // For RfsNet, main loop.
+bool mayRestart(); // the app takes packets without a time: the clock a restart loses isn't missed
 uint32_t fnv(const uint8_t *p, size_t n);
 bool writeFile(const char *path, const uint8_t *b, size_t n);
 bool removeFile(const char *path);

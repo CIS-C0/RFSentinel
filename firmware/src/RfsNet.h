@@ -25,6 +25,7 @@ void begin();                                    // main loop, once: loads the s
 void setup(const uint8_t *b, size_t n);          // a CMD_NET payload (after the command byte), from any task
 bool on();                                       // a setup is saved
 size_t info(char *text, size_t cap, bool radioBusy); // "net=<hash hex>|0;netst=<word>;"
+const char *restarted();                          // the word for why the board restarted itself, "": it didn't
 void look();                                     // CMD_LOOK, from any task: join now, only to look for a sign-in page
 const char *answer();                            // main loop: null, or once per look() the page's address ("" = none)
 bool busy();                                     // the WiFi radio is ours: nobody else may start, stop or tune it

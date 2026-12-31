@@ -18,6 +18,7 @@
 #include "RfsLed.h"
 static std::atomic<int> ledFlashes;
 namespace rfsled { void flash() { ledFlashes++; } }
+uint32_t rebootAtMsec;
 #include "RFSentinelModule.cpp"
 #include "RfsAlone.cpp"
 #include "RfsNet.cpp"
@@ -612,6 +613,8 @@ static const Test TESTS[] = {
     {"home WiFi: joins, sends without LoRa, listens again", homeWifi},
     {"home WiFi: every failure and every interruption gives the radio back", wifiTrouble},
     {"home WiFi: a sign-in page is found and its address reaches the phone", signInPage},
+    {"home WiFi: restarts itself once when sends stop working, not when they never did", startsAfresh},
+    {"control: restarts when told, after its answer, and not again for a recorded command", restartCommand},
     {"home WiFi: 100 visits take no memory", hundredVisits},
     {"hostile input on every interface (60000 rounds)", hostile},
     {"three tasks at once", threeTasks},
