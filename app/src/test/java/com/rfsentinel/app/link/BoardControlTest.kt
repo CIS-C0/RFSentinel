@@ -143,4 +143,11 @@ class BoardControlTest {
         assertNull(BoardNet.setup("", "", b, "", "", ByteArray(8)))
         assertTrue(BoardNet.command(BoardNet.setup("n".repeat(32), "p".repeat(63), MqttRelay.Broker(true, "h".repeat(64), 1), "u".repeat(64), "p".repeat(64), ByteArray(8))!!).size <= 400)
     }
+
+    @Test fun aSilentBoardOfThisPhoneIsNotCoveredByAnotherPhones() {
+        val last = com.rfsentinel.app.ui.BoardNetOffer::lastOf
+        assertNull(last(listOf(1L), listOf(1L, 2L), mapOf(2L to 900L)))
+        assertEquals(500L, last(listOf(1L, 3L), listOf(1L, 2L, 3L), mapOf(1L to 500L, 2L to 900L, 3L to 700L)))
+        assertEquals("over USB only: no address to know it by", 900L, last(emptyList(), listOf(1L, 2L), mapOf(1L to 500L, 2L to 900L)))
+    }
 }

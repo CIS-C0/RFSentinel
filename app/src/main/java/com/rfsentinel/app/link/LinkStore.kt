@@ -107,6 +107,10 @@ object LinkStore {
         return changed
     }
 
+    /** The Sentinel Link id of this phone's own paired board at [address]. */
+    fun ownBoard(c: Context, address: String): Long? = sp(c).getLong("own_board_${address.uppercase()}", 0).takeIf { it != 0L }
+    fun setOwnBoard(c: Context, address: String, id: Long) { if (ownBoard(c, address) != id) sp(c).edit { putLong("own_board_${address.uppercase()}", id) } }
+
     /** Alerts (sound, voice, notification) for what comes this way; listed and logged either way. */
     fun alerts(c: Context, path: PhoneLink.Path) = sp(c).getBoolean("alerts_" + path.name.lowercase(), true)
     fun setAlerts(c: Context, path: PhoneLink.Path, on: Boolean) = sp(c).edit { putBoolean("alerts_" + path.name.lowercase(), on) }

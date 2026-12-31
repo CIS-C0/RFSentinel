@@ -258,6 +258,10 @@ class BoardRelay internal constructor(val address: String?, private val label: S
         val id = info["id"]?.toULongOrNull(16)?.toLong() ?: return
         linkedId = id
         com.rfsentinel.app.link.BoardControl.received(context, id, info)
+        address?.let { com.rfsentinel.app.link.LinkStore.setOwnBoard(context, it, id) }
+        // In the group's list from the start: missing until its first packet, it looked as if this phone didn't listen for it.
+        if (boardAlone != null && Prefs.boardAlone(context) && com.rfsentinel.app.link.LinkStore.hasGroup(context))
+            com.rfsentinel.app.link.LinkStore.addMembers(context, listOf(com.rfsentinel.app.link.LinkCodec.Member(id, ownName(context))))
         com.rfsentinel.app.link.PhoneLink.boardChanged()
     }
 

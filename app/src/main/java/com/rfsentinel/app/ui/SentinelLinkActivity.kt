@@ -754,6 +754,8 @@ class SentinelLinkActivity : AppCompatActivity() {
                 overNet != null && overNet == heard ->
                     "Over the internet relay · last heard " + DateUtils.getRelativeTimeSpanString(overNet, now, DateUtils.MINUTE_IN_MILLIS)
                 heard != null -> "Last heard " + DateUtils.getRelativeTimeSpanString(heard, now, DateUtils.MINUTE_IN_MILLIS)
+                com.rfsentinel.app.esp.SentinelBoard.linked(m.id) != null -> "Paired with this phone · nothing sent by itself yet"
+                BoardControl.isBoard(this, m.id) -> "Nothing received from it yet"
                 else -> "Not in reach"
             }
             list.addView(TextView(this).apply {

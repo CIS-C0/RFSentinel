@@ -23,9 +23,14 @@ object BoardNetOffer {
     /** The board's card while it is on its own: whether what it hears gets here, or why not. Null: no such board, or it's linked. */
     fun apart(a: Activity): String? {
         if (!LinkStore.boardNetOn(a) || !LinkStore.mqttOn(a) || !LinkStore.hasGroup(a) || SentinelBoard.links.any { it.linkedId != null }) return null
-        val last = LinkStore.members(a).filter { BoardControl.isBoard(a, it.id) }.mapNotNull { PhoneLink.lastHeardNet[it.id] }.maxOrNull()
+        val last = lastOf(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) },
+            LinkStore.members(a).map { it.id }.filter { BoardControl.isBoard(a, it) }, PhoneLink.lastHeardNet)
         return apartText(Prefs.boardAlone(a), MqttRelay.ready, last?.let { System.currentTimeMillis() - it }, LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)))
     }
+
+    /** When this phone's [own] boards were last heard: the silent one counts, not another phone's board. None known: the latest of [all]. */
+    fun lastOf(own: List<Long>, all: List<Long>, heard: Map<Long, Long>): Long? =
+        if (own.isEmpty()) all.mapNotNull { heard[it] }.maxOrNull() else own.minOf { heard[it] ?: 0L }.takeIf { it > 0 }
 
     /** [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends; [trouble]: why its last try failed. */
     fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int, trouble: String? = null): String = "RFS-32 board: " + when {
