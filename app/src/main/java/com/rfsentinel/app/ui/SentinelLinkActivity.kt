@@ -798,17 +798,28 @@ class SentinelLinkActivity : AppCompatActivity() {
     /** The board sends to the broker by itself over the user's WiFi ([com.rfsentinel.app.esp.BoardNet]). */
     private fun boardWifi(button: MaterialButton) {
         val name = EditText(this).apply {
-            hint = "WiFi name, 2.4 GHz"; setSingleLine(true); setText(LinkStore.boardWifi(this@SentinelLinkActivity))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "Choose your WiFi  ▾"; setSingleLine(true); setText(LinkStore.boardWifi(this@SentinelLinkActivity))
+            // A list to tap, not a name to type: one wrong sign and the board never finds it.
+            keyListener = null; isFocusable = false; showSoftInputOnFocus = false
+            setOnFocusChangeListener { _, has -> if (!has && keyListener == null) isFocusable = false }
         }
+        // An error's words show only on a field with the focus.
+        fun wrong(why: String) { name.isFocusableInTouchMode = true; name.requestFocus(); name.error = why }
         val password = EditText(this).apply {
             hint = "WiFi password"; setSingleLine(true); setText(LinkStore.boardWifiPassword(this@SentinelLinkActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        val pick = MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
-            text = "Choose a network nearby"
-            setOnClickListener { pickWifi { name.setText(it); name.error = null; password.requestFocus() } }
+        fun typeName() {
+            name.setOnClickListener(null)
+            name.hint = "WiFi name, 2.4 GHz"
+            name.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            name.showSoftInputOnFocus = true
+            name.isFocusableInTouchMode = true
+            name.requestFocus()
+            name.setSelection(name.text.length)
         }
+        fun choose() = pickWifi(::typeName) { if (it != name.text.toString()) password.setText(""); name.setText(it); name.error = null; password.requestFocus() }
+        name.setOnClickListener { choose() }
         val see = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
             text = "Show password"
             setOnCheckedChangeListener { _, on ->
@@ -845,7 +856,7 @@ class SentinelLinkActivity : AppCompatActivity() {
                 "of its reach or Bluetooth is off. Not yet tested on a real board."
         }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(pick); addView(name); addView(password); addView(see); addView(everyText); addView(slider); addView(more)
+            orientation = LinearLayout.VERTICAL; setPadding(pad(24), pad(8), pad(24), 0); addView(name); addView(password); addView(see); addView(everyText); addView(slider); addView(more)
         }
         fun save(on: Boolean) {
             LinkStore.setBoardNetOn(this, on)
@@ -868,6 +879,7 @@ class SentinelLinkActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
         if (LinkStore.boardNetOn(this)) dialog.setNeutralButton("Turn off") { _, _ -> LinkStore.setBoardWifi(this, "", ""); save(false) }
         val shown = dialog.show()
+        if (name.text.isEmpty() || LinkStore.boardNetWord(this) == "nonet") choose()
         var kept: String? = null // a name the user insists on, a network that isn't in range now
         // Stays open when something doesn't fit.
         shown.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
@@ -875,20 +887,20 @@ class SentinelLinkActivity : AppCompatActivity() {
             val size = p.toByteArray().size
             val meant = com.rfsentinel.app.esp.BoardNet.meant(n, wifiNearby())
             when {
-                meant != null && n != kept -> { kept = n; name.requestFocus(); name.error = "Nearby it's written $meant. Tap Turn on again to keep yours" }
-                n.isEmpty() || n.toByteArray().size > 32 -> name.error = "1 to 32 characters"
+                meant != null && n != kept -> { kept = n; wrong("Nearby it's written $meant. Tap Turn on again to keep yours") }
+                n.isEmpty() || n.toByteArray().size > 32 -> wrong(if (n.isEmpty()) "Choose your WiFi" else "32 characters at most")
                 size != 0 && size !in 8..63 -> password.error = "8 to 63 characters, or empty for an open network"
                 else -> {
                     if (LinkStore.mqttBroker(this).isBlank()) LinkStore.setMqttBroker(this, LinkStore.MQTT_DEFAULT_BROKER)
                     if (MqttRelay.parse(LinkStore.mqttBroker(this))?.host?.endsWith(".local", ignoreCase = true) == true) {
-                        name.error = "The board can't find a .local broker: use its IP address"; return@setOnClickListener
+                        wrong("The board can't find a .local broker: use its IP address"); return@setOnClickListener
                     }
                     LinkStore.setBoardWifi(this, n, p)
                     LinkStore.setBoardNetEvery(this, every)
                     if (com.rfsentinel.app.esp.BoardNet.setup(n, p, MqttRelay.parse(LinkStore.mqttBroker(this)) ?: run {
-                            name.error = "Set a valid broker first"; return@setOnClickListener
+                            wrong("Set a valid broker first"); return@setOnClickListener
                         }, LinkStore.mqttUser(this), LinkStore.mqttPassword(this).orEmpty(), ByteArray(8)) == null) {
-                        name.error = "The broker's name, username or password is too long for the board"; return@setOnClickListener
+                        wrong("The broker's name, username or password is too long for the board"); return@setOnClickListener
                     }
                     save(true); shown.dismiss()
                     BoardSignIn.test(this, change = { boardWifi(button) }) {
@@ -901,20 +913,21 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
     }
 
-    /** The 2.4 GHz networks this phone's last scan saw. */
+    /** The 2.4 GHz networks the board or this phone heard lately. */
     @android.annotation.SuppressLint("MissingPermission") // refused: an empty list, and the text says why
     private fun wifiNearby(): List<String> {
         val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
         @Suppress("DEPRECATION")
         return com.rfsentinel.app.esp.BoardNet.choices(runCatching { wifi.scanResults }.getOrNull().orEmpty().map {
             com.rfsentinel.app.esp.BoardNet.Seen(it.SSID?.removeSurrounding("\"").orEmpty(), it.frequency, it.level, it.capabilities.orEmpty())
-        })
+        } + com.rfsentinel.app.esp.SentinelBoard.networks())
     }
 
-    private fun pickWifi(picked: (String) -> Unit) {
+    private fun pickWifi(type: () -> Unit, picked: (String) -> Unit) {
         val names = wifiNearby()
-        val dialog = MaterialAlertDialogBuilder(this).setTitle("2.4 GHz networks nearby").setNegativeButton("Cancel", null)
-        if (names.isEmpty()) dialog.setMessage("None seen. Start scanning with WiFi and location on, then try again, or type the name.")
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Choose your WiFi, 2.4 GHz").setNegativeButton("Cancel", null)
+            .setNeutralButton("Type its name") { _, _ -> type() }
+        if (names.isEmpty()) dialog.setMessage("None heard yet. Scan for a minute with the board connected, then come back, or type the name.")
         else dialog.setItems(names.toTypedArray()) { _, i -> picked(names[i]) }
         dialog.show()
     }

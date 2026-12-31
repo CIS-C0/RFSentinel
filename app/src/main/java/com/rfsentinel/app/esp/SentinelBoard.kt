@@ -54,7 +54,15 @@ object SentinelBoard {
     private val wifiMerge = BoardMerge<String>(12_000L)
     private val bleMerge = BoardMerge<String>(5_000L)
 
+    private val networks = java.util.concurrent.ConcurrentHashMap<String, Pair<BoardNet.Seen, Long>>()
+
+    /** The 2.4 GHz networks the boards heard lately: what they can join, also when the phone's own WiFi scan brings nothing. */
+    fun networks(now: Long = System.currentTimeMillis()): List<BoardNet.Seen> = networks.values.filter { now - it.second < 10 * 60_000L }.map { it.first }
+
     internal fun wifi(from: BoardRelay, batch: List<MonitorSighting>, now: Long) {
+        for (m in batch) if (m.isAccessPoint && m.ssid != null && m.frequencyMhz in 2400..2500)
+            networks[m.ssid] = BoardNet.Seen(m.ssid, m.frequencyMhz, m.rssi, m.capabilities) to now
+        if (networks.size > 300) networks.values.removeAll { now - it.second > 60_000L } // on the road
         val out = if (links.size < 2) batch else batch.map { m ->
             val rssi = wifiMerge.take(from, m.mac, m.rssi, null, now) ?: m.rssi
             if (rssi == m.rssi) m else m.copy(rssi = rssi)

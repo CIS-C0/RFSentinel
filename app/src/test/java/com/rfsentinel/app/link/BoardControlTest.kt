@@ -106,6 +106,17 @@ class BoardControlTest {
         }
     }
 
+    @Test fun theListHasWhatTheBoardHears() {
+        val board = com.rfsentinel.app.esp.SentinelBoard
+        fun ap(name: String?, mhz: Int, rssi: Int, network: Boolean = true) =
+            com.rfsentinel.app.usb.MonitorSighting("02:00:00:00:00:01", name, rssi, mhz, network)
+        val relay = board.open("02:00:00:00:00:02") {}
+        board.wifi(relay, listOf(ap("far", 2412, -80), ap("near", 2437, -40), ap("five", 5180, -30), ap(null, 2412, -20), ap("client", 2412, -20, false)), 1_000_000)
+        board.links -= relay
+        assertEquals(listOf("near", "far"), BoardNet.choices(board.networks(1_000_000)))
+        assertTrue("gone after a while", board.networks(1_000_000 + 11 * 60_000L).isEmpty())
+    }
+
     @Test fun theWifiSetupFitsWhatTheBoardTakes() {
         val b = MqttRelay.Broker(true, "h", 8883)
         val s = BoardNet.setup("net", "password", b, "", "", ByteArray(8) { 9 })!!

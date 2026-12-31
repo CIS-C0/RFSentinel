@@ -51,7 +51,7 @@ object BoardNet {
 
     fun command(setup: ByteArray) = byteArrayOf(CMD_NET.toByte()) + setup
 
-    /** One network the board could join, from the phone's own scan. */
+    /** One network the board could join, from the phone's scan or the board's own ears. */
     class Seen(val name: String, val freq: Int, val rssi: Int, val capabilities: String)
 
     /** What the board can join of [seen], strongest first, each name once: 2.4 GHz, and not a company network with a username. */
