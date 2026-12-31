@@ -1,0 +1,6 @@
+- ESP32 board on your WiFi: choose the network from a list, test it at once, set how often it sends
+- The main screen says whether a board on its own reaches this phone
+- Watch this place: a phone that changes its address is no longer a new device
+- Clearer icons: camera hubs, routers, dashcams, printers, car gear
+- Radio sweep: option to skip transmissions without speech, experimental
+- The scan stops as soon as you leave the car, or after a minute if you choose
