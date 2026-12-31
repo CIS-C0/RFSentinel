@@ -36,7 +36,11 @@ class DialogFormTest {
         SentinelLinkActivity::class.java.getDeclaredMethod("boardWifi", MaterialButton::class.java).apply { isAccessible = true }
             .invoke(activity, MaterialButton(activity))
         shadowOf(Looper.getMainLooper()).idle()
-        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        // With no network set, the list to choose it from opens over the form.
+        val list = ShadowDialog.getLatestDialog() as AlertDialog
+        assertEquals("Type its name", list.getButton(DialogInterface.BUTTON_NEUTRAL).text.toString())
+        list.dismiss()
+        val dialog = ShadowDialog.getShownDialogs().filterIsInstance<AlertDialog>().single { d -> all(d.window!!.decorView).any { it is EditText } }
         val decor = dialog.window!!.decorView as ViewGroup
         val height = 380 // about what a keyboard leaves of 640
         decor.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
