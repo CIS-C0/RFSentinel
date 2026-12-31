@@ -1,18 +1,26 @@
-<!--META {"title": "RFS-32: ESP32 Firmware, Meshtastic + WiFi & Bluetooth Relay for Android | RF Sentinel", "description": "Web flasher for RFS-32, RF Sentinel's ESP32 firmware: a Meshtastic node that also relays the WiFi and Bluetooth it hears to the app (Heltec V3/V4, XIAO ESP32-S3, T-Beam, T3-S3), or a relay-only firmware for any ESP32-C5 (2.4 + 5 GHz) or ESP32-S3. Flash from Chrome, even on Android.", "nav": "guides", "crumb": "ESP32 firmware"} -->
+<!--META {"title": "RFS-32: ESP32 Firmware for WiFi & Bluetooth Scanning on Android | RF Sentinel", "description": "RFS-32 turns an ESP32 into extra WiFi and Bluetooth ears for RF Sentinel on Android. Compare it with OUI-Spy, Marauder, GhostESP and Meshtastic, and flash it from Chrome, even on a phone.", "nav": "guides", "crumb": "ESP32 firmware"} -->
 <div class="page-head">
   <p class="crumbs"><a href="./">rf_sentinel</a> / guides / esp32-firmware</p>
-  <h1>RFS-32: ESP32 firmware, Meshtastic + relay</h1>
-  <p class="lead">RFS-32 is RF Sentinel's own board firmware, in two versions. <b>RFS-32 Mesh</b>: it stays a normal Meshtastic node, and while RF Sentinel is connected it also passes on the WiFi and Bluetooth it hears, like a USB adapter would: over Bluetooth from wherever the board sits, or over a USB-C cable. What it relays is chosen in the app, so you never reflash to change it. <b>RFS-32 Relay</b>: a relay-only version for any ESP32-C5 board (2.4 + 5 GHz) or any ESP32-S3 board (2.4 GHz).</p>
+  <h1>RFS-32: turn an ESP32 into extra ears for RF Sentinel</h1>
+  <p class="lead">RFS-32 is RF Sentinel's own firmware for ESP32 boards. It sends the app the WiFi and Bluetooth devices the board hears, over Bluetooth or a USB-C cable, with up to 3 boards at once. <b>It replaces the firmware on your board</b>, such as OUI-Spy, Marauder, GhostESP or stock Meshtastic, and you can flash that one back at any time. You don't need Meshtastic or a LoRa radio.</p>
   <div class="cta">
     <a class="btn primary" href="#flash">Flash it now</a>
+    <a class="btn" href="#compare">Compare firmwares</a>
     <a class="btn" href="{{RELEASES}}">{{DOWNLOAD_SVG}}Firmware on GitHub</a>
   </div>
 </div>
 
+<h2 id="versions">Two versions</h2>
+<ul>
+<li><b>RFS-32 Relay</b>: only listens for RF Sentinel. For any ESP32-S3 board (2.4 GHz) or ESP32-C5 board (2.4 + 5 GHz).</li>
+<li><b>RFS-32 Mesh</b>: the same, and the board is also a normal Meshtastic node. For Heltec V3 and V4, XIAO ESP32-S3, T3-S3 and T-Beam boards. It works without a LoRa radio too.</li>
+</ul>
+<p>What the board passes on is chosen in the app, so you never reflash to change it.</p>
+
 <h2 id="flash">Flash it in three steps</h2>
 <ol>
 <li><b>Plug the board in</b> with a USB cable that carries data (a charge-only cable shows no port). In Chrome or Edge on a computer, or Chrome on Android with a USB OTG cable.</li>
-<li><b>Pick your board</b> below and press <b>Connect and flash</b>, choose the board's port, then <b>Install</b>. Leave <b>Erase device</b> unticked to keep your Meshtastic settings; tick it for a factory-fresh board, region and channels included.</li>
+<li><b>Pick your board</b> below and press <b>Connect and flash</b>, choose the board's port, then <b>Install</b>. <b>Coming from another firmware</b> (OUI-Spy, Marauder, GhostESP…): tick <b>Erase device</b>, which also erases what that firmware had saved on the board. Already on Meshtastic or RFS-32: leave it unticked to keep your settings.</li>
 <li><b>Press RESET</b> when it says done (about a minute), then <a href="#pair">connect it to RF Sentinel</a>.</li>
 </ol>
 <div class="flasher">
@@ -76,6 +84,25 @@
 <li><b>Numbers stay at 0</b>: Settings → External hardware → export the mesh radio log and attach it to a <a href="{{REPO}}/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, names or positions.</li>
 </ul>
 
+<h2 id="compare">Which firmware to choose</h2>
+<p>Every ESP32 firmware RF Sentinel can read, and what the app gets from it. A board runs one at a time. For most people: <b>RFS-32</b>. Keep your board's own firmware if you use its other features.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Firmware</th><th>Connects by</th><th>WiFi</th><th>Bluetooth devices</th><th>Mesh radio</th><th>Good to know</th></tr></thead>
+<tbody>
+<tr><td><b><a href="#flash">RFS-32 Relay</a></b> (ours)</td><td>Bluetooth or USB</td><td>Networks and devices, 2.4 GHz, plus 5 GHz on an ESP32-C5</td><td>Every device</td><td>No</td><td>Up to 3 boards at once over Bluetooth. Drones (Remote ID)</td></tr>
+<tr><td><b><a href="#flash">RFS-32 Mesh</a></b> (ours)</td><td>Bluetooth or USB</td><td>Networks and devices, 2.4 GHz</td><td>Every device</td><td>Yes, Meshtastic</td><td>The same, and it can keep watching without the phone</td></tr>
+<tr><td><a href="https://github.com/colonelpanichacks/oui-spy-unified-blue" rel="noopener">OUI-Spy</a></td><td>USB</td><td>Only what it detects itself</td><td>Only what it detects itself</td><td>No</td><td>Flock cameras, the board's own watchlist, drones, Axon equipment</td></tr>
+<tr><td>OUI-SPY App-Controlled, OUI-APEX (node)</td><td>Bluetooth</td><td>Networks, with relaying on</td><td>Every device, with relaying on</td><td>No</td><td>Its own detections too. One board at a time; relaying sends probe requests</td></tr>
+<tr><td><a href="https://github.com/justcallmekoko/ESP32Marauder" rel="noopener">ESP32 Marauder</a></td><td>USB, or through a Flipper Zero</td><td>Networks and devices, plus 5 GHz on an ESP32-C5</td><td>No</td><td>No</td><td>Only its passive sniffers are used</td></tr>
+<tr><td><a href="https://github.com/GhostESP-Revival/GhostESP" rel="noopener">GhostESP</a></td><td>USB</td><td>Networks, about every 10 seconds</td><td>No</td><td>No</td><td></td></tr>
+<tr><td><a href="https://freewili.com" rel="noopener">FREE-WiLi 2</a></td><td>USB</td><td>Networks, 2.4 + 5 GHz</td><td>No</td><td>No</td><td>Its own device, not a firmware to flash</td></tr>
+<tr><td><a href="https://meshtastic.org" rel="noopener">Meshtastic</a> or <a href="https://meshcore.co.uk" rel="noopener">MeshCore</a>, stock</td><td>Bluetooth or USB</td><td>No</td><td>No</td><td>Yes</td><td>Mesh nodes on the map. Meshtastic also carries <a href="sentinel-link-setup.html">Sentinel Link</a></td></tr>
+<tr><td><a href="https://github.com/pit711/V2X2MAP" rel="noopener">V2X2MAP</a></td><td>USB</td><td>No</td><td>No</td><td>No</td><td>Europe, ESP32-C5: emergency vehicles on the 5.9 GHz car-to-car radio</td></tr>
+<tr><td><a href="https://github.com/ESPARGOS/esp-sdr" rel="noopener">ESP-SDR</a></td><td>USB</td><td>Raw 2.4 GHz signals</td><td>No</td><td>No</td><td>Shown in the waterfall</td></tr>
+<tr><td><a href="https://github.com/jonathanmuller/NoModem" rel="noopener">NoModem</a></td><td>USB</td><td>No</td><td>No</td><td>No</td><td>ESP32-S3: LTE cell towers</td></tr>
+</tbody></table></div>
+<p class="note">This is what RF Sentinel uses, not everything each firmware can do. Several of these are experimental in the app.</p>
+
 <h2 id="boards">Which boards</h2>
 <p><b>RFS-32 Mesh</b> (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.</p>
 <p><b>RFS-32 Relay</b> (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental and not tried on hardware. Less WiFi is heard meanwhile.</p>
@@ -98,6 +125,10 @@
 <p>Settings → External hardware → <b>Board relay</b>: WiFi networks and devices, Bluetooth devices, and devices connected to WiFi networks. Changes reach the board at once.</p>
 
 <h2 id="faq-fw">Questions</h2>
+<details class="faq" id="q-fw-replace">
+<summary>Does it replace OUI-Spy, Marauder or GhostESP on my board?</summary>
+<div><p>Yes, a board runs one firmware at a time. RF Sentinel reads those too, so replacing them is your choice. To go back, flash the other one again with its own flasher or instructions. What it had saved on the board is lost if you ticked <b>Erase device</b>.</p></div>
+</details>
 <details class="faq" id="q-fw-stock">
 <summary>Can I go back to stock Meshtastic?</summary>
 <div><p>Yes. Flash stock Meshtastic with the <a href="https://flasher.meshtastic.org" rel="noopener">Meshtastic web flasher</a>. Your node settings stay, and RF Sentinel keeps using the board as a plain mesh radio.</p></div>
