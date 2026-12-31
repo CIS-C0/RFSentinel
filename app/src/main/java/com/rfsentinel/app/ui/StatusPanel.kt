@@ -302,7 +302,7 @@ class StatusPanel(private val context: Context) {
                     "not paired with", "address unreadable", "isn't a ")
                     .any { it in l } -> State.ERROR
                 listOf("starting", "allow", "found", "needs", "learning", "connecting", "reconnecting", "setting up", "looking up", "tap ",
-                    "waiting", "listening on", "looking again", "trying again", "pairing", "reading", "restarting", "adding").any { it in l } -> State.WAIT
+                    "waiting", "listening on", "looking again", "trying again", "pairing", "reading", "restarting", "adding", "can't connect", "retrying").any { it in l } -> State.WAIT
                 else -> State.LIVE
             }
         }

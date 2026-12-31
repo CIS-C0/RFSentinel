@@ -782,10 +782,12 @@ class SentinelLinkActivity : AppCompatActivity() {
         if (s?.watching != false) items += "Stop watching" to BoardControl.STOP
         if (s?.saving != true) items += "Save power: listen 15 seconds a minute" to BoardControl.SAVE_POWER
         if (s?.saving != false) items += "Listen all the time" to BoardControl.FULL_POWER
+        items += "Restart the board" to BoardControl.RESTART
         MaterialAlertDialogBuilder(this)
             .setTitle(name)
             .setItems(items.map { it.first }.toTypedArray()) { _, i ->
-                BoardControl.send(this, id, items[i].second)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                val restart = "The board restarts once it gets this. It's back in about a minute.".takeIf { items[i].second == BoardControl.RESTART }
+                (BoardControl.send(this, id, items[i].second) ?: restart)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
                 refresh()
             }
             .setNegativeButton("Cancel", null)

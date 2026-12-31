@@ -71,6 +71,17 @@ class BoardsTogetherTest {
         assertEquals(0, two.commands(app).count { it.toList() == stop }) // once
     }
 
+    @Test fun onlyFirmwareThatKnowsItIsToldToRestart() {
+        val board = SentinelBoard.open(a) {}
+        val restart = SentinelBoardProtocol.control(BoardControl.RESTART).toList()
+        fun sent(fw: String): Boolean {
+            board.found(app, mapOf("fw" to fw, "id" to "0000000000000001", "ctl" to "1"))
+            val why = BoardControl.send(app, 1L, BoardControl.RESTART)
+            return board.commands(app).any { it.toList() == restart }.also { assertEquals(it, why == null) }
+        }
+        assertEquals(listOf(false, true, true, false), listOf("0.5.4", "0.5.5", "0.10.0", "?").map(::sent))
+    }
+
     @Test fun theSignInAddressReachesTheWindow() {
         val link = com.rfsentinel.app.link.LinkStore
         val one = SentinelBoard.open(a) {}

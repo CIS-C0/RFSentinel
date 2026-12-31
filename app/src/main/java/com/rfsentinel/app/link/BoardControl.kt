@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Commands to an RFS-32 board of the group (firmware 0.5.0 and later): start or stop watching without the phone, save
- * power, or say how it is. Over Bluetooth or USB when the board is linked to this phone, else over LoRa through this
+ * power, restart (0.5.5), or say how it is. Over Bluetooth or USB when the board is linked to this phone, else over LoRa through this
  * phone's node or another one's of the group, sealed with the group's key ([MeshCodec.sealCommand]). Each carries a number the board takes only when
  * it is higher than the last one, so a recorded command can't be sent again. The board answers with its state.
  */
@@ -19,6 +19,7 @@ object BoardControl {
     const val STOP = 2
     const val SAVE_POWER = 3
     const val FULL_POWER = 4
+    const val RESTART = 5
 
     private const val BIT_WATCHING = 1
     private const val BIT_SAVING = 2
@@ -65,6 +66,7 @@ object BoardControl {
         problem.remove(id)
         com.rfsentinel.app.esp.SentinelBoard.linked(id)?.let { board ->
             waiting.remove(id)
+            if (command == RESTART && !board.canRestart) return "Update the board's firmware first: this needs 0.5.5 or newer"
             board.control(command)
             return null
         }

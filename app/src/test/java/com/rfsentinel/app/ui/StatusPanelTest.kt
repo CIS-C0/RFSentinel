@@ -135,6 +135,7 @@ class StatusPanelTest {
     fun aRadarDetectorInTroubleIsNotShownAsLive() {
         assertEquals(StatusPanel.State.LIVE, StatusPanel.stateOf("Uniden R8 · live · Ka 34.700 GHz, ahead"))
         assertEquals(StatusPanel.State.LIVE, StatusPanel.stateOf("Uniden R8 · live · no alert"))
+        assertEquals(StatusPanel.State.WAIT, StatusPanel.stateOf("Meshtastic node: can't connect: off, out of range or linked to another phone - retrying"))
         assertEquals(StatusPanel.State.WAIT, StatusPanel.stateOf("Uniden R8: doesn't offer its alerts, trying again…"))
         val unpaired = "Uniden R8: not paired with this phone. Open Bluetooth pairing in its menu, then pair it again in Settings"
         for (s in listOf(unpaired, "Uniden R8: saved address unreadable, pair it again", "Valentine One: this device isn't a V1connection LE or a Gen2"))

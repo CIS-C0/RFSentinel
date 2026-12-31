@@ -117,6 +117,8 @@ class BoardRelay internal constructor(val address: String?, private val label: S
     @Volatile private var onLook: ((word: String?, link: String?) -> Unit)? = null
     private val link = StringBuilder()
     private var linkParts = 0
+    /** Its firmware knows the command to restart (0.5.5). */
+    @Volatile var canRestart = false; private set
     private val controls = java.util.concurrent.ConcurrentLinkedQueue<Int>()
 
     /** A [com.rfsentinel.app.link.BoardControl] command for this board. */
@@ -221,6 +223,7 @@ class BoardRelay internal constructor(val address: String?, private val label: S
      */
     fun found(context: Context, info: Map<String, String>) {
         val fw = info["fw"] ?: "?"
+        canRestart = Regex("""(\d+)\.(\d+)\.(\d+)""").find(fw)?.destructured?.let { (a, b, c) -> KotlinVersion(a.toInt(), b.toInt(), c.toInt()) >= KotlinVersion(0, 5, 5) } == true
         val remember = address != null
         address?.let { Prefs.setBoardFirmware(context, it, fw) }
         // Another board's ability isn't taken back by one that can't.
