@@ -176,6 +176,8 @@ class BoardRelay internal constructor(val address: String?, private val label: S
             val want = BoardAlone.hash(setup)
             if (want == have) return@let
             boardNet = want
+            netWord = if (want == "0") "off" else "wait" // the board says so only on the next link
+            com.rfsentinel.app.link.LinkStore.setBoardNetWord(context, netWord)
             log("Board: sending over the home WiFi ${if (want == "0") "off" else "on"}")
             out += BoardNet.command(setup)
         }

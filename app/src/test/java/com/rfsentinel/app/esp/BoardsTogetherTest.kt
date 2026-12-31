@@ -10,6 +10,7 @@ import com.rfsentinel.app.util.Prefs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -80,6 +81,7 @@ class BoardsTogetherTest {
         val got = ArrayList<Pair<String?, String?>>()
         one.look { word, url -> got += word to url }
         assertEquals(SentinelBoardProtocol.LOOK.toList(), one.commands(app).last().toList())
+        assertTrue("a setup just sent has no result yet", one.netWord in setOf("wait", "off"))
         assertEquals(0, one.commands(app).count { it.toList() == SentinelBoardProtocol.LOOK.toList() }) // once
         fun rec(type: Int, b: ByteArray) = byteArrayOf(type.toByte(), b.size.toByte(), 0) + b
         fun piece(part: Int, parts: Int, s: String) = rec(7, byteArrayOf(part.toByte(), parts.toByte()) + s.toByteArray())
