@@ -868,11 +868,14 @@ class SentinelLinkActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
         if (LinkStore.boardNetOn(this)) dialog.setNeutralButton("Turn off") { _, _ -> LinkStore.setBoardWifi(this, "", ""); save(false) }
         val shown = dialog.show()
+        var kept: String? = null // a name the user insists on, a network that isn't in range now
         // Stays open when something doesn't fit.
         shown.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             val n = name.text.toString(); val p = password.text.toString()
             val size = p.toByteArray().size
+            val meant = com.rfsentinel.app.esp.BoardNet.meant(n, wifiNearby())
             when {
+                meant != null && n != kept -> { kept = n; name.requestFocus(); name.error = "Nearby it's written $meant. Tap Turn on again to keep yours" }
                 n.isEmpty() || n.toByteArray().size > 32 -> name.error = "1 to 32 characters"
                 size != 0 && size !in 8..63 -> password.error = "8 to 63 characters, or empty for an open network"
                 else -> {
@@ -900,12 +903,16 @@ class SentinelLinkActivity : AppCompatActivity() {
 
     /** The 2.4 GHz networks this phone's last scan saw. */
     @android.annotation.SuppressLint("MissingPermission") // refused: an empty list, and the text says why
-    private fun pickWifi(picked: (String) -> Unit) {
+    private fun wifiNearby(): List<String> {
         val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
         @Suppress("DEPRECATION")
-        val names = com.rfsentinel.app.esp.BoardNet.choices(runCatching { wifi.scanResults }.getOrNull().orEmpty().map {
+        return com.rfsentinel.app.esp.BoardNet.choices(runCatching { wifi.scanResults }.getOrNull().orEmpty().map {
             com.rfsentinel.app.esp.BoardNet.Seen(it.SSID?.removeSurrounding("\"").orEmpty(), it.frequency, it.level, it.capabilities.orEmpty())
         })
+    }
+
+    private fun pickWifi(picked: (String) -> Unit) {
+        val names = wifiNearby()
         val dialog = MaterialAlertDialogBuilder(this).setTitle("2.4 GHz networks nearby").setNegativeButton("Cancel", null)
         if (names.isEmpty()) dialog.setMessage("None seen. Start scanning with WiFi and location on, then try again, or type the name.")
         else dialog.setItems(names.toTypedArray()) { _, i -> picked(names[i]) }

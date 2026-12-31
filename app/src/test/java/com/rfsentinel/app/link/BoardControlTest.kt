@@ -122,6 +122,8 @@ class BoardControlTest {
             seen("home", 2462, -80), seen("only5", 5200, -40), seen("", 2412, -20), seen("office", 2412, -20, "[RSN-EAP/SHA1-CCMP][ESS]"))))
         for (word in listOf("nonet", "badpass", "noip")) assertTrue(BoardNet.stateText(word).isNotEmpty())
         assertTrue("the trouble shows next to the phone's own status", "didn't find that WiFi" in BoardNet.line(true, "nonet"))
+        val near = listOf("Home_12AB", "Cafe")
+        assertEquals(listOf("Home_12AB", "Home_12AB", null, null, null), listOf("Home_12-AB", "home 12ab", "Home_12AB", "Other", "").map { BoardNet.meant(it, near) })
         assertEquals(listOf(true, true, false, false, false, false), listOf("nonet", "portal", "ok", "open", "wait", null).map { BoardNet.trouble(it) != null })
         assertEquals("RFS-32 board: last WiFi try, didn't find that WiFi", com.rfsentinel.app.ui.BoardNetOffer.apartText(true, true, null, 300, BoardNet.trouble("nonet")))
         assertTrue("heard since: the old failure is over", "ago" in com.rfsentinel.app.ui.BoardNetOffer.apartText(true, true, 120_000, 300, BoardNet.trouble("nonet")))

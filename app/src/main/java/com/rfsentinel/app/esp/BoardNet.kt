@@ -59,6 +59,12 @@ object BoardNet {
         .filter { it.freq in 2400..2500 && it.name.isNotBlank() && it.name.toByteArray().size <= 32 && "EAP" !in it.capabilities.replace("EAPOL", "") }
         .sortedByDescending { it.rssi }.map { it.name }.distinct()
 
+    /** The network of [names] that [typed] most likely means: the same but for capitals, spaces and signs. Null when it's there as typed. */
+    fun meant(typed: String, names: List<String>): String? {
+        fun key(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
+        return if (typed in names || key(typed).isEmpty()) null else names.firstOrNull { key(it) == key(typed) }
+    }
+
     /** The board's own word on its last try ("netst" of its details). */
     fun stateText(word: String?): String = when (word) {
         "wait" -> "nothing sent yet"
