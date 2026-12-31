@@ -145,9 +145,12 @@ class BoardControlTest {
     }
 
     @Test fun aSilentBoardOfThisPhoneIsNotCoveredByAnotherPhones() {
-        val last = com.rfsentinel.app.ui.BoardNetOffer::lastOf
-        assertNull(last(listOf(1L), listOf(1L, 2L), mapOf(2L to 900L)))
-        assertEquals(500L, last(listOf(1L, 3L), listOf(1L, 2L, 3L), mapOf(1L to 500L, 2L to 900L, 3L to 700L)))
-        assertEquals("over USB only: no address to know it by", 900L, last(emptyList(), listOf(1L, 2L), mapOf(1L to 500L, 2L to 900L)))
+        val ids = com.rfsentinel.app.ui.BoardNetOffer::apartIds
+        val heard = mapOf(1L to 500L, 2L to 900L)
+        assertEquals("its own, silent or not", listOf(3L), ids(listOf(3L), listOf(1L, 2L, 3L), emptyList(), heard))
+        assertEquals("each its card", listOf(1L, 2L), ids(listOf(1L, 2L), listOf(1L, 2L), emptyList(), heard))
+        assertEquals("the linked one has its own", listOf(1L), ids(listOf(1L, 2L), listOf(1L, 2L), listOf(2L), heard))
+        assertEquals("a spare never heard", emptyList<Long>(), ids(listOf(2L, 3L), listOf(1L, 2L, 3L), listOf(2L), heard))
+        assertEquals("over USB only: no address to know it by", listOf(2L, 1L), ids(emptyList(), listOf(1L, 2L, 3L), emptyList(), heard))
     }
 }

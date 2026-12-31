@@ -2036,7 +2036,7 @@ class SettingsActivity : AppCompatActivity() {
             "The defaults are AntiHunter's: 5 min, -60 dBm, 60 s, 2 min, 5 min, 20 dB, 3 times; 300 m is ours. " +
             "A phone that only changed its random address isn't new, as far as RF Sentinel can tell. Paused while you're farther than " +
             "Pause beyond. When you come back, phones and tags around are learned again without an alert for the Learn for time, " +
-            "since their addresses changed meanwhile; devices with a fixed address still alert. Keeps what it learned until you turn it off, even if the phone restarts. Changes apply at once.\n\n" +
+            "since their addresses changed meanwhile; devices with a fixed address still alert. Keeps what it learned until you turn it off, even if the phone restarts: turn it off and on to learn again, or tap one of its alerts. Changes apply at once.\n\n" +
             "Signal from: -60 dBm is close, the same room or the next. -70 or -80 catches devices farther away, but also " +
             "neighbours and passers-by: more alerts. -50 only what is very close.\n\n" +
             "Counts what this phone, its USB and ESP32 hardware and Sentinels linked over Bluetooth hear. Not LoRa nodes, nor devices " +

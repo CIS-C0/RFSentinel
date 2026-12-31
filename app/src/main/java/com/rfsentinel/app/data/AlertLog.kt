@@ -91,6 +91,13 @@ object AlertLog {
         save(context, emptyList())
     }
 
+    /** The alerts whose key starts with [prefix] go. */
+    @Synchronized
+    fun forget(context: Context, prefix: String) {
+        val l = list(context)
+        if (l.removeAll { it.key.startsWith(prefix) }) save(context, l)
+    }
+
     private fun save(context: Context, l: List<Entry>) {
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

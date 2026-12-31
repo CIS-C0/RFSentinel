@@ -180,6 +180,7 @@ class MainActivity : AppCompatActivity() {
             onClick = {
                 val alert = alertEntries[it.mac]
                 if (it.folded != null) { openFolds = if (it.folded) openFolds + it.mac else openFolds - it.mac; render() }
+                else if (alert != null && alert.key.startsWith("place:")) com.rfsentinel.app.ui.PlaceAlert.show(this, alert) { render() }
                 else if (alert != null) startActivity(com.rfsentinel.app.ui.AlertTarget.intent(this, alert.key, alert.mac, alert.lat, alert.lon))
                 else if (it.mac.startsWith(CELL_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.CellTowersActivity::class.java))
                 else if (it.mac.startsWith(RADIO_ROW)) startActivity(Intent(this, com.rfsentinel.app.ui.DetectionLogActivity::class.java))
@@ -769,11 +770,11 @@ class MainActivity : AppCompatActivity() {
             },
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { it.isNotBlank() && com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }
                 ?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it) },
-            com.rfsentinel.app.ui.BoardNetOffer.apart(this)?.let {
+            *com.rfsentinel.app.ui.BoardNetOffer.apart(this).map {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = {
                     startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java).putExtra(com.rfsentinel.app.ui.SentinelLinkActivity.EXTRA_BOARD_WIFI, true))
                 })
-            },
+            }.toTypedArray(),
             com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let(::linkCard),
             // The board that only needs its region comes before a node that stays silent: that one is the way out.
             boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode, button = "Set it up") },

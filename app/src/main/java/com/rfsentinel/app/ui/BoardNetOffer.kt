@@ -20,25 +20,34 @@ object BoardNetOffer {
     /** [missing], and no board linked right now: what it hears isn't reaching this phone. */
     fun wanted(a: Activity) = missing(LinkStore.boardNetOn(a), LinkStore.mqttOn(a), LinkStore.hasGroup(a)) && SentinelBoard.links.none { it.linkedId != null }
 
-    /** The board's card while it is on its own: whether what it hears gets here, or why not. Null: no such board, or it's linked. */
-    fun apart(a: Activity): String? {
-        if (!LinkStore.boardNetOn(a) || !LinkStore.mqttOn(a) || !LinkStore.hasGroup(a) || SentinelBoard.links.any { it.linkedId != null }) return null
-        val last = lastOf(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) },
-            LinkStore.members(a).map { it.id }.filter { BoardControl.isBoard(a, it) }, PhoneLink.lastHeardNet)
-        return apartText(Prefs.boardAlone(a), MqttRelay.ready, last?.let { System.currentTimeMillis() - it }, LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)))
+    /** The cards of the boards on their own: whether what each hears gets here, or why not. Empty: no such board. */
+    fun apart(a: Activity): List<String> {
+        if (!LinkStore.boardNetOn(a) || !LinkStore.mqttOn(a) || !LinkStore.hasGroup(a)) return emptyList()
+        val here = SentinelBoard.links.mapNotNull { it.linkedId }
+        val members = LinkStore.members(a)
+        val all = members.map { it.id }.filter { BoardControl.isBoard(a, it) }
+        val shown = apartIds(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) }, all, here, PhoneLink.lastHeardNet)
+        fun text(id: Long?) = apartText(Prefs.boardAlone(a), MqttRelay.ready, id?.let { PhoneLink.lastHeardNet[it] }?.let { System.currentTimeMillis() - it },
+            LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)), members.firstOrNull { it.id == id }?.name?.takeIf { all.size > 1 })
+        return shown.map(::text).ifEmpty { if (here.isEmpty()) listOf(text(null)) else emptyList() }
     }
 
-    /** When this phone's [own] boards were last heard: the silent one counts, not another phone's board. None known: the latest of [all]. */
-    fun lastOf(own: List<Long>, all: List<Long>, heard: Map<Long, Long>): Long? =
-        if (own.isEmpty()) all.mapNotNull { heard[it] }.maxOrNull() else own.minOf { heard[it] ?: 0L }.takeIf { it > 0 }
+    /**
+     * Which boards get a card, each with its own time: this phone's [own], or with none known (USB only) those of the group
+     * [heard] last. Not the ones linked [here]; with one linked, another only if it was heard, or a spare in a drawer would show.
+     */
+    fun apartIds(own: List<Long>, all: List<Long>, here: List<Long>, heard: Map<Long, Long>): List<Long> =
+        own.ifEmpty { all.filter { it in heard }.sortedByDescending { heard[it] }.take(3) }
+            .filter { it !in here && (here.isEmpty() || it in heard) }
 
-    /** [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends; [trouble]: why its last try failed. */
-    fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int, trouble: String? = null): String = "RFS-32 board: " + when {
+    /** [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends; [trouble]: why its last try failed; [name]: when there are several. */
+    fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int, trouble: String? = null, name: String? = null): String = "${name ?: "RFS-32 board"}: " + when {
         !alone -> "it sends nothing by itself, Keep watching without the phone is off"
         !relayReady -> "waiting for this phone's internet relay to connect"
         agoMs == null && trouble != null -> "last WiFi try, ${trouble.substringBefore(". ")}"
         agoMs == null -> "waiting for its first send over WiFi, it can take ${maxOf(1, (everyS + 59) / 60)} min or more"
         agoMs < 60_000 -> "on its own, heard over the internet just now"
+        agoMs > maxOf(30 * 60_000L, everyS * 3_000L) -> "waiting, nothing from it over the internet for ${Answer.time(agoMs)}. While a phone is connected to it, that phone sends for it"
         else -> "on its own, heard over the internet ${agoMs / 60_000} min ago"
     }
 

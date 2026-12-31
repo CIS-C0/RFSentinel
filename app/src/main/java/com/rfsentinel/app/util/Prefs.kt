@@ -329,6 +329,8 @@ object Prefs {
         if (value && !placeWatch(context)) sp(context).edit { putLong("place_watch_since", System.currentTimeMillis()) }
         setBool(context, "place_watch", value)
     }
+    /** Watch this place forgets what it learned and learns again from now. */
+    fun relearnPlace(context: Context) = sp(context).edit { putBoolean("place_watch", true); putLong("place_watch_since", System.currentTimeMillis()) }
     fun placeWatchSince(context: Context): Long = sp(context).getLong("place_watch_since", 0L)
 
     /** Watch this place's numbers, AntiHunter's by default; each kept within [PLACE_LIMITS]. */

@@ -2,6 +2,7 @@ package com.rfsentinel.app.link
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LinkGuideTest {
@@ -45,6 +46,10 @@ class LinkGuideTest {
         assertEquals("waiting for its first send over WiFi, it can take 5 min or more", t())
         assertEquals("waiting for its first send over WiFi, it can take 1 min or more", t(every = 10))
         assertEquals("on its own, heard over the internet 3 min ago", t(ago = 200_000))
+        val old = com.rfsentinel.app.ui.BoardNetOffer.apartText(true, true, 168 * 60_000L, 60, name = "Phone board 2")
+        assertTrue(old, old.startsWith("Phone board 2: waiting, nothing from it over the internet for 2 h 48 min."))
+        assertEquals("silent for hours isn't green", com.rfsentinel.app.ui.StatusPanel.State.WAIT, com.rfsentinel.app.ui.StatusPanel.stateOf(old))
+        assertTrue("a slow one isn't late", "ago" in t(ago = 60 * 60_000L, every = 3600))
     }
 
     @Test fun relayShowsOnlyWhenOn() {
