@@ -14,9 +14,11 @@
 #include <esp_random.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <string.h>
+#include <nimble/porting/nimble/include/nimble/nimble_port.h>
 
 #define SAY(...) esp_rom_printf("EMU " __VA_ARGS__)
 extern "C" int esp_rom_printf(const char *, ...);
@@ -60,6 +62,16 @@ static void readAll(uint8_t *p, size_t n)
     }
 }
 
+// NimBLE's queue with no room left: wait here, not inside FreeRTOS. QEMU hands over the interrupt a task yields with too late: the
+// task went on, put itself in the queue's list a second time, and the board stopped. The chip takes that interrupt at once.
+// A host that never empties its queue still stops everything here, and the test with it.
+static void waitForRoom()
+{
+    struct ble_npl_eventq *q = nimble_port_get_dflt_eventq();
+    while (q && q->q && uxQueueSpacesAvailable(q->q) < 4)
+        vTaskDelay(1);
+}
+
 static void hciTask(void *)
 {
     static uint8_t b[1100];
@@ -77,8 +89,10 @@ static void hciTask(void *)
             continue;
         }
         readAll(b + 1 + head, len);
-        if (btOn && host)
+        if (btOn && host) {
+            waitForRoom();
             host->notify_host_recv(b, 1 + head + len);
+        }
     }
 }
 

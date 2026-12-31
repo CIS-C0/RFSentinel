@@ -108,9 +108,9 @@ def qemu(a):
     return subprocess.run([sys.executable, os.path.join(HERE, "bench", "qemu_ble.py"), a.image, a.out, str(a.cycles)]).returncode
 
 
-# These two get as far as starting Espressif's Bluetooth controller, whose radio QEMU doesn't have (0.4.0 stops there too).
-# The relay's is an address fault in r_rw_rf_init. Any other stop is a failure.
-NO_RADIO = {"tbeam": "assert failed: esp_bt_controller_init bt.c", "esp32s3": "EXCVADDR: 0x3fc00100"}
+# These get as far as starting Espressif's Bluetooth controller, whose radio QEMU doesn't have (0.4.0 stops there too).
+# The relays' is an address fault in r_rw_rf_init. Any other stop is a failure.
+NO_RADIO = {"tbeam": "assert failed: esp_bt_controller_init bt.c", "esp32s3": "EXCVADDR: 0x3fc00100", "esp32div": "EXCVADDR: 0x3fc00100"}
 
 
 def images(a):
