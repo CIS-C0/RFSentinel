@@ -2174,7 +2174,7 @@ cd RFSentinel
 
 | KSP / Room | 2.3.12 / 2.8.5 |
 
-| compileSdk / targetSdk / minSdk | 37 / 36 / 26 |
+| compileSdk / targetSdk / minSdk | 37 / 36 / 24 |
 
 A self-built debug APK has a different signature from the release, so uninstall the release first (that clears its data).
 

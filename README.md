@@ -1318,7 +1318,7 @@ from `site/` with `python tools/build_site.py` (see [site/README.md](site/README
 | Gradle | 9.6.0 (wrapper included) |
 | Android Gradle Plugin | 9.4.0 (built-in Kotlin) |
 | KSP / Room | 2.3.12 / 2.8.5 |
-| compileSdk / targetSdk / minSdk | 37 / 36 / 26 |
+| compileSdk / targetSdk / minSdk | 37 / 36 / 24 |
 
 <details>
 <summary><b>Signed release builds</b></summary>
