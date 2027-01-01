@@ -29,7 +29,7 @@ object BoardNetOffer {
     fun apart(a: Activity): List<String> {
         if (!LinkStore.boardNetOn(a) || !LinkStore.mqttOn(a) || !LinkStore.hasGroup(a)) return emptyList()
         val here = SentinelBoard.links.mapNotNull { it.linkedId }
-        val members = LinkStore.members(a)
+        val members = LinkStore.named(a)
         val all = members.map { it.id }.filter { BoardControl.isBoard(a, it) }
         val shown = shownIds(a, all, here)
         val now = System.currentTimeMillis()
@@ -46,7 +46,7 @@ object BoardNetOffer {
     fun sources(a: Activity): String? {
         if (!LinkStore.mqttOn(a) || !LinkStore.hasGroup(a)) return null
         val here = SentinelBoard.links.mapNotNull { it.linkedId }
-        val members = LinkStore.members(a)
+        val members = LinkStore.named(a)
         val cards = if (LinkStore.boardNetOn(a)) shownIds(a, members.map { it.id }.filter { BoardControl.isBoard(a, it) }, here) else emptyList()
         val not = (here + cards + PhoneLink.linked.map { it.id }).toSet()
         val now = System.currentTimeMillis()

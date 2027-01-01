@@ -727,7 +727,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         }
 
         list.removeAllViews()
-        val members = LinkStore.members(this)
+        val members = LinkStore.named(this)
         if (members.isEmpty()) {
             list.addView(TextView(this).apply {
                 textSize = 14f

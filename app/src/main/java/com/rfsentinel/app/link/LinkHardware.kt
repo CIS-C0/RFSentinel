@@ -31,7 +31,8 @@ object LinkHardware {
 
     /** This phone's hardware from its status lines (blank: not there). */
     fun items(statuses: List<Pair<Kind, String>>, wifiWide: Boolean = false): List<Item> = statuses.filter { it.second.isNotBlank() }.map { (kind, s) ->
-        Item(kind, StatusPanel.stateOf(s), CHIP.find(StatusPanel.name(s))?.groupValues?.get(1)?.takeIf { c -> c.any { it.isLetter() } },
+        // Bluetooth switched off is someone's choice, often to let a board work alone: no red card and no alert on the other phones.
+        Item(kind, if ("Bluetooth is off" in s) StatusPanel.State.WAIT else StatusPanel.stateOf(s), CHIP.find(StatusPanel.name(s))?.groupValues?.get(1)?.takeIf { c -> c.any { it.isLetter() } },
             kind == Kind.WIFI && wifiWide)
     }
 

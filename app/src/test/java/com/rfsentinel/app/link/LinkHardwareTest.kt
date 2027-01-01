@@ -48,6 +48,21 @@ class LinkHardwareTest {
     }
 
     @Test
+    fun bluetoothSwitchedOffIsNoFaultForTheOthers() {
+        val off = LinkHardware.items(listOf(Kind.MESH to "Mesh radio: Bluetooth is off"))
+        assertEquals(listOf(Item(Kind.MESH, State.WAIT, null)), off)
+        LinkHardware.received(7, 1_000, listOf(Item(Kind.MESH, State.LIVE, null)), 1_000)
+        assertEquals("no alert", emptyList<Item>(), LinkHardware.received(7, 2_000, off, 2_000))
+    }
+
+    @Test
+    fun twoBoardsOfOnePhoneCanBeToldApart() {
+        fun names(vararg n: String) = LinkStore.numbered(n.mapIndexed { i, s -> LinkCodec.Member(i + 1L, s) }).map { it.name }
+        assertEquals(listOf("A", "A board", "A board 2", "B board"), names("A", "A board", "A board", "B board"))
+        assertEquals("a number already taken", listOf("A board", "A board 3", "A board 2"), names("A board", "A board", "A board 2"))
+    }
+
+    @Test
     fun statusTextReadsBackWithTheSameState() {
         for (s in State.entries) {
             val item = Item(Kind.BT, s, "RTL8761BU")

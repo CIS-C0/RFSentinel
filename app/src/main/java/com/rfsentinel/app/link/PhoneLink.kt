@@ -351,7 +351,7 @@ object PhoneLink {
         groupKey = LinkStore.groupKey(c)
         meshKey = groupKey?.let { MeshCodec.messageKey(it) }
         myId = LinkStore.myId(c)
-        names = LinkStore.members(c).associate { it.id to it.name }
+        names = LinkStore.named(c).associate { it.id to it.name }
         tagSlot = Long.MIN_VALUE
     }
 
@@ -981,7 +981,7 @@ object PhoneLink {
         val renamed = l.peer?.name != them.name
         l.peer = them
         lastHeard[them.id] = System.currentTimeMillis()
-        if (LinkStore.addMembers(c, listOf(them) + known)) names = LinkStore.members(c).associate { it.id to it.name }
+        if (LinkStore.addMembers(c, listOf(them) + known)) names = LinkStore.named(c).associate { it.id to it.name }
         if (!l.ready) {
             l.ready = true
             l.readyAt = System.currentTimeMillis()
@@ -1084,12 +1084,12 @@ object PhoneLink {
                 .forEach { sendSealed(it, byteArrayOf(LinkCodec.HARDWARE.toByte()) + payload) }
         val m = liveRefs.resolve(if (got.time != 0L) got else got.with(now, got.devices), now)
         val c = ctx ?: return
-        m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.members(c).associate { x -> x.id to x.name } }
+        m.name?.let { if (LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, it)))) names = LinkStore.named(c).associate { x -> x.id to x.name } }
         lastHeard[m.origin] = now
         if (from == null) (if (viaNet) lastHeardNet else lastHeardMesh)[m.origin] = now
         m.board?.let {
             if (LinkStore.members(c).none { x -> x.id == m.origin }) {
-                LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, "RFS-32 board"))); names = LinkStore.members(c).associate { x -> x.id to x.name }
+                LinkStore.addMembers(c, listOf(LinkCodec.Member(m.origin, "RFS-32 board"))); names = LinkStore.named(c).associate { x -> x.id to x.name }
             }
             BoardControl.received(c, m.origin, it, now); changed(); return
         }
@@ -1327,7 +1327,7 @@ object PhoneLink {
         if (!p.confirmed) return false
         val gk = groupKey ?: LinkStore.groupKey(c) ?: return false
         LinkStore.addMembers(c, listOf(peer))
-        names = LinkStore.members(c).associate { it.id to it.name }
+        names = LinkStore.named(c).associate { it.id to it.name }
         val members = listOf(LinkStore.me(c)) + LinkStore.members(c)
         send(l, byteArrayOf(LinkCodec.PAIR_GROUP.toByte()) + LinkCrypto.seal(key, 0, LinkCodec.group(gk, members)))
         l.closeWhenDrained = true

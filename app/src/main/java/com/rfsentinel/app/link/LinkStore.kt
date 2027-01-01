@@ -92,6 +92,17 @@ object LinkStore {
         }.filter { it.id != me }
     }
 
+    /** [members] for the screen: two boards of one phone may sign with the same name, the later ones get a number. */
+    fun named(c: Context): List<LinkCodec.Member> = numbered(members(c))
+
+    fun numbered(list: List<LinkCodec.Member>): List<LinkCodec.Member> {
+        val taken = list.mapTo(HashSet()) { it.name }
+        val seen = HashSet<String>()
+        return list.map { m ->
+            if (seen.add(m.name)) m else m.copy(name = generateSequence(2) { it + 1 }.map { "${m.name} $it" }.first { taken.add(it) })
+        }
+    }
+
     /** Adds Sentinels (or updates their names); true when something changed. */
     @Synchronized
     fun addMembers(c: Context, list: List<LinkCodec.Member>): Boolean {
