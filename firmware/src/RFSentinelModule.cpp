@@ -248,11 +248,10 @@ bool startWifi()
     while (!(mask() & (1u << (first - 1))))
         first++;
     channel = first;
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    cfg.nvs_enable = 0; // nothing of ours is stored
     wifi_promiscuous_filter_t filter = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA};
     esp_err_t e;
-    if ((e = esp_wifi_init(&cfg)) != ESP_OK)
+    // On its own beside a broker there is as little room as for a visit: with full buffers it sent, but never listened again.
+    if ((e = rfsnet::startDriver(alone(linkedBefore))) != ESP_OK)
         return fail("init", e);
     if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK)
         return fail("storage", e);

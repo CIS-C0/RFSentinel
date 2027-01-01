@@ -28,6 +28,7 @@ size_t info(char *text, size_t cap, bool radioBusy); // "net=<hash hex>|0;netst=
 const char *restarted();                          // the word for why the board restarted itself, "": it didn't
 void look();                                     // CMD_LOOK, from any task: join now, only to look for a sign-in page
 const char *answer();                            // main loop: null, or once per look() the page's address ("" = none)
+int startDriver(bool small);                      // esp_wifi_init and its answer; [small]: fewer buffers on a board without PSRAM
 bool busy();                                     // the WiFi radio is ours: nobody else may start, stop or tune it
 // Main loop; true when the radio was just given back. [mayLook]: a look() may run, also while a phone is linked.
 bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)());

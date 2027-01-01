@@ -484,7 +484,7 @@ static bool sixtyDays()
 static bool littleMemory()
 {
     return power([] { // what an ESP32-S3 without PSRAM has beside a 10.8 KB setup
-        emuWifiTakes = 50000; emuFreeHeap = 70000;
+        emuWifiTakes = 50000; emuFreeHeap = 57200;
         boot(); connect(); run(500); giveSetup(setup(RULES)); run(500);
         CHECK(emuWifi.promiscuous && has(info(), "state=waiting;")); // waits on flash: the relay goes on
         leave(); run(30000);
@@ -493,14 +493,24 @@ static bool littleMemory()
         CHECK(!emuSent.empty());
         connect(); run(1500);
         CHECK(emuWifi.promiscuous && has(info(), "state=waiting;") && !has(info(), "alone=0;")); // gives its memory back while the phone listens
-        emuFreeHeap = 64000; leave(); run(30000);
+        emuFreeHeap = 51200; leave(); run(30000);
         CHECK(!emuWifi.promiscuous && rfsalone::on() && has(info(), "state=nowifi;")); // and it says so when nothing is left to give
-        emuFreeHeap = 70000; run(20000);
+        emuFreeHeap = 57200; run(20000);
         CHECK(emuWifi.promiscuous && !has(info(), "state=nowifi;"));
         emuFreeHeap = 150000; connect(); run(200); leave(); run(200);
         CHECK(rfsalone::on());
-        emuFreeHeap = 70000; connect(); run(100);
+        emuFreeHeap = 57200; connect(); run(100);
         CHECK(has(info(), "state=waiting;")); // the phone is back within a second: the old setup makes room before the new one comes
+    });
+}
+static bool sendsAndListens()
+{
+    return power([] { // without PSRAM, beside a broker: what is room enough for a visit is room enough to listen again
+        emuWifiTakes = 50000; emuFreeHeap = 64000;
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); run(300); leave();
+        for (int i = 0; i < 1800; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
+        CHECK(emuNet.published.size() > 5 && has(info(), "netst=ok;"));
+        CHECK(emuWifi.promiscuous && !has(info(), "state=nowifi;"));
     });
 }
 static bool limits()
@@ -679,6 +689,7 @@ static const Test TESTS[] = {
     {"alone: 60 days, clock wrap included", sixtyDays},
     {"alone: busy channel, duty cycle, switched off, out of memory", limits},
     {"alone: little memory: smaller tables rather than no WiFi, or it says so", littleMemory},
+    {"home WiFi: little memory: it listens again after each visit", sendsAndListens},
     {"control: only new commands of the group to this board count, kept over restarts and power cuts", commands},
     {"control: the answer is the spec's, byte for byte", goldenControl},
     {"power saving: a quarter of the time alone, all of it with a phone", powerSaving},

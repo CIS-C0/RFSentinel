@@ -154,7 +154,7 @@ struct EmuWifi {
 inline EmuWifi emuWifi;
 #define EMU_WIFI_NEEDS(x) std::lock_guard<std::recursive_mutex> g(emuWifi.m); if (!emuWifi.x) return 1; \
     if (emuWifi.owner != std::this_thread::get_id()) EMU_DIE("two tasks on the WiFi driver")
-inline int esp_wifi_init(const wifi_init_config_t *)
+inline int esp_wifi_init(const wifi_init_config_t *c)
 {
     std::lock_guard<std::recursive_mutex> g(emuWifi.m);
     if (emuWifi.failInits) { emuWifi.failInits--; return 0x101; }
@@ -163,7 +163,7 @@ inline int esp_wifi_init(const wifi_init_config_t *)
     emuWifi.inits++;
     emuWifi.deaf = false;
     emuWifi.init = true;
-    emuWifiHolds = emuWifiTakes;
+    emuWifiHolds = emuWifiTakes ? emuWifiTakes - 1600 * (16 - c->static_rx_buf_num - c->static_tx_buf_num) : 0;
     return 0;
 }
 inline int esp_wifi_set_storage(int) { EMU_WIFI_NEEDS(init); return 0; }

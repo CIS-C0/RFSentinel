@@ -180,9 +180,17 @@ esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *c)
         busy = xSemaphoreCreateMutex();
         xTaskCreatePinnedToCore(airTask, "emuWifi", 6656, nullptr, 23, nullptr, 0); // the driver's own priority and stack
     }
+    bool full = false;
     for (auto &m : driverMemory)
-        if (left-- > 0 && !m && !(m = heap_caps_malloc(4600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)))
-            return ESP_ERR_NO_MEM;
+        if (left-- > 0 && !m && !full)
+            full = !(m = heap_caps_malloc(4600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    if (full) { // gives back what it took, as the real one
+        for (auto &m : driverMemory) {
+            heap_caps_free(m);
+            m = nullptr;
+        }
+        return ESP_ERR_NO_MEM;
+    }
     wifiInit = true;
     return ESP_OK;
 }

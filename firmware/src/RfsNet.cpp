@@ -200,15 +200,7 @@ const char *join(const Job &j)
         mbedtls_platform_set_calloc_free(tlsMemory, free);
     }
     dropped = 0;
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    init.nvs_enable = 0;
-    if (!heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) { // a few hundred bytes to send: speed is no matter, room is
-        init.static_rx_buf_num = 4;
-        init.dynamic_rx_buf_num = 8;
-        init.static_tx_buf_num = 4;
-        init.ampdu_rx_enable = init.ampdu_tx_enable = 0;
-    }
-    if (!netif || esp_wifi_init(&init) != ESP_OK)
+    if (!netif || startDriver(true) != ESP_OK)
         return "nomemory";
     wifi_config_t w = {};
     memcpy(w.sta.ssid, j.conf.ssid, strnlen(j.conf.ssid, sizeof w.sta.ssid));
@@ -525,6 +517,22 @@ const char *answer()
         return nullptr;
     answered = false;
     return signIn ? signIn : "";
+}
+
+int startDriver(bool small)
+{
+    wifi_init_config_t full = WIFI_INIT_CONFIG_DEFAULT();
+    full.nvs_enable = 0; // nothing of ours is stored
+    if (small && !heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) { // 13 KB less, and no burst takes 50 KB more
+        wifi_init_config_t less = full;
+        less.static_rx_buf_num = less.static_tx_buf_num = 4;
+        less.dynamic_rx_buf_num = 8;
+        less.ampdu_rx_enable = less.ampdu_tx_enable = 0; // they need more buffers than that
+        int e = esp_wifi_init(&less);
+        if (e == ESP_OK || e == ESP_ERR_NO_MEM)
+            return e;
+    }
+    return esp_wifi_init(&full);
 }
 
 bool busy()

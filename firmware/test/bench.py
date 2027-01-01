@@ -70,6 +70,9 @@ def native(a):
     mod = os.path.join(work, "src", "modules", "rfs")
     build.PATCHED.append("variants/native/portduino.ini")
     build.fetch(work)
+    # This version is gone from PlatformIO's registry (2027-01): the same one from its own repository.
+    build.apply([], [("variants/native/portduino.ini", "lovyan03/LovyanGFX@1.2.21",
+                      "https://github.com/lovyan03/LovyanGFX/archive/refs/tags/1.2.21.zip", 1)], work)
     shutil.rmtree(mod, ignore_errors=True)
     if not os.path.exists(stock):
         subprocess.run(pio, cwd=work, check=True)
