@@ -2,4 +2,5 @@
 - Main screen: says which phone or board the data from the internet comes from
 - Board's card: says when a phone sends for it
 - Meshtastic card follows at once when Bluetooth is turned off
-- Clearer reasons when a board can't send
+- Bluetooth off on another phone is no longer shown as an error
+- Two boards with the same name get a number
