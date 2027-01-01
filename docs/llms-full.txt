@@ -1825,7 +1825,7 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | USB-C splitter: charge the phone with an adapter plugged in | ~$12 | Amazon US | Amazon Canada |
 
-| Powered USB-C hub: several dongles at once (US: Anker 332, Canada: UGREEN Revodok) | ~$25 | Amazon US | Amazon Canada |
+| Powered USB-C hub: several dongles at once (UGREEN, three USB-A ports) | ~$25 | Amazon US | Amazon Canada |
 
 | USB 3.0 extension cable: adapter on the dash or a window | ~$10 | Amazon US | Amazon Canada |
 
