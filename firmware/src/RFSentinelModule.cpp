@@ -43,6 +43,7 @@ constexpr uint32_t WIFI_RETRY_MS = 15000;
 constexpr size_t INFO_MAX = 240;              // under the smallest record a link carries (244)
 constexpr uint16_t MAX_FRAME = 512;           // largest record batch in one notification or USB frame
 constexpr uint32_t SERIAL_KEEP_MS = 45000;   // the app repeats its config every 15 s over USB
+constexpr uint32_t GONE_MS = 2 * 60000;      // no word for so long from an app that repeats its wishes: it was closed
 constexpr uint32_t CARE_MS = 5000;           // how often [care] looks
 constexpr uint32_t DEAF_MS = 5 * 60000;      // no frame on any channel for so long: the WiFi driver is started again
 constexpr uint32_t SERIAL_BYTES_PER_MS = 8;  // 70 % of 115200 baud: a UART bridge blocks while it sends
@@ -64,6 +65,8 @@ std::atomic<bool> configDirty, wantActive, statusNow, infoNow;
 // The relay was asked for on this subscription. A bonded phone's old subscription comes back by itself when any app on it
 // connects (the Meshtastic app), and that alone must not stop the board from watching for itself.
 std::atomic<bool> asked;
+std::atomic<uint32_t> askedMs;             // its last command
+std::atomic<bool> repeats;                 // it says so again every 15 s (app 2.55 and later)
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
 std::atomic<uint8_t> dwell10ms{15};         // 150 ms, what every app sends: the board decides itself (STAY_MS)
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
@@ -602,6 +605,9 @@ class ControlCallbacks : public NimBLECharacteristicCallbacks
         if (v.length() < 1)
             return;
         connHandle = desc->conn_handle;
+        uint32_t now = millis(), ago = now - askedMs;
+        repeats = asked && (repeats || (ago > 10000 && ago < 30000));
+        askedMs = now;
         asked = true;
         command(v.data(), v.length(), false);
     }
@@ -632,6 +638,14 @@ int32_t RFSentinelModule::runOnce()
     if (!ring && !(ring = xRingbufferCreate(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) ? RING_BYTES : RING_SMALL, RINGBUF_TYPE_NOSPLIT))) {
         LOG_ERROR("RFSentinel: no memory for the relay buffer, relay off");
         return disable();
+    }
+    // The Meshtastic app on the same phone keeps the link up when this one is closed, and nobody unsubscribes.
+    uint32_t last = askedMs; // before millis(): a command meanwhile makes it no older
+    if (asked && repeats && millis() - last > GONE_MS) {
+        asked = repeats = false;
+        wantActive = false;
+        configDirty = true;
+        note("the app stopped answering on a link that stays up: on its own again");
     }
     bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0 && asked;
     bool usb = serialOut && (int32_t)(serialUntil - millis()) > 0;

@@ -177,6 +177,7 @@ class BoardsTogetherTest {
 
     /** Bluetooth is off here: every board waits, none holds the turn, and a removed one is gone. */
     @Test fun startsKeepsAndStopsTheChosenOnes() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION") // what the build adds for receivers
         fun idle() = shadowOf(Looper.getMainLooper()).idle()
         MeshBle.start(app, listOf(a, b), null) {}; idle()
         assertEquals(listOf(a, b), MeshBle.states.map { it.address })

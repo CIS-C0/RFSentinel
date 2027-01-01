@@ -27,7 +27,7 @@ class BluetoothOffTest {
     private val board = "AA:BB:CC:00:00:01"
 
     @Before fun on() {
-        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION") // what the build adds for receivers
         shadowOf(adapter).setEnabled(true)
         shadowOf(adapter.getRemoteDevice(board)).setBondState(BluetoothDevice.BOND_BONDED)
     }

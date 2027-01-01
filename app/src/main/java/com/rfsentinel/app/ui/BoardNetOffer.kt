@@ -15,6 +15,11 @@ import com.rfsentinel.app.util.Prefs
 object BoardNetOffer {
     const val STATUS = "RFS-32 board: it sends over WiFi, but this phone's internet relay is off"
 
+    /** A phone heard this recently is sending now; a board quiet for this long isn't. */
+    private const val PHONE_MS = 3 * 60_000L
+    private const val LATE_MS = 5 * 60_000L
+    private const val SILENT_MS = 30 * 60_000L
+
     fun missing(on: Boolean, relayOn: Boolean, grouped: Boolean) = on && !relayOn && grouped
 
     /** [missing], and no board linked right now: what it hears isn't reaching this phone. */
@@ -27,8 +32,10 @@ object BoardNetOffer {
         val members = LinkStore.members(a)
         val all = members.map { it.id }.filter { BoardControl.isBoard(a, it) }
         val shown = apartIds(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) }, all, here, PhoneLink.lastHeardNet)
-        fun text(id: Long?) = apartText(Prefs.boardAlone(a), MqttRelay.ready, id?.let { PhoneLink.lastHeardNet[it] }?.let { System.currentTimeMillis() - it },
-            LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)), members.firstOrNull { it.id == id }?.name?.takeIf { all.size > 1 })
+        val now = System.currentTimeMillis()
+        val phone = members.filter { it.id !in all }.mapNotNull { m -> PhoneLink.lastHeardNet[m.id]?.let { m.name to now - it } }.minByOrNull { it.second }
+        fun text(id: Long?) = apartText(Prefs.boardAlone(a), MqttRelay.ready, id?.let { PhoneLink.lastHeardNet[it] }?.let { now - it },
+            LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)), members.firstOrNull { it.id == id }?.name?.takeIf { all.size > 1 }, phone)
         return shown.map(::text).ifEmpty { if (here.isEmpty()) listOf(text(null)) else emptyList() }
     }
 
@@ -40,14 +47,22 @@ object BoardNetOffer {
         own.ifEmpty { all.filter { it in heard }.sortedByDescending { heard[it] }.take(3) }
             .filter { it !in here && (here.isEmpty() || it in heard) }
 
-    /** [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends; [trouble]: why its last try failed; [name]: when there are several. */
-    fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int, trouble: String? = null, name: String? = null): String = "${name ?: "RFS-32 board"}: " + when {
+    /**
+     * [agoMs]: since a board was last heard through the relay, null when never; [everyS]: how often it sends; [trouble]: why its last try failed; [name]: when there are several;
+     * [phone]: the group's phone heard last through the relay, and how long ago. A board linked to a phone goes quiet: that phone sends what it hears. */
+    fun apartText(alone: Boolean, relayReady: Boolean, agoMs: Long?, everyS: Int, trouble: String? = null, name: String? = null, phone: Pair<String, Long>? = null): String = "${name ?: "RFS-32 board"}: " + when {
         !alone -> "it sends nothing by itself, Keep watching without the phone is off"
         !relayReady -> "waiting for this phone's internet relay to connect"
+        phone != null && phone.second < PHONE_MS && (agoMs == null || agoMs > maxOf(LATE_MS, everyS * 2_000L)) ->
+            (when { // amber when late: whether the board is linked to that phone isn't known here
+                agoMs == null -> "waiting for its first send by itself"
+                agoMs > maxOf(SILENT_MS, everyS * 3_000L) -> "waiting, nothing from it by itself for ${Answer.time(agoMs)}"
+                else -> "last sent by itself ${Answer.time(agoMs)} ago"
+            }) + ". ${phone.first} is sending: if the board is connected to it, what it hears comes through there"
         agoMs == null && trouble != null -> "last WiFi try, ${trouble.substringBefore(". ")}"
         agoMs == null -> "waiting for its first send over WiFi, it can take ${maxOf(1, (everyS + 59) / 60)} min or more"
         agoMs < 60_000 -> "on its own, heard over the internet just now"
-        agoMs > maxOf(30 * 60_000L, everyS * 3_000L) -> "waiting, nothing from it over the internet for ${Answer.time(agoMs)}. While a phone is connected to it, that phone sends for it"
+        agoMs > maxOf(SILENT_MS, everyS * 3_000L) -> "waiting, nothing from it over the internet for ${Answer.time(agoMs)}. While a phone is connected to it, that phone sends for it"
         else -> "on its own, heard over the internet ${agoMs / 60_000} min ago"
     }
 

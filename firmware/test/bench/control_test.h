@@ -424,6 +424,23 @@ static bool twoApps()
         CHECK(count(REC_WIFI, "after") == 1);
     });
 }
+static bool appGone()
+{
+    return power([] { // the app was closed, but the Meshtastic app on the same phone keeps the link: nobody unsubscribes
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup());
+        for (int i = 0; i < 20; i++) { run(15000); write(CONFIG); } // as the app does, every 15 s
+        size_t before = emuNet.published.size();
+        CHECK(!before);
+        hear(10 * 60);
+        CHECK(emuNet.published.size() > before);
+        connect(); got.clear(); air(mgmt(0x80, 9, "back")); run(300); // the app is back
+        CHECK(count(REC_WIFI, "back") == 1);
+    }) && power([] { // an app that never repeats (before 2.55) keeps its relay
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); hear(10 * 60);
+        got.clear(); air(mgmt(0x80, 9, "old")); run(300);
+        CHECK(count(REC_WIFI, "old") == 1 && emuNet.published.empty());
+    });
+}
 static bool visitedLongAgo()
 {
     return power([] { // the phone's visit ends a row of failures: the next one isn't the last straw

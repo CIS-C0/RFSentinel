@@ -693,6 +693,7 @@ static const Test TESTS[] = {
     {"home WiFi: a phone's visit ends a row of failures", visitedLongAgo},
     {"home WiFi: says when the flash stops the sends", flashGone},
     {"relay: another app on the same board changes nothing", twoApps},
+    {"home WiFi: the app gone, its link kept by another app", appGone},
     {"on its own for days: after any trouble the packets arrive again", days},
     {"hostile input on every interface (60000 rounds)", hostile},
     {"three tasks at once", threeTasks},

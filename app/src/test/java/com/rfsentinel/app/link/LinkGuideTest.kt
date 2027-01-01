@@ -49,6 +49,14 @@ class LinkGuideTest {
         val old = com.rfsentinel.app.ui.BoardNetOffer.apartText(true, true, 168 * 60_000L, 60, name = "Phone board 2")
         assertTrue(old, old.startsWith("Phone board 2: waiting, nothing from it over the internet for 2 h 48 min."))
         assertEquals("silent for hours isn't green", com.rfsentinel.app.ui.StatusPanel.State.WAIT, com.rfsentinel.app.ui.StatusPanel.stateOf(old))
+        fun p(ago: Long?, phoneAgo: Long, every: Int = 60) = com.rfsentinel.app.ui.BoardNetOffer.apartText(true, true, ago, every, "x", phone = "Phone 2" to phoneAgo)
+        assertTrue(p(12 * 60_000L, 20_000), "last sent by itself 12 min ago. Phone 2 is sending" in p(12 * 60_000L, 20_000))
+        assertTrue("why its last try failed matters less than who sends", "waiting for its first send by itself. Phone 2" in p(null, 20_000))
+        assertEquals(com.rfsentinel.app.ui.StatusPanel.State.LIVE, com.rfsentinel.app.ui.StatusPanel.stateOf(p(12 * 60_000L, 20_000)))
+        assertEquals(com.rfsentinel.app.ui.StatusPanel.State.WAIT, com.rfsentinel.app.ui.StatusPanel.stateOf(p(50 * 60_000L, 20_000)))
+        assertTrue("the phone stopped too", "Phone 2" !in p(12 * 60_000L, 10 * 60_000L))
+        assertTrue("the board sends by itself", "Phone 2" !in p(60_000, 20_000))
+        assertTrue("its next one isn't due yet", "Phone 2" !in p(50 * 60_000L, 20_000, 3600))
         assertTrue("a slow one isn't late", "ago" in t(ago = 60 * 60_000L, every = 3600))
     }
 
