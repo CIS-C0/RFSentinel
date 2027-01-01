@@ -145,7 +145,7 @@
 
 <details class="faq" id="can-v2x">
 <summary>Can a phone pick up emergency vehicles' car-to-car radio (V2X)?</summary>
-<div><p>In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. RFS-32 Relay on an ESP32-C5 can also listen part of the time (experimental, not tried on hardware). North America uses C-V2X, which it can't receive. See <a href="hardware-technical.html#v2x">V2X</a>.</p></div>
+<div><p>In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. RFS-32 Relay on an ESP32-C5 can also listen part of the time (experimental). North America uses C-V2X, which it can't receive. See <a href="hardware-technical.html#v2x">V2X</a>.</p></div>
 </details>
 <details class="faq" id="can-see-nearby-devices">
 <summary>Can I see every Bluetooth and WiFi device near me on Android?</summary>
@@ -736,7 +736,7 @@
 <details class="faq" id="which-wifi-antennas">
 <summary>Which WiFi antennas and adapters work?</summary>
 <div>
-<p>The adapter matters first: its <b>chip</b> must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, MT7925U, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U are new and not tried on an adapter yet.</p>
+<p>The adapter matters first: its <b>chip</b> must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, MT7925U, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U are new and experimental.</p>
 <p>Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.</p>
 <p>Adapters sold as AC1300 depend on the chip inside: those with an RTL8812BU / 8822BU, like the TP-Link Archer T3U, are supported; the same speed rating alone says nothing about the chip.</p>
 </div>

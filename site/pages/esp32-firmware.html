@@ -113,8 +113,8 @@
 
 <h2 id="boards">Which boards</h2>
 <p><b>RFS-32 Mesh</b> (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.</p>
-<p><b>RFS-32 Relay</b> (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental and not tried on hardware. Less WiFi is heard meanwhile.</p>
-<p><b>ESP32-DIV V2</b> (relay only, 2.4 GHz, experimental, not tested on a real board yet): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.</p>
+<p><b>RFS-32 Relay</b> (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental. Less WiFi is heard meanwhile.</p>
+<p><b>ESP32-DIV V2</b> (relay only, 2.4 GHz, experimental): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.</p>
 <p><b>RFS-32 Relay, generic ESP32-S3</b> (relay only, 2.4 GHz): any other ESP32-S3 board, such as an ESP32-S3 DevKitC or a no-name S3 board with 4 MB of flash or more. <a href="hardware.html#buy">Where to buy</a>.</p>
 
 <h2 id="what">What it does</h2>
@@ -124,8 +124,8 @@
 <li><b>Bluetooth</b>: a passive scan from the board's own antenna, usually further out than the phone's.</li>
 <li><b>Only while linked</b>: the board listens only while RF Sentinel is connected to it and stops when the phone leaves. It stores nothing and the relay never transmits on WiFi, unless you turn on one of the two options below.</li>
 <li><b>Keep watching without the phone</b> (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the other devices it hears. New devices go first, then short "still here" updates, as fast as the channel's quiet time and your region's rules allow. By our calculation 80 devices take about 1 to 2 minutes to show up on LongFast (3 to 4 on a busy mesh), and about 15 seconds on MediumFast or ShortFast, which reach less far and need every node on the same preset. It starts by itself after a power cut, no phone needed (0.4.0 and later; the phones of the group need RF Sentinel 2.56 or later). Over Bluetooth or USB it's live.</li>
-<li><b>Control over LoRa</b> (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, not yet tested on real boards): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.</li>
-<li><b>Send over your own WiFi</b> (RFS-32 Mesh 0.5.0, off by default, not yet tested on real boards): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash. If that WiFi has a sign-in page, the app opens it on your phone (0.5.2 and later, not yet tried on a real network).</li>
+<li><b>Control over LoRa</b> (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, experimental): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.</li>
+<li><b>Send over your own WiFi</b> (RFS-32 Mesh 0.5.0, off by default, experimental): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash. If that WiFi has a sign-in page, the app opens it on your phone (0.5.2 and later, experimental).</li>
 <li><b>Locked like Meshtastic</b>: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.</li>
 </ul>
 
@@ -143,7 +143,7 @@
 </details>
 <details class="faq" id="q-fw-phone">
 <summary>Can I flash the board from my phone?</summary>
-<div><p>Yes. In RF Sentinel 2.65 and later: <b>Settings → External hardware → Update a board over USB</b> (new, not yet tested on real boards). Or with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use <b>Connect and flash</b>. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.</p></div>
+<div><p>Yes. In RF Sentinel 2.65 and later: <b>Settings → External hardware → Update a board over USB</b> (new, experimental). Or with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use <b>Connect and flash</b>. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.</p></div>
 </details>
 <details class="faq" id="q-fw-ouispy">
 <summary>Is this the same as OUI-Spy?</summary>
@@ -155,7 +155,7 @@
 </details>
 <details class="faq" id="q-fw-portal">
 <summary>Can an ESP32 join a WiFi with a sign-in page (captive portal)?</summary>
-<div><p>Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a <b>Sign in</b> button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Not yet tried on a real network.</p></div>
+<div><p>Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a <b>Sign in</b> button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Experimental.</p></div>
 </details>
 <details class="faq" id="q-fw-source">
 <summary>Where is the source?</summary>

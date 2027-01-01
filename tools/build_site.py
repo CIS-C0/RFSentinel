@@ -88,9 +88,10 @@ GROUPS = [
         ('alternatives.html', 'Compared with other tools', 'Flock You, OUI-Spy, Wardrive Go, Fieldwatch, AirGuard and more, and which ones work together.'),
         ('open-source-tools-android.html', 'rtl_433, dump1090 & more on Android', 'The open-source projects RF Sentinel builds on, credited, and what each one becomes on a phone.'),
         ('sophia-alternative.html', 'Free SØPHIA alternative', 'How RF Sentinel compares with SØPHIA.'),
+        ('corsaview-alternative.html', 'Free CorsaView alternative', 'Road alerts instead of car meets: how RF Sentinel compares with CorsaView.'),
     ]),
 ]
-COMPARISONS = ("sophia-alternative.html",)
+COMPARISONS = ("sophia-alternative.html", "corsaview-alternative.html")
 
 
 def guide_links(rel, name, tag, about=False):

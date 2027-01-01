@@ -208,19 +208,19 @@
 
 <h2 id="v2x">V2X emergency vehicles</h2>
 <p>An ESP32-C5 running <a href="https://github.com/pit711/V2X2MAP" rel="noopener">V2X2MAP</a> (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is <code>"ITS5"</code>, seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. <code>esp/V2x.kt</code> finds the GeoNetworking ethertype <code>0x8947</code>, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only <b>emergency vehicles</b>: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.</p>
-<p>RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental, not tried on hardware): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.</p>
+<p>RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.</p>
 
 <h2 id="link">Sentinel Link and Meshtastic</h2>
 <ul>
 <li><b>Phone to phone</b> (<code>link/PhoneLink.kt</code>): Bluetooth LE GATT, no system pairing. Phones in a group find each other by a group tag in their advert that changes every 15 min.</li>
 <li><b>Pairing and encryption</b> (<code>link/LinkCrypto.kt</code>): P-256 ECDH key exchange confirmed by a 6-digit code both screens show (numeric comparison, so a man in the middle shows a different code). Keys come from HKDF-SHA256; each connection uses AES-256-GCM with one key per direction and counter nonces, and replayed messages are refused.</li>
-<li><b>Meshtastic</b> (<code>link/MeshNode.kt</code>): talks to your Meshtastic node over its phone Bluetooth API and adds a private "RFSentinel" channel keyed from the group key, so only your group can read it. Watchlist matches go first; up to 12 messages wait in the queue, retried every 10 to 120 s. A node serves one app at a time, so close the Meshtastic app. Not yet tested on real hardware.</li>
+<li><b>Meshtastic</b> (<code>link/MeshNode.kt</code>): talks to your Meshtastic node over its phone Bluetooth API and adds a private "RFSentinel" channel keyed from the group key, so only your group can read it. Watchlist matches go first; up to 12 messages wait in the queue, retried every 10 to 120 s. A node serves one app at a time, so close the Meshtastic app.</li>
 </ul>
 
 <h2 id="limits">Limits</h2>
 <ul>
 <li>An SDR alert means energy on a channel, not a confirmed police radio. VHF / UHF are shared with businesses, and an encrypted P25 system still shows grants but no voice.</li>
-<li>P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental and untested on many systems.</li>
+<li>P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental.</li>
 <li>One dongle covers about 2 MHz at a time: a band is swept, so a short transmission can be missed while the tuner is elsewhere.</li>
 <li>USB power: an SDR or AC WiFi adapter can draw more than some phones give; use a powered hub or Y-cable if it keeps dropping.</li>
 <li>Monitor-mode WiFi drivers marked experimental (RTL8812AU, AR9271, MT7921AU, MT7925U) may not start on every board revision.</li>

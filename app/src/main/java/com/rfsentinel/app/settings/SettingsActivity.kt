@@ -1274,7 +1274,7 @@ class SettingsActivity : AppCompatActivity() {
                 "• Meshtastic or MeshCore radios, on USB or over Bluetooth (experimental): the nodes they hear land on the map. " +
                 "Read-only, nothing on the radio changes. This only lists nodes: to share with another phone, link both in Sentinel Link.\n\n" +
                 "AWUS036ACS 5 GHz (experimental, off by default): the RTL8811AU / 8821AU also hops 5 GHz channels 36-48 and " +
-                "149-165. Untested on every unit: if it misbehaves, turn it off and send the USB WiFi adapter log. Applies when the adapter is plugged in.\n\n" +
+                "149-165. Experimental: if it misbehaves, turn it off and send the USB WiFi adapter log. Applies when the adapter is plugged in.\n\n" +
                 "Adapter light: the AWUS036ACS blinks with received traffic; switch it off to keep it dark (for example in a car at night). " +
                 "Only adapters whose light the app can control have this option (the RTL8811AU / 8821AU); the others keep their own behaviour. " +
                 "Applies at once.\n\n" +
@@ -1410,7 +1410,7 @@ class SettingsActivity : AppCompatActivity() {
             toggle("Show this scan on my watch", Prefs.watchApp(this@SettingsActivity),
                 "For a Wear OS 3 watch paired with this phone. Install RFSentinel-wear from the release page on GitHub on the watch, start scanning here, then open RF Sentinel " +
                     "there: it shows what is flagged, vibrates on alerts and can snooze them. Discreet mode counts there too.\n\nIt goes straight over Bluetooth, " +
-                    "encrypted, without a Google service. Not yet tested on a real watch.") {
+                    "encrypted, without a Google service. Experimental.") {
                 Prefs.setWatchApp(this@SettingsActivity, it)
                 if (it && ScanForegroundService.isRunning) com.rfsentinel.app.link.WatchLink.start(this@SettingsActivity) else com.rfsentinel.app.link.WatchLink.stop()
             }
@@ -1429,7 +1429,7 @@ class SettingsActivity : AppCompatActivity() {
                 setOnClickListener { scannerWifi() }
             }, "For an SDS200 on your network, or a BCD536HP with its WiFi dongle. Connect the scanner to the same WiFi as this phone, or this phone " +
                 "to the scanner's own. A scanner on the USB cable goes first.\n\nThe scanner has no password: anyone on that WiFi can control it, and " +
-                "what it sends isn't encrypted. Use a WiFi you trust. Not yet tested on a real scanner.", "Connect over WiFi"))
+                "what it sends isn't encrypted. Use a WiFi you trust. Experimental.", "Connect over WiFi"))
             addView(infoRow(choiceRow("Alert on calls", com.rfsentinel.app.sdr.Uniden.Alerts.entries.map { it.label }, Prefs.scannerAlerts(this@SettingsActivity).ordinal) {
                 Prefs.setScannerAlerts(this@SettingsActivity, it)
             }, "Which calls alert, by the service type the scanner has for the channel, else by the names of the channel, its department and its system. Every call is listed under " +
@@ -2098,8 +2098,8 @@ class SettingsActivity : AppCompatActivity() {
             "out of reach for 5 minutes gives its channels back.")
         info(usbV2xSwitch, "For RTL8812BU / RTL8822BU and RTL8811CU / RTL8821CU adapters. Looks at the car-to-car channels (5.9 GHz) for a moment every two seconds, between WiFi " +
             "channels: emergency vehicles, road works and traffic lights that announce themselves, mostly in Europe. Newer US and Chinese cars use a " +
-            "cellular radio (C-V2X) no WiFi adapter can hear. Experimental, not tried on a real adapter yet.")
-        info(mt7921FwSwitch, "Experimental, not tried on a real adapter yet. MediaTek's build of December 2026 instead of the one of February 2026 this app " +
+            "cellular radio (C-V2X) no WiFi adapter can hear. Experimental.")
+        info(mt7921FwSwitch, "Experimental. MediaTek's build of December 2026 instead of the one of February 2026 this app " +
             "normally uses. Raw signals are off with it. If it doesn't start, the usual firmware is loaded instead; the USB WiFi log says which one " +
             "runs. Downloaded once from kernel.org, which sees your IP address. Applies when the adapter next starts.")
         info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")
@@ -4376,7 +4376,7 @@ class SettingsActivity : AppCompatActivity() {
             val missing = if (on) com.rfsentinel.app.usb.Firmware.missing(this, com.rfsentinel.app.usb.Firmware.MT7961_NEWER) else emptyList()
             if (missing.isEmpty()) Prefs.setMt7921NewFw(this, on)
             else com.rfsentinel.app.usb.FirmwarePrompt.offer(this, "newer MT7921AU", missing,
-                "Experimental: a newer firmware from the adapter's maker, not tried on a real adapter yet. The usual one is used if it doesn't start.") { here ->
+                "Experimental: a newer firmware from the adapter's maker. The usual one is used if it doesn't start.") { here ->
                 Prefs.setMt7921NewFw(this, here)
                 mt7921FwSwitch.isChecked = here
             }

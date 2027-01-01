@@ -180,7 +180,7 @@ Samsung, Xiaomi or OnePlus stopping the scan? Set RF Sentinel's battery usage to
 | **Waze reports** *(online, off by default)* | Police reported by Waze users, and any other kind you tick (accidents, hazards, road closures, traffic jams), each with its own level: sound and voice, notification only, or silent. Shows what Waze says it is (hiding, mobile speed camera...) | Two sources: your own OpenWeb Ninja API key, or *Waze direct* (opt-in: no key, free, sends Waze your IP address and a position rounded to a 1 km grid). You set the alert range (100 m to 10 km), the map range, and how often Waze is asked (15 s to 5 min direct, 2 to 10 min OpenWeb Ninja), slower when parked and faster on fast roads. Scored by distance, age and driver confirmations and re-scored every second as you move, so an alert fires the moment a report comes into range, not at the next check. Optional: only alert for reports on the road you're on, ahead of you (checked against the map's roads: a parallel road, a cross street, an overpass or a report behind you stays quiet; while you are guided to a destination the route decides: only reports on the part still ahead of you count, corners included; the ones that aren't on your way are left off the list unless you turn that off, and stay on the map), and spoken call-outs at 1 km, 500 m and 200 m. Third-party service, at your own risk |
 | **Card skimmers** | Bluetooth modules inside gas-pump and ATM skimmers | HC-05 / HC-06 / HC-03 / RN42 / BT04-A names, serial-port service |
 | **Hacking tools** *(off by default)* | Flipper Zero, Pwnagotchi, WiFi Pineapple, ESP deauthers, evil twin WiFi networks, Bluetooth spam floods, **WiFi deauth attacks** | Flipper UUIDs / company ID `0x0E29` / IEEE block, Pwnagotchi beacon JSON, default SSIDs, same network name from two makers with mismatched security, bursts of new pairing pop-ups; with a USB WiFi adapter, floods of unprotected deauthentication frames knocking devices off a network |
-| **Emergency vehicles and traffic light preemption (V2X)** | Police, fire, ambulance and safety cars that broadcast European car-to-car radio (ITS-G5) | Needs an ESP32-C5 with the [V2X2MAP](https://github.com/pit711/V2X2MAP) firmware, an ESP32-C5 running RFS-32 Relay (part of the time, off by default, experimental, not tried on hardware), or an RTL8812BU / RTL8822BU or RTL8811CU / RTL8821CU USB WiFi adapter (Settings → External hardware, off by default, experimental, not tried on a real adapter yet): the vehicle's own role, light bar and siren state and position (CAM), and its "emergency vehicle approaching" warnings (DENM). Ordinary cars are counted, not listed. Also **traffic light preemption** (SAE J2735): a vehicle asking a light for green, and the light giving way. In North America only the older DSRC radio is heard, not the newer C-V2X |
+| **Emergency vehicles and traffic light preemption (V2X)** | Police, fire, ambulance and safety cars that broadcast European car-to-car radio (ITS-G5) | Needs an ESP32-C5 with the [V2X2MAP](https://github.com/pit711/V2X2MAP) firmware, an ESP32-C5 running RFS-32 Relay (part of the time, off by default, experimental), or an RTL8812BU / RTL8822BU or RTL8811CU / RTL8821CU USB WiFi adapter (Settings → External hardware, off by default, experimental): the vehicle's own role, light bar and siren state and position (CAM), and its "emergency vehicle approaching" warnings (DENM). Ordinary cars are counted, not listed. Also **traffic light preemption** (SAE J2735): a vehicle asking a light for green, and the light giving way. In North America only the older DSRC radio is heard, not the newer C-V2X |
 | **Action & hidden cameras** *(off by default)* | GoPro, Insta360, DJI Osmo, YI, SJCAM, AKASO, Garmin VIRB, Ricoh THETA, Kodak PIXPRO, Sony action cams, Apeman, Campark...; WiFi spy cameras in setup mode (V380, LookCam Pro, TinyCam Pro, HDSmartIPC) | GoPro company ID `0x02F2` / UUIDs `0xFEA5` `0xFEA6`, Insta360 (Arashi Vision) `0x10D7` / `0xFC30`, IEEE blocks, names |
 | **Network cameras** *(off by default)* | Arlo, Blink, Ezviz, Wyze, Ring, Verkada, Avigilon Alta, Axis, Hanwha, Bosch, FLIR, March Networks, GeoVision, Mobotix, Sunell, IDIS... | SSIDs and IEEE blocks |
 
@@ -275,7 +275,7 @@ Everything the app does, grouped by area.
 <summary><b>Hardware</b></summary>
 
 - ESP32 boards over USB OTG (OUI-Spy, GhostESP, Marauder incl. dual-band ESP32-C5 boards, or through a Flipper Zero) or Bluetooth (OUI-SPY App-Controlled) add their detections and extend range
-- **Mesh radios:** a Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears on the map, read-only (experimental, untested on hardware)
+- **Mesh radios:** a Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears on the map, read-only (experimental)
 - **USB WiFi adapters in monitor mode** over OTG, no root: RTL8811AU / RTL8821AU (e.g. ALFA AWUS036ACS, 2.4 GHz; 5 GHz experimental, Settings → External hardware), **RTL8812AU** (e.g. ALFA AWUS036ACH, 2.4 + 5 GHz, experimental), **RTL8812BU / RTL8822BU** (2.4 + 5 GHz, e.g. TP-Link Archer T3U, Wise Tiger AC1200), **RTL8814AU** (ALFA AWUS1900, 2.4 + 5 GHz), **MT7612U** (ALFA AWUS036ACM, 2.4 + 5 GHz), **MT7921AU** (ALFA AWUS036AXML / AXM, WiFi 6E: 2.4 + 5 + **6 GHz**), **RTL8187** (ALFA AWUS036H), **RT3070** (ALFA AWUS036NH / NEH) and, experimental, **AR9271** (ALFA AWUS036NHA), **RT5370 / RT5372**, **MT7610U** (2.4 + 5 GHz), **MT7925U** (WiFi 7 adapters, 2.4 + 5 + 6 GHz), **RTL8811CU / RTL8821CU** (2.4 + 5 GHz), **RTL8812CU / RTL8822CU** (2.4 + 5 GHz), **RTL8188EU / EUS / FU** (2.4 GHz, e.g. TP-Link TL-WN722N v2 / v3), **RTL8192EU** (2.4 GHz, e.g. TP-Link TL-WN823N v2 / v3) and **MT7601U** (2.4 GHz, generic N150 mini dongles). No Android scan limit, longer range, and **client devices** (laptops, phones, cameras connected to a network) the phone's WiFi scan can't see. Single-antenna dongles are detected and handled automatically
 - **Requested networks:** the WiFi names nearby devices ask for (probe requests), from a USB adapter or a Marauder board, in an optional list; **watch** a name to get an alert whenever any device asks for it
 - **USB Bluetooth adapters** as a second Bluetooth LE scanner, no root: the Bluetooth part of an MT7921AU, RTL8821AU or RTL8822BU combo adapter, or a USB Bluetooth dongle (standard controllers, Realtek RTL8761B / 8761C and others), listening only, with LE Coded long range where the chip has it; devices it hears get a **USB BT** badge (Settings → External hardware)
@@ -325,7 +325,7 @@ Everything the app does, grouped by area.
 
 - **Phones that share:** link RF Sentinel phones near each other over Bluetooth with a 6-digit code; each one shows what the others detect (their external hardware too) on its list, radar and map, marked **VIA** with the phone's name, with full alerts. [How to](#sentinel-link-phones-that-share)
 - **Push to talk:** hold a button, speak for up to 10 seconds, and the linked phones hear it once their alerts are done speaking; over Bluetooth, the internet relay and, when you turn it on, Meshtastic (5 seconds at most), encrypted, off until you turn it on
-- **On satellite data:** on phone plans that offer it, only what Sentinel Link sends over your internet relay goes out; maps, cameras, aircraft and Waze wait for a normal network. Not yet tested on a real satellite network
+- **On satellite data:** on phone plans that offer it, only what Sentinel Link sends over your internet relay goes out; maps, cameras, aircraft and Waze wait for a normal network. Experimental
 - **Over Meshtastic:** reach Sentinels kilometres away through a Meshtastic LoRa node paired with the phone; watchlist matches go first. Experimental. [How to](#over-meshtastic-lora)
 - **Whichever way you're linked, the same alerts:** a phone with the internet relay on passes on what it gets from the group over Bluetooth and Meshtastic, boards and push to talk included. With a node, it also passes watchlist matches and alerts from the internet on to the mesh, and commands to a board. Everything stays encrypted
 - **More than devices is shared:** radio transmissions, Uniden scanner calls, watched talkgroups, radar detector signals, and signs of a fake cell tower, GPS jamming or a WiFi or Bluetooth attack reach the other phones too
@@ -663,13 +663,13 @@ merges into the list with a blue **ESP32** badge.
 
 | Firmware | Link | What RF Sentinel gets |
 |---|---|---|
-| [RFS-32](https://cis-c0.github.io/RFSentinel/esp32-firmware.html) (ours, experimental) | Bluetooth or USB-C | **RFS-32 Mesh** keeps a Meshtastic board a normal node and relays every WiFi network, client device and Bluetooth device it hears; **RFS-32 Relay** does the same on any ESP32-C5 (2.4 + 5 GHz) or any ESP32-S3 (2.4 GHz). On a C5 the relay can also listen to the 5.9 GHz vehicle radio in turns with WiFi (off by default, experimental, not tried on hardware). Flash it from the browser |
+| [RFS-32](https://cis-c0.github.io/RFSentinel/esp32-firmware.html) (ours, experimental) | Bluetooth or USB-C | **RFS-32 Mesh** keeps a Meshtastic board a normal node and relays every WiFi network, client device and Bluetooth device it hears; **RFS-32 Relay** does the same on any ESP32-C5 (2.4 + 5 GHz) or any ESP32-S3 (2.4 GHz). On a C5 the relay can also listen to the 5.9 GHz vehicle radio in turns with WiFi (off by default, experimental). Flash it from the browser |
 | [OUI-Spy](https://github.com/colonelpanichacks/oui-spy-unified-blue) (recommended) | USB | Flock-You, Detector, Sky Spy and AXEOFF detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position, Axon equipment |
 | OUI-SPY App-Controlled by lukeswitz | Bluetooth | Flock-BLE, Flock-WiFi, Sky Spy, Detector and (optional) Wardrive survey engines |
 | [GhostESP](https://github.com/GhostESP-Revival/GhostESP) | USB | The WiFi networks it scans, about every 10 s |
 | [FREE-WiLi 2](https://freewili.com) | USB | The WiFi networks its ESP32-C5 scans from its console's WiFi menu (2.4 + 5 GHz) |
 | [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | USB, or through a Flipper Zero | WiFi networks and client devices from its passive beacon and probe sniffers, batched every 2 s; on ESP32-C5 boards (Marauder v8, BFFB v2, LilyGo T-Dongle C5, C5 DevKit) both 2.4 and 5 GHz |
-| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio), up to 3 boards at once | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental, untested on hardware |
+| [Meshtastic](https://meshtastic.org) / [MeshCore](https://meshcore.co.uk) radio | USB, or Bluetooth (Settings → External hardware → Pair mesh radio), up to 3 boards at once | Nodes heard over LoRa, with their name and position; MQTT-only nodes and old list entries are left out. Experimental |
 
 <details>
 <summary><b>Supported boards, Marauder, Flipper Zero and OUI-SPY setup</b></summary>
@@ -743,20 +743,20 @@ Realtek RTL8852BU / CU and Intel dongles aren't supported yet.
 | RTL8811AU / RTL8821AU | 2.4 GHz, 5 GHz experimental | 8821AU | ALFA AWUS036ACS, EDUP EP-AC1619 / AC1631 |
 | RTL8812AU | 2.4 + 5 GHz, experimental | - | ALFA AWUS036ACH, TP-Link Archer T4U, Netgear A6200v2, EDUP EP-AC1601 |
 | RTL8812BU / RTL8822BU | 2.4 + 5 GHz | 8822BU | TP-Link Archer T3U, ASUS USB-AC53 / AC58, Wise Tiger AC1200, EDUP EP-AC1689 |
-| RTL8811CU / RTL8821CU | 2.4 + 5 GHz, experimental, not tried on an adapter yet | 8821CU | Generic AC600 dongles, Edimax and D-Link models. Its firmware is downloaded once, after asking |
-| RTL8812CU / RTL8822CU | 2.4 + 5 GHz, experimental, not tried on an adapter yet | 8822CU | Two-antenna AC1200 dongles, Linksys WUSB6300 V2, some D-Link models. Its firmware is downloaded once, after asking |
+| RTL8811CU / RTL8821CU | 2.4 + 5 GHz, experimental | 8821CU | Generic AC600 dongles, Edimax and D-Link models. Its firmware is downloaded once, after asking |
+| RTL8812CU / RTL8822CU | 2.4 + 5 GHz, experimental | 8822CU | Two-antenna AC1200 dongles, Linksys WUSB6300 V2, some D-Link models. Its firmware is downloaded once, after asking |
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
 | MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
-| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental, not tried on an adapter yet | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
+| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
-| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
-| RTL8192EU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN821N v5 / v6, TL-WN822N v4, TL-WN823N v2 / v3, D-Link DWA-131 E1 |
-| MT7601U | 2.4 GHz, experimental, not tried on an adapter yet | - | Xiaomi Mi WiFi, ASUS USB-N10 v2, D-Link DWA-127 B1, Edimax EW-7711UAn v2, generic N150 mini dongles |
+| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
+| RTL8192EU | 2.4 GHz, experimental | - | TP-Link TL-WN821N v5 / v6, TL-WN822N v4, TL-WN823N v2 / v3, D-Link DWA-131 E1 |
+| MT7601U | 2.4 GHz, experimental | - | Xiaomi Mi WiFi, ASUS USB-N10 v2, D-Link DWA-127 B1, Edimax EW-7711UAn v2, generic N150 mini dongles |
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
-| AR9271 | 2.4 GHz, experimental; raw signals too (not tried on an adapter yet) | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
+| AR9271 | 2.4 GHz, experimental; raw signals too | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 | RTL8832AU / RTL8852AU (WiFi 6) | 2.4 + 5 GHz, experimental | - | EDUP EP-AX1696GS, and RTL8832AU models from TP-Link, ASUS, D-Link, Buffalo and ELECOM |
 
 Recognised but not supported yet: AR7010.
@@ -967,7 +967,7 @@ talk to their own apps. Radar detectors are banned in some places: check your lo
 Install `RFSentinel-v…-wear.apk` from the [release page](https://github.com/CIS-C0/RFSentinel/releases) on a Wear OS 3 or later
 watch paired with the phone, turn on Settings → Hardware → *Watch* → *Show this scan on my watch*, start scanning, then open
 RF Sentinel on the watch. It shows what is flagged, vibrates on alerts and can snooze them, straight over Bluetooth, without a
-Google service. Not yet tried on a real watch.
+Google service. Experimental.
 
 ### Uniden scanner
 
@@ -1028,7 +1028,7 @@ internet relay when that is on, encrypted with the group's key either way. The l
 5 clips can be played again; they are kept in memory only. Three options, each off
 until you turn it on: the button on the main screen too, clips that wait until you
 tap them, and talking over Meshtastic, for 5 seconds at most and with a rough,
-heavily compressed voice (not yet tested on real nodes).
+heavily compressed voice (experimental).
 
 ### Over Meshtastic (LoRa)
 
@@ -1079,7 +1079,7 @@ the broker's certificate, and it keeps the passwords on its flash. If that WiFi
 has a sign-in page (hotel, café, hotspot), firmware 0.5.2 passes the page's
 address to the app: a **Sign in** button opens it in the phone's browser and the
 board never sees what you type. To find that page, the board asks a Google
-address, as Android does. Not yet tried on a real network.
+address, as Android does. Experimental.
 
 ## Themes
 

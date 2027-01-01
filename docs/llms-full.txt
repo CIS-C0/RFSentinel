@@ -195,7 +195,7 @@ Starts when the phone connects to your car's Bluetooth or Android Auto, stops wh
 
 #### Sentinel Link
 
-Link RF Sentinel phones near each other over Bluetooth with a 6-digit code: each one shows what the others detect, external hardware included, on its list, radar and map, marked VIA with the phone's name, with full alerts. Encrypted, no internet. Phones far apart can share through Meshtastic LoRa nodes, watchlist matches first (not yet tested on real hardware). Details
+Link RF Sentinel phones near each other over Bluetooth with a 6-digit code: each one shows what the others detect, external hardware included, on its list, radar and map, marked VIA with the phone's name, with full alerts. Encrypted, no internet. Phones far apart can share through Meshtastic LoRa nodes, watchlist matches first. Details
 
 #### Tools
 
@@ -412,6 +412,10 @@ RF Sentinel shares the receive-only, offline approach and is tuned for surveilla
 ### SØPHIA (s0phia ops) alternative
 
 SØPHIA is a closed-source passive BLE and WiFi recon app for Android sold by DetecX. RF Sentinel does the same kind of recon for free and open source, with police, ALPR, tracker, drone and fake-cell detection on top. Full comparison
+
+### CorsaView alternative
+
+CorsaView is a social map for car meets, clubs and rallies, on Android and iPhone. RF Sentinel has no social side: it's the free, open-source app that warns you about police gear and cameras on the way there. Full comparison
 
 ### Flock-You for Android alternative
 
@@ -644,6 +648,74 @@ Q: Is there an app like Bluetana?
 A:
 
 Bluetana was a university research app for finding Bluetooth skimmers at gas pumps. RF Sentinel does a similar check for anyone, free and open source: it flags the Bluetooth module names skimmers commonly use, along with its other detections.
+
+---
+
+# CorsaView Alternative: Free, Open Source | RF Sentinel
+URL: https://cis-c0.github.io/RFSentinel/corsaview-alternative.html
+
+CorsaView (Corsa View) is a social map for car meets. RF Sentinel is a free, open-source Android app for the drive: police, speed camera and Flock alerts.
+
+rf_sentinel / guides / corsaview-alternative
+
+## CorsaView alternative, free and open source
+
+CorsaView (also written Corsa View) is a social driving app: car meets, clubs, rallies and the drivers near you on a map. RF Sentinel has no meets and no profiles. It's the free, open-source Android app for what happens on the road: it warns you about police gear, speed cameras and plate readers around you, and keeps your location on your phone.
+
+### Which one do you need?
+
+- Finding meets, clubs and other drivers: CorsaView. RF Sentinel doesn't do that.
+
+- Being warned while you drive: RF Sentinel. It listens to the Bluetooth, WiFi and cell signals around the phone and recognizes police equipment, and it warns before mapped speed and red-light cameras and plate readers.
+
+- Driving in a group without sharing your location with a company: RF Sentinel's Sentinel Link joins your own phones with a 6-digit code, over Bluetooth, encrypted and without internet, so one car's alert reaches the others.
+
+### Side by side
+
+| | RF Sentinel | CorsaView |
+
+| Made for | Alerts while you drive | Car meets and the car community |
+
+| Price | Free, no ads, no purchases | Free to install, with in-app purchases |
+
+| License | GPL-3.0, full source on GitHub | See vendor |
+
+| Phones | Android | Android and iPhone |
+
+| Account | None | Driver profile |
+
+| Your location | Stays on the phone unless you turn on something that needs to send it | Shown to drivers nearby; its Google Play page lists location as collected and possibly shared with third parties |
+
+| Police gear by Bluetooth and WiFi | Yes: body cams, in-car routers, printers and more, each rule with its source | Not mentioned on its pages |
+
+| Speed, red-light and plate reader cameras | Yes, from a map kept on the phone | See vendor |
+
+| Map with directions | Yes, with routes that avoid speed cameras and plate readers | Yes, with shared routes and scenic spots |
+
+| Android Auto | Media screen and spoken alerts | See vendor |
+
+| Radar detector over Bluetooth | Yes: Uniden, Valentine One, Radenso, older Cobra | See vendor |
+
+| Car meets, clubs, chat, garage | No | Yes |
+
+CorsaView details come from its website and its Google Play page, read on January 1, 2027; "see vendor" means those pages don't say. RF Sentinel is independent and not affiliated with CorsaView.
+
+### Questions
+
+Q: Is there a free, open-source alternative to CorsaView?
+A:
+
+For alerts on the road, yes: RF Sentinel is free, has no account and no purchases, and its full source is on GitHub under GPL-3.0. It doesn't replace CorsaView's social side: RF Sentinel has no meets, clubs, chat or driver profiles.
+
+Q: Does CorsaView detect police?
+A:
+
+Its website and Google Play page don't mention it as of January 2027. RF Sentinel does: it recognizes signals from police body cams, in-car routers and other patrol gear nearby, and can add Waze police reports and the alerts of a radar detector. No app hears a patrol car that transmits nothing.
+
+Q: Can I use CorsaView and RF Sentinel together?
+A:
+
+Yes. RF Sentinel only listens and keeps running in the background, so CorsaView can stay on the screen while RF Sentinel speaks its alerts.
 
 ---
 
@@ -889,9 +961,9 @@ This is what RF Sentinel uses, not everything each firmware can do. Several are 
 
 RFS-32 Mesh (Meshtastic + relay): Heltec V3 and V4, Seeed XIAO ESP32-S3 (alone or with the Wio-SX1262 LoRa kit), LilyGO T3-S3, T-Beam S3 Core, and the original T-Beam. A board without a LoRa radio still relays; Meshtastic then shows a "no radio" error, which is expected.
 
-RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental and not tried on hardware. Less WiFi is heard meanwhile.
+RFS-32 Relay (relay only, 2.4 + 5 GHz): any ESP32-C5 board (ESP32-C5 DevKitC, LilyGO T-Dongle C5, Seeed XIAO ESP32-C5). Meshtastic doesn't run on the C5, so this firmware only relays, but it also hears 5 GHz networks, such as the in-car routers a 2.4 GHz board misses. It can also listen to the 5.9 GHz car-to-car radio (ITS-G5) 2 seconds out of every 8 for emergency vehicles: off by default, turned on in the app, experimental. Less WiFi is heard meanwhile.
 
-ESP32-DIV V2 (relay only, 2.4 GHz, experimental, not tested on a real board yet): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.
+ESP32-DIV V2 (relay only, 2.4 GHz, experimental): CiferTech's board, with a status page on its screen and a count of the signals it hears on 315 and 433 MHz. Receive only.
 
 RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, such as an ESP32-S3 DevKitC or a no-name S3 board with 4 MB of flash or more. Where to buy.
 
@@ -907,9 +979,9 @@ RFS-32 Relay, generic ESP32-S3 (relay only, 2.4 GHz): any other ESP32-S3 board, 
 
 - Keep watching without the phone (RFS-32 Mesh, optional, in the app's board relay settings): when the phone leaves, the board keeps listening and sends your Sentinel Link group your watchlist matches first, then the other devices it hears. New devices go first, then short "still here" updates, as fast as the channel's quiet time and your region's rules allow. By our calculation 80 devices take about 1 to 2 minutes to show up on LongFast (3 to 4 on a busy mesh), and about 15 seconds on MediumFast or ShortFast, which reach less far and need every node on the same preset. It starts by itself after a power cut, no phone needed (0.4.0 and later; the phones of the group need RF Sentinel 2.56 or later). Over Bluetooth or USB it's live.
 
-- Control over LoRa (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, not yet tested on real boards): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.
+- Control over LoRa (RFS-32 Mesh 0.5.0 and RF Sentinel 2.57 or later, experimental): any phone of your Sentinel Link group can start or stop a board's watching, make it save power, or ask how it is.
 
-- Send over your own WiFi (RFS-32 Mesh 0.5.0, off by default, not yet tested on real boards): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash. If that WiFi has a sign-in page, the app opens it on your phone (0.5.2 and later, not yet tried on a real network).
+- Send over your own WiFi (RFS-32 Mesh 0.5.0, off by default, experimental): with no phone near, the board joins your WiFi for a moment and sends what it heard, encrypted, to your MQTT broker. The network and the broker see its IP address, it doesn't check the broker's certificate, and it keeps the WiFi and broker passwords on its flash. If that WiFi has a sign-in page, the app opens it on your phone (0.5.2 and later, experimental).
 
 - Locked like Meshtastic: with a Bluetooth PIN (the default), only your bonded phone can read or steer it.
 
@@ -932,7 +1004,7 @@ Yes. Flash stock Meshtastic with the Meshtastic web flasher. Your node settings 
 Q: Can I flash the board from my phone?
 A:
 
-Yes. In RF Sentinel 2.65 and later: Settings → External hardware → Update a board over USB (new, not yet tested on real boards). Or with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use Connect and flash. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.
+Yes. In RF Sentinel 2.65 and later: Settings → External hardware → Update a board over USB (new, experimental). Or with Chrome on Android: plug the board into the phone with a USB OTG cable, open this page and use Connect and flash. Then leave it plugged in, and RF Sentinel uses it over the cable, or pair it over Bluetooth and unplug it.
 
 Q: Is this the same as OUI-Spy?
 A:
@@ -947,7 +1019,7 @@ Only while RF Sentinel is connected and relaying: listening to WiFi keeps the bo
 Q: Can an ESP32 join a WiFi with a sign-in page (captive portal)?
 A:
 
-Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a Sign in button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Not yet tried on a real network.
+Yes, with RFS-32 Mesh 0.5.2 and RF Sentinel 2.61.0 or later. The board finds the page and a Sign in button in the app opens it in your phone's browser. You accept the terms or log in there, and the board never sees what you type. Some networks tie the sign-in to the device that did it, so it may not work everywhere. Experimental.
 
 Q: Where is the source?
 A:
@@ -1457,7 +1529,7 @@ RF Sentinel's firmware is Meshtastic plus one module (firmware/src/RFSentinelMod
 
 An ESP32-C5 running V2X2MAP (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is "ITS5", seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. esp/V2x.kt finds the GeoNetworking ethertype 0x8947, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only emergency vehicles: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.
 
-RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental, not tried on hardware): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.
+RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.
 
 ### Sentinel Link and Meshtastic
 
@@ -1465,13 +1537,13 @@ RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, ex
 
 - Pairing and encryption (link/LinkCrypto.kt): P-256 ECDH key exchange confirmed by a 6-digit code both screens show (numeric comparison, so a man in the middle shows a different code). Keys come from HKDF-SHA256; each connection uses AES-256-GCM with one key per direction and counter nonces, and replayed messages are refused.
 
-- Meshtastic (link/MeshNode.kt): talks to your Meshtastic node over its phone Bluetooth API and adds a private "RFSentinel" channel keyed from the group key, so only your group can read it. Watchlist matches go first; up to 12 messages wait in the queue, retried every 10 to 120 s. A node serves one app at a time, so close the Meshtastic app. Not yet tested on real hardware.
+- Meshtastic (link/MeshNode.kt): talks to your Meshtastic node over its phone Bluetooth API and adds a private "RFSentinel" channel keyed from the group key, so only your group can read it. Watchlist matches go first; up to 12 messages wait in the queue, retried every 10 to 120 s. A node serves one app at a time, so close the Meshtastic app.
 
 ### Limits
 
 - An SDR alert means energy on a channel, not a confirmed police radio. VHF / UHF are shared with businesses, and an encrypted P25 system still shows grants but no voice.
 
-- P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental and untested on many systems.
+- P25 Phase 2 (TDMA) voice and non-standard (vendor MFID) messages aren't decoded. P25 voice is experimental.
 
 - One dongle covers about 2 MHz at a time: a band is swept, so a short transmission can be missed while the tuner is elsewhere.
 
@@ -1543,7 +1615,7 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | RFS-32 Mesh (our firmware: Meshtastic + relay) | Bluetooth or USB-C | Every WiFi network, client device, probe request and Bluetooth device the board hears, while it stays a Meshtastic node. What it relays is chosen in the app. Flashed from the browser |
 
-| RFS-32 Relay (our firmware, any ESP32-C5 or ESP32-S3) | Bluetooth or USB-C | The same relay without Meshtastic: 2.4 + 5 GHz on a C5, 2.4 GHz on an S3. On a C5 it can also listen to 5.9 GHz car-to-car radio in turns with WiFi (off by default, experimental, not tried on hardware) |
+| RFS-32 Relay (our firmware, any ESP32-C5 or ESP32-S3) | Bluetooth or USB-C | The same relay without Meshtastic: 2.4 + 5 GHz on a C5, 2.4 GHz on an S3. On a C5 it can also listen to 5.9 GHz car-to-car radio in turns with WiFi (off by default, experimental) |
 
 | OUI-Spy (recommended) | USB OTG | Flock-You, Detector and Sky Spy detections as they happen: Flock cameras, the board's watchlist matches, Remote ID drones with position |
 
@@ -1601,7 +1673,7 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
 
-| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental, not tried on an adapter yet | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
+| MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
 
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 
@@ -1609,13 +1681,13 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | RT5370 / RT5372 | 2.4 GHz, experimental | - | Generic Ralink dongles |
 
-| RTL8192EU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN821N v5 / v6, TL-WN822N v4, TL-WN823N v2 / v3, D-Link DWA-131 E1 |
+| RTL8192EU | 2.4 GHz, experimental | - | TP-Link TL-WN821N v5 / v6, TL-WN822N v4, TL-WN823N v2 / v3, D-Link DWA-131 E1 |
 
-| MT7601U | 2.4 GHz, experimental, not tried on an adapter yet | - | Xiaomi Mi WiFi, ASUS USB-N10 v2, D-Link DWA-127 B1, Edimax EW-7711UAn v2, generic N150 mini dongles |
+| MT7601U | 2.4 GHz, experimental | - | Xiaomi Mi WiFi, ASUS USB-N10 v2, D-Link DWA-127 B1, Edimax EW-7711UAn v2, generic N150 mini dongles |
 
 | MT7610U | 2.4 + 5 GHz, experimental | - | TP-Link Archer T2UHP / T1U, Linksys AE6000, ASUS USB-AC51 |
 
-| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental, not tried on an adapter yet | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
+| RTL8188EU / RTL8188EUS / RTL8188FU | 2.4 GHz, experimental | - | TP-Link TL-WN722N v2 / v3, Edimax EW-7811Un v2, ASUS USB-N10 Nano B1, D-Link DWA-125 D1, generic N150 dongles |
 
 | AR9271 | 2.4 GHz, experimental | - | ALFA AWUS036NHA, TP-Link TL-WN722N v1 |
 
@@ -1673,7 +1745,7 @@ From 2.62.0, a Uniden SDS100, SDS150, SDS200, BCD436HP, BCD536HP and some older 
 
 ### Meshtastic
 
-A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Not yet tested on real hardware. Flashed with RF Sentinel's ESP32 firmware, the same node also relays the WiFi and Bluetooth it hears.
+A Meshtastic LoRa node paired over Bluetooth lets Sentinel Link phones far apart share detections on a private channel (setup, details, troubleshooting). Flashed with RF Sentinel's ESP32 firmware, the same node also relays the WiFi and Bluetooth it hears.
 
 ### Where to buy
 
@@ -2748,7 +2820,7 @@ Yes. A Meshtastic or MeshCore radio on USB or Bluetooth puts the nodes it hears 
 Q: Can a phone pick up emergency vehicles' car-to-car radio (V2X)?
 A:
 
-In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. RFS-32 Relay on an ESP32-C5 can also listen part of the time (experimental, not tried on hardware). North America uses C-V2X, which it can't receive. See V2X.
+In Europe, yes: with an ESP32-C5 running the V2X2MAP firmware on USB, RF Sentinel shows police, fire and ambulance vehicles broadcasting ITS-G5 with their role, light bar and siren state and position, and alerts on "emergency vehicle approaching" warnings. RFS-32 Relay on an ESP32-C5 can also listen part of the time (experimental). North America uses C-V2X, which it can't receive. See V2X.
 
 Q: Can I see every Bluetooth and WiFi device near me on Android?
 A:
@@ -3226,7 +3298,7 @@ In this order with RF Sentinel:
 Q: Which WiFi antennas and adapters work?
 A:
 
-The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, MT7925U, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U are new and not tried on an adapter yet.
+The adapter matters first: its chip must be one RF Sentinel has a driver for: RTL8811AU / 8821AU, RTL8812AU, RTL8812BU / 8822BU, RTL8814AU, RTL8832AU / 8852AU, RTL8187, MT7612U, MT7610U, MT7921AU, MT7925U, RT3070, RT5370 / 5372 and AR9271 (some are experimental). RTL8811CU / 8821CU, RTL8812CU / 8822CU, RTL8188EU / EUS / FU, RTL8192EU, MT7601U and MT7925U are new and experimental.
 
 Any antenna with the right band and connector then works. A Yagi is such an antenna, but directional: it hears further where it points and less to the sides and behind, so it suits searching in one direction more than listening all around.
 
@@ -3501,7 +3573,7 @@ No. Police radar uses the X, K and Ka microwave bands and lidar uses infrared li
 Q: Is there an app for the Uniden R8 on Android that also shows police alerts?
 A:
 
-RF Sentinel 2.62.0 and later reads the Uniden R4, R4w, R8, R8w and R9w over Bluetooth and lists their alerts next to its own police detections. It's experimental and not yet tried on a real Uniden. It isn't made by or affiliated with Uniden.
+RF Sentinel 2.62.0 and later reads the Uniden R4, R4w, R8, R8w and R9w over Bluetooth and lists their alerts next to its own police detections. It's experimental. It isn't made by or affiliated with Uniden.
 
 Q: Can it change my detector's settings or mute it?
 A:
@@ -3847,7 +3919,7 @@ From 2.62.0, three more options, each off until you turn it on:
 
 - Clips that wait until you tap them.
 
-- Voice over Meshtastic: 5 seconds at most, heavily compressed and rough. Not yet tested on real nodes.
+- Voice over Meshtastic: 5 seconds at most, heavily compressed and rough. Experimental.
 
 ### 6. Check it works
 
