@@ -28,6 +28,8 @@ class BluetoothOffTest {
 
     @Before fun on() {
         shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION") // what the build adds for receivers
+        // Another test's app may have their receiver already: each test has an app of its own.
+        for (o in listOf(MeshBle, MeshNode)) o::class.java.getDeclaredField("watchingBluetooth").apply { isAccessible = true }.setBoolean(null, false)
         shadowOf(adapter).setEnabled(true)
         shadowOf(adapter.getRemoteDevice(board)).setBondState(BluetoothDevice.BOND_BONDED)
     }
