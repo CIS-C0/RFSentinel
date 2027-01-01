@@ -387,7 +387,7 @@ static bool inPieces()
         emuPiece = 15000;
         uint32_t from = emuNow;
         while (!rebootAtMsec && emuNow - from < 3600000) hear(1);
-        CHECK(emuTables < tables && rebootAtMsec && emuNow - from < 8 * 60000 && emuFlash["/prefs/rfsagain.bin"] == "nomemory");
+        CHECK(emuTables < tables && rebootAtMsec && emuNow - from < 8 * 60000 && !emuFlash["/prefs/rfsagain.bin"].rfind("nomemory, ", 0));
     });
     return ok & power([] { // with PSRAM the big buffers lie there
         emuPsram = 2000000;
@@ -464,7 +464,12 @@ static bool startsAfresh()
             uint32_t from = emuNow;
             while (!rebootAtMsec && emuNow - from < 2 * 3600000) hear(1);
             CHECK(rebootAtMsec && emuNow - from >= t.minutes * 60000 && emuNow - from < (t.minutes + 6) * 60000);
-            CHECK(emuFlash["/prefs/rfsagain.bin"] == t.word);
+            const std::string &kept = emuFlash["/prefs/rfsagain.bin"];
+            CHECK(!kept.rfind(t.word, 0) && has(kept, " KB free, largest piece ") && kept.size() < 48);
+            emuNet.hangs = false; // the next phone is told what went wrong
+            got.clear(); connect(); run(500);
+            CHECK(count(REC_NOTE, "sent over WiFi since the start: ") == 1 && count(REC_NOTE, "memory now: ") == 1);
+            CHECK(count(REC_NOTE, "WiFi visit ") >= 2);
         });
         ok &= power([&] { // the restart didn't help: no second one
             boot(); t.set(); hear(2 * 3600);

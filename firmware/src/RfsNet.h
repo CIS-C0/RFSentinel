@@ -26,6 +26,7 @@ void setup(const uint8_t *b, size_t n);          // a CMD_NET payload (after the
 bool on();                                       // a setup is saved
 size_t info(char *text, size_t cap, bool radioBusy); // "net=<hash hex>|0;netst=<word>;"
 const char *restarted();                          // the word for why the board restarted itself, "": it didn't
+size_t history(int i, char *text, size_t cap);      // main loop: a line for the app's log, 0 how many sends worked, 1.. the last visits; 0: none
 void look();                                     // CMD_LOOK, from any task: join now, only to look for a sign-in page
 const char *answer();                            // main loop: null, or once per look() the page's address ("" = none)
 int startDriver(bool small);                      // esp_wifi_init and its answer; [small]: fewer buffers on a board without PSRAM

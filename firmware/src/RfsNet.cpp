@@ -47,6 +47,11 @@ struct Conf {
     uint32_t everyMs;
 };
 
+// Internal memory, in KB.
+struct Room {
+    uint16_t free, piece;
+};
+
 // One visit to the network. The task writes [result] then [done]; the main loop writes [cancel] and frees it after [done].
 struct Job {
     Conf conf;
@@ -55,15 +60,28 @@ struct Job {
     bool look;                                   // only looks for a sign-in page, sends nothing
     char link[ADDRESS_MAX + 1], next[ADDRESS_MAX + 1]; // the sign-in page's address, "" = none
     const char *result;
+    Room room;                                   // before the radio started, then once joined
     std::atomic<bool> cancel, done;
 };
+
+// The last visits since the start, for the app's hardware log: what went wrong while no phone was there to see it.
+struct Past {
+    const char *result; // null: unused
+    uint32_t endMs;
+    uint16_t seconds;
+    Room room;
+};
+constexpr int PAST = 6;
 
 Conf *conf;                       // main loop only, null: off
 Job *job;                         // main loop only
 uint32_t lastMs, fails;
 uint32_t failMs;                  // when the first of the failed sends in a row ended
 bool failing, everOk;             // since the last send that worked; one worked since the start
-char again[12];                   // why the board restarted itself, "": it didn't
+bool stuck;                       // main loop only: [job] is past its time and already in [past]
+Past past[PAST];                  // main loop only, newest first
+uint32_t sends, sendsOk;          // main loop only, since the start
+char again[48];                   // why the board restarted itself, "": it didn't
 char *signIn;                     // main loop only: the last sign-in address, null: none
 bool answered;                    // main loop only: a look() ended and the app doesn't know yet
 std::atomic<bool> lookNow;
@@ -146,8 +164,26 @@ void restart(const char *why, uint32_t now)
     if (rebootAtMsec || (!everOk && again[0]) || !rfsalone::mayRestart())
         return;
     LOG_WARN("RFSentinel: restarting, sending over WiFi doesn't work any more: %s", why);
-    rfsalone::writeFile(AGAIN_FILE, (const uint8_t *)why, strlen(why));
+    char text[sizeof again];
+    snprintf(text, sizeof text, past[0].result ? "%s, %u KB free, largest piece %u KB" : "%s", why, past[0].room.free, past[0].room.piece);
+    rfsalone::writeFile(AGAIN_FILE, (const uint8_t *)text, strlen(text));
     rebootAtMsec = now + 3000;
+}
+
+Room roomNow()
+{
+    return {(uint16_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+            (uint16_t)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024)};
+}
+
+void remember(const char *result, bool look, Room room, uint32_t now)
+{
+    std::copy_backward(past, past + PAST - 1, past + PAST);
+    past[0] = {result, now, (uint16_t)((now - lastMs) / 1000), room};
+    if (!look) {
+        sends++;
+        sendsOk += !strcmp(result, "ok");
+    }
 }
 
 // ---- The task: one visit, then it ends.
@@ -434,8 +470,10 @@ const char *deliver(const Job &j)
 
 const char *visit(Job &j)
 {
+    j.room = roomNow();
     if (const char *trouble = join(j))
         return trouble;
+    j.room = roomNow();
     const char *sent = j.look ? "nobroker" : deliver(j);
     if (strcmp(sent, "nobroker") || j.cancel)
         return sent;
@@ -477,6 +515,17 @@ void begin()
 const char *restarted()
 {
     return again;
+}
+
+size_t history(int i, char *text, size_t cap)
+{
+    if (!i)
+        return sends ? snprintf(text, cap, "sent over WiFi since the start: %u of %u times", (unsigned)sendsOk, (unsigned)sends) : 0;
+    if (i > PAST || !past[i - 1].result)
+        return 0;
+    const Past &p = past[i - 1];
+    return snprintf(text, cap, "WiFi visit %u min ago: %s after %u s, %u KB free, largest piece %u KB",
+                    (unsigned)((millis() - p.endMs) / 60000), p.result, p.seconds, p.room.free, p.room.piece);
 }
 
 void setup(const uint8_t *b, size_t n)
@@ -564,11 +613,18 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
         if (!(job->look ? mayLook : mayRun))
             job->cancel = true;
         if (!job->done) {
-            if (now - lastMs >= VISIT_MS)
+            if (now - lastMs >= VISIT_MS) {
+                if (!stuck)
+                    remember("stuck", job->look, job->room, now);
+                stuck = true;
                 restart("stuck", now);
+            }
             return false;
         }
         bool ok = !strcmp(job->result, "ok") || !strcmp(job->result, "open");
+        if (!stuck)
+            remember(ok || !job->cancel ? job->result : "cut short", job->look, job->room, now);
+        stuck = false;
         if (job->look)
             answered = true;
         else
@@ -610,6 +666,7 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
         delete job;
         job = nullptr;
         answered = true;
+        remember("nomemory", true, roomNow(), now);
         word = "nomemory";
         return true;
     }
@@ -650,6 +707,7 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
     delete job;
     job = nullptr;
     failed(now);
+    remember("nomemory", false, roomNow(), now);
     rfsalone::lessRoom();
     word = "nomemory";
     return true;

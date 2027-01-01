@@ -740,6 +740,11 @@ int32_t RFSentinelModule::runOnce()
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
         if (rfsnet::restarted()[0])
             note("the board restarted itself, its WiFi sends failed: %s", rfsnet::restarted());
+        note("memory now: %u KB free, largest piece %u KB, extra memory %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+        char line[92];
+        for (int i = 0; rfsnet::history(i, line, sizeof line); i++)
+            note("%s", line);
     }
     linkedBefore = linked;
     if (configDirty.exchange(false))

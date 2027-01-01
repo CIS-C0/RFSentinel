@@ -17,6 +17,7 @@ void look() {}
 const char *answer() { return nullptr; }
 bool busy() { return false; }
 const char *restarted() { return ""; }
+size_t history(int, char *, size_t) { return 0; }
 int startDriver(bool)
 {
     wifi_init_config_t c = WIFI_INIT_CONFIG_DEFAULT();
