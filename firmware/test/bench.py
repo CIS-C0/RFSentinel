@@ -92,6 +92,7 @@ def native(a):
             text = text.replace(sent, sent + '    fprintf(stderr, "\\nBENCH handed over at %u\\n", (unsigned)now);\n')  # native_mesh.py checks the pace on it
         if name == "RFSentinelModule.cpp":
             text = text.replace("serialOut->availableForWrite() <= 0", "false")  # a socket always takes it
+            text = text.replace("getCpuFrequencyMhz()", "240")
         with open(os.path.join(mod, name), "w", encoding="utf-8") as f:
             f.write(text)
     shutil.copy(os.path.join(HERE, "bench", "native_glue.cpp"), mod)

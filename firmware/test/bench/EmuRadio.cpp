@@ -140,7 +140,7 @@ static SemaphoreHandle_t busy;
 static wifi_promiscuous_cb_t rx;
 static volatile bool wifiInit, wifiStarted, listening;
 static volatile uint8_t chan = 1;
-static void *driverMemory[11]; // 4 at least: [ethBuf] lies in them
+static void *driverMemory[28]; // the driver's task stack, then pieces of a buffer's size: [ethBuf] lies in them
 
 static volatile bool asleep;
 static uint64_t sleepUs;
@@ -175,7 +175,7 @@ static void airTask(void *)
 
 esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *c)
 {
-    int left = (25000 + 1600 * (c->static_rx_buf_num + c->static_tx_buf_num)) / 4600;
+    int left = (25000 - 6656 + 1600 * (c->static_rx_buf_num + c->static_tx_buf_num)) / 1600 + 1;
     if (!busy) {
         busy = xSemaphoreCreateMutex();
         xTaskCreatePinnedToCore(airTask, "emuWifi", 6656, nullptr, 23, nullptr, 0); // the driver's own priority and stack
@@ -183,7 +183,7 @@ esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *c)
     bool full = false;
     for (auto &m : driverMemory)
         if (left-- > 0 && !m && !full)
-            full = !(m = heap_caps_malloc(4600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+            full = !(m = heap_caps_malloc(&m == driverMemory ? 6656 : 1600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
     if (full) { // gives back what it took, as the real one
         for (auto &m : driverMemory) {
             heap_caps_free(m);
@@ -251,7 +251,7 @@ static const int ETH_RX = 6;
 static wifi_rxcb_t toStack;
 static volatile bool joined;
 
-static uint8_t *ethBuf(int i) { return (uint8_t *)driverMemory[i / 2] + (i % 2) * 1600; }
+static uint8_t *ethBuf(int i) { return (uint8_t *)driverMemory[1 + i]; }
 
 static void ethTask(void *)
 {

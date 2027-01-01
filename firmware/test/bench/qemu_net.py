@@ -164,7 +164,8 @@ async def scenario(image, work, minutes, memory, how):
         check("alone: the broker gets packets", await until(lambda: broker.packets, 150), f"{visits()} {broker.said[-2:]}")
         calm = time.time() + minutes * 20
         await until(lambda: time.time() > calm, 9999, 1)
-        check("nothing wrong: each visit works", set(visits()) == {"ok"}, visits())
+        calm = visits()  # without PSRAM it gives up room until a visit fits, twice at most (160, 80, 40 devices)
+        check("nothing wrong: each visit works", set(calm) <= {"ok", "nomemory"} and calm[-1:] == ["ok"] and calm.count("nomemory") < (1 if memory else 3), calm)
         end, worst = time.time() + minutes * 40, 0
         while time.time() < end:
             n, starts = len(broker.packets), board.starts()
@@ -194,6 +195,7 @@ async def scenario(image, work, minutes, memory, how):
             if not back or board.crashes():
                 break
         check("after every trouble packets arrive again within 5 minutes", worst < 300, f"longest {worst:.0f} s")
+        check("listens again after each visit", "WiFi could not start" not in board.text())
         check("never asleep", "EMU asleep" not in board.text())
         check("no crash", not board.crashes(), board.crashes()[:3])
     except Exception:

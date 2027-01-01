@@ -16,6 +16,12 @@ size_t info(char *text, size_t cap, bool) { return snprintf(text, cap, "net=0;ne
 void look() {}
 const char *answer() { return nullptr; }
 bool busy() { return false; }
+const char *restarted() { return ""; }
+int startDriver(bool)
+{
+    wifi_init_config_t c = WIFI_INIT_CONFIG_DEFAULT();
+    return esp_wifi_init(&c);
+}
 bool loop(bool, bool, bool, void (*)()) { return false; }
 } // namespace rfsnet
 
