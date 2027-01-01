@@ -1297,7 +1297,8 @@ class SettingsActivity : AppCompatActivity() {
                 "• V2X: an ESP32-C5 flashed with the V2X2MAP firmware (github.com/pit711/V2X2MAP) hears the 5.9 GHz " +
                 "car-to-car radio (ITS-G5 in Europe). Emergency vehicles that broadcast it show on the list and map at their own GPS " +
                 "position, with an alert when their light bar or siren is on, or when they warn that they're approaching. " +
-                "Ordinary cars are counted, not listed. In North America it only hears the older DSRC radio, including traffic lights " +
+                "Ordinary cars are counted, not listed. Where a traffic light also broadcasts its timing and its lanes, the map shows the " +
+                "one ahead of you and how long it stays red or green. In North America it only hears the older DSRC radio, including traffic lights " +
                 "giving way to emergency vehicles, not the newer C-V2X. " +
                 "An ESP32-C5 with RFS-32 Relay can do it part of the time: turn it on in the board's relay choices. " +
                 "Receiving V2X may fall under telecom or privacy law where you are."),

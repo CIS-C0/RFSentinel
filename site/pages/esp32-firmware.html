@@ -81,6 +81,7 @@
 <li><b>It was paired and stopped connecting after a reflash</b>: the board forgot the phone. Tap the <b>Meshtastic node</b> line in RF Sentinel to pair again; if Android refuses, forget the board in Android's Bluetooth settings first.</li>
 <li><b>It doesn't show up over Bluetooth</b>: the board takes one phone at a time and hides while another phone or the Meshtastic app is connected. Disconnect that one, or use a USB cable, which needs no pairing.</li>
 <li><b>Did the erase work?</b> With 0.4.0 and later, the board's own line (Settings → External hardware, with <b>Keep watching without the phone</b> on, or the exported mesh radio log) says "1 start since erased" after a real erase.</li>
+<li><b>The Meshtastic app offers a firmware update</b>: don't take it for this board. It installs stock Meshtastic over RFS-32, and the relay is gone until you flash RFS-32 again. Update from this page or from RF Sentinel over USB-C.</li>
 <li><b>Numbers stay at 0</b>: Settings → External hardware → export the mesh radio log and attach it to a <a href="{{REPO}}/issues" rel="noopener">GitHub issue</a>. The log holds no addresses, names or positions.</li>
 </ul>
 

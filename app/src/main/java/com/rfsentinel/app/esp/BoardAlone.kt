@@ -148,7 +148,7 @@ object BoardAlone {
             "nochannel" -> "can't send: no free channel for RFSentinel"
             "noclock" -> "waiting for the time"
             "busy" -> "waiting: the LoRa channel is busy or its hourly limit is near"
-            "nomemory" -> "can't watch: not enough memory"
+            "nomemory" -> "ran short of memory, tries again by itself"
             "waiting" -> "starts when the phone leaves: not enough memory for both"
             "nowifi" -> "watching by Bluetooth only: not enough memory for WiFi"
             "stopped" -> "stopped from a phone"

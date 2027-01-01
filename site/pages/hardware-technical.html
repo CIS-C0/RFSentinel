@@ -209,6 +209,7 @@
 <h2 id="v2x">V2X emergency vehicles</h2>
 <p>An ESP32-C5 running <a href="https://github.com/pit711/V2X2MAP" rel="noopener">V2X2MAP</a> (MIT) listens to 5.9 GHz vehicle-to-everything messages (ETSI ITS-G5). Its USB stream is <code>"ITS5"</code>, seconds (u32), microseconds (u32), length (u16), then the raw 802.11 frame, little-endian. <code>esp/V2x.kt</code> finds the GeoNetworking ethertype <code>0x8947</code>, decodes CAM and DENM messages (ETSI EN 302 637-2 / -3) and lists only <b>emergency vehicles</b>: light bar or siren on, or a DENM warning. The stream has no signal strength, so a nominal −70 dBm is shown.</p>
 <p>RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.</p>
+<p><b>Traffic light countdown</b> (<code>esp/SignalMessages.kt</code>, <code>esp/TrafficLights.kt</code>): a junction that broadcasts its signal timing (SPaT, in Europe SPATEM) and its lanes (MAP, in Europe MAPEM) gets a card on the map with the light ahead of you and the seconds left. It is matched to your position and heading, so a light that isn't on your road is never shown, and only a junction that sends both messages can show one. The time is the light's own: "or more" means it can stay longer, and no time is shown when it doesn't send one.</p>
 
 <h2 id="link">Sentinel Link and Meshtastic</h2>
 <ul>

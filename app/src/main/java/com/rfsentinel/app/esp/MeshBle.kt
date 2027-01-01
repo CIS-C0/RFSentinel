@@ -368,6 +368,8 @@ internal class RadioLink(private val ctx: Context, val address: String, val rela
     }
 
     private fun stackBusy() {
+        // Writes are refused the moment Bluetooth goes off, before Android announces it: that isn't the radio's fault.
+        if (ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == false) { bluetoothOff(); return }
         if (++busyTries == 10) HwLogs.meshRadio.log("$who: the phone's Bluetooth is busy with another connection's write, still trying")
         if (busyTries > MAX_BUSY_TRIES) { HwLogs.meshRadio.log("$who: the phone's Bluetooth kept refusing to write"); lost("Mesh radio: stopped answering - reconnecting…"); return }
         main.postDelayed(retry, 200L)

@@ -101,7 +101,11 @@ object V2x {
         /** BSM: DE_LightbarInUse when it isn't plain on/off (3 amber caution lights and up). */
         val lightsKind: Int? = null,
         /** BSM: DE_ResponseType (1 emergency, 3 pursuit...). */
-        val responseType: Int? = null
+        val responseType: Int? = null,
+        /** SPaT (Europe: SPATEM): what each signal of the junctions in it shows, and until when. */
+        val states: List<SignalMessages.State> = emptyList(),
+        /** MAP (Europe: MAPEM): where their lanes run. */
+        val junctions: List<SignalMessages.Junction> = emptyList()
     )
 
     // ---- 802.11 / LLC / GeoNetworking / BTP ---------------------------------------------------------
@@ -145,7 +149,10 @@ object V2x {
                 else -> null
             }
             val base = Message(mac, when (port) { 2001 -> Kind.CAM; 2002 -> Kind.DENM; else -> Kind.OTHER },
-                gnType, if (gnOk) gnLat else null, if (gnOk) gnLon else null, secured = secured)
+                gnType, if (gnOk) gnLat else null, if (gnOk) gnLon else null, secured = secured,
+                // After the ITS header: the same bodies as in North America.
+                states = if (port == 2004) SignalMessages.states(p, body + 6) else emptyList(),
+                junctions = if (port == 2003) SignalMessages.junctions(p, body + 6) else emptyList())
             if (decoded == null) return base
             return decoded.copy(mac = mac, secured = secured,
                 stationType = decoded.stationType ?: gnType,
@@ -442,7 +449,8 @@ object V2x {
                 l0 and 0xC0 == 0x80 -> (((l0 and 0x3f) shl 8) or (p[i + 3].toInt() and 0xff)) to 4
                 else -> continue
             }
-            if (len < 4 || i + head + len > p.size) continue
+            // A junction's lanes are long and still useful cut short.
+            if (len < 4 || (i + head + len > p.size && id != SignalMessages.MAP)) continue
             val total = head + len
             val signed = (i >= 2 && p[i - 2] == 0x80.toByte() && (p[i - 1].toInt() and 0xff) == total) ||
                 (i >= 3 && p[i - 3] == 0x80.toByte() && p[i - 2] == 0x81.toByte() && (p[i - 1].toInt() and 0xff) == total) ||
@@ -453,7 +461,7 @@ object V2x {
         return null
     }
 
-    private val KNOWN_IDS = setOf(18, J2735.SPAT, J2735.BSM, J2735.EVA, J2735.SRM, J2735.SSM, 31)
+    private val KNOWN_IDS = setOf(SignalMessages.MAP, J2735.SPAT, J2735.BSM, J2735.EVA, J2735.SRM, J2735.SSM, 31)
 
     internal fun j2735(p: ByteArray, from: Int): Kind? = j2735Frame(p, from)?.let { usKind(it.id) }
 
@@ -467,14 +475,15 @@ object V2x {
         val base = Message(mac, usKind(f.id), null, null, null)
         val end = f.at + f.len
         return when (base.kind) {
-            Kind.SPAT -> J2735.spat(p, f.at)?.let { base.copy(intersection = it.intersection, preempt = it.preempt, priority = it.priority) }
+            Kind.SPAT -> (J2735.spat(p, f.at)?.let { base.copy(intersection = it.intersection, preempt = it.preempt, priority = it.priority) } ?: base)
+                .copy(states = SignalMessages.states(p, f.at))
             Kind.SRM -> J2735.srm(p, f.at)?.let { base.copy(intersection = it.intersection, cancel = it.cancel, approach = it.approach,
                 usRole = it.role, lat = it.lat, lon = it.lon, headingDeg = it.headingDeg, speedMps = it.speedMps) }
             Kind.SSM -> J2735.ssm(p, f.at)?.let { base.copy(intersection = it.intersection, usRole = it.role, response = it.status) }
             Kind.BSM -> J2735.bsm(p, f.at, end)?.let { base.copy(lat = it.lat, lon = it.lon, speedMps = it.speedMps, headingDeg = it.headingDeg,
                 special2 = it.lights != null, lightBar = it.lights?.let { l -> l == 2 }, siren = it.siren?.let { v -> v == 2 },
                 lightsKind = it.lights?.takeIf { l -> l >= 3 }, responseType = it.response) }
-            else -> null
+            else -> if (f.id == SignalMessages.MAP) base.copy(junctions = SignalMessages.junctions(p, f.at)) else null
         } ?: base
     }
 

@@ -298,6 +298,34 @@
                 app:tint="#B0BAC1" />
         </LinearLayout>
 
+        <!-- The traffic light ahead and its countdown, when it broadcasts them (TrafficLights). -->
+        <LinearLayout
+            android:id="@+id/lightCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/alert_card_bg"
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/lightContext"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#B0BAC1"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/lightSignals"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- Locate or pinpointing: the followed device's signal, live (LiveReadCard). -->
         <include
             android:id="@+id/liveRead"

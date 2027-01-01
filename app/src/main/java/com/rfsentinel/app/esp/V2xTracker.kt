@@ -19,6 +19,8 @@ class V2xTracker {
         frames++
         val m = V2x.decode(f) ?: return null
         com.rfsentinel.app.util.PreemptionLog.v2x(m)
+        if (m.states.isNotEmpty()) TrafficLights.onStates(m.states, android.os.SystemClock.elapsedRealtime(), now)
+        if (m.junctions.isNotEmpty()) TrafficLights.onJunctions(m.junctions, android.os.SystemClock.elapsedRealtime())
         stations[m.mac] = now
         // A vehicle's status-only frames keep its last match; a traffic light's state is only what it says now.
         val hit = V2x.hit(m) ?: (if (V2x.isVehicle(m)) emergency[m.mac]?.second else null) ?: return null
@@ -33,6 +35,7 @@ class V2xTracker {
         stations.entries.removeAll { now - it.value > 60_000 }
         emergency.entries.removeAll { now - it.value.first > 5 * 60_000 }
         val live = emergency.count { now - it.value.first < 60_000 }
-        return "${stations.size} stations in range" + if (live > 0) " · $live emergency vehicle${if (live == 1) "" else "s"}" else ""
+        val lights = TrafficLights.heard()
+        return "${stations.size} stations in range" + (if (lights > 0) " · $lights traffic light${if (lights == 1) "" else "s"}" else "") + if (live > 0) " · $live emergency vehicle${if (live == 1) "" else "s"}" else ""
     }
 }

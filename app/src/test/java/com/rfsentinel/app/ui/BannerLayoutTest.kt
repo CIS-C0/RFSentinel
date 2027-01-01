@@ -93,4 +93,20 @@ class BannerLayoutTest {
             assert(w > 0 && w <= header.topWidth) { "$look title $w wide, ${header.topWidth} free" }
         }
     }
+
+    @Test
+    fun theTrafficLightCardShowsEverySignalInFull() {
+        for (scale in listOf(1f, 2f)) {
+            RuntimeEnvironment.setFontScale(scale)
+            val b = ActivityMapBinding.inflate(LayoutInflater.from(context()))
+            b.lightCard.visibility = View.VISIBLE
+            b.lightContext.text = "Traffic light · ~120 m"
+            b.lightSignals.text = "● Left: red, green in 48 s or more\n● Straight and right: green, 12 s left or more"
+            b.statusBox.measure(exactly(300), free)
+            b.statusBox.layout(0, 0, 300, b.statusBox.measuredHeight)
+            val t = b.lightSignals
+            assertEquals(t.text.length, t.layout.getLineEnd(t.layout.lineCount - 1))
+            assert(t.height >= t.layout.height && t.bottom <= b.lightCard.height)
+        }
+    }
 }

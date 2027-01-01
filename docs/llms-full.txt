@@ -919,6 +919,8 @@ The mesh radio line (Bluetooth) or the ESP32 line (USB) in Settings → External
 
 - Did the erase work? With 0.4.0 and later, the board's own line (Settings → External hardware, with Keep watching without the phone on, or the exported mesh radio log) says "1 start since erased" after a real erase.
 
+- The Meshtastic app offers a firmware update: don't take it for this board. It installs stock Meshtastic over RFS-32, and the relay is gone until you flash RFS-32 again. Update from this page or from RF Sentinel over USB-C.
+
 - Numbers stay at 0: Settings → External hardware → export the mesh radio log and attach it to a GitHub issue. The log holds no addresses, names or positions.
 
 ### Which firmware to choose
@@ -1531,6 +1533,8 @@ An ESP32-C5 running V2X2MAP (MIT) listens to 5.9 GHz vehicle-to-everything messa
 
 RFS-32 Relay on an ESP32-C5 can do the same part of the time (off by default, experimental): 6 s on WiFi, then 2 s on 5900 MHz, receive only. It relays the frames with their signal strength as channel 180.
 
+Traffic light countdown (esp/SignalMessages.kt, esp/TrafficLights.kt): a junction that broadcasts its signal timing (SPaT, in Europe SPATEM) and its lanes (MAP, in Europe MAPEM) gets a card on the map with the light ahead of you and the seconds left. It is matched to your position and heading, so a light that isn't on your road is never shown, and only a junction that sends both messages can show one. The time is the light's own: "or more" means it can stay longer, and no time is shown when it doesn't send one.
+
 ### Sentinel Link and Meshtastic
 
 - Phone to phone (link/PhoneLink.kt): Bluetooth LE GATT, no system pairing. Phones in a group find each other by a group tag in their advert that changes every 15 min.
@@ -1625,7 +1629,7 @@ Optional add-ons that hear further than a phone and see things Android hides: ES
 
 | ESP32 Marauder | USB OTG, or through a Flipper Zero | WiFi networks and client devices from its passive beacon and probe sniffers, batched every 2 s; on ESP32-C5 boards (Marauder v8, BFFB v2, LilyGo T-Dongle C5, C5 DevKit) both 2.4 and 5 GHz |
 
-| V2X2MAP (ESP32-C5, Europe) | USB OTG | European car-to-car radio (ITS-G5, 5.9 GHz): emergency vehicles with their light bar and siren state at the position they broadcast, and their "emergency vehicle approaching" warnings. RF Sentinel only listens to the board's stream; nothing is sent to it. Not in North America, which uses C-V2X |
+| V2X2MAP (ESP32-C5, Europe) | USB OTG | European car-to-car radio (ITS-G5, 5.9 GHz): emergency vehicles with their light bar and siren state at the position they broadcast, and their "emergency vehicle approaching" warnings, plus a countdown on the map for traffic lights that broadcast their timing. RF Sentinel only listens to the board's stream; nothing is sent to it. Not in North America, which uses C-V2X |
 
 | FREE-WiLi 2 | USB OTG | The WiFi networks its ESP32-C5 scans from its console's WiFi menu (2.4 + 5 GHz) |
 

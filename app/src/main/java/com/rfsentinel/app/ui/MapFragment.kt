@@ -1004,6 +1004,32 @@ class MapFragment : Fragment() {
     /** The newest fix from the screen's own GPS (not a position remembered from before). */
     private var gpsFix: Location? = null
 
+    private val lightTick = Runnable { updateLight() }
+
+    /** The traffic light ahead and its countdown, when it broadcasts them; counted down between fixes too. */
+    private fun updateLight() {
+        val b = _binding ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val fix = gpsFix?.takeIf { System.currentTimeMillis() - it.time < 6_000L }
+        val heading = fix?.let { if (it.hasBearing() && it.speed > 1.5f) it.bearing else heldBearing }
+        val lights = com.rfsentinel.app.esp.TrafficLights
+        val ahead = if (tripId != null || fix == null || heading == null) null else lights.ahead(fix.latitude, fix.longitude, heading.toDouble(), now)
+        b.root.removeCallbacks(lightTick)
+        val wasShown = b.lightCard.visibility == View.VISIBLE
+        b.lightCard.visibility = if (ahead == null) View.GONE else View.VISIBLE
+        if (ahead != null) {
+            b.lightContext.text = "Traffic light · " + com.rfsentinel.app.detect.DeviceIntel.formatDistance(ahead.meters)
+            val text = android.text.SpannableStringBuilder()
+            for (s in ahead.signals) {
+                if (text.isNotEmpty()) text.append("\n")
+                text.append("● ", android.text.style.ForegroundColorSpan(lights.color(s)), 0).append(lights.words(s))
+            }
+            if (b.lightSignals.text.toString() != text.toString()) b.lightSignals.text = text
+            b.root.postDelayed(lightTick, 250L)
+        }
+        if (wasShown != (ahead != null)) fitSideButtonsSoon()
+    }
+
     /**
      * Your speed and the posted limit, in the corner. The speed is the GPS's own (hidden when there is no recent
      * fix); the limit comes with the route while you are guided, else from the opt-in lookup of the road you are on.
@@ -1139,6 +1165,7 @@ class MapFragment : Fragment() {
         if (tripId == null && !Navigator.active && Prefs.mapSpeedometer(act) && Prefs.mapSpeedLimitLive(act) && fix.hasSpeed())
             com.rfsentinel.app.nav.SpeedLimits.Live.onFix(fix.latitude, fix.longitude, fix.speed)
         updateGauge()
+        updateLight()
         val m = map?.takeIf { it.puckOn } ?: return
         m.pushFix(steady(onRoute(fix)))
         val kmh = if (fix.hasSpeed()) fix.speed * 3.6f else 0f
