@@ -153,4 +153,14 @@ class BoardControlTest {
         assertEquals("a spare never heard", emptyList<Long>(), ids(listOf(2L, 3L), listOf(1L, 2L, 3L), listOf(2L), heard))
         assertEquals("over USB only: no address to know it by", listOf(2L, 1L), ids(emptyList(), listOf(1L, 2L, 3L), emptyList(), heard))
     }
+
+    @Test fun theMainScreenSaysWhoseDataComesFromTheInternet() {
+        val text = com.rfsentinel.app.ui.BoardNetOffer::sourcesText
+        assertEquals(null, text(emptyList()))
+        assertEquals("gone for half an hour", null, text(listOf("Phone 2" to 31 * 60_000L)))
+        val two = text(listOf("Phone 2" to 7 * 60_000L, "Phone 2 board" to 20_000L, "Old" to 40 * 60_000L))!!
+        assertEquals("From the internet: Phone 2 board just now · Phone 2 7 min ago", two)
+        assertEquals(com.rfsentinel.app.ui.StatusPanel.State.LIVE, com.rfsentinel.app.ui.StatusPanel.stateOf(two))
+        assertEquals("From the internet: A just now · B just now · C just now · 2 more", text(listOf("A" to 1L, "B" to 2L, "C" to 3L, "D" to 4L, "E" to 5L)))
+    }
 }

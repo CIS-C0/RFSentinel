@@ -31,12 +31,33 @@ object BoardNetOffer {
         val here = SentinelBoard.links.mapNotNull { it.linkedId }
         val members = LinkStore.members(a)
         val all = members.map { it.id }.filter { BoardControl.isBoard(a, it) }
-        val shown = apartIds(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) }, all, here, PhoneLink.lastHeardNet)
+        val shown = shownIds(a, all, here)
         val now = System.currentTimeMillis()
         val phone = members.filter { it.id !in all }.mapNotNull { m -> PhoneLink.lastHeardNet[m.id]?.let { m.name to now - it } }.minByOrNull { it.second }
         fun text(id: Long?) = apartText(Prefs.boardAlone(a), MqttRelay.ready, id?.let { PhoneLink.lastHeardNet[it] }?.let { now - it },
             LinkStore.boardNetEvery(a), BoardNet.trouble(LinkStore.boardNetWord(a)), members.firstOrNull { it.id == id }?.name?.takeIf { all.size > 1 }, phone)
         return shown.map(::text).ifEmpty { if (here.isEmpty()) listOf(text(null)) else emptyList() }
+    }
+
+    private fun shownIds(a: Activity, all: List<Long>, here: List<Long>) =
+        apartIds(Prefs.boards(a).mapNotNull { LinkStore.ownBoard(a, it.address) }, all, here, PhoneLink.lastHeardNet)
+
+    /** Who else's data comes in through the relay: the group's other phones and boards, without those that have a card or a link here. Null: nobody lately. */
+    fun sources(a: Activity): String? {
+        if (!LinkStore.mqttOn(a) || !LinkStore.hasGroup(a)) return null
+        val here = SentinelBoard.links.mapNotNull { it.linkedId }
+        val members = LinkStore.members(a)
+        val cards = if (LinkStore.boardNetOn(a)) shownIds(a, members.map { it.id }.filter { BoardControl.isBoard(a, it) }, here) else emptyList()
+        val not = (here + cards + PhoneLink.linked.map { it.id }).toSet()
+        val now = System.currentTimeMillis()
+        return sourcesText(members.filter { it.id !in not }.mapNotNull { m -> PhoneLink.lastHeardNet[m.id]?.let { m.name to now - it } })
+    }
+
+    /** [heard]: each one's name and how long ago. */
+    fun sourcesText(heard: List<Pair<String, Long>>): String? {
+        val on = heard.filter { it.second < SILENT_MS }.sortedBy { it.second }.ifEmpty { return null }
+        return "From the internet: " + on.take(3).joinToString(" · ") { (name, ago) -> "$name " + if (ago < 60_000) "just now" else "${ago / 60_000} min ago" } +
+            if (on.size > 3) " · ${on.size - 3} more" else ""
     }
 
     /**

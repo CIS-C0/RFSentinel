@@ -778,6 +778,9 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java).putExtra(com.rfsentinel.app.ui.SentinelLinkActivity.EXTRA_BOARD_WIFI, true))
                 })
             }.toTypedArray(),
+            com.rfsentinel.app.ui.BoardNetOffer.sources(this)?.let {
+                com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = { startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java)) })
+            },
             com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() }?.let(::linkCard),
             // The board that only needs its region comes before a node that stays silent: that one is the way out.
             boardStatus().takeIf { it.isNotBlank() }?.let { com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = ::useBoardAsNode, button = "Set it up") },
