@@ -747,7 +747,7 @@ Realtek RTL8852BU / CU and Intel dongles aren't supported yet.
 | RTL8812CU / RTL8822CU | 2.4 + 5 GHz, experimental | 8822CU | Two-antenna AC1200 dongles, Linksys WUSB6300 V2, some D-Link models. Its firmware is downloaded once, after asking |
 | RTL8814AU | 2.4 + 5 GHz | - | ALFA AWUS1900, TP-Link Archer T9UH, ASUS USB-AC68, EDUP EP-AC1621 |
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
-| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
+| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | AWUS036AXML / AXM, long range; EDUP turns it off | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
 | MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
 | RTL8187 | 2.4 GHz | - | ALFA AWUS036H, Netgear WG111v2 |
 | RT3070 | 2.4 GHz | - | ALFA AWUS036NH / NEH |

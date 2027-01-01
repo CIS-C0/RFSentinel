@@ -5,10 +5,16 @@ import com.rfsentinel.app.esp.SignalMessages.Turn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** A made-up junction at 10° N, 20° E, written field by field as the standard lays it out (UPER). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = android.app.Application::class)
 class TrafficLightsTest {
     private class W {
         val bits = StringBuilder()
@@ -71,6 +77,7 @@ class TrafficLightsTest {
     private fun mark(sec: Int) = 6_000 + sec * 10
 
     @Before fun fresh() = TrafficLights.clear()
+    @After fun leaveNothing() = TrafficLights.clear()
 
     private fun hear(vararg m: M, now: Long = 0) {
         TrafficLights.onJunctions(SignalMessages.junctions(map(), 0), now)

@@ -1675,7 +1675,7 @@ RF Sentinel drives the adapter itself in receive-only monitor mode and hops the 
 
 | MT7612U | 2.4 + 5 GHz | - | ALFA AWUS036ACM, Netgear A6210, ASUS USB-AC55, EDUP EP-AC1609 / AC1615 |
 
-| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | Yes, long range | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
+| MT7921AU (WiFi 6E) | 2.4 + 5 + 6 GHz | AWUS036AXML / AXM, long range; EDUP turns it off | ALFA AWUS036AXML / AXM, EDUP EP-AX1672 / AX1673, Comfast CF-952AX, Netgear A8000 |
 
 | MT7925U (WiFi 7) | 2.4 + 5 + 6 GHz, experimental | - | Netgear A8500, Netgear A9000. Its firmware is downloaded once, after asking |
 
@@ -1763,17 +1763,17 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | ALFA AWUS036AXM: WiFi 6E + Bluetooth | ~$55 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1672 (MT7921AU): WiFi 6E + Bluetooth, two antennas | ~$35 | Amazon US | Amazon Canada |
+| EDUP EP-AX1672 (MT7921AU): WiFi 6E, two antennas | ~$35 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1672 Mini (MT7921AU): WiFi 6E + Bluetooth | ~$25 | Amazon US | Amazon Canada |
+| EDUP EP-AX1672 Mini (MT7921AU): WiFi 6E | ~$25 | Amazon US | Amazon Canada |
 
-| EDUP EP-AX1673 (MT7921AU): WiFi 6E + Bluetooth | ~$30 | Amazon US | - |
+| EDUP EP-AX1673 (MT7921AU): WiFi 6E | ~$30 | Amazon US | - |
 
 | Netgear Nighthawk A8000: WiFi 6E | ~$80 | Amazon US | Amazon Canada |
 
 | ALFA AWUS036ACM: 2.4 + 5 GHz | ~$40 | Amazon US | Amazon Canada |
 
-| ALFA AWUS036ACS: 2.4 + 5 GHz, Bluetooth | ~$30 | Amazon US | Amazon Canada |
+| ALFA AWUS036ACS: 2.4 + 5 GHz | ~$30 | Amazon US | Amazon Canada |
 
 | ALFA AWUS036ACH: 2.4 + 5 GHz | ~$50 | Amazon US | - |
 
@@ -1795,9 +1795,9 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | RTL-SDR |
 
-| RTL-SDR Blog V3 kit | ~$45 | Amazon US | Amazon Canada |
+| RTL-SDR Blog V3 kit | ~$45 | - | Amazon Canada |
 
-| RTL-SDR Blog V4L | ~$40 | Amazon US | Amazon Canada |
+| RTL-SDR Blog V4L kit with antennas (Canada: V4 kit) | ~$50 | Amazon US | Amazon Canada |
 
 | Nooelec NESDR SMArt RTL-SDR bundle | ~$40 | Amazon US | Amazon Canada |
 
