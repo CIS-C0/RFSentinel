@@ -35,6 +35,7 @@ object MeshBle {
     private const val TAG = "MeshBle"
     /** A look again at whether pairing or Sentinel Link's node still needs the phone's Bluetooth. */
     private const val BUSY_LOOK_MS = 1_000L
+    private var watchingBluetooth = false
     internal val NUS: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
 
     internal val main = Handler(Looper.getMainLooper())
@@ -112,6 +113,10 @@ object MeshBle {
      * the one Sentinel Link uses as its node, null for none ([RadioLink.relayOnly]).
      */
     fun start(context: Context, radios: List<String>, held: String?, sightings: (List<EspSighting>) -> Unit) = main.post {
+        if (!watchingBluetooth) {
+            watchingBluetooth = true
+            com.rfsentinel.app.link.PhoneLink.onBluetoothOff(context.applicationContext, main) { links.values.forEach { it.bluetoothOff() } }
+        }
         val now = SystemClock.elapsedRealtime()
         fun relayOnly(address: String) = address.equals(held, ignoreCase = true)
         val gone = links.values.filter { it.address !in radios || !it.active || it.relayOnly != relayOnly(it.address) }
@@ -300,6 +305,14 @@ internal class RadioLink(private val ctx: Context, val address: String, val rela
         setStatus(why)
         turns.later(address, SystemClock.elapsedRealtime(), ms)
         ended()
+    }
+
+    /** Android doesn't always say that the link went with it. */
+    fun bluetoothOff() {
+        if (!active) return
+        drop()
+        stages.failed("Bluetooth is off")
+        later("Mesh radio: Bluetooth is off")
     }
 
     private fun ended() {

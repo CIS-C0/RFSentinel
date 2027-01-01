@@ -223,7 +223,7 @@ static bool wifiTrouble()
                           {"nobroker", [] { emuNet.dns = false; }},
                           {"nobroker", [] { emuNet.broker = NO_TCP; }}, {"nobroker", [] { emuNet.broker = SILENT; }},
                           {"nobroker", [] { emuNet.broker = STOPS_READING; }}, {"refused", [] { emuNet.broker = BAD_LOGIN; }},
-                          {"nomemory", [] { emuFreeHeap = emuTables + 14000; }}, {"nomemory", [] { emuTask.noRoom = true; }}};
+                          {"nomemory", [] { emuPiece = 3000; }}, {"nomemory", [] { emuTask.noRoom = true; }}};
     bool ok = true;
     for (const T &t : troubles)
         ok &= power([&] {
@@ -238,7 +238,7 @@ static bool wifiTrouble()
             }
             CHECK(listening() || rfsnet::busy());
             CHECK(has(info(), Bytes("netst=") + t.word + ";") && emuTask.made <= 15 && (emuTask.made >= 6 || emuTask.noRoom) && deaf < 15 * 30000 && !rebootAtMsec); // it never worked: a restart is no cure
-            emuNet = EmuNet(); emuFreeHeap = 150000; emuTask.noRoom = false;
+            emuNet = EmuNet(); emuPiece = 0; emuTask.noRoom = false;
             for (int i = 0; i < 1900; i++) { air(mgmt(0x80, 1, "camera")); run(1000); }
             CHECK(has(info(), "netst=ok;") && !emuNet.published.empty() && has(unseal(emuNet.published[0]), "camera"));
         });
@@ -379,10 +379,65 @@ static bool signInPage()
 }
 
 static void hear(int seconds) { for (int i = 0; i < seconds; i++) { air(mgmt(0x80, 1, "camera")); run(1000); } }
+static bool inPieces()
+{
+    bool ok = power([] { // without PSRAM a visit that found no room gives up half of the devices kept, then starts afresh
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup(true)); run(300); leave(); hear(100);
+        size_t tables = emuTables;
+        emuPiece = 15000;
+        uint32_t from = emuNow;
+        while (!rebootAtMsec && emuNow - from < 3600000) hear(1);
+        CHECK(emuTables < tables && rebootAtMsec && emuNow - from < 8 * 60000 && emuFlash["/prefs/rfsagain.bin"] == "nomemory");
+    });
+    return ok & power([] { // with PSRAM the big buffers lie there
+        emuPsram = 2000000;
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup(true)); run(300); leave(); hear(100);
+        emuPiece = 9000; emuFreeHeap = emuWifiTakes + 45000;
+        size_t was = emuNet.published.size();
+        hear(3600);
+        CHECK(!rebootAtMsec && has(info(), "netst=ok;") && emuNet.published.size() > was + 10);
+    });
+}
+static bool flashGone()
+{
+    return power([] { // it says so, and goes on by itself once the flash can be written
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup() + Bytes(1, 1)); run(300); leave(); hear(100);
+        emuFlashFull = true;
+        uint32_t from = emuNow;
+        while (!has(info(), "netst=noflash;") && emuNow - from < 24 * 3600000) hear(60);
+        CHECK(has(info(), "netst=noflash;"));
+        emuFlashFull = false;
+        hear(10 * 60);
+        CHECK(has(info(), "netst=ok;"));
+    });
+}
+static bool twoApps()
+{
+    return power([] { // another app that subscribes, or leaves, doesn't end the work of the phone that asked
+        boot(); connect(); run(300);
+        ble_gap_conn_desc other = desc;
+        other.conn_handle = 2;
+        framesChr->cb->onSubscribe(framesChr, &other, 1); run(300);
+        CHECK(emuWifi.promiscuous && emuBle.scanning);
+        framesChr->cb->onSubscribe(framesChr, &other, 0); run(300);
+        got.clear(); air(mgmt(0x80, 9, "after")); run(300);
+        CHECK(count(REC_WIFI, "after") == 1);
+    });
+}
+static bool visitedLongAgo()
+{
+    return power([] { // the phone's visit ends a row of failures: the next one isn't the last straw
+        boot(); connect(); giveSetup(setup(RULES)); giveNet(netSetup()); run(300); leave(); hear(100);
+        emuNet.exists = false; hear(20 * 60);
+        connect(); run(20 * 60000); leave();
+        hear(10 * 60);
+        CHECK(!rebootAtMsec);
+    });
+}
 static bool startsAfresh()
 {
     struct T { const char *word; uint32_t minutes; void (*set)(); };
-    const T dead[] = {{"nomemory", 31, [] { emuFreeHeap = emuTables + 14000; }}, {"stuck", 5, [] { emuNet.hangs = true; }}};
+    const T dead[] = {{"nomemory", 2, [] { emuPiece = 3000; }}, {"stuck", 5, [] { emuNet.hangs = true; }}};
     bool ok = true;
     for (const T &t : dead) {
         ok &= power([&] {
@@ -391,7 +446,7 @@ static bool startsAfresh()
             t.set();
             uint32_t from = emuNow;
             while (!rebootAtMsec && emuNow - from < 2 * 3600000) hear(1);
-            CHECK(rebootAtMsec && emuNow - from >= t.minutes * 60000 && emuNow - from < (t.minutes + 12) * 60000);
+            CHECK(rebootAtMsec && emuNow - from >= t.minutes * 60000 && emuNow - from < (t.minutes + 6) * 60000);
             CHECK(emuFlash["/prefs/rfsagain.bin"] == t.word);
         });
         ok &= power([&] { // the restart didn't help: no second one

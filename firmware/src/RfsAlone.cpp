@@ -556,13 +556,22 @@ void put(uint8_t *body, size_t &n, Seen &s, uint32_t now)
     }
 }
 
+int64_t phoneStart; // when this board started by the phone's clock, 0: no phone said the time since
+
+// The time for what is sent, 0: not known. A mesh node with a wrong clock gives it to every node around, and the app drops
+// what is 15 minutes off: an app that takes packets without a time gets none rather than a doubtful one.
+uint32_t clockNow()
+{
+    return phoneStart ? phoneStart + esp_timer_get_time() / 1000000 : getValidTime(live ? RTCQualityNTP : RTCQualityFromNet);
+}
+
 // The start of a body: [flags][time][the board's place, when known][name].
 void begin(uint8_t *body, size_t &n, uint32_t unix, bool sayName)
 {
-    bool pos = unix && (localPosition.latitude_i || localPosition.longitude_i) &&
-               (config.position.fixed_position || (localPosition.time && unix - localPosition.time < 900));
+    bool pos = (localPosition.latitude_i || localPosition.longitude_i) &&
+               (config.position.fixed_position || (unix && localPosition.time && unix - localPosition.time < 900));
     body[n++] = (pos ? 1 : 0) | (sayName ? 2 : 0);
-    put32be(body + n, unix); // 0: no clock (no phone, GPS or mesh time since it started), the app uses its own
+    put32be(body + n, unix); // 0: [clockNow] doesn't know, the app uses its own
     n += 4;
     if (pos) {
         put32be(body + n, (uint32_t)(int32_t)(localPosition.latitude_i / 100));
@@ -692,7 +701,7 @@ void send(uint32_t now)
             why = "busy";
             return;
         }
-        uint32_t unix = getValidTime(RTCQualityFromNet);
+        uint32_t unix = clockNow();
         if (!unix && !live) {
             why = "noclock"; // an older app drops a packet without a time
             return;
@@ -792,7 +801,7 @@ void received(const uint8_t *b, size_t n)
     if (!ok || memcmp(body + 9, origin, 8) || body[17] > MAX_COMMAND)
         return;
     auto get32 = [&](int i) { return (uint32_t)body[i] << 24 | body[i + 1] << 16 | body[i + 2] << 8 | body[i + 3]; };
-    uint32_t unix = getValidTime(RTCQualityFromNet), seq = get32(5), now = millis();
+    uint32_t unix = clockNow(), seq = get32(5), now = millis();
     int64_t off = (int64_t)get32(1) - unix;
     if (seq <= lastSeq || (unix && (off > 600 || off < -600))) {
         if (!answer && (!refusedMs || now - refusedMs >= REFUSED_MS)) { // tells the app the number to go on from
@@ -825,7 +834,7 @@ void sendState(uint32_t now)
     if (battery > 100 && battery != 255)
         battery = 100; // Meshtastic says 101 on external power
     body[0] = 0;
-    put32be(body + 1, getValidTime(RTCQualityFromNet));
+    put32be(body + 1, clockNow());
     put32be(body + 5, lastSeq);
     body[9] = controlBits() | (answer == ACCEPTED ? 4 : 0);
     body[10] = up >> 8;
@@ -975,11 +984,15 @@ bool wifiFits(bool fits)
     noWifi = false;
     if (fits || !seen || psram())
         return true;
+    noWifi = !lessRoom();
+    return noWifi;
+}
+
+bool lessRoom()
+{
     int n = nothers / 2;
-    if (n < MIN_OTHERS) {
-        noWifi = true;
-        return true;
-    }
+    if (!seen || psram() || n < MIN_OTHERS)
+        return false;
     free(seen);
     seen = nullptr;
     if (!makeTables(n, 0)) { // no [TABLE_ROOM] asked: more than this was just given back
@@ -989,12 +1002,17 @@ bool wifiFits(bool fits)
         why = "nomemory";
         unload();
     }
-    return false;
+    return true;
 }
 
 bool on()
 {
     return enabled && nrules && !stopped;
+}
+
+void clock(uint32_t unix)
+{
+    phoneStart = (int64_t)unix - esp_timer_get_time() / 1000000;
 }
 
 uint32_t setupHash()
@@ -1042,7 +1060,7 @@ bool netDue(bool any, uint32_t again)
 
 int netPackets(rfsnet::Packet *to, int max, uint32_t again)
 {
-    uint32_t now = millis(), unix = getValidTime(RTCQualityFromNet);
+    uint32_t now = millis(), unix = clockNow();
     netJobMs = now = now ? now : 1;
     if (!on() || (!unix && !live))
         return 0;
@@ -1052,8 +1070,10 @@ int netPackets(rfsnet::Packet *to, int max, uint32_t again)
         size_t n = 0;
         int matched = 0;
         begin(body, n, unix, nameLen && !made);
-        if (!pack(body, n, now, true, matched, again) || !(to[made].len = seal(V_DEVICES, body, n, to[made].b)))
+        if (!pack(body, n, now, true, matched, again))
             break;
+        if (!(to[made].len = seal(V_DEVICES, body, n, to[made].b)))
+            return made ? made : -1;
     }
     return made;
 }

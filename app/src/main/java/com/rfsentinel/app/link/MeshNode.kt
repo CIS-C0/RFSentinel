@@ -177,7 +177,10 @@ object MeshNode {
         running = true
         if (!watchingBluetooth) {
             watchingBluetooth = true
-            PhoneLink.onBluetoothOff(context.applicationContext, h) { if (running && gatt != null) lost("Bluetooth is off") }
+            PhoneLink.onBluetoothOff(context.applicationContext, h) {
+                // The link may have dropped a moment before, as "out of reach": the screen follows at once all the same.
+                if (running) { if (gatt != null) lost("Bluetooth is off"); connect() }
+            }
         }
         channelTries = 0
         tidied = false

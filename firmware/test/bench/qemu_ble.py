@@ -57,7 +57,8 @@ class Trace(logging.Handler):
 class Board:
     """One flash file; each start() is a power-on."""
 
-    def __init__(self, flash, port, machine="esp32s3"):
+    def __init__(self, flash, port, machine="esp32s3", more=()):
+        self.more = list(more)  # further words for QEMU
         self.flash, self.port, self.machine, self.log = flash, port, machine, flash + ".log"
         self.proc, self.runs = None, 0
         open(self.log, "w").close()
@@ -70,7 +71,7 @@ class Board:
             [QEMU, "-M", self.machine, "-display", "none", "-monitor", f"tcp:127.0.0.1:{self.port + 100},server=on,wait=off", "-m", "4M" if self.machine == "esp32" else "8M",
              "-drive", f"file={self.flash},if=mtd,format=raw", "-serial", f"file:{self.log}.{self.runs:03d}", "-serial", "null",
              "-serial", f"tcp:127.0.0.1:{self.port},server=on,wait=off",
-             "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"],
+             "-global", f"driver=timer.{self.machine}.timg,property=wdt_disable,value=true"] + self.more,
             stdout=self.out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
     def cut(self):

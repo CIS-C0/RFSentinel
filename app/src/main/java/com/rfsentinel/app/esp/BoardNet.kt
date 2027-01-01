@@ -79,7 +79,8 @@ object BoardNet {
         "nobroker" -> "joined the WiFi, couldn't reach the broker: likely a sign-in page on that network, or a wrong broker address"
         "refused" -> "the broker refused the username or password"
         "busy" -> "waiting: the board's own WiFi or Paxcounter is on"
-        "nomemory" -> "not enough memory on this board"
+        "nomemory" -> "not enough free memory on this board. Without extra memory, as on a Heltec V3, it needs a broker that takes connections without TLS: what it sends stays encrypted for your group"
+        "noflash" -> "its flash memory can't be written: restart it, or install its firmware again"
         else -> ""
     }
 

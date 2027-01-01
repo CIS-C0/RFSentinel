@@ -5,6 +5,7 @@
 #if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_BLUETOOTH
 
 #include "NodeDB.h"
+#include "PowerFSM.h"
 #include "RfsAlone.h"
 #include "RfsLed.h"
 #include "RfsNet.h"
@@ -14,6 +15,7 @@
 #include "detect/LoRaRadioType.h"
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
 #include "relay.h"
+#include "sleep.h"
 #include <NimBLEDevice.h>
 #include <atomic>
 #include <esp_heap_caps.h>
@@ -41,6 +43,8 @@ constexpr uint32_t WIFI_RETRY_MS = 15000;
 constexpr size_t INFO_MAX = 240;              // under the smallest record a link carries (244)
 constexpr uint16_t MAX_FRAME = 512;           // largest record batch in one notification or USB frame
 constexpr uint32_t SERIAL_KEEP_MS = 45000;   // the app repeats its config every 15 s over USB
+constexpr uint32_t CARE_MS = 5000;           // how often [care] looks
+constexpr uint32_t DEAF_MS = 5 * 60000;      // no frame on any channel for so long: the WiFi driver is started again
 constexpr uint32_t SERIAL_BYTES_PER_MS = 8;  // 70 % of 115200 baud: a UART bridge blocks while it sends
 
 // ---- Shared state. Writers: NimBLE host task (control), WiFi task (frames), main loop (the rest).
@@ -63,7 +67,7 @@ std::atomic<bool> asked;
 std::atomic<uint8_t> wantFlags{CFG_WIFI | CFG_BLE | CFG_DATA};
 std::atomic<uint8_t> dwell10ms{15};         // 150 ms, what every app sends: the board decides itself (STAY_MS)
 std::atomic<uint16_t> channelMask{0x1fff}; // channels 1 to 13
-std::atomic<uint32_t> phoneTime;           // its clock, when the board has none
+std::atomic<uint32_t> phoneTime;           // its clock
 
 // What runs now (main loop only).
 bool wifiOn, bleOn, wifiBlocked, linkedBefore, begun;
@@ -386,6 +390,40 @@ void stopAll()
     era += NEXT_ERA; // the next phone gets everything again
 }
 
+// While the board listens or sends, now and then: what Meshtastic or a driver would otherwise stop without a word.
+void care(bool working)
+{
+    static uint32_t lastMs, heardMs, heard;
+    static bool fast;
+    uint32_t now = millis();
+    if (working == fast && now - lastMs < CARE_MS)
+        return;
+    lastMs = now;
+    // Meshtastic keeps the processor at 80 MHz, where by its own note WiFi is unstable. Its sounds set it back to that.
+#ifndef CONFIG_IDF_TARGET_ESP32 // the first ESP32 never leaves 240 (build.py): changing it stops its radios
+    if (working ? getCpuFrequencyMhz() < 240 : fast)
+        setCPUFast(working);
+#endif
+    fast = working;
+    if (!working)
+        return;
+    // With power saving or as a router it sleeps a minute after the phone's last word, both radios with it.
+    powerFSM.trigger(EVENT_CONTACT_FROM_PHONE);
+    if (bleOn && !NimBLEDevice::getScan()->isScanning()) {
+        note("Bluetooth listening had stopped, started again");
+        bleOn = false; // [runOnce] starts it
+    }
+    if (!wifiOn || heard != wifiHeard) {
+        heard = wifiHeard;
+        heardMs = now;
+    } else if (now - heardMs >= DEAF_MS) {
+        note("WiFi heard nothing for 5 minutes, started again");
+        stopWifi();
+        lastWifiTryMs = now - WIFI_RETRY_MS - 1;
+        heardMs = now;
+    }
+}
+
 // With no phone linked and "works without the phone" on, the board listens for itself (RfsAlone).
 bool alone(bool linked) { return !linked && !shut && rfsalone::on(); }
 
@@ -573,6 +611,8 @@ class FramesCallbacks : public NimBLECharacteristicCallbacks
 {
     void onSubscribe(NimBLECharacteristic *, ble_gap_conn_desc *desc, uint16_t subValue) override
     {
+        if (asked && connHandle != desc->conn_handle)
+            return; // another app: the phone at work stays linked
         asked = false;
         if (subValue)
             connHandle = desc->conn_handle;
@@ -595,6 +635,8 @@ int32_t RFSentinelModule::runOnce()
     }
     bool ble = server && framesChr && server->getConnectedCount() > 0 && framesChr->getSubscribedCount() > 0 && asked;
     bool usb = serialOut && (int32_t)(serialUntil - millis()) > 0;
+    if (!usb)
+        serialOut = nullptr; // for good: after 24 days the counter would say "linked" again
     bool linked = ble || usb;
     if (!begun) {
         begun = true;
@@ -603,9 +645,12 @@ int32_t RFSentinelModule::runOnce()
         configDirty = true; // starts listening on its own when the setup says so
     }
     uint32_t unix = phoneTime.exchange(0);
-    if (unix && !getValidTime(RTCQualityFromNet)) {
-        struct timeval tv = {(time_t)unix, 0};
-        perhapsSetRTC(RTCQualityFromNet, &tv);
+    if (unix) {
+        rfsalone::clock(unix);
+        if (!getValidTime(RTCQualityFromNet)) {
+            struct timeval tv = {(time_t)unix, 0};
+            perhapsSetRTC(RTCQualityFromNet, &tv);
+        }
     }
     bool answerInfo = infoNow.exchange(false); // before the loop below, so the answer shows what the command changed
     if (rfsalone::loop(linked))
@@ -661,6 +706,7 @@ int32_t RFSentinelModule::runOnce()
         apply(linked);
     hop();
     bool listen = (alone(linked) && !restingNow) || (linked && wantActive);
+    care(listen || alone(linked) || rfsnet::busy());
     if (listen && !wifiOn && !wifiBlocked && !rfsnet::busy() && (alone(linked) || (wantFlags & CFG_WIFI)) && millis() - lastWifiTryMs > WIFI_RETRY_MS)
         startWifi();
     if (alone(linked)) {

@@ -101,7 +101,7 @@ class BoardControlTest {
         assertTrue("an address seen before, the WiFi out of reach now", "login.test" in BoardNet.signInText("nonet", page, false))
         assertTrue("online" in BoardNet.signInText("open", null, true))
         assertTrue("didn't answer" in BoardNet.signInText(null, null, false))
-        for (word in listOf("portal", "noweb", "nonet", "nomemory", "busy")) {
+        for (word in listOf("portal", "noweb", "nonet", "nomemory", "noflash", "busy")) {
             assertTrue(BoardNet.stateText(word).isNotEmpty()); assertTrue(BoardNet.signInText(word, null, false).length > 20)
         }
     }

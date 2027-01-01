@@ -112,8 +112,15 @@ inline void esp_fill_random(void *p, size_t n) { for (size_t i = 0; i < n; i++) 
 inline size_t heap_caps_get_minimum_free_size(uint32_t) { return 60 * 1024; }
 inline uint32_t esp_get_free_heap_size() { return 150 * 1024; }
 inline size_t emuFreeHeap = 150000;
-inline size_t heap_caps_get_free_size(uint32_t caps) { size_t used = emuTables + emuWifiHolds; return caps == MALLOC_CAP_SPIRAM || used > emuFreeHeap ? 0 : emuFreeHeap - used; } // a board without PSRAM
-inline size_t heap_caps_get_largest_free_block(uint32_t) { return emuFreeHeap / 2; }
+inline size_t emuPsram; // 0: a board without
+inline size_t heap_caps_get_free_size(uint32_t caps)
+{
+    size_t used = (emuPsram ? 0 : emuTables) + emuWifiHolds;
+    return caps & MALLOC_CAP_SPIRAM ? emuPsram : used > emuFreeHeap ? 0 : emuFreeHeap - used;
+}
+inline void *heap_caps_calloc(size_t n, size_t s, uint32_t caps) { return caps & MALLOC_CAP_SPIRAM && !emuPsram ? nullptr : calloc(n, s); }
+inline size_t emuPiece; // the largest piece of a heap in pieces, 0: half of what is free
+inline size_t heap_caps_get_largest_free_block(uint32_t caps) { return caps & MALLOC_CAP_SPIRAM ? emuPsram : emuPiece ? emuPiece : emuFreeHeap / 2; }
 inline int64_t emuSteady() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 inline int64_t (*emuMicros)() = emuSteady;
 inline int64_t esp_timer_get_time() { return emuMicros(); }
@@ -127,8 +134,8 @@ typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_ERR_NO_MEM 0x101
 inline const char *esp_err_to_name(int e) { return e ? "ESP_FAIL" : "ESP_OK"; }
-typedef struct { int nvs_enable; } wifi_init_config_t;
-#define WIFI_INIT_CONFIG_DEFAULT() {1}
+typedef struct { int nvs_enable, static_rx_buf_num, dynamic_rx_buf_num, static_tx_buf_num, ampdu_rx_enable, ampdu_tx_enable; } wifi_init_config_t;
+#define WIFI_INIT_CONFIG_DEFAULT() {1, 8, 32, 8, 1, 1}
 typedef struct { uint32_t filter_mask; } wifi_promiscuous_filter_t;
 #define WIFI_PROMIS_FILTER_MASK_MGMT 1
 #define WIFI_PROMIS_FILTER_MASK_DATA 2
@@ -139,6 +146,7 @@ enum { WIFI_STORAGE_RAM, WIFI_MODE_NULL, WIFI_MODE_STA, WIFI_SECOND_CHAN_NONE };
 struct EmuWifi {
     std::recursive_mutex m;
     bool init = false, started = false, promiscuous = false, joined = false;
+    bool deaf = false; // the driver hands over no frame any more, until it is started again
     std::thread::id owner; // the task that started it: no other may touch it before it is stopped
     int channel = 0, inits = 0, failInits = 0, setChannelAfterStop = 0;
     wifi_promiscuous_cb_t cb = nullptr;
@@ -153,6 +161,7 @@ inline int esp_wifi_init(const wifi_init_config_t *)
     if (emuWifi.init) EMU_DIE("WiFi started twice");
     emuWifi.owner = std::this_thread::get_id();
     emuWifi.inits++;
+    emuWifi.deaf = false;
     emuWifi.init = true;
     emuWifiHolds = emuWifiTakes;
     return 0;
@@ -176,7 +185,7 @@ inline int esp_wifi_set_channel(int c, int)
 inline void emuWifiFrame(const uint8_t *f, size_t n, int rssi = -50)
 {
     std::lock_guard<std::recursive_mutex> g(emuWifi.m);
-    if (!emuWifi.promiscuous || !emuWifi.cb)
+    if (!emuWifi.promiscuous || !emuWifi.cb || emuWifi.deaf)
         return;
     auto p = (wifi_promiscuous_pkt_t *)malloc(sizeof(wifi_promiscuous_pkt_t) + n); // exact size, for the sanitizer
     p->rx_ctrl = {rssi, (unsigned)emuWifi.channel, (unsigned)n + 4};

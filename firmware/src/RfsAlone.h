@@ -29,8 +29,10 @@ void chunk(const uint8_t *b, size_t n);    // a CMD_ALONE payload (after the com
 bool on();                                 // a setup is loaded and the board may watch
 bool wifiFits(bool fits);                  // main loop: whether WiFi left room beside the setup; false: less is kept now, try again
 bool wish(uint8_t command);                // a command over Bluetooth or USB, from any task; false: unknown
+bool lessRoom();                           // main loop: without PSRAM, keeps half as many devices; false: already the fewest
 bool resting();                            // power saving: the radios are off for now
 size_t state(char *text, size_t cap);      // "state=..;sent=..;boots=..;id=..;ctl=..;": what it does or waits for, packets sent, starts since erased, its id, control bits
+void clock(uint32_t unix);                 // main loop: the phone's time, which counts more than any other clock
 uint32_t setupHash();                      // FNV-1a of the setup in use, 0 when off: the app sends it again only when it differs
 void record(const uint8_t *r, size_t n);   // one relay record ([type][len u16][payload]) heard with no phone linked
 bool loop(bool linked);                    // main loop: applies a new setup, sends what matched; true when on() changed
@@ -43,6 +45,6 @@ bool removeFile(const char *path);
 size_t readFile(const char *path, uint8_t *b, size_t cap);
 // Something to send over WiFi: a new watchlist match, or with [any] anything new, or heard on [again] ms after it was sent.
 bool netDue(bool any, uint32_t again);
-int netPackets(rfsnet::Packet *to, int max, uint32_t again); // seals up to [max] packets, returns how many
+int netPackets(rfsnet::Packet *to, int max, uint32_t again); // seals up to [max] packets, returns how many; -1: no number for one, the flash can't be written
 void netSent(bool ok);                          // what became of the last ones: when not [ok] they are due again
 } // namespace rfsalone

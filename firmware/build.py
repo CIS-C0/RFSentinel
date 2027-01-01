@@ -30,7 +30,9 @@ EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_contro
 esp_bt_controller_deinit esp_bt_controller_get_status esp_vhci_host_register_callback esp_vhci_host_check_send_available
 esp_vhci_host_send_packet esp_ble_tx_power_set esp_ble_tx_power_get esp_wifi_init esp_wifi_set_storage esp_wifi_set_mode esp_wifi_start
 esp_wifi_stop esp_wifi_deinit esp_wifi_set_promiscuous esp_wifi_set_promiscuous_filter esp_wifi_set_promiscuous_rx_cb
-esp_wifi_set_channel i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device
+esp_wifi_set_channel esp_wifi_set_config esp_wifi_get_mac esp_wifi_connect esp_wifi_disconnect esp_wifi_sta_get_ap_info
+esp_wifi_internal_reg_rxcb esp_wifi_internal_reg_netstack_buf_cb esp_wifi_internal_tx_by_ref esp_wifi_internal_free_rx_buffer esp_wifi_internal_tx esp_wifi_internal_set_sta_ip esp_light_sleep_start esp_sleep_enable_timer_wakeup
+i2c_master_cmd_begin i2c_master_read_from_device i2c_master_write_to_device i2c_master_write_read_device
 adc1_get_raw""".split()]
 
 # (file, anchor, text inserted after the anchor). Each anchor must occur exactly once.
@@ -55,6 +57,8 @@ PATCHES = [
 
 # (file, text, replacement, times it must occur): the two copies of StreamAPI's frame reader.
 REPLACES = [
+    # The first ESP32 can't go back up from 80 MHz while its radios run: it stays at 240 (care in RFSentinelModule.cpp).
+    ("src/main.cpp", "#if !HAS_TFT\n    setCPUFast(false);", "#if !HAS_TFT && !defined(CONFIG_IDF_TARGET_ESP32)\n    setCPUFast(false);", 1),
     ("src/mesh/StreamAPI.cpp", "if (c != START2)", "if (c != START2 && !(c == RFS_START2 && rfsentinelSerialIn))", 2),
     ("src/mesh/StreamAPI.cpp", "handleToRadio(rxBuf + HEADER_LEN, len);",
      "if (rxBuf[1] == RFS_START2)\n                        rfsentinelSerialIn(stream, &streamLock, rxBuf + HEADER_LEN, len);\n"
@@ -83,6 +87,12 @@ def patch(work, emu):
         shutil.copy(name, modules)
     if emu:
         shutil.copy(os.path.join(HERE, "test", "bench", "EmuRadio.cpp"), modules)
+        for path in glob.glob(os.path.join(work, "boards", "*.json")):  # the console on the serial port: QEMU has no USB
+            with open(path, encoding="utf-8", newline="") as f:
+                body = f.read()
+            if "USB_CDC_ON_BOOT=1" in body:
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write(body.replace("USB_CDC_ON_BOOT=1", "USB_CDC_ON_BOOT=0"))
     elif os.path.exists(os.path.join(modules, "EmuRadio.cpp")):
         os.remove(os.path.join(modules, "EmuRadio.cpp"))
     apply(PATCHES, REPLACES, work)

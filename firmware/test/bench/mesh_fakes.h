@@ -86,12 +86,28 @@ struct EmuRegion { float dutyCycle = 100; };
 inline EmuRegion emuRegion, *myRegion = &emuRegion;
 enum LoRaRadioType { NO_RADIO, SX1262_RADIO };
 inline LoRaRadioType radioType = SX1262_RADIO;
-enum RTCQuality { RTCQualityNone, RTCQualityFromNet = 2 };
+enum RTCQuality { RTCQualityNone, RTCQualityDevice, RTCQualityFromNet, RTCQualityNTP, RTCQualityGPS };
 inline std::atomic<uint32_t> emuClock{0};
 inline std::atomic<int> emuClockSets{0}, emuClockSetsInBle{0};
 inline thread_local bool emuInBleTask;
-inline uint32_t getValidTime(int) { return emuClock.load(); }
-inline void perhapsSetRTC(int, const timeval *tv) { emuClock = (uint32_t)tv->tv_sec; emuClockSets++; if (emuInBleTask) emuClockSetsInBle++; }
+inline std::atomic<int> emuClockQuality{RTCQualityGPS}; // where a clock set by a test comes from
+inline uint32_t getValidTime(int least) { return emuClockQuality >= least ? emuClock.load() : 0; }
+inline void perhapsSetRTC(int q, const timeval *tv)
+{
+    if (emuClock && q <= emuClockQuality) return; // as gps/RTC.cpp: only a better one counts
+    emuClock = (uint32_t)tv->tv_sec; emuClockQuality = q; emuClockSets++;
+    if (emuInBleTask) emuClockSetsInBle++;
+}
+
+// PowerFSM.h and sleep.h: with power saving or as a router the board sleeps a minute after the last word of the phone's app,
+// both radios with it, and nothing but a button or LoRa wakes it. The processor is slowed down once Meshtastic has started.
+enum { EVENT_CONTACT_FROM_PHONE = 9 };
+inline uint32_t emuAwakeMs;
+struct EmuPowerFsm { void trigger(int e) { if (e == EVENT_CONTACT_FROM_PHONE) emuAwakeMs = emuNow; } };
+inline EmuPowerFsm powerFSM;
+inline std::atomic<int> emuMhz{80};
+inline uint32_t getCpuFrequencyMhz() { return emuMhz; }
+inline void setCPUFast(bool on) { emuMhz = on ? 240 : 80; }
 
 typedef enum { meshtastic_Channel_Role_DISABLED, meshtastic_Channel_Role_PRIMARY, meshtastic_Channel_Role_SECONDARY } EmuRole;
 struct meshtastic_Channel {

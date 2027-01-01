@@ -2,6 +2,8 @@
 // not emulate) at link time, so the whole firmware, with its real NimBLE host, runs in QEMU.
 // - Bluetooth: HCI packets go over UART2 to an emulated controller (Bumble) on the computer; see qemu_ble.py.
 // - WiFi: a task at the WiFi driver's priority makes up frames of a busy street and calls the promiscuous callback.
+// - Joining a network: any name works, and the frames go over QEMU's Ethernet chip ("-nic user,model=open_eth"), so ESP-IDF's
+//   own DHCP, TCP and TLS run against a real broker on the computer; see qemu_net.py.
 // Build: python3 bench.py emu-image. SPDX-License-Identifier: GPL-3.0-only
 #include <initializer_list>
 #include <driver/adc.h>
@@ -10,8 +12,11 @@
 #include <hal/uart_ll.h>
 #include <esp_bt.h>
 #include <esp_heap_caps.h>
+#include <esp_event.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_random.h>
+#include <esp_private/wifi.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -130,12 +135,15 @@ void __wrap_esp_vhci_host_send_packet(uint8_t *p, uint16_t n)
 esp_err_t __wrap_esp_ble_tx_power_set(esp_ble_power_type_t, esp_power_level_t) { return ESP_OK; }
 esp_power_level_t __wrap_esp_ble_tx_power_get(esp_ble_power_type_t) { return ESP_PWR_LVL_P9; }
 
-// ---- WiFi. [busy]: inside a call, as the real driver's API lock; memory as the real driver takes it (about 50 KB).
+// ---- WiFi. [busy]: inside a call, as the real driver's API lock; memory as the real driver takes it: about 25 KB and its fixed buffers.
 static SemaphoreHandle_t busy;
 static wifi_promiscuous_cb_t rx;
 static volatile bool wifiInit, wifiStarted, listening;
 static volatile uint8_t chan = 1;
-static void *driverMemory[11];
+static void *driverMemory[11]; // 4 at least: [ethBuf] lies in them
+
+static volatile bool asleep;
+static uint64_t sleepUs;
 
 static void airTask(void *)
 {
@@ -144,7 +152,7 @@ static void airTask(void *)
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(10)); // 4 frames per 10 ms
         xSemaphoreTake(busy, portMAX_DELAY);
-        for (int i = 0; i < 4 && listening && rx; i++) {
+        for (int i = 0; i < 4 && listening && rx && !asleep; i++) {
             uint32_t r = esp_random(), who = r % 120;
             memset(buf, 0, sizeof buf);
             uint8_t *f = p->payload;
@@ -165,22 +173,39 @@ static void airTask(void *)
     }
 }
 
-esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *)
+esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *c)
 {
+    int left = (25000 + 1600 * (c->static_rx_buf_num + c->static_tx_buf_num)) / 4600;
     if (!busy) {
         busy = xSemaphoreCreateMutex();
         xTaskCreatePinnedToCore(airTask, "emuWifi", 6656, nullptr, 23, nullptr, 0); // the driver's own priority and stack
     }
     for (auto &m : driverMemory)
-        if (!m && !(m = heap_caps_malloc(4600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)))
+        if (left-- > 0 && !m && !(m = heap_caps_malloc(4600, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)))
             return ESP_ERR_NO_MEM;
     wifiInit = true;
     return ESP_OK;
 }
 esp_err_t __wrap_esp_wifi_set_storage(wifi_storage_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
 esp_err_t __wrap_esp_wifi_set_mode(wifi_mode_t) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-esp_err_t __wrap_esp_wifi_start() { wifiStarted = wifiInit; SAY("wifi on\n"); return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
-esp_err_t __wrap_esp_wifi_stop() { wifiStarted = false; vTaskDelay(pdMS_TO_TICKS(20)); return ESP_OK; }
+esp_err_t __wrap_esp_wifi_start()
+{
+    wifiStarted = wifiInit;
+    SAY("wifi on\n");
+    if (wifiInit)
+        esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_START, nullptr, 0, 0); // nobody listens before the first visit made the loop
+    return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT;
+}
+static void dropEth();
+esp_err_t __wrap_esp_wifi_stop()
+{
+    dropEth();
+    if (wifiStarted)
+        esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_STOP, nullptr, 0, 0);
+    wifiStarted = false;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    return ESP_OK;
+}
 esp_err_t __wrap_esp_wifi_deinit()
 {
     if (!wifiInit)
@@ -209,7 +234,125 @@ esp_err_t __wrap_esp_wifi_set_channel(uint8_t c, wifi_second_chan_t)
     chan = c;
     return ESP_OK;
 }
+
+// ---- The network joined: OpenCores Ethernet, one frame to send at a time, six to receive into, looked at every 2 ms.
+// Buffers lie in what the driver would have taken; each frame received costs a piece of the heap, as with the real driver.
+#define ETH(o) (*(volatile uint32_t *)(0x600CD000 + (o)))
+#define DESC(i, w) ETH(0x400 + 8 * (i) + 4 * (w))
+static const int ETH_RX = 6;
+static wifi_rxcb_t toStack;
+static volatile bool joined;
+
+static uint8_t *ethBuf(int i) { return (uint8_t *)driverMemory[i / 2] + (i % 2) * 1600; }
+
+static void ethTask(void *)
+{
+    for (int next = 0;;) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+        xSemaphoreTake(busy, portMAX_DELAY);
+        uint32_t st;
+        while (joined && wifiInit && !((st = DESC(1 + next, 0)) & 0x8000)) {
+            size_t n = st >> 16;
+            void *copy = n && n <= 1600 && toStack ? heap_caps_malloc(n, MALLOC_CAP_INTERNAL) : nullptr;
+            if (copy)
+                memcpy(copy, ethBuf(1 + next), n);
+            DESC(1 + next, 0) = 0x8000 | (next == ETH_RX - 1 ? 0x2000 : 0);
+            next = (next + 1) % ETH_RX;
+            if (copy) {
+                xSemaphoreGive(busy); // the stack may send from inside
+                toStack(copy, n, copy);
+                xSemaphoreTake(busy, portMAX_DELAY);
+            }
+        }
+        if (!joined)
+            next = 0;
+        xSemaphoreGive(busy);
+    }
+}
+
+esp_err_t __wrap_esp_wifi_set_config(wifi_interface_t, wifi_config_t *) { return wifiInit ? ESP_OK : ESP_ERR_WIFI_NOT_INIT; }
+esp_err_t __wrap_esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) { return esp_read_mac(mac, ESP_MAC_WIFI_STA); }
+esp_err_t __wrap_esp_wifi_connect()
+{
+    static bool begun;
+    if (!wifiStarted)
+        return ESP_ERR_WIFI_NOT_STARTED;
+    if (!begun) {
+        begun = true;
+        xTaskCreatePinnedToCore(ethTask, "emuEth", 4096, nullptr, 23, nullptr, 0);
+    }
+    vTaskDelay(pdMS_TO_TICKS(300));
+    xSemaphoreTake(busy, portMAX_DELAY);
+    ETH(0) = 0x800;
+    ETH(0) = 0xA420; // everything received, short frames filled up, checksums added; still off
+    ETH(0x20) = 1;
+    DESC(0, 1) = (uint32_t)ethBuf(0);
+    DESC(0, 0) = 0;
+    for (int i = 0; i < ETH_RX; i++) {
+        DESC(1 + i, 1) = (uint32_t)ethBuf(1 + i);
+        DESC(1 + i, 0) = 0x8000 | (i == ETH_RX - 1 ? 0x2000 : 0);
+    }
+    ETH(0) = 0xA423;
+    joined = true;
+    xSemaphoreGive(busy);
+    wifi_event_sta_connected_t e = {};
+    return esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, &e, sizeof e, pdMS_TO_TICKS(1000));
+}
+static void dropEth()
+{
+    if (!busy)
+        return;
+    xSemaphoreTake(busy, portMAX_DELAY);
+    if (joined)
+        ETH(0) = 0xA420;
+    joined = false;
+    xSemaphoreGive(busy);
+}
+esp_err_t __wrap_esp_wifi_disconnect()
+{
+    bool was = joined;
+    dropEth();
+    wifi_event_sta_disconnected_t e = {};
+    e.reason = WIFI_REASON_ASSOC_LEAVE;
+    return was ? esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &e, sizeof e, pdMS_TO_TICKS(1000)) : ESP_OK;
+}
+esp_err_t __wrap_esp_wifi_sta_get_ap_info(wifi_ap_record_t *) { return joined ? ESP_OK : ESP_ERR_WIFI_NOT_CONNECT; }
+esp_err_t __wrap_esp_wifi_internal_reg_rxcb(wifi_interface_t, wifi_rxcb_t f) { toStack = f; return ESP_OK; }
+void __wrap_esp_wifi_internal_free_rx_buffer(void *b) { heap_caps_free(b); }
+int __wrap_esp_wifi_internal_tx(wifi_interface_t, void *b, uint16_t n)
+{
+    if (!busy || n > 1600)
+        return ESP_FAIL;
+    xSemaphoreTake(busy, portMAX_DELAY);
+    bool ok = joined && !(DESC(0, 0) & 0x8000);
+    if (ok) {
+        memcpy(ethBuf(0), b, n);
+        DESC(0, 0) = (uint32_t)n << 16 | 0x8000 | 0x2000 | 0x1000 | 0x800;
+    }
+    xSemaphoreGive(busy);
+    return ok ? ESP_OK : ESP_ERR_NO_MEM;
+}
+// With PSRAM the stack hands over its buffers instead of a copy: copied all the same.
+esp_err_t __wrap_esp_wifi_internal_reg_netstack_buf_cb(wifi_netstack_buf_ref_cb_t, wifi_netstack_buf_free_cb_t) { return ESP_OK; }
+int __wrap_esp_wifi_internal_tx_by_ref(wifi_interface_t i, void *b, size_t n, void *) { return __wrap_esp_wifi_internal_tx(i, b, n); }
+esp_err_t __wrap_esp_wifi_internal_set_sta_ip()
+{
+    SAY("visit %u largest %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    return ESP_OK;
+}
 } // extern "C"
+
+// Light sleep: QEMU can't wake from it. The main loop stands still as long, and no radio hears or sends anything.
+extern "C" esp_err_t __wrap_esp_sleep_enable_timer_wakeup(uint64_t us) { sleepUs = us; return ESP_OK; }
+extern "C" esp_err_t __wrap_esp_light_sleep_start()
+{
+    SAY("asleep for %u s\n", (unsigned)(sleepUs / 1000000));
+    dropEth();
+    asleep = true;
+    vTaskDelay(pdMS_TO_TICKS(sleepUs / 1000));
+    asleep = false;
+    return ESP_OK;
+}
 
 // What the task stacks have left, now and then, and why the board started.
 static struct Watch {

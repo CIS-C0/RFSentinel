@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
-STUBS = """configuration.h NodeDB.h gps/RTC.h concurrency/LockGuard.h concurrency/Lock.h concurrency/OSThread.h detect/LoRaRadioType.h
+STUBS = """configuration.h PowerFSM.h sleep.h NodeDB.h gps/RTC.h concurrency/LockGuard.h concurrency/Lock.h concurrency/OSThread.h detect/LoRaRadioType.h
 nimble/porting/nimble/include/os/os_mbuf.h NimBLEDevice.h esp_system.h esp_wifi.h freertos/ringbuf.h freertos/timers.h Channels.h FSCommon.h
 MeshService.h RadioLibInterface.h Router.h SPILock.h airtime.h esp_heap_caps.h esp_random.h esp_timer.h
 PowerStatus.h SinglePortModule.h WiFiClient.h WiFiClientSecure.h esp_event.h esp_netif.h lwip/netdb.h""".split()
@@ -108,6 +108,11 @@ def qemu(a):
     return subprocess.run([sys.executable, os.path.join(HERE, "bench", "qemu_ble.py"), a.image, a.out, str(a.cycles)]).returncode
 
 
+def net(a):
+    """The whole firmware in QEMU, alone, sending over WiFi to a real TLS broker that fails now and then."""
+    return subprocess.run([sys.executable, os.path.join(HERE, "bench", "qemu_net.py"), a.image, a.out, str(a.minutes), a.psram or "", *a.how]).returncode
+
+
 # These get as far as starting Espressif's Bluetooth controller, whose radio QEMU doesn't have (0.4.0 stops there too).
 # The relays' is an address fault in r_rw_rf_init. Any other stop is a failure.
 NO_RADIO = {"tbeam": "assert failed: esp_bt_controller_init bt.c", "esp32s3": "EXCVADDR: 0x3fc00100", "esp32div": "EXCVADDR: 0x3fc00100"}
@@ -183,13 +188,16 @@ def images(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["host", "speed", "native", "images", "qemu"])
+    p.add_argument("what", choices=["host", "speed", "native", "images", "qemu", "net"])
     p.add_argument("image", nargs="?", help="qemu: the image from build.py --emu; images: the folder")
     p.add_argument("--old", help="images: folder with the images of older versions, to update from")
     p.add_argument("--seconds", type=int, default=40, help="images: how long each one runs")
     p.add_argument("--old-app", action="store_true", help="speed: with an app that doesn't know the short records")
     p.add_argument("--golden", action="store_true", help="host: write golden/board_to_app.txt again")
     p.add_argument("--cycles", type=int, default=40, help="qemu: phone connections in the storm")
+    p.add_argument("--minutes", type=float, default=12, help="net: how long it runs")
+    p.add_argument("--how", nargs="*", default=[], choices=["plain", "saving"], help="net: without TLS, with Meshtastic's power saving")
+    p.add_argument("--psram", help="net: external memory of the board, as 2M")
     p.add_argument("--src", default=os.path.join(FW, "src"), help="module sources, to run the bench on an older version")
     p.add_argument("--out", default="/tmp/rfs-bench", help="working folder")
     a = p.parse_args()

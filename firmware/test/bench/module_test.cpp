@@ -90,7 +90,13 @@ static void take(const uint8_t *p, size_t n)
 }
 static void boot()
 {
-    emuMicros = [] { return (int64_t)millis() * 1000; };
+    emuMicros = [] { // as on the board: doesn't wrap when millis() does
+        static std::mutex m;
+        static int64_t ms;
+        std::lock_guard<std::mutex> g(m);
+        return (ms += (uint32_t)(millis() - (uint32_t)ms)) * 1000;
+    };
+    emuAwakeMs = emuNow;
     board = new RFSentinelModule();
     rfsentinelBleSetup(&bleServer);
     control = bleServer.svc.chr[RFS_CONTROL_UUID];
@@ -189,6 +195,7 @@ static bool goldenWrite;
 static Bytes hexOf(const Bytes &b) { Bytes s; char c[3]; for (uint8_t x : b) { snprintf(c, 3, "%02x", x); s += c; } return s; }
 static Bytes unhex(const Bytes &s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b += (char)std::stoi(s.substr(i, 2), nullptr, 16); return b; }
 #include "control_test.h"
+#include "soak_test.h"
 
 // ---- Tests.
 static bool probeNames()
@@ -682,6 +689,11 @@ static const Test TESTS[] = {
     {"home WiFi: restarts itself once when sends stop working, not when they never did", startsAfresh},
     {"control: restarts when told, after its answer, and not again for a recorded command", restartCommand},
     {"home WiFi: 100 visits take no memory", hundredVisits},
+    {"home WiFi: memory in pieces", inPieces},
+    {"home WiFi: a phone's visit ends a row of failures", visitedLongAgo},
+    {"home WiFi: says when the flash stops the sends", flashGone},
+    {"relay: another app on the same board changes nothing", twoApps},
+    {"on its own for days: after any trouble the packets arrive again", days},
     {"hostile input on every interface (60000 rounds)", hostile},
     {"three tasks at once", threeTasks},
     {"golden: the app's bytes accepted, the board's bytes as the app's test reads them", golden},
@@ -694,6 +706,7 @@ int main(int argc, char **argv)
     goldenWrite = argc > 3 && !strcmp(argv[3], "write");
     int bad = 0, n = 0;
     for (auto &t : TESTS) {
+        if (getenv("RFS_ONLY") && !strstr(t.name, getenv("RFS_ONLY"))) continue;
         unlink(flashFile.c_str());
         bool ok = t.fn();
         printf("%s  %s\n", ok ? "PASS" : "FAIL", t.name);

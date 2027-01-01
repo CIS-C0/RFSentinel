@@ -9,6 +9,7 @@
 #include "concurrency/LockGuard.h"
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <mbedtls/platform.h>
 #include <algorithm>
 #include <atomic>
 #include <esp_event.h>
@@ -37,6 +38,7 @@ constexpr uint32_t MATCH_MS = 60000, EVERY_MS = 5 * 60000;
 constexpr uint32_t SLOWEST_MS = 5 * 60000, AWAY_MS = 10 * 60000; // longest wait after failures; the network isn't there: looking costs listening
 constexpr uint32_t VISIT_MS = 5 * 60000;                       // every step of a visit has its own limit, together under 4 minutes
 constexpr uint32_t RESTART_MS = 30 * 60000;                    // sends that worked before fail for this long: start afresh
+constexpr uint32_t NO_MEMORY_MS = 2 * 60000;                   // the same for want of memory: waiting mends nothing
 
 struct Conf {
     char ssid[33], wifiPass[64], host[65], user[65], pass[65], topic[28];
@@ -179,6 +181,13 @@ const char *joinTrouble(uint8_t reason)
     return "nowifi";
 }
 
+// A TLS session's two 16 KB buffers: in PSRAM where there is some, as the internal memory is in pieces after hours of use.
+void *tlsMemory(size_t n, size_t size)
+{
+    void *p = n * size >= 4096 ? heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+    return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 // Null when it joined, else the word for what went wrong.
 const char *join(const Job &j)
 {
@@ -188,10 +197,17 @@ const char *join(const Job &j)
     if (!netif) {
         netif = esp_netif_create_default_wifi_sta();
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onDrop, nullptr);
+        mbedtls_platform_set_calloc_free(tlsMemory, free);
     }
     dropped = 0;
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     init.nvs_enable = 0;
+    if (!heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) { // a few hundred bytes to send: speed is no matter, room is
+        init.static_rx_buf_num = 4;
+        init.dynamic_rx_buf_num = 8;
+        init.static_tx_buf_num = 4;
+        init.ampdu_rx_enable = init.ampdu_tx_enable = 0;
+    }
     if (!netif || esp_wifi_init(&init) != ESP_OK)
         return "nomemory";
     wifi_config_t w = {};
@@ -398,8 +414,9 @@ const char *portal(Job &j)
 const char *deliver(const Job &j)
 {
     // What a TLS session takes at its peak (two 16 KB buffers and the handshake). Meshtastic restarts when it runs out.
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 60000u : 16000u) ||
-        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (j.conf.tls ? 18000u : 4000u))
+    bool outside = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= 40000; // the buffers don't count: [tlsMemory]
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < (!j.conf.tls ? 16000u : outside ? 30000u : 60000u) ||
+        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (!j.conf.tls || outside ? 4000u : 18000u))
         return "nomemory";
     uint32_t addr;
     if (!resolve(j.conf.host, addr) || j.cancel)
@@ -562,6 +579,8 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
                 signIn = job->link[0] ? strdup(job->link) : nullptr;
             }
             word = job->result;
+            if (!strcmp(word, "nomemory"))
+                rfsalone::lessRoom(); // without PSRAM: the next one finds more
             LOG_INFO("RFSentinel: over WiFi: %s", job->result); // never names, hosts or addresses
         }
         delete job;
@@ -586,11 +605,13 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
         word = "nomemory";
         return true;
     }
-    if (!mayRun)
-        fails = 0; // a phone came by: no long wait after it leaves
+    if (!mayRun) { // a phone came by: no long wait after it leaves
+        fails = 0;
+        failing = false;
+    }
     if (!conf || !mayRun || !radioFree)
         return false;
-    if (fails && everOk && now - failMs >= RESTART_MS)
+    if (fails && everOk && now - failMs >= (strcmp(word, "nomemory") ? RESTART_MS : NO_MEMORY_MS))
         restart(word, now);
     uint32_t wait = fails ? std::min(strcmp(word, "nonet") ? SLOWEST_MS : AWAY_MS, MATCH_MS << std::min(fails - 1, 4u)) // 1, 2, 4... minutes
                           : std::min(MATCH_MS, conf->everyMs);
@@ -602,18 +623,26 @@ bool loop(bool mayRun, bool mayLook, bool radioFree, void (*freeRadio)())
         return false;
     lastMs = now;
     job = new (std::nothrow) Job();
-    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS, repeat))) {
+    if (job && (job->count = rfsalone::netPackets(job->packets, MAX_PACKETS, repeat)) > 0) {
         if (start(freeRadio))
             return false;
         rfsalone::netSent(false);
     } else if (job) {
+        bool noFlash = job->count < 0;
         delete job; // nothing could be sealed: no clock for an older app, or no packet number
         job = nullptr;
+        if (noFlash) {
+            rfsalone::netSent(false);
+            failed(now);
+            word = "noflash";
+            LOG_WARN("RFSentinel: over WiFi: the flash can't be written, so no packet has a number");
+        }
         return false;
     }
     delete job;
     job = nullptr;
     failed(now);
+    rfsalone::lessRoom();
     word = "nomemory";
     return true;
 }

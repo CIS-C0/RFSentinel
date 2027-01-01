@@ -67,6 +67,14 @@ struct EmuNet {
 };
 inline EmuNet emuNet;
 
+inline int mbedtls_platform_set_calloc_free(void *(*a)(size_t, size_t), void (*f)(void *))
+{
+    void *big = a(1, 16700), *small = a(10, 20);
+    if (!big || !small) EMU_DIE("no memory for TLS");
+    f(big), f(small);
+    return 0;
+}
+
 // Joining, next to the listening calls in esp_fakes.h.
 enum { WIFI_IF_STA, WIFI_AUTH_OPEN = 0, WIFI_AUTH_WPA_PSK = 2 };
 struct wifi_config_t {
