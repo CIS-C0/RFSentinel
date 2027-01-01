@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.time.Duration
 
 plugins {
     id("com.android.application")
@@ -127,7 +128,10 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "1g" }
+        unitTests.all {
+            it.maxHeapSize = "1g"
+            it.timeout.set(Duration.ofMinutes(40)) // a stuck test fails the build instead of holding it for ever
+        }
     }
 
     buildFeatures {
