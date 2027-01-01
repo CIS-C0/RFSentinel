@@ -222,7 +222,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         SdrRadio.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.esp.RadarDetector.status.takeIf { it.isNotBlank() },
-        OuiSpyBle.status.takeIf { it.isNotBlank() },
+        OuiSpyBle.statuses.takeIf { it.isNotEmpty() }?.joinToString(" · "),
         com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() },
         com.rfsentinel.app.link.MeshNode.status.takeIf { it.isNotBlank() }
     ).joinToString(" · ").ifEmpty { "Phone radios only" }

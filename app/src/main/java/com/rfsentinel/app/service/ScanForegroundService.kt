@@ -686,14 +686,15 @@ class ScanForegroundService : Service() {
             com.rfsentinel.app.sdr.SdrRadio.start(this) { e -> pipeline.post { onRadio(e) } }
         }
         else com.rfsentinel.app.sdr.SdrRadio.stop(this)
-        // An OUI-SPY board paired over Bluetooth (App-Controlled firmware).
-        Prefs.ouiSpyBoard(this)?.let { addr ->
+        // OUI-SPY boards paired over Bluetooth (App-Controlled firmware).
+        val ouiSpy = Prefs.ouiSpyBoards(this)
+        if (ouiSpy.isNotEmpty()) {
             // On the main thread, like every other start / stop of the phone's scan.
             com.rfsentinel.app.esp.OuiSpyBle.onLiveChanged = { locatingHandler.post { if (isRunning) applyBle() } }
-            com.rfsentinel.app.esp.OuiSpyBle.start(this, addr, Prefs.ouiSpyRelayAll(this), Prefs.ouiSpyEngines(this)) { list ->
+            com.rfsentinel.app.esp.OuiSpyBle.start(this, ouiSpy, Prefs.ouiSpyRelayAll(this), Prefs.ouiSpyEngines(this)) { list ->
                 pipeline.post { list.forEach(::processEsp) }
             }
-        } ?: com.rfsentinel.app.esp.OuiSpyBle.stop()
+        } else com.rfsentinel.app.esp.OuiSpyBle.stop()
         // A board running RFS-32 firmware relays the WiFi and Bluetooth it hears (SentinelBoard), over Bluetooth
         // (MeshBle) or USB (EspBoards).
         com.rfsentinel.app.esp.SentinelBoard.onWifi = { list -> pipeline.post { list.forEach { processUsbWifi(it, board = true) } } }
@@ -876,7 +877,7 @@ class ScanForegroundService : Service() {
     private fun sharing() = ownOn()
 
     private fun applyBle() {
-        val toBoard = !Prefs.ouiSpyPhoneBle(this) && Prefs.ouiSpyBoard(this) != null && com.rfsentinel.app.esp.OuiSpyBle.live
+        val toBoard = !Prefs.ouiSpyPhoneBle(this) && Prefs.ouiSpyBoards(this).isNotEmpty() && com.rfsentinel.app.esp.OuiSpyBle.live
         if (Prefs.bleEaseForAudio(this) != audioDevicesWatched) {
             val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
             if (audioDevicesWatched) am.unregisterAudioDeviceCallback(audioDevices)
@@ -1319,7 +1320,9 @@ class ScanForegroundService : Service() {
         return LinkHardware.items(listOf(
             LinkHardware.Kind.WIFI to com.rfsentinel.app.usb.UsbWifi.status, LinkHardware.Kind.BT to com.rfsentinel.app.usb.UsbBluetooth.status,
             LinkHardware.Kind.SDR to com.rfsentinel.app.sdr.SdrRadio.status, LinkHardware.Kind.ESP to com.rfsentinel.app.esp.EspBoards.status,
-            LinkHardware.Kind.OUISPY to com.rfsentinel.app.esp.OuiSpyBle.status, LinkHardware.Kind.MESH to com.rfsentinel.app.esp.MeshBle.status),
+            // One line per kind: with several boards, one that runs.
+            LinkHardware.Kind.OUISPY to com.rfsentinel.app.esp.OuiSpyBle.statuses.let { l -> l.firstOrNull { "live" in it } ?: l.firstOrNull() }.orEmpty(),
+            LinkHardware.Kind.MESH to com.rfsentinel.app.esp.MeshBle.status),
             com.rfsentinel.app.usb.UsbWifi.wide)
     }
 

@@ -695,13 +695,13 @@ class MainActivity : AppCompatActivity() {
         statusPanel.updateNeeds(needs)
         statusPanel.root.visibility = if (needs.isEmpty()) View.GONE else View.VISIBLE
         val locationOff = running && !locationOn() && !demoMode
-        val hardware = listOf(
-            com.rfsentinel.app.esp.OuiSpyBle.status, com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
+        val hardware = (com.rfsentinel.app.esp.OuiSpyBle.statuses + listOf(
+            com.rfsentinel.app.esp.EspBoards.status, com.rfsentinel.app.usb.UsbWifi.status,
             com.rfsentinel.app.usb.UsbBluetooth.status, com.rfsentinel.app.sdr.SdrRadio.status, com.rfsentinel.app.sdr.Uniden.status,
             com.rfsentinel.app.esp.RadarDetector.status,
             com.rfsentinel.app.sdr.RadioReference.status.takeIf { com.rfsentinel.app.util.Prefs.radioReferenceOn(this) }.orEmpty(),
             com.rfsentinel.app.link.PhoneLink.status, meshStatus()
-        ).filter { it.isNotBlank() && needs.none { n -> n.status == it } }
+        )).filter { it.isNotBlank() && needs.none { n -> n.status == it } }
         when {
             locationOff -> binding.statusText.setOnClickListener { openLocationSettings() }
             running && !bluetoothOn() && !demoMode -> binding.statusText.setOnClickListener { openBluetoothSettings() }
@@ -747,8 +747,7 @@ class MainActivity : AppCompatActivity() {
             val shown = com.rfsentinel.app.ui.HardwareHelp.overRelay(status, com.rfsentinel.app.link.MqttRelay.ready)
             return com.rfsentinel.app.ui.StatusPanel.Hardware(shown, onTap = tap(status) ?: otherwise, button = button(shown))
         }
-        return listOfNotNull(
-            com.rfsentinel.app.esp.OuiSpyBle.status.takeIf { it.isNotBlank() }?.let(::card),
+        return com.rfsentinel.app.esp.OuiSpyBle.statuses.map(::card) + listOfNotNull(
             com.rfsentinel.app.esp.EspBoards.status.takeIf { it.isNotBlank() }?.let(::card),
             com.rfsentinel.app.sdr.Uniden.status.takeIf { it.isNotBlank() }?.let {
                 com.rfsentinel.app.ui.StatusPanel.Hardware(it, onTap = tap(it) ?: { com.rfsentinel.app.ui.ScannerDialog.show(this) }, button = button(it))

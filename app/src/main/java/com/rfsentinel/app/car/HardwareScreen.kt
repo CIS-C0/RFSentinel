@@ -27,15 +27,15 @@ class HardwareScreen(carContext: CarContext) : LiveScreen(carContext, periodMs =
                 "Working · ${watchdog.second} scan restarted ${CarUi.ageText(now - watchdog.first)} (it had stalled)"
             else -> "Working · Bluetooth and WiFi"
         }
-        val board = Prefs.ouiSpyBoard(carContext)
+        val boards = Prefs.ouiSpyBoards(carContext)
         return listOf(
             Triple("Phone radios", phone, R.drawable.ic_tile_scan),
             Triple("ESP32 on USB", EspBoards.status.ifBlank {
                 if (running) "None connected - OUI-Spy, GhostESP or Marauder on an OTG cable" else "Connects while scanning"
             }, R.drawable.ic_car_usb),
             Triple("OUI-SPY over Bluetooth",
-                if (board == null) "Not paired (pair it in Settings on the phone)"
-                else "$board · " + OuiSpyBle.status.ifBlank { "connects while scanning" }, R.drawable.ic_car_usb),
+                if (boards.isEmpty()) "Not paired (pair it in Settings on the phone)"
+                else OuiSpyBle.status.ifBlank { boards.joinToString() + " · connects while scanning" }, R.drawable.ic_car_usb),
             Triple("USB WiFi adapter", UsbWifi.status.ifBlank {
                 if (running) "None connected (RTL8811AU / 8821AU or RTL8812BU / 8822BU)" else "Connects while scanning"
             }, R.drawable.ic_car_usb)

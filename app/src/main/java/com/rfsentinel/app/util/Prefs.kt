@@ -641,9 +641,10 @@ object Prefs {
         putString("valentine_one", address); putString("radar_detector_kind", kind?.name); putString("radar_detector_name", name)
     }
 
-    fun ouiSpyBoard(context: Context): String? = sp(context).getString("ouispy_board", null)
-    fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {
-        if (address == null) remove("ouispy_board") else putString("ouispy_board", address)
+    /** The OUI-SPY boards used over Bluetooth, in the order they were chosen (one address alone is how a single board was always kept). */
+    fun ouiSpyBoards(context: Context): List<String> = sp(context).getString("ouispy_board", null)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+    fun setOuiSpyBoards(context: Context, addresses: List<String>) = sp(context).edit {
+        if (addresses.isEmpty()) remove("ouispy_board") else putString("ouispy_board", addresses.distinct().joinToString(","))
     }
     /** ESP32 boards used over their own USB port, newest first, by WiFi address ([com.rfsentinel.app.esp.OwnBoards]). */
     fun usbBoards(context: Context): List<String> = sp(context).getString("usb_boards", null)?.split(',').orEmpty()

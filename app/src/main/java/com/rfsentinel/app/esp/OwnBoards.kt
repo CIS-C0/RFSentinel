@@ -16,7 +16,7 @@ object OwnBoards {
     fun isOwn(context: Context, mac: String, now: Long): Boolean {
         if (now - readAt > 5_000 || now < readAt) {
             readAt = now
-            val bluetooth = Prefs.boards(context).map { it.address } + listOfNotNull(Prefs.ouiSpyBoard(context), LinkStore.meshNode(context))
+            val bluetooth = Prefs.boards(context).map { it.address } + Prefs.ouiSpyBoards(context) + listOfNotNull(LinkStore.meshNode(context))
             known = bluetooth.flatMap { family(it, -2, VendorDb.macVendor(it)) }.toSet() +
                 Prefs.usbBoards(context).flatMap { family(it, 0, VendorDb.macVendor(it)) }
         }

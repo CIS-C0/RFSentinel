@@ -731,10 +731,10 @@ class SettingsActivity : AppCompatActivity() {
             if (Prefs.usbBluetooth(this)) "USB Bluetooth adapter: not connected" else "USB Bluetooth adapter: off"
         }
         binding.sdrStatusText.text = com.rfsentinel.app.sdr.SdrRadio.status.ifBlank { "RTL-SDR / HackRF: not connected" }
-        val board = Prefs.ouiSpyBoard(this)
-        binding.ouiSpyText.text = if (board == null) "OUI-SPY over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.OuiSpyBle.status.ifBlank { "OUI-SPY $board: connects while scanning" }
-        binding.ouiSpyButton.text = if (board == null) "Pair OUI-SPY board" else "Change or forget OUI-SPY board"
+        val spies = Prefs.ouiSpyBoards(this)
+        binding.ouiSpyText.text = if (spies.isEmpty()) "OUI-SPY over Bluetooth: not paired"
+        else com.rfsentinel.app.esp.OuiSpyBle.statuses.joinToString("\n\n").ifBlank { spies.joinToString("\n") { "OUI-SPY $it: connects while scanning" } }
+        binding.ouiSpyButton.text = if (spies.isEmpty()) "Pair OUI-SPY board" else "Add, change or forget OUI-SPY boards"
         val radios = Prefs.boards(this)
         binding.meshRadioText.text = if (radios.isEmpty()) "Mesh radio over Bluetooth: not paired"
         else radios.withIndex().joinToString("\n\n") { (i, b) ->
@@ -952,11 +952,11 @@ class SettingsActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         // Forgetting needs no Bluetooth permission: still offer it.
-        if (granted) pairOuiSpy() else if (Prefs.ouiSpyBoard(this) != null) showOuiSpyBoards(emptyList())
+        if (granted) pairOuiSpy() else if (Prefs.ouiSpyBoards(this).isNotEmpty()) showOuiSpyBoards(emptyList())
     }
 
     /**
-     * Picks the OUI-SPY board among the boards nearby: a few seconds' search for the OUI-SPY service (scanning
+     * Picks the OUI-SPY boards among those nearby: a few seconds' search for the OUI-SPY service (scanning
      * needn't be running), plus any board the scan already heard by name ("OUI-SPY-xxxx").
      */
     private fun pairOuiSpy() {
@@ -968,7 +968,7 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage("Keep the board powered and close by.")
             .setNegativeButton("Cancel", null)
             // An offline board is never found: let it be forgotten without waiting for the search.
-            .apply { if (Prefs.ouiSpyBoard(this@SettingsActivity) != null) setNeutralButton(FORGET_OUI_SPY) { _, _ -> forgetOuiSpy() } }
+            .apply { if (Prefs.ouiSpyBoards(this@SettingsActivity).isNotEmpty()) setNeutralButton(forgetOuiSpyLabel()) { _, _ -> forgetOuiSpy() } }
             .show()
         com.rfsentinel.app.esp.OuiSpyBle.find(this) { found ->
             if (!looking.isShowing || isFinishing || isDestroyed) return@find
@@ -1000,12 +1000,12 @@ class SettingsActivity : AppCompatActivity() {
         val heard = com.rfsentinel.app.service.DeviceRegistry.snapshot()
             .filter { it.name?.startsWith(com.rfsentinel.app.esp.OuiSpyBleProtocol.NAME_PREFIX) == true }
             .map { Board(it.mac.uppercase(), it.name!!, it.rssi) }
-        val boards = (found.map { Board(it.address.uppercase(), it.name ?: "OUI-SPY board", it.rssi) } + heard)
-            .distinctBy { it.mac }
-            .sortedByDescending { it.rssi }
-        val current = Prefs.ouiSpyBoard(this)
-        val labels = boards.map { "${it.name}  (${it.mac}, " + (if (it.rssi == com.rfsentinel.app.esp.OuiSpyBle.NOT_HEARD) "paired" else "${it.rssi} dBm") + ")" }.toMutableList()
-        if (current != null) labels += FORGET_OUI_SPY
+        val current = Prefs.ouiSpyBoards(this).map { it.uppercase() }
+        val near = (found.map { Board(it.address.uppercase(), it.name ?: "OUI-SPY board", it.rssi) } + heard).distinctBy { it.mac }
+        // The ones in use first, heard or not: a connected board doesn't advertise.
+        val boards = current.map { a -> near.firstOrNull { it.mac == a } ?: Board(a, "OUI-SPY board", com.rfsentinel.app.esp.OuiSpyBle.NOT_HEARD) } +
+            near.filter { it.mac !in current }.sortedByDescending { it.rssi }
+        val labels = boards.map { "${it.name}  (${it.mac}, " + (if (it.rssi == com.rfsentinel.app.esp.OuiSpyBle.NOT_HEARD) "paired" else "${it.rssi} dBm") + ")" }
         if (labels.isEmpty()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("No OUI-SPY board found")
@@ -1021,18 +1021,32 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
             return
         }
+        val max = com.rfsentinel.app.esp.OuiSpyBle.MAX
+        // The only board around, none chosen yet: that's the one.
+        val ticked = BooleanArray(boards.size) { boards[it].mac in current || (current.isEmpty() && boards.size == 1) }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Which OUI-SPY board?")
-            .setItems(labels.toTypedArray()) { _, i ->
-                if (i < boards.size) {
-                    Prefs.setOuiSpyBoard(this, boards[i].mac)
-                    Toast.makeText(this, "Paired: RF Sentinel connects to it while scanning", Toast.LENGTH_LONG).show()
-                    ouiSpyChanged()
-                } else forgetOuiSpy()
+            .setTitle("Which OUI-SPY boards?")
+            .setMultiChoiceItems(labels.toTypedArray(), ticked) { d, i, on ->
+                ticked[i] = on
+                if (ticked.count { it } > max) {
+                    ticked[i] = false
+                    (d as androidx.appcompat.app.AlertDialog).listView.setItemChecked(i, false)
+                    Toast.makeText(this, "$max at most: your headset, watch and car need the phone's Bluetooth too", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setPositiveButton("Save") { _, _ ->
+                val chosen = boards.filterIndexed { i, _ -> ticked[i] }.map { it.mac }
+                Prefs.setOuiSpyBoards(this, chosen)
+                if ((chosen - current.toSet()).isNotEmpty())
+                    Toast.makeText(this, "Saved: RF Sentinel connects to ${if (chosen.size == 1) "it" else "them"} while scanning", Toast.LENGTH_LONG).show()
+                ouiSpyChanged()
             }
             .setNegativeButton("Cancel", null)
+            .apply { if (current.isNotEmpty()) setNeutralButton(forgetOuiSpyLabel()) { _, _ -> forgetOuiSpy() } }
             .show()
     }
+
+    private fun forgetOuiSpyLabel() = if (Prefs.ouiSpyBoards(this).size > 1) "Forget every board" else FORGET_OUI_SPY
 
     private fun forgetOuiSpy() {
         com.rfsentinel.app.esp.OuiSpyBle.forget(this)
@@ -1502,7 +1516,7 @@ class SettingsActivity : AppCompatActivity() {
         addPage(SECTION_BOARDS, "ESP32 and mesh boards", R.drawable.ic_set_antenna) {
             device(com.rfsentinel.app.esp.MeshBle.status.ifBlank { com.rfsentinel.app.esp.EspBoards.status }, Prefs.boards(this).isNotEmpty())
         }
-        addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoard(this) != null) }
+        addPage(SECTION_OUISPY, "OUI-SPY board", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.esp.OuiSpyBle.status, Prefs.ouiSpyBoards(this).isNotEmpty()) }
         addPage(SECTION_V1, "Radar detector", R.drawable.ic_car_warning) { device(com.rfsentinel.app.esp.RadarDetector.status, Prefs.radarDetector(this) != null) }
         addPage(SECTION_WATCH, "Watch", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.link.WatchLink.status, Prefs.watchApp(this)) }
         addPage(SECTION_SCANNER, "Uniden scanner", R.drawable.ic_set_antenna) { device(com.rfsentinel.app.sdr.Uniden.status) }
@@ -1523,7 +1537,7 @@ class SettingsActivity : AppCompatActivity() {
         SECTION_USB_BT -> com.rfsentinel.app.usb.UsbBluetooth.status.isNotBlank()
         "radio" -> com.rfsentinel.app.sdr.SdrRadio.status.isNotBlank()
         SECTION_BOARDS -> Prefs.boards(this).isNotEmpty() || com.rfsentinel.app.esp.EspBoards.status.isNotBlank()
-        SECTION_OUISPY -> Prefs.ouiSpyBoard(this) != null
+        SECTION_OUISPY -> Prefs.ouiSpyBoards(this).isNotEmpty()
         SECTION_V1 -> Prefs.radarDetector(this) != null
         SECTION_WATCH -> Prefs.watchApp(this)
         SECTION_SCANNER -> com.rfsentinel.app.sdr.Uniden.status.isNotBlank()

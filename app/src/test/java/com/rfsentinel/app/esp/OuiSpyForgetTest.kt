@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.rfsentinel.app.util.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,17 +23,17 @@ class OuiSpyForgetTest {
 
     @Test
     fun forgettingAnOfflineBoardStopsItsReconnectsAndKeepsOtherRadios() {
-        Prefs.setOuiSpyBoard(app, board)
+        Prefs.setOuiSpyBoards(app, listOf(board))
         Prefs.setBoards(app, listOf(SavedBoard("AA:BB:CC:DD:EE:02")))
         // Bluetooth is off here, so the board can't be reached: it waits to retry.
-        OuiSpyBle.start(app, board, relayEverything = true) {}
+        OuiSpyBle.start(app, listOf(board), relayEverything = true) {}
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(OuiSpyBle.connected)
         assertTrue(OuiSpyBle.status.isNotBlank())
 
         OuiSpyBle.forget(app)
         shadowOf(Looper.getMainLooper()).idle()
-        assertNull(Prefs.ouiSpyBoard(app))
+        assertEquals(emptyList<String>(), Prefs.ouiSpyBoards(app))
         assertEquals("AA:BB:CC:DD:EE:02", Prefs.boards(app).single().address)
         assertFalse(OuiSpyBle.connected)
         assertEquals("", OuiSpyBle.status)
@@ -43,5 +42,33 @@ class OuiSpyForgetTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertFalse(OuiSpyBle.connected)
         assertEquals("", OuiSpyBle.status)
+    }
+
+    @Test
+    fun twoBoardsEachHaveTheirLineAndOneCanGoAlone() {
+        val other = "AA:BB:CC:DD:EE:03"
+        Prefs.setOuiSpyBoards(app, listOf(board, other, board))
+        assertEquals(listOf(board, other), Prefs.ouiSpyBoards(app))
+        OuiSpyBle.start(app, Prefs.ouiSpyBoards(app), relayEverything = true) {}
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("OUI-SPY 1", "OUI-SPY 2"), OuiSpyBle.statuses.map { it.substringBefore(":") })
+
+        // Dropping the first keeps the second, now the only one: no number.
+        OuiSpyBle.start(app, listOf(other), relayEverything = true) {}
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("OUI-SPY"), OuiSpyBle.statuses.map { it.substringBefore(":") })
+
+        // Still looked for after the first one's retry time.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertTrue(OuiSpyBle.connected)
+        OuiSpyBle.forget(app)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(OuiSpyBle.connected)
+    }
+
+    @Test
+    fun oneBoardSavedByAnOlderVersionIsRead() {
+        app.getSharedPreferences("rf_sentinel_prefs", 0).edit().putString("ouispy_board", board).commit()
+        assertEquals(listOf(board), Prefs.ouiSpyBoards(app))
     }
 }
