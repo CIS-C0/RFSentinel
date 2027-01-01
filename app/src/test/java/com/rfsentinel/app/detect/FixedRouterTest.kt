@@ -29,7 +29,7 @@ class FixedRouterTest {
         assertFalse(FixedRouter.quiet("AC:3F:A4:00:00:02", listOf(printer), lat = 10.0, lon = 20.0))
         // A printer on open WiFi isn't a shop router.
         FixedRouter.load(emptyList())
-        assertFalse(FixedRouter.quiet("AC:3F:A4:00:00:03", listOf(printer), "Public-2ce", "[ESS]"))
+        assertFalse(FixedRouter.quiet("AC:3F:A4:00:00:03", listOf(printer), "Public-0a1", "[ESS]"))
     }
 
     @Test
@@ -46,16 +46,16 @@ class FixedRouterTest {
     @Test
     fun openOrBranchRouterNetworkIsQuiet() {
         FixedRouter.load(emptyList())
-        val mac = "00:30:44:3E:B2:CF"
+        val mac = "00:30:44:00:00:0F"
         // Open WiFi: passenger or shop WiFi.
-        assertTrue(FixedRouter.quiet(mac, listOf(router), "Public-2ce", "[ESS]"))
+        assertTrue(FixedRouter.quiet(mac, listOf(router), "Public-0a1", "[ESS]"))
         // A branch / kiosk Cradlepoint on its default name.
-        assertTrue(FixedRouter.quiet(mac, listOf(router), "E100-67c-5g", "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"))
+        assertTrue(FixedRouter.quiet(mac, listOf(router), "E100-0a1-5g", "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"))
         assertTrue(FixedRouter.quiet(mac, listOf(router), "AER2200-1f0", "[RSN-PSK-CCMP][ESS]"))
         // A vehicle model's default name, a protected network, a monitor-mode sighting (security unread): alerts.
         assertFalse(FixedRouter.quiet(mac, listOf(router), "IBR900-3ab", "[RSN-PSK-CCMP][ESS]"))
-        assertFalse(FixedRouter.quiet(mac, listOf(router), "GROUPE-TCI", "[WPA2-PSK-CCMP][ESS]"))
-        assertFalse(FixedRouter.quiet(mac, listOf(router), "Public-2ce", ""))
+        assertFalse(FixedRouter.quiet(mac, listOf(router), "ABC-GROUP", "[WPA2-PSK-CCMP][ESS]"))
+        assertFalse(FixedRouter.quiet(mac, listOf(router), "Public-0a1", ""))
         // Open, but backed by a police network name: alerts.
         assertFalse(FixedRouter.quiet(mac, listOf(router, axon), "Axon12-5g", "[ESS]"))
     }

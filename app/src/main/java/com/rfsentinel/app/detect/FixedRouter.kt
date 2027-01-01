@@ -37,6 +37,12 @@ object FixedRouter {
     /** Cradlepoint's fixed-site routers (branch, kiosk, ATM: E100, E300, AER2200, MBR1400...) on their default name, model + last 3 address digits. */
     private val BRANCH_DEFAULT = Regex("^(e\\d{3,4}|aer\\d{3,4}|mbr\\d{3,4}|cba\\d{3,4})-[0-9a-f]{3}(-5g)?$", RegexOption.IGNORE_CASE)
 
+    /** [ssid] is a fixed-site Cradlepoint's default name. */
+    fun isBranchName(ssid: String) = BRANCH_DEFAULT.matches(ssid)
+
+    /** Heard session after session around one spot ([load]): bolted down there. */
+    fun isFamiliar(mac: String) = familiar.containsKey(mac.uppercase())
+
     /**
      * True for a router- or printer-only device ([hits]) that is one of the [familiar] ones, heard near its usual spot
      * ([lat], [lon]: where it's heard from; unknown counts as near), or a router whose network ([ssid], security
@@ -48,7 +54,7 @@ object FixedRouter {
         val spot = familiar[mac.uppercase()]
         if (spot != null && (spot.isEmpty() || lat == null || lon == null ||
                 GnssAnalyzer.distanceM(spot[0], spot[1], lat, lon) <= NEAR_M)) return true
-        return routerOnly(hits) && ((ssid != null && BRANCH_DEFAULT.matches(ssid)) ||
+        return routerOnly(hits) && ((ssid != null && isBranchName(ssid)) ||
             (!capabilities.isNullOrBlank() && DeviceIntel.security(capabilities) == "Open (no password)"))
     }
 

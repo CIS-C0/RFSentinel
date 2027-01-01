@@ -1978,14 +1978,14 @@ detect/SignatureEngine.kt matches payload tags (BWCDEVICE), Bluetooth SIG compan
 
 | Strong | 80+ | Payload tag or vendor-assigned network name |
 
-Rejected on purpose: bare 10-digit BLE names, the -FALCON SSID suffix, Liteon module blocks, Motorola Mobility blocks (consumer phones), Sierra Wireless / Cradlepoint blocks as standalone matches, and company ID 0x058E alone.
+Rejected on purpose: bare 10-digit BLE names, the -FALCON SSID suffix, Liteon module blocks, Motorola Mobility blocks (consumer phones), Sierra Wireless / Cradlepoint blocks as alerts on their own (the router's network name has to say more), and company ID 0x058E alone.
 
 ### 3. Evidence fusion
 
 detect/EvidenceFusion.kt, every 2 s per device. Different rules of the same category combine by noisy-OR with each supporting hit at half weight:
 fused = 1 - (1 - top) × Π (1 - 0.5 × support_i) support_i ≥ 30, result ≤ 90
 
-Example: watchlisted address 70 + Zebra serial name 50 → 78. The patrol-vehicle hit is never fused, because it is derived from the device's own matches.
+Example: watchlisted address 70 + Zebra serial name 40 → 76. The patrol-vehicle hit is never fused, because it is derived from the device's own matches.
 
 ### 4. Patrol-vehicle grouping
 
@@ -2592,9 +2592,9 @@ Police equipment talks constantly over Bluetooth LE and WiFi: body cameras pair 
 
 | Motorola Solutions radios / gear | BLE | Company ID 0x04EC; UUID 0xFD8E / 0xFE04 | 45 |
 
-| Zebra e-ticket printer | BLE | UUID 0xFE79 / 0xFD66 + factory-serial name | 50 (30 otherwise) |
+| Zebra e-ticket printer | BLE | UUID 0xFE79 / 0xFD66 + factory-serial name of a ZQ511 / ZQ521 | 65 (30-40 for other models) |
 
-| In-car router | WiFi / MAC | Cradlepoint, Sierra Wireless registrant (role only, never alone) | via grouping |
+| In-car router | WiFi / MAC | Cradlepoint, Sierra Wireless registrant, then the network's name: -Veh, MDT or Squad raises it, a bus, truck, shop or hotspot name lowers it | 15-63 |
 
 | Flock plate reader | WiFi / BLE | Flock- SSID, FS Ext Battery, Penguin-, FS-, 0x09C8 | 45-88 |
 
@@ -2614,7 +2614,7 @@ One Motorola radio is a security guard as often as a cop. A body camera, a radio
 3 roles, moving together .. 70 probable
 5 roles, moving together .. 88 strong
 
-Gear that shops, guards and utility trucks carry too can't make a group without help: a label printer, a breath-screening device or a remote-starter module only adds to one, and a radio or a vehicle router needs the other (or a police-specific role such as a body camera, plate reader or lightbar). A stockroom with a Zebra printer and a cellular router is not a patrol car.
+Gear that shops, guards and utility trucks carry too can't make a group without help: a label printer, a breath-screening device or a remote-starter module only adds to one, and a radio or a vehicle router needs the other (or a police-specific role such as a body camera, plate reader or lightbar). A stockroom with a Zebra label printer and a cellular router is not a patrol car; a moving router with the Zebra model made for e-tickets is.
 
 Consumer brands that also make car audio or office gear (Kenwood, Panasonic Connect, Havis) get no role from their vendor name alone, and whitelisted devices never count. The group is recomputed every 2 s, so it disappears when the vehicle leaves.
 
@@ -2923,7 +2923,7 @@ No. Police radar and lidar use X, K and Ka-band microwave or infrared laser, whi
 Q: Can it detect e-ticket printers?
 A:
 
-Yes, RF Sentinel can, with care. Zebra mobile printers advertise UUIDs 0xFE79 / 0xFD66. With a factory-serial name (^[A-Z0-9]{2}[A-Z]{3}\d{9}$), which fleets rarely rename, the score is 50; any other name stays at 30 because the same printers are everywhere in warehouses and retail. Next to a body camera or radio moving with it, it becomes part of a patrol-vehicle group.
+Yes, RF Sentinel can, with care. Zebra mobile printers advertise UUIDs 0xFE79 / 0xFD66. With a factory-serial name (^[A-Z0-9]{2}[A-Z]{3}\d{9}$), which fleets rarely rename, the score is 65 for the ZQ511 / ZQ521 made for e-tickets and 40 for other models; any other name stays at 30 because the same printers are everywhere in warehouses and retail. Next to a body camera or radio moving with it, it becomes part of a patrol-vehicle group.
 
 Q: How will I be alerted?
 A:
@@ -3261,7 +3261,7 @@ Every RF Sentinel match gets one of three tiers:
 Q: What is evidence fusion?
 A:
 
-In RF Sentinel, when different rules of the same category match one device, the scores combine by noisy-OR, with each supporting hit discounted by half because rules often share evidence: 1 - (1 - top) × Π(1 - 0.5 × support). Hits under 30 never corroborate, and fusion never exceeds 90. Example: watchlisted address 70 + Zebra serial name 50 → 78.
+In RF Sentinel, when different rules of the same category match one device, the scores combine by noisy-OR, with each supporting hit discounted by half because rules often share evidence: 1 - (1 - top) × Π(1 - 0.5 × support). Hits under 30 never corroborate, and fusion never exceeds 90. Example: watchlisted address 70 + Zebra serial name 40 → 76.
 
 Q: Devices change their Bluetooth address. How does it keep track?
 A:

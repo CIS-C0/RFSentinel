@@ -284,10 +284,10 @@ object SignatureEngine {
                         "e-tickets. Also used by parking officers and field crews",
                     "$SIG; Zebra ZQ511/ZQ521 user guide (serial XXRBJ...); field capture")
             } else if (ZEBRA_SERIAL.matches(name)) {
-                Hit(Category.MOBILE_PRINTER, "Zebra mobile printer (e-ticket printer in patrol cars)", 50,
+                Hit(Category.MOBILE_PRINTER, "Zebra mobile printer", 40,
                     String.format("Service UUID 0x%04X (Zebra)", u) +
                         " and a factory serial-number name \"$name\" - an unrenamed " +
-                        "fleet printer. Also used by parking officers, couriers and field technicians",
+                        "fleet printer, but not of the ZQ511/ZQ521 family patrol cars carry: mostly couriers, stores and warehouses",
                     "$SIG; Zebra Link-OS BLE app note (default friendly name = serial); field capture")
             } else {
                 Hit(Category.MOBILE_PRINTER, "Zebra printer", 30,
@@ -492,7 +492,8 @@ object SignatureEngine {
      *  - Axon Fleet (in-car video on a Cradlepoint): Axon's guide names the 5 GHz network
      *    after the vehicle - its examples are "8554-5g" and "Axon12-5g".
      *  - Cradlepoint vehicle routers left on their default name: model + last 3 address
-     *    digits ("IBR900-3ab", "-5g" on 5 GHz). Also ambulances, transit and utility fleets.
+     *    digits ("IBR900-3ab", "-5g" on 5 GHz). Also ambulances, transit and utility fleets. The IoT models
+     *    (IBR600, IBR650, S700...) sit in kiosks and cabinets: too weak to raise the router's own match.
      */
     internal fun policeVehicleSsid(ssid: String): Hit? = when {
         AXON_FLEET_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Police car network - Axon Fleet in-car video", 80,
@@ -503,6 +504,9 @@ object SignatureEngine {
         CRADLEPOINT_VEHICLE_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Cradlepoint vehicle router (default network name)", 40,
             "WiFi network \"$ssid\" is a Cradlepoint in-vehicle router's default name (model + last 3 address digits). " +
                 "Police cars, but also ambulances, buses, utility fleets and traffic-signal cabinets", "Cradlepoint default SSID (product label); $IEEE")
+        CRADLEPOINT_IOT_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Cradlepoint IoT router (default network name)", 25,
+            "WiFi network \"$ssid\" is a Cradlepoint IoT router's default name (model + last 3 address digits): kiosks, signs, " +
+                "cabinets and light vehicles", "Cradlepoint default SSID (product label); $IEEE")
         // Weak alone; on a vehicle router it backs the router match, so a familiar one still alerts (FixedRouter).
         namesPolice(ssid) -> Hit(Category.PUBLIC_SAFETY,
             "Police network name", 45, "WiFi network \"$ssid\" names a police service. Stronger on a " +
@@ -511,7 +515,8 @@ object SignatureEngine {
     }
 
     /** Words police put in their vehicles' network names, matched as whole words ("SHERIFF-12", "PD_Unit4"). Police only: fire / EMS and words they share (MDT, dispatch) left out on purpose. */
-    private val EMERGENCY_WORDS = setOf("police", "pd", "sheriff", "trooper", "patrol", "k9")
+    private val EMERGENCY_WORDS = setOf("police", "pd", "sheriff", "trooper", "patrol", "k9",
+        "polizei", "policia", "polizia", "politie", "gendarmerie")
     private val PD_NUMBER = Regex("pd[0-9]+")
     private val PAW_PATROL = Regex("paw[^a-z0-9]*patrol", RegexOption.IGNORE_CASE)
     private val NON_ALNUM = Regex("[^a-z0-9]+")
@@ -560,7 +565,8 @@ object SignatureEngine {
     private val AXON_BODY_SSID = Regex("^AB([234])-", RegexOption.IGNORE_CASE)
     private val AXON_FLEET_SSID = Regex("^axon[-_ ]?\\d{1,6}[-_ ]?5g$", RegexOption.IGNORE_CASE)
     private val VEHICLE_NUMBER_5G_SSID = Regex("^\\d{2,6}[-_ ]5g$", RegexOption.IGNORE_CASE)
-    private val CRADLEPOINT_VEHICLE_SSID = Regex("^(ibr\\d{3,4}[a-z]{0,4}|r1900|r2100)-[0-9a-f]{3}(-5g)?$", RegexOption.IGNORE_CASE)
+    private val CRADLEPOINT_VEHICLE_SSID = Regex("^(ibr(9|11|17)\\d\\d[a-z]{0,4}|r1900|r2100|r2400|r920|r980)-[0-9a-f]{3}(-5g)?$", RegexOption.IGNORE_CASE)
+    private val CRADLEPOINT_IOT_SSID = Regex("^(ibr\\d{3,4}[a-z]{0,4}|s7\\d\\d)-[0-9a-f]{3}(-5g)?$", RegexOption.IGNORE_CASE)
     private const val AXON_FLEET_GUIDE = "Axon Fleet 2/3 network and Cradlepoint configuration guides (axon.com)"
 
     /**

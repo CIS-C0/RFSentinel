@@ -33,7 +33,8 @@ Before shipping, the identifiers were checked against these registries:
 | Body cam | WiFi network starting with `AB2-`, `AB3-` or `AB4-` (an Axon Body camera pairing) | 80 | Axon admin docs, via SignalSweep |
 | Body cam | WiFi network starting with `AXON-` (an Axon device's hotspot; not the `Axon12-5g` Fleet names) | 75 | Axon admin docs, via SignalSweep |
 | Public safety | Company ID `0x04EC`, or UUID `0xFD8E` / `0xFE04` (Motorola Solutions) | 45 | SIG; mostly two-way radios |
-| Public safety | UUID `0xFE79` / `0xFD66` (Zebra) with a factory-serial name (`^[A-Z0-9]{2}[A-Z]{3}\d{9}$`): unrenamed fleet mobile printer, e.g. e-ticket printers | 50 | SIG; Zebra Link-OS BLE app note; field capture |
+| Public safety | UUID `0xFE79` / `0xFD66` (Zebra) with a factory-serial name (`^[A-Z0-9]{2}[A-Z]{3}\d{9}$`): unrenamed mobile printer | 40 | SIG; Zebra Link-OS BLE app note; field capture |
+| Public safety | The same with a ZQ511 / ZQ521 serial: the model made for patrol cars' e-tickets | 65 | Zebra; field capture |
 | Public safety | UUID `0xFE79` / `0xFD66` (Zebra) with any other name | 30 | SIG; mostly warehouse/retail printers |
 | Public safety | Company ID `0x01F1` (Zebra Technologies) without a Zebra printer UUID | 25 | SIG; printers, but also store scanners and handhelds |
 | Public safety | Company ID `0x0755` (Brother Industries) | 20 | SIG; RuggedJet / PocketJet in-car printers, mostly home and office printers |
@@ -88,8 +89,28 @@ Deliberately **not** matched, following ACAB:
 - The `-FALCON` SSID suffix. The evidence behind it turned out to be circular.
 - Liteon module blocks. Millions of laptops use them.
 - Motorola Mobility blocks, which belong to consumer phones.
-- Sierra Wireless and Cradlepoint router blocks.
+- Sierra Wireless and Cradlepoint router blocks as alerts on their own: they stay under the alert threshold
+  until the network's name or the radio says more (next section).
 - Company ID `0x058E` on its own. Quest headsets share it.
+
+## Patrol car's router or a bus's? (`detect/VehicleRouter.kt`)
+
+Cradlepoint, Sierra Wireless, Peplink and Inseego routers ride in police cars, buses, trucks and shops alike, and
+the address names only the maker. The network's name and the radio decide, on the router itself (never on a WiFi
+client, never against your own watchlist entries):
+
+| What the router says | Effect |
+|---|---|
+| Name with a fleet-car word: `-Veh`, `Vehicle`, `MDT`, `MDC`, `MVR`, `Squad`, `Cruiser`... | +45 "Fleet car network": alerts at the default threshold |
+| Name with a police word (police, sheriff, EMS, fire...) | +45, its own match |
+| Name with `Fleet`, `Flotte`, `Unit`, `Car` | +30: still quiet alone |
+| Sierra Wireless with WiFi 6 on four antennas: AirLink XR80 / XR90, the models sold for first responders | +30: still quiet alone |
+| Name for passengers, goods or shops (`Bus`, `Truck`, `Guest`, `Public`...), or a Cradlepoint branch model's default name | lowered to 15, no patrol role |
+| A pocket hotspot's own name (`MiFi...`, `INS-M...`) | lowered to 15, no patrol role |
+
+Names are read word by word, so `Vehement` or `Busby` say nothing. When words disagree, the ordinary one wins, except
+over a police word. Cradlepoint's default names count as a vehicle router only for its vehicle models (IBR900, IBR1100,
+IBR1700, R920, R980, R1900, R2100, R2400: 40); its IoT models (IBR200, IBR600, S700...) get 25.
 
 ## Combining evidence (`detect/EvidenceFusion.kt`, `detect/PatrolCluster.kt`)
 
@@ -99,7 +120,7 @@ Single rules are only the first pass. Every 2 s per device the scanner also:
    device, the scores combine by noisy-OR, with each supporting hit discounted by
    half because rules often share evidence. Hits under 30 never corroborate.
    Fusion alone never goes past 90. Example: watchlisted address 70 plus Zebra
-   serial name 50 gives 78. The patrol-vehicle hit (below) is never fused: it is
+   serial name 40 gives 76. The patrol-vehicle hit (below) is never fused: it is
    derived from the device's own matches, so fusing would count them twice.
 2. **Detects patrol-vehicle kits.** Every device gets a *role* when its matches
    or IEEE registrant say it is police-type gear: body camera, plate reader,
@@ -109,7 +130,8 @@ Single rules are only the first pass. Every 2 s per device the scanner also:
    name alone, and whitelisted devices never count. Peplink and Inseego routers count
    as vehicle cellular routers. Fortin interface modules and Dräger devices are
    *support* roles: they add to a group but a group needs at least one other role,
-   so a driveway of remote starters never reads as a police vehicle. At least two *different* roles
+   so a driveway of remote starters never reads as a police vehicle. One pair is the exception: a vehicle router and
+   a ZQ511 / ZQ521 ticket printer, unless one of them is known to stay at one spot. At least two *different* roles
    count as one vehicle when either condition holds:
    - their RSSI rises and falls together (Pearson r ≥ 0.6 over at least 8
      aligned seconds);

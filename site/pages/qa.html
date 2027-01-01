@@ -252,7 +252,7 @@
 <details class="faq" id="detect-ticket-printer">
 <summary>Can it detect e-ticket printers?</summary>
 <div>
-<p>Yes, RF Sentinel can, with care. Zebra mobile printers advertise UUIDs <code>0xFE79</code> / <code>0xFD66</code>. With a factory-serial name (<code>^[A-Z0-9]{2}[A-Z]{3}\d{9}$</code>), which fleets rarely rename, the score is 50; any other name stays at 30 because the same printers are everywhere in warehouses and retail. Next to a body camera or radio moving with it, it becomes part of a patrol-vehicle group.</p>
+<p>Yes, RF Sentinel can, with care. Zebra mobile printers advertise UUIDs <code>0xFE79</code> / <code>0xFD66</code>. With a factory-serial name (<code>^[A-Z0-9]{2}[A-Z]{3}\d{9}$</code>), which fleets rarely rename, the score is 65 for the ZQ511 / ZQ521 made for e-tickets and 40 for other models; any other name stays at 30 because the same printers are everywhere in warehouses and retail. Next to a body camera or radio moving with it, it becomes part of a patrol-vehicle group.</p>
 </div>
 </details>
 
@@ -684,7 +684,7 @@
 <details class="faq" id="evidence-fusion">
 <summary>What is evidence fusion?</summary>
 <div>
-<p>In RF Sentinel, when different rules of the same category match one device, the scores combine by noisy-OR, with each supporting hit discounted by half because rules often share evidence: <code>1 - (1 - top) × Π(1 - 0.5 × support)</code>. Hits under 30 never corroborate, and fusion never exceeds 90. Example: watchlisted address 70 + Zebra serial name 50 → 78.</p>
+<p>In RF Sentinel, when different rules of the same category match one device, the scores combine by noisy-OR, with each supporting hit discounted by half because rules often share evidence: <code>1 - (1 - top) × Π(1 - 0.5 × support)</code>. Hits under 30 never corroborate, and fusion never exceeds 90. Example: watchlisted address 70 + Zebra serial name 40 → 76.</p>
 </div>
 </details>
 

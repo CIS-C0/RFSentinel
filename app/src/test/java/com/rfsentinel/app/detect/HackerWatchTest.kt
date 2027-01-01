@@ -53,6 +53,9 @@ class HackerWatchTest {
         assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:01", "CoffeeShop", "[WPA2-PSK-CCMP][ESS]")))
         assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:02", "CoffeeShop", "[ESS]"))) // same maker: second band / mesh
         assertNotNull(HackerWatch.evilTwin(ap("66:77:88:00:00:03", "CoffeeShop", "[ESS]")))
+        // A box's protected network and its open guest one: only the ends of the address differ.
+        assertNull(HackerWatch.evilTwin(ap("00:55:66:00:01:18", "BoxGuest", "[WPA2-PSK-CCMP][ESS]")))
+        assertNull(HackerWatch.evilTwin(ap("02:55:66:00:01:10", "BoxGuest", "[ESS]")))
         assertNull(HackerWatch.evilTwin(ap("99:88:77:00:00:04", "Home", "[WPA2-PSK-CCMP][ESS]")))
         assertNull(HackerWatch.evilTwin(ap("12:34:56:00:00:05", "Home", "[WPA2-PSK-CCMP][ESS]"))) // both protected
         // Two phones' hotspots on the same default name, both private addresses: no maker to compare.

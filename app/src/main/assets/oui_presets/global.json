@@ -1604,7 +1604,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by MaxwellDPS/Flock-You-Android; OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1612,7 +1612,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1620,7 +1620,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1628,7 +1628,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1636,7 +1636,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1644,7 +1644,7 @@
     "label": "Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)",
     "source": "IEEE MA-L (Sierra Wireless, ULC); listed by OffGridPete/Fieldwatch. Common chip/module maker: a clue, not proof",
     "confidence": "candidate",
-    "score": 45,
+    "score": 40,
     "category": "PUBLIC_SAFETY"
   },
   {

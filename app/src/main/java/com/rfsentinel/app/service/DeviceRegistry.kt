@@ -198,7 +198,9 @@ object DeviceRegistry {
         if (isFirst) linkRotatedAddress(t, a, now)
         var tell = false
         synchronized(t) {
-            PatrolCluster.roleOf(hits, vendor, a.name)?.let { t.role = it }
+            val role = PatrolCluster.roleOf(hits, vendor, a.name)
+            // Its name came later and says it's a bus or a hotspot: no part of a patrol car after all.
+            if (role != null || a.isWifi && com.rfsentinel.app.detect.VehicleRouter.ordinary(a.name)) t.role = role
             t.sources += a.source
             t.advert = a
             a.name?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }?.let { t.name = it }
@@ -405,7 +407,8 @@ object DeviceRegistry {
             val members = tracks.values.filter { it.role != null && !WhitelistCache.contains(it.mac) }.mapNotNull { t ->
                 synchronized(t) {
                     t.role?.let { role ->
-                        PatrolCluster.Member(t.mac, role, t.firstSeen, t.lastSeen, t.history.map { it.time to it.rssi })
+                        PatrolCluster.Member(t.mac, role, t.firstSeen, t.lastSeen, t.history.map { it.time to it.rssi },
+                            com.rfsentinel.app.detect.FixedRouter.isFamiliar(t.mac))
                     }
                 }
             }

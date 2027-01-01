@@ -18,8 +18,8 @@
 <tr><td>Axon</td><td>MAC prefix</td><td><code>00:25:DF</code> (IEEE MA-L, Axon Enterprise)</td><td>75</td></tr>
 <tr><td>Utility Inc. body cam</td><td>BLE name</td><td>contains <code>BodyWorn Remote</code></td><td>80</td></tr>
 <tr><td>Motorola Solutions radios / gear</td><td>BLE</td><td>Company ID <code>0x04EC</code>; UUID <code>0xFD8E</code> / <code>0xFE04</code></td><td>45</td></tr>
-<tr><td>Zebra e-ticket printer</td><td>BLE</td><td>UUID <code>0xFE79</code> / <code>0xFD66</code> + factory-serial name</td><td>50 (30 otherwise)</td></tr>
-<tr><td>In-car router</td><td>WiFi / MAC</td><td>Cradlepoint, Sierra Wireless registrant (role only, never alone)</td><td>via grouping</td></tr>
+<tr><td>Zebra e-ticket printer</td><td>BLE</td><td>UUID <code>0xFE79</code> / <code>0xFD66</code> + factory-serial name of a ZQ511 / ZQ521</td><td>65 (30-40 for other models)</td></tr>
+<tr><td>In-car router</td><td>WiFi / MAC</td><td>Cradlepoint, Sierra Wireless registrant, then the network's name: <code>-Veh</code>, <code>MDT</code> or <code>Squad</code> raises it, a bus, truck, shop or hotspot name lowers it</td><td>15-63</td></tr>
 <tr><td>Flock plate reader</td><td>WiFi / BLE</td><td><code>Flock-</code> SSID, <code>FS Ext Battery</code>, <code>Penguin-</code>, <code>FS-</code>, <code>0x09C8</code></td><td>45-88</td></tr>
 </tbody></table></div>
 <p>Plus vendor prefixes of Digital Ally, WatchGuard, Getac, Zepcam, Vievu, P25 / TETRA radio makers, police radar makers and vehicle upfitters in the Global, Canada, US, France, UK, Portugal, Germany, Spain and Italy presets. Every prefix cites its IEEE registrant. Full list: <a href="{{REPO}}/blob/main/docs/SIGNATURES.md" rel="noopener">SIGNATURES.md</a>.</p>
@@ -35,7 +35,7 @@
 2 roles, moving together .. 58  <span class="w">probable</span>
 3 roles, moving together .. 70  <span class="w">probable</span>
 5 roles, moving together .. 88  <span class="b">strong</span></div>
-<p>Gear that shops, guards and utility trucks carry too can't make a group without help: a label printer, a breath-screening device or a remote-starter module only adds to one, and a radio or a vehicle router needs the other (or a police-specific role such as a body camera, plate reader or lightbar). A stockroom with a Zebra printer and a cellular router is not a patrol car.</p>
+<p>Gear that shops, guards and utility trucks carry too can't make a group without help: a label printer, a breath-screening device or a remote-starter module only adds to one, and a radio or a vehicle router needs the other (or a police-specific role such as a body camera, plate reader or lightbar). A stockroom with a Zebra label printer and a cellular router is not a patrol car; a moving router with the Zebra model made for e-tickets is.</p>
 <p>Consumer brands that also make car audio or office gear (Kenwood, Panasonic Connect, Havis) get no role from their vendor name alone, and whitelisted devices never count. The group is recomputed every 2 s, so it disappears when the vehicle leaves.</p>
 
 <h2 id="setup">Setup for driving</h2>
