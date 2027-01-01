@@ -17,6 +17,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Bluetooth switched off while a board is linked: both links say so at once, whatever they were doing. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +42,10 @@ class BluetoothOffTest {
         val node = MeshNode::class.java.getDeclaredField("h").apply { isAccessible = true }.get(MeshNode) as android.os.Handler
         repeat(3) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-            shadowOf(node.looper).idle()
+            // Not idle(): on a thread that ended it waits for ever, and the whole build with it.
+            val done = CountDownLatch(1)
+            node.post { done.countDown() }
+            assertTrue("the node's thread is stuck or ended", done.await(20, TimeUnit.SECONDS))
         }
     }
 
