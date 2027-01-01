@@ -1774,7 +1774,9 @@ class ScanForegroundService : Service() {
         // A network whose name has one of your ignored words (Settings › Ignored network names): listed, never flagged.
         val ignored = a.source == Advert.Source.WIFI && a.wifi?.client != true &&
             a.name?.let { SignatureEngine.ignoredSsid(it, Prefs.ignoredSsidAll(this)) } == true
-        val raw = if (ignored) emptyList() else SignatureEngine.classify(a) +
+        // The user's own board likewise, unless they put its very address on the watchlist.
+        val own = com.rfsentinel.app.esp.OwnBoards.isOwn(this, a.mac, now) && OuiWatchlist.customAddressEntry(a.mac)?.let { com.rfsentinel.app.util.MacUtil.hex(it.prefix).length == 12 } != true
+        val raw = if (ignored || own) emptyList() else SignatureEngine.classify(a) +
             OuiWatchlist.hits(a.mac, a.name, listOfNotNull(macVendor) + companyVendors) +
             OuiWatchlist.advertHits(a) +
             OuiWatchlist.comboHits(com.rfsentinel.app.oui.ComboRule.Facts(a.name, listOfNotNull(macVendor) + companyVendors,

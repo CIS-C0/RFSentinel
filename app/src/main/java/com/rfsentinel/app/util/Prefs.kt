@@ -645,6 +645,9 @@ object Prefs {
     fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {
         if (address == null) remove("ouispy_board") else putString("ouispy_board", address)
     }
+    /** ESP32 boards used over their own USB port, newest first, by WiFi address ([com.rfsentinel.app.esp.OwnBoards]). */
+    fun usbBoards(context: Context): List<String> = sp(context).getString("usb_boards", null)?.split(',').orEmpty()
+    fun setUsbBoards(context: Context, list: List<String>) = sp(context).edit { putString("usb_boards", list.joinToString(",")) }
     /** The channels USB WiFi adapters hop (Settings › External hardware). The phone's own WiFi always lists every band. */
     enum class WifiBand { ALL, MOSTLY_LOW, LOW, HIGH }
     fun wifiBand(context: Context): WifiBand =

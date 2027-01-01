@@ -417,7 +417,7 @@ class DeviceDetailActivity : AppCompatActivity() {
                         setTextColor(if (match) primaryText else secondaryText)
                     }, if (table) LinearLayout.LayoutParams(0, -2, 2f).apply { marginEnd = (8 * dp).toInt() } else LinearLayout.LayoutParams(-1, -2))
                     addView(TextView(context).apply {
-                        text = v
+                        text = if (k == com.rfsentinel.app.detect.DeviceIntel.DEAUTH_ROW) deauthDot(v) else v
                         setTextIsSelectable(true)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                         setTextColor(primaryText)
@@ -433,6 +433,16 @@ class DeviceDetailActivity : AppCompatActivity() {
         if (tagged != null) {
             container.addView(mapButton("Show last logged location on map", tagged.latitude!!, tagged.longitude!!, "Logged match"))
         }
+    }
+
+    /** A dot in the row's own colour before the words that say the same. */
+    private fun deauthDot(v: String): CharSequence {
+        val color = when {
+            v.startsWith("Full") -> 0xFF2E9E5B.toInt()
+            v.startsWith("Partial") -> 0xFFE0A33A.toInt()
+            else -> 0xFFD0503C.toInt()
+        }
+        return android.text.SpannableString("● $v").apply { setSpan(android.text.style.ForegroundColorSpan(color), 0, 1, 0) }
     }
 
     private fun LinearLayout.addHairline(marginTop: Int = 0) = addView(View(context).apply {

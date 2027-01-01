@@ -394,12 +394,13 @@ class MapFragment : Fragment() {
             }
             markerKey = "" // the new engine has not been given the marker yet
             binding.map.addView(e.view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            // Map tiles not allowed yet: the credit line says so, and a tap asks (the map reopens with them).
-            if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) { binding.osmCredit.text = e.credit; binding.osmCredit.setOnClickListener(null) }
-            else {
-                binding.osmCredit.text = "Map tiles off · tap to allow"
-                binding.osmCredit.setOnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { act.recreate() } }
-            }
+            // Map tiles not allowed yet: a button and the credit line say so, and a tap asks (the map reopens with them).
+            val allowed = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
+            val ask = View.OnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { act.recreate() } }
+            binding.mapOffButton.visibility = if (allowed) View.GONE else View.VISIBLE
+            binding.mapOffButton.setOnClickListener(ask)
+            binding.osmCredit.text = if (allowed) e.credit else "Map tiles off · tap to allow"
+            binding.osmCredit.setOnClickListener(ask.takeUnless { allowed })
             e.onCreate(state)
             e.whenReady { if (alive && engine === e) onMapReady(e, restore) }
         } catch (t: Throwable) {
@@ -760,7 +761,7 @@ class MapFragment : Fragment() {
         val panel = listOf(b.navCard, b.navBar).firstOrNull { it.visibility == View.VISIBLE }
         var hide = emptyList<View>()
         val fab = roundButtonSize() + 16 * d // a button and its margin
-        if (panel == null && b.statusText.visibility == View.VISIBLE && b.statusBox.height > 0) {
+        if (panel == null && (b.statusText.visibility == View.VISIBLE || b.mapOffButton.visibility == View.VISIBLE) && b.statusBox.height > 0) {
             // The status line at the top of a short pane: the column of buttons under it gives way, the compass first.
             val top = b.statusBox.top + b.statusBox.translationY + b.statusBox.height + 4 * d
             val rowLift = if (rowCrowdsSideButtons()) b.compactControls.height + 8 * d else 0f

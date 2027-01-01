@@ -527,6 +527,8 @@ object DeviceIntel {
         else -> "Camera hub or recorder - $maker"
     }
 
+    const val DEAUTH_ROW = "Deauth protection"
+
     private fun identifyWifi(a: Advert, macVendor: String?): Identity {
         val w = a.wifi
         val facts = mutableListOf<Pair<String, String>>()
@@ -536,8 +538,10 @@ object DeviceIntel {
             }
             facts += "Band" to "$band (${w.frequencyMhz} MHz, channel ${channelOf(w.frequencyMhz)})"
             w.standard?.let { facts += "Standard" to it }
-            if (!w.client) facts += "Security" to security(w.capabilities)
-            else facts += "Heard by" to "USB WiFi adapter (monitor mode)"
+            if (!w.client) {
+                facts += "Security" to security(w.capabilities)
+                WifiFingerprint.deauthProtection(w)?.let { facts += DEAUTH_ROW to it.text }
+            } else facts += "Heard by" to "USB WiFi adapter (monitor mode)"
         }
         val ssid = a.name
         val type = when {

@@ -18,6 +18,39 @@ package com.rfsentinel.app.detect
  */
 object WifiFingerprint {
 
+    /** Whether a network's devices ignore a forged disconnect: Protected Management Frames (802.11w). */
+    enum class DeauthProtection(val text: String) {
+        FULL("Full: every device on it ignores forged disconnects (PMF required)"),
+        PARTIAL("Partial: devices that support it ignore forged disconnects, older ones can be knocked off (PMF optional)"),
+        NONE("None: anyone nearby can forge a disconnect and knock its devices off (no PMF)")
+    }
+
+    /** From the beacon's RSN element, else from Android's own words for it; null when neither was read. */
+    fun deauthProtection(w: Advert.WifiInfo): DeauthProtection? {
+        if (w.client) return null
+        val plain = w.infoElements.firstOrNull { it.first == 48 }?.let { pmf(it.second, 0) }
+        // WPA3 Compatibility Mode: newer devices follow these elements (RSNE Override, 1 and 2) instead, older ones the plain one.
+        val newer = w.infoElements.filter { (id, d) -> id == 221 && d.size >= 4 && Bytes.u8(d, 0) == 0x50 && Bytes.u8(d, 1) == 0x6F &&
+            Bytes.u8(d, 2) == 0x9A && Bytes.u8(d, 3) in 0x29..0x2A }.map { pmf(it.second, 4) }
+        if (plain != null) return if (plain == DeauthProtection.NONE && newer.any { it != DeauthProtection.NONE }) DeauthProtection.PARTIAL else plain
+        return when {
+            "[MFPR]" in w.capabilities -> DeauthProtection.FULL
+            "[MFPC]" in w.capabilities -> DeauthProtection.PARTIAL
+            // A beacon that was read and has no RSN element: open, WEP or the first WPA, which have no such protection.
+            w.infoElements.isNotEmpty() && listOf("RSN", "WPA2", "SAE", "OWE").none { it in w.capabilities } -> DeauthProtection.NONE
+            else -> null
+        }
+    }
+
+    /** RSN body at [start]: version 2, group cipher 4, pairwise ciphers, key managements, then the capabilities. Cut short: all zero. */
+    private fun pmf(d: ByteArray, start: Int): DeauthProtection {
+        fun u16(i: Int) = if (i + 2 <= d.size) Bytes.u8(d, i) or (Bytes.u8(d, i + 1) shl 8) else 0
+        var i = start + 6
+        repeat(2) { i += 2 + 4 * u16(i) }
+        val caps = u16(i)
+        return if (caps and 0x40 != 0) DeauthProtection.FULL else if (caps and 0x80 != 0) DeauthProtection.PARTIAL else DeauthProtection.NONE
+    }
+
     data class ApInfo(
         val manufacturer: String? = null,
         val modelName: String? = null,

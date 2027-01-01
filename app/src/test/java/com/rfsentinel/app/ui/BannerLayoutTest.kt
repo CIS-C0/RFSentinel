@@ -43,6 +43,23 @@ class BannerLayoutTest {
     }
 
     @Test
+    fun theMapOffButtonShowsItsWholeTextUnderTheStatusLine() {
+        for (scale in listOf(1f, 2f)) {
+            RuntimeEnvironment.setFontScale(scale)
+            val b = ActivityMapBinding.inflate(LayoutInflater.from(context()))
+            b.statusText.text = "Scanning"
+            b.mapOffButton.visibility = View.VISIBLE
+            b.statusBox.measure(exactly(300), free)
+            b.statusBox.layout(0, 0, 300, b.statusBox.measuredHeight)
+            val m = b.mapOffButton
+            assert(m.top >= (b.statusText.parent as View).bottom && m.height >= 48)
+            assertEquals(0, m.layout.getEllipsisCount(m.layout.lineCount - 1))
+            assertEquals(m.text.length, m.layout.getLineEnd(m.layout.lineCount - 1))
+            assert(m.height >= m.layout.height)
+        }
+    }
+
+    @Test
     fun nightDriveHeaderGrowsOnlyWhenTheTitleBarLiesOverIt() {
         fun height(topMargin: Int): Int {
             val c = context()

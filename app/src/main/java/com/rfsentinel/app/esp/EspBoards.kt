@@ -168,6 +168,7 @@ object EspBoards {
                 continue
             }
             com.rfsentinel.app.util.HwLogs.esp.log("ESP32 %04x:%04x: serial port open (${SerialPort.chipOf(d.vendorId, d.productId) ?: "generic"})".format(d.vendorId, d.productId))
+            OwnBoards.usbSerial(context, runCatching { conn.serial }.getOrNull())
             val freeWili = SerialPort.chipOf(d.vendorId, d.productId) == SerialPort.Chip.FREEWILI
             val reader = EspReader(port, ::setStatus, freeWili, context.applicationContext) { list -> onSightings?.invoke(list) }
             read(d.deviceName, port, com.rfsentinel.app.util.HwLogs.esp, reader::stop, reader::run)

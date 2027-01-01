@@ -122,4 +122,33 @@ class WifiFingerprintTest {
         }
         assertTrue("$same", same > 10_000)
     }
+
+    /** Protected Management Frames: from the RSN element's capabilities, past the lists before them. */
+    @Test
+    fun deauthProtectionFromTheBeacon() {
+        fun hex(h: String) = h.replace(" ", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        fun of(caps: String, vararg ies: Pair<Int, String>, client: Boolean = false) =
+            WifiFingerprint.deauthProtection(Advert.WifiInfo(2437, caps, null, ies.map { it.first to hex(it.second) }, client = client))?.name
+        val head = "0100 000FAC04 0100 000FAC04"
+        val psk = "0100 000FAC02"
+        val both = "0200 000FAC02 000FAC08"
+        assertEquals("NONE", of("", 48 to "$head $psk 0000"))
+        assertEquals("PARTIAL", of("", 48 to "$head $both 8000"))
+        assertEquals("FULL", of("", 48 to "$head 0100 000FAC08 C000"))
+        // Two pairwise ciphers move the capabilities; an element that stops early has none.
+        assertEquals("FULL", of("", 48 to "0100 000FAC02 0200 000FAC04 000FAC02 $psk CC00"))
+        assertEquals("NONE", of("", 48 to "$head $psk"))
+        assertEquals("NONE", of("", 48 to "0100"))
+        assertEquals("NONE", of("", 48 to "0100 000FAC04 FFFF 000FAC04"))
+        // WPA3 Compatibility Mode: only newer devices are protected.
+        assertEquals("PARTIAL", of("", 48 to "$head $psk 0000", 221 to "506F9A29 $head 0100 000FAC08 C000"))
+        assertEquals("NONE", of("", 48 to "$head $psk 0000", 221 to "506F9A10 $head 0100 000FAC08 C000"))
+        // The phone's own words when it gives no elements; no guess without either.
+        assertEquals("FULL", of("[RSN-SAE-CCMP][ESS][MFPR][MFPC]"))
+        assertEquals("PARTIAL", of("[RSN-PSK+SAE-CCMP][ESS][MFPC]"))
+        assertEquals(null, of("[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"))
+        assertEquals(null, of("[ESS]"))
+        assertEquals("NONE", of("[ESS]", 0 to "61"))
+        assertEquals(null, of("", 48 to "$head $psk 0000", client = true))
+    }
 }
