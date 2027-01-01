@@ -1791,7 +1791,7 @@ Gear that works with RF Sentinel, picked by the developer. As an Amazon Associat
 
 | USB Bluetooth |
 
-| TP-Link UB500 Plus Bluetooth | ~$15 | - | Amazon Canada |
+| TP-Link UB500 Plus Bluetooth | ~$15 | Amazon US | Amazon Canada |
 
 | RTL-SDR |
 
