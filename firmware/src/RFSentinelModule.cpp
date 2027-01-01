@@ -393,6 +393,23 @@ void stopAll()
     era += NEXT_ERA; // the next phone gets everything again
 }
 
+} // namespace
+
+// ESP-IDF, built without the means to change it, gives its "ipc0" and "ipc1" tasks 1 KB of stack. Flash writes on one core
+// hold the other one there, and interrupts pile up on it: seen to run over in the emulator, which restarts the board.
+#ifdef CONFIG_ESP_IPC_TASK_STACK_SIZE
+extern "C" BaseType_t __real_xTaskCreatePinnedToCore(TaskFunction_t f, const char *name, uint32_t stack, void *arg, UBaseType_t prio,
+                                                     TaskHandle_t *task, BaseType_t core);
+extern "C" __attribute__((used)) BaseType_t __wrap_xTaskCreatePinnedToCore(TaskFunction_t f, const char *name, uint32_t stack, void *arg,
+                                                                           UBaseType_t prio, TaskHandle_t *task, BaseType_t core)
+{
+    bool ipc = name && !strncmp(name, "ipc", 3);
+    return __real_xTaskCreatePinnedToCore(f, name, ipc ? std::max<uint32_t>(stack, 1536) : stack, arg, prio, task, core);
+}
+#endif
+
+namespace
+{
 // While the board listens or sends, now and then: what Meshtastic or a driver would otherwise stop without a word.
 void care(bool working)
 {
@@ -410,7 +427,17 @@ void care(bool working)
     fast = working;
     if (!working)
         return;
-    // With power saving or as a router it sleeps a minute after the phone's last word, both radios with it.
+    // With power saving or as a router it sleeps 11 minutes after the phone's last word, both radios with it.
+#if !MESHTASTIC_EXCLUDE_POWER_FSM
+    auto up = [] {
+        const State *s = powerFSM.getState();
+        return s == &stateON || s == &statePOWER || s == &stateSERIAL || s == &stateDARK;
+    };
+    if (!up()) // asleep already, awake for a moment: a router's other way up is a button
+        powerFSM.trigger(EVENT_WAKE_TIMER);
+    if (!up())
+        powerFSM.trigger(EVENT_INPUT);
+#endif
     powerFSM.trigger(EVENT_CONTACT_FROM_PHONE);
     if (bleOn && !NimBLEDevice::getScan()->isScanning()) {
         note("Bluetooth listening had stopped, started again");

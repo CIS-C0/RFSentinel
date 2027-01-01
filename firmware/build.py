@@ -23,7 +23,8 @@ MESHTASTIC_TAG = "v2.7.26.54e0d8d"  # latest Meshtastic beta; move together with
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATCHED = ["src/main.cpp", "src/modules/Modules.cpp", "src/nimble/NimbleBluetooth.cpp", "src/mesh/StreamAPI.cpp"]
 # More Bluetooth buffers so the relay and Meshtastic's own link do not starve each other (about 3 KB RAM).
-EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24"
+# The wrap: room for ESP-IDF's small "ipc" tasks, see RFSentinelModule.cpp.
+EXTRA_FLAGS = "-DCONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24 -Wl,--wrap=xTaskCreatePinnedToCore"
 JOBS = []
 # --emu: a test image for QEMU (test/bench.py). Its Bluetooth controller and WiFi driver are test/bench/EmuRadio.cpp.
 EMU = [f"-Wl,--wrap={f}" for f in """esp_bt_controller_mem_release esp_bt_controller_init esp_bt_controller_enable esp_bt_controller_disable

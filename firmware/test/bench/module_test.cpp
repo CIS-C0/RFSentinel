@@ -96,7 +96,6 @@ static void boot()
         std::lock_guard<std::mutex> g(m);
         return (ms += (uint32_t)(millis() - (uint32_t)ms)) * 1000;
     };
-    emuAwakeMs = emuNow;
     board = new RFSentinelModule();
     rfsentinelBleSetup(&bleServer);
     control = bleServer.svc.chr[RFS_CONTROL_UUID];

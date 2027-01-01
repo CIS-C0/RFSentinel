@@ -148,9 +148,14 @@ async def scenario(image, work, minutes, memory, how):
             cfg = await world.mesh_config()
             a.set_config.power.CopyFrom(next(m.config.power for m in cfg if m.HasField("config") and m.config.HasField("power")))
             a.set_config.power.is_power_saving = True
+            screen = admin_pb2.AdminMessage()  # asleep 70 s after the last word, not 11 minutes
+            screen.set_config.display.CopyFrom(next(m.config.display for m in cfg if m.HasField("config") and m.config.HasField("display")))
+            screen.set_config.display.screen_on_secs = 10
             starts = board.starts()
+            me = next(m.my_info.my_node_num for m in cfg if m.HasField("my_info"))
             try:
-                await world.admin(next(m.my_info.my_node_num for m in cfg if m.HasField("my_info")), a)
+                for msg in (admin_pb2.AdminMessage(begin_edit_settings=True), screen, a, admin_pb2.AdminMessage(commit_edit_settings=True)):  # one restart
+                    await world.admin(me, msg)
             except Exception as e:
                 print("      power saving write ended with", type(e).__name__)
             print("      power saving on, restarted:", await until(lambda: board.starts() > starts, 60), flush=True)

@@ -36,7 +36,7 @@ static void begins(Soak &s, int kind)
     case LOW_MEMORY: emuFreeHeap = emuTables + 50000; break;
     case USB: { static Stream usb; static concurrency::Lock l; const uint8_t c[] = {CMD_STATUS}; rfsentinelSerialIn(&usb, &l, c, 1); s.ends = s.wall; break; }
     case HANGS: emuNet.hangs = true; break;
-    case POWER_SAVING: s.saving = true; s.ends = s.wall; break;
+    case POWER_SAVING: s.saving = true; emuAsRouter = rnd() % 2; powerFSM.go(rnd() % 2 ? &stateLS : &stateON); s.ends = s.wall; break;
     }
 }
 static void ends(Soak &s)
@@ -63,6 +63,7 @@ static bool soakBoot(int only, uint32_t until, uint32_t seed)
             if (only != BAD_CLOCK) emuClock = SOAK_EPOCH;
             run(300); leave();
         }
+        if (s.saving) powerFSM.go(&stateON);
         if (s.badClock) { emuClock = SOAK_EPOCH + s.wall + 7200; emuClockQuality = RTCQualityFromNet; }
         uint32_t next = s.wall + 600 + rnd() % 1800;
         while (s.wall < until && !rebootAtMsec) {
@@ -70,7 +71,8 @@ static bool soakBoot(int only, uint32_t until, uint32_t seed)
             if (rnd() % 4 == 0) advert(rnd() % 40, "\x04\x09" "tag");
             size_t n = emuNet.published.size();
             uint32_t from = emuNow;
-            bool asleep = s.saving && emuNow - emuAwakeMs > 65000;
+            powerFSM.time();
+            bool asleep = powerFSM.at == &stateLS;
             if (asleep) emuNow += 1000; // nothing runs
             else run(1000);
             uint32_t sec = (emuNow - from + 500) / 1000;

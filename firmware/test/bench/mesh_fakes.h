@@ -99,11 +99,30 @@ inline void perhapsSetRTC(int q, const timeval *tv)
     if (emuInBleTask) emuClockSetsInBle++;
 }
 
-// PowerFSM.h and sleep.h: with power saving or as a router the board sleeps a minute after the last word of the phone's app,
-// both radios with it, and nothing but a button or LoRa wakes it. The processor is slowed down once Meshtastic has started.
-enum { EVENT_CONTACT_FROM_PHONE = 9 };
-inline uint32_t emuAwakeMs;
-struct EmuPowerFsm { void trigger(int e) { if (e == EVENT_CONTACT_FROM_PHONE) emuAwakeMs = emuNow; } };
+// PowerFSM.h and sleep.h, as src/PowerFSM.cpp with power saving or as a router: screen on for 10 minutes, dark for one, then
+// asleep with both radios, awake for a moment every 5 minutes. The processor is slowed down once Meshtastic has started.
+enum { EVENT_WAKE_TIMER = 2, EVENT_CONTACT_FROM_PHONE = 9, EVENT_INPUT = 17 };
+struct State { uint32_t ms; };
+inline State stateON{600000}, statePOWER{0}, stateSERIAL{0}, stateDARK{60000}, stateNB{10000}, stateLS{300000};
+inline bool emuAsRouter;
+struct EmuPowerFsm {
+    State *at = &statePOWER;
+    uint32_t since = 0;
+    void go(State *s) { at = s; since = emuNow; }
+    State *getState() const { return at; }
+    void trigger(int e)
+    {
+        if (e == EVENT_CONTACT_FROM_PHONE && at == &stateDARK) go(&stateDARK);
+        if (e == EVENT_WAKE_TIMER && at == &stateLS) go(emuAsRouter ? &stateNB : &stateDARK);
+        if (e == EVENT_INPUT && at != &stateSERIAL && at != &statePOWER) go(&stateON);
+    }
+    void time()
+    {
+        if (!at->ms || emuNow - since < at->ms) return;
+        if (at == &stateLS) trigger(EVENT_WAKE_TIMER);
+        else go(at == &stateON ? &stateDARK : &stateLS);
+    }
+};
 inline EmuPowerFsm powerFSM;
 inline std::atomic<int> emuMhz{80};
 inline uint32_t getCpuFrequencyMhz() { return emuMhz; }

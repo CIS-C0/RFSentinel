@@ -362,7 +362,7 @@ static struct Watch {
         SAY("start, reset reason %d\n", (int)esp_reset_reason());
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(15000));
-            for (const char *n : {"loopTask", "nimble_host", "Tmr Svc", "emuWifi", "rfs-led"})
+            for (const char *n : {"loopTask", "nimble_host", "Tmr Svc", "emuWifi", "rfs-led", "ipc0", "ipc1"})
                 if (TaskHandle_t t = xTaskGetHandle(n))
                     SAY("stack left %s %u\n", n, (unsigned)uxTaskGetStackHighWaterMark(t));
             SAY("heap %u lowest %u largest %u ok %d\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
