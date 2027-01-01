@@ -1,0 +1,5 @@
+- Boards on their own keep sending: nine causes of boards going quiet fixed (firmware 0.6.1)
+- Main screen: says which phone or board the data from the internet comes from
+- Board's card: says when a phone sends for it
+- Meshtastic card follows at once when Bluetooth is turned off
+- Clearer reasons when a board can't send
