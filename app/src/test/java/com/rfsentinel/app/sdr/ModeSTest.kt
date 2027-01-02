@@ -187,4 +187,31 @@ class ModeSTest {
         far.add(frame("8D40621D58C382D690C8AC2863A7"), 500, 10.5, -20.5)
         assertTrue(far.located(500).isEmpty())
     }
+
+    /** The same message sent with downlink format 18 and control field [cf], its 56-bit part's [flag] bit set. */
+    private fun repeated(cf: Int, flag: Int = 0, s: String = "8D40621D58C382D690C8AC2863A7"): ModeS.Frame {
+        val b = hex(s)
+        b[0] = ((18 shl 3) or cf).toByte()
+        if (flag > 0) b[4 + (flag - 1) / 8] = (b[4 + (flag - 1) / 8].toInt() or (0x80 ushr ((flag - 1) % 8))).toByte()
+        return ModeS.Frame(b, 0x40621D, 100)
+    }
+
+    @Test
+    fun onlyAnAircraftsOwnAddressNamesIt() {
+        assertEquals("40621d", ModeS.address(frame("8D40621D58C382D690C8AC2863A7")))
+        for (cf in listOf(0, 2, 6)) assertEquals("40621d", ModeS.address(repeated(cf)))
+        for (cf in listOf(1, 5)) assertEquals("~40621d", ModeS.address(repeated(cf)))
+        // Repeated by the ground, with the "not its own address" flag: position, then speed.
+        for (cf in listOf(2, 6)) {
+            assertEquals("~40621d", ModeS.address(repeated(cf, flag = 8)))
+            assertEquals("~40621d", ModeS.address(repeated(cf, flag = 9, s = "8D485020994409940838175B284F")))
+            assertEquals("40621d", ModeS.address(repeated(cf, s = "8D485020994409940838175B284F")))
+        }
+        // The ground station's own messages, and a layout that isn't read.
+        val t = AdsbTracker()
+        for (cf in listOf(3, 4, 7)) { assertNull(ModeS.address(repeated(cf))); t.add(repeated(cf), 0, null, null) }
+        assertEquals(0, t.count)
+        t.add(repeated(5), 0, null, null)
+        assertEquals(listOf("~40621d"), t.unlocated(0))
+    }
 }

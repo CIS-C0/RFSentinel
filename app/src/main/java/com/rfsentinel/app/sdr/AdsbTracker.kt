@@ -11,7 +11,8 @@ import com.rfsentinel.app.service.DeviceRegistry
  */
 class AdsbTracker {
 
-    private class Plane(val icao: Int) {
+    /** [hex]: [ModeS.address]. */
+    private class Plane(val hex: String) {
         var lastSeen = 0L
         var messages = 0
         var signal = 0
@@ -25,12 +26,13 @@ class AdsbTracker {
 
     private class Cpr(val lat: Int, val lon: Int, val at: Long)
 
-    private val planes = HashMap<Int, Plane>()
+    private val planes = HashMap<String, Plane>()
 
     /** Adds one message heard at [now]; [refLat] / [refLon]: where you are, when known. */
     fun add(f: ModeS.Frame, now: Long, refLat: Double?, refLon: Double?) {
+        val hex = ModeS.address(f) ?: return
         val info = ModeS.decode(f)
-        val p = planes.getOrPut(info.icao) { Plane(info.icao) }
+        val p = planes.getOrPut(hex) { Plane(hex) }
         p.lastSeen = now; p.messages++; p.signal = f.signal
         info.callsign?.let { p.callsign = it }
         info.altitudeFt?.let { p.altitudeFt = it }
@@ -56,7 +58,7 @@ class AdsbTracker {
     fun located(now: Long): List<PoliceAircraft.Plane> = planes.values
         .filter { now - it.lastSeen <= STALE_MS && it.positionAt > 0 && now - it.positionAt <= STALE_MS }
         .map { p ->
-            PoliceAircraft.Plane(hex = "%06x".format(p.icao), callsign = p.callsign, registration = null, type = null,
+            PoliceAircraft.Plane(hex = p.hex, callsign = p.callsign, registration = null, type = null,
                 owner = null, lat = p.lat, lon = p.lon, altitudeFt = p.altitudeFt, speedKt = p.speedKt,
                 trackDeg = p.trackDeg, military = false)
         }
@@ -64,7 +66,7 @@ class AdsbTracker {
     /** Addresses heard recently without a position (Mode S replies, or ADS-B without GPS). */
     fun unlocated(now: Long): List<String> = planes.values
         .filter { now - it.lastSeen <= STALE_MS && (it.positionAt == 0L || now - it.positionAt > STALE_MS) }
-        .map { "%06x".format(it.icao) }
+        .map { it.hex }
 
     val count get() = planes.size
 

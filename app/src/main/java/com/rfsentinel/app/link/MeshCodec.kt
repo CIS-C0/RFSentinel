@@ -173,7 +173,7 @@ object MeshCodec {
         return close(key, VERSION, origin, counter, body)
     }
 
-    /** Bytes one aircraft takes in a body; null when its address isn't 6 hex digits (it isn't sent). */
+    /** Bytes one aircraft takes in a body; null when its address isn't 6 hex digits, such as a made-up one (it isn't sent). */
     fun size(p: PoliceAircraft.Plane): Int? {
         if (icao(p.hex) == null) return null
         fun t(s: String?, max: Int) = s?.let { 1 + utf8(it, max).size } ?: 0

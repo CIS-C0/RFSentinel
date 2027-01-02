@@ -24,7 +24,7 @@ class OnlineSourcesTest {
         assertEquals("N258LE", planes[0].callsign)
         assertEquals(0, planes[1].altitudeFt) // "ground"
         val lol = PoliceAircraft.parseFeed("""{"ac":[{"hex":"~abc123","lat":1.0,"lon":2.0,"dbFlags":1}]}""")
-        assertEquals("abc123", lol.single().hex)
+        assertEquals("~abc123", lol.single().hex)
         assertTrue(lol.single().military)
     }
 
@@ -37,6 +37,10 @@ class OnlineSourcesTest {
         assertEquals(85, h1.confidence)
         assertTrue(h1.label.contains("Collier County Sheriffs Office"))
         assertNull(PoliceAircraft.classify(airline, registry, circling = false, distanceM = 2000.0))
+        // "~": not the aircraft's own address, so being a police aircraft's too is chance.
+        val radarTarget = PoliceAircraft.parseFeed("""{"ac":[{"hex":"~a27635","lat":1.0,"lon":2.0}]}""").single()
+        assertNull(PoliceAircraft.classify(radarTarget, registry, circling = false, distanceM = 800.0))
+        assertNull(PoliceAircraft.heardNearby(radarTarget.hex, registry))
         assertEquals(80, PoliceAircraft.classify(police, registry, circling = false, distanceM = 3000.0)!!.confidence)
         val circling = PoliceAircraft.classify(airline.copy(altitudeFt = 1500), registry, circling = true, distanceM = 500.0)!!
         assertEquals(PoliceAircraft.CIRCLING, circling.label)

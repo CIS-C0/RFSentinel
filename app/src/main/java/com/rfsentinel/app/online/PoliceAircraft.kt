@@ -76,7 +76,8 @@ object PoliceAircraft {
             val o = e.asJsonObject
             val lat = o.num("lat") ?: return@mapNotNull null
             val lon = o.num("lon") ?: return@mapNotNull null
-            val hex = o.str("hex")?.lowercase()?.removePrefix("~") ?: return@mapNotNull null
+            // "~" in front stays: the address isn't the aircraft's own (a radar target, a made-up one), so it never matches the registry.
+            val hex = o.str("hex")?.lowercase() ?: return@mapNotNull null
             Plane(
                 hex = hex,
                 callsign = o.str("flight")?.trim()?.ifEmpty { null },

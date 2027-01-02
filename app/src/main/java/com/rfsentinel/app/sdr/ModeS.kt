@@ -264,6 +264,31 @@ object ModeS {
 
     private const val CHARS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######"
 
+    /**
+     * Whose message [f] is, as 6 hex digits; "~" in front when the address isn't the aircraft's own (radar targets the ground
+     * repeats, made-up addresses), so it says nothing about who flies it. Null when it isn't about one aircraft, or is laid
+     * out in a way [decode] doesn't read. DF18's control field, and its flag in the message itself, as dump1090 reads them.
+     */
+    fun address(f: Frame): String? {
+        val hex = "%06x".format(f.icao)
+        if (f.df != 18) return hex
+        fun me(bit: Int) = (f.bytes[4 + (bit - 1) / 8].toInt() ushr (7 - (bit - 1) % 8)) and 1 == 1
+        return when (f.bytes[0].toInt() and 7) {
+            0 -> hex
+            1, 5 -> "~$hex"
+            2, 6 -> {
+                val madeUp = when ((f.bytes[4].toInt() and 0xff) ushr 3) {
+                    in 5..8 -> me(21)
+                    in 9..18, in 20..22 -> me(8)
+                    19 -> me(9)
+                    else -> false
+                }
+                if (madeUp) "~$hex" else hex
+            }
+            else -> null
+        }
+    }
+
     /** Reads [f]; DF11 gives the address only. */
     fun decode(f: Frame): Info {
         if (f.df != 17 && f.df != 18) return Info(f.icao)
