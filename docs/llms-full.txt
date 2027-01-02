@@ -613,9 +613,9 @@ Many gas-pump and ATM skimmers carry a cheap Bluetooth serial module so the thie
 
 | Sign | Score |
 
-| A Bluetooth name starting with HC-03, HC-05, HC-06, RN42 or BT04-A | 70 (probable) |
+| A Bluetooth name starting with HC-03, HC-05, HC-06, RN42 or BT04-A | 60 (probable) |
 
-| The Serial Port Profile service (0x1101) with no telling name | 50 (probable, low end) |
+| The Serial Port Profile service (0x1101) with no telling name; printers and scanners use it too | 40 (listed, no alert) |
 
 The Card skimmers category is on by default. Signatures follow SquachWatch's detection list, re-checked against the Bluetooth SIG and IEEE registries.
 
@@ -798,7 +798,7 @@ Drones flying under FAA and EU Remote ID rules broadcast their identity and posi
 
 | Wi-Fi Aware (NAN), on phones that have it | Service org.opendroneid.remoteid, passive subscribe | 95 |
 
-| Maker MAC blocks | DJI, Parrot, Skydio, Autel /28, Yuneec /28 and others | 60 |
+| Maker MAC blocks | Skydio, Autel /28, Yuneec /28 and others; DJI and Parrot with a drone's name, 45 without one | 60 |
 
 ### ASTM F3411 messages
 
@@ -1055,9 +1055,9 @@ Pocket hacking tools have identifiers of their own, and the attacks they run (Bl
 
 ### Attacks
 
-- Evil twin WiFi: the same network name from two different makers with mismatched security (60).
+- Evil twin WiFi: the same network name from two different makers with mismatched security. It is listed on its own (45) and alerts (80) when phones are being knocked off the real network at the same time.
 
-- Bluetooth spam floods: bursts of new pairing pop-up adverts and fake-tracker floods.
+- Bluetooth spam floods: bursts of new pairing pop-up adverts that all arrive about equally strong, so from one sender and not a crowd, and fake-tracker floods.
 
 - WiFi deauthentication attacks (needs a USB WiFi adapter in monitor mode): floods of unprotected deauthentication frames knocking devices off a network, with the tool's pattern where it has one (ESP32 Marauder, also on Flipper WiFi boards, sends only reason code 2).
 
@@ -1101,7 +1101,7 @@ RF Sentinel finds Flock and other plate-reader cameras in two layers: radio sign
 
 | BLE name | FS Ext Battery | 80 |
 
-| BLE name | Penguin-<digits> or FS-<hex> | 70, 80 with 0x09C8 |
+| BLE name | Penguin-<digits>, or FS-<hex> which other gadgets use too | 70, 45; both 80 with 0x09C8 |
 
 | BLE name | starts with Flock (loose) | 55 |
 
@@ -1109,7 +1109,7 @@ RF Sentinel finds Flock and other plate-reader cameras in two layers: radio sign
 
 | BLE 128-bit UUIDs | short IDs 0x3100-0x3500: Flock Raven audio sensor | 80 |
 
-| WiFi probe requests (USB adapter) | wildcard probes from a Flock radio-module block; with the Wi-Fi Alliance element 50:6F:9A:16 03 01 03 | 60, 75 |
+| WiFi probe requests (USB adapter) | wildcard probes from a Flock radio-module block; with the Wi-Fi Alliance element 50:6F:9A:16 03 01 03 | 60, 65; 30 if the device is using a WiFi network |
 
 | WiFi probe shape (USB adapter) | FlipDeFlock's candidate Flock shapes 42d75cd1, d0bbec4c; shapes common to phones never count | 35, 50 on a Flock module |
 
@@ -1186,7 +1186,7 @@ A phone's satellite receiver already reports the strength and position of every 
 
 ### Jamming signs
 
-- GNSS jamming signs: the receiver's noise (AGC) rises by 10 dB or more while every satellite weakens by 8 dB or more, held for 4 s (60, or 75 from a 15 dB rise). A tunnel or a garage weakens the satellites too but doesn't raise the noise, so it isn't mistaken for jamming. A cheap "GPS blocker" in a vehicle is the usual cause.
+- GNSS jamming signs: the receiver's noise (AGC) rises by 10 dB or more while every satellite weakens by 8 dB or more, held for 4 s. It alerts (75) from a 15 dB rise while you drive, or 22 dB when you don't: a computer or charger beside a resting phone is noisy too. Below that it is only listed (40). A tunnel or a garage weakens the satellites too but doesn't raise the noise, so it isn't mistaken for jamming. A cheap "GPS blocker" in a vehicle is the usual cause.
 
 - On phones that don't report AGC, a sudden total loss of every system after a clear sky is only a weak sign.
 
@@ -1989,7 +1989,9 @@ Example: watchlisted address 70 + Zebra serial name 40 → 76. The patrol-vehicl
 
 ### 4. Patrol-vehicle grouping
 
-detect/PatrolCluster.kt. Each device gets a role (body camera, plate reader, two-way radio, vehicle cellular router, mobile printer, in-car computer, rugged laptop, police camera) from its matches or IEEE registrant. Two or more different roles form a vehicle when their RSSI correlates (Pearson r ≥ 0.6 over ≥ 8 aligned seconds) or both are parked (flat) and appeared within 30 s of each other. The group needs a police-specific role, or both a two-way radio and a vehicle router: printers, breath-screening devices and vehicle interface modules only add to a group. Score: 24 + 12 × roles, +10 if moving together, cap 88. A device's own match is held 2 minutes after its evidence was last seen.
+detect/PatrolCluster.kt. Each device gets a role (body camera, plate reader, two-way radio, vehicle cellular router, mobile printer, in-car computer, rugged laptop, police camera) from its matches or IEEE registrant. Two or more different roles form a vehicle when their RSSI correlates (Pearson r ≥ 0.6 over ≥ 8 aligned seconds) or both are parked (flat) and appeared within 30 s of each other. The group needs a police-specific role, or two dual-use ones such as a two-way radio and a vehicle router that aren't known to stay at one spot: printers, breath-screening devices and vehicle interface modules only add to a group. Score: 24 + 12 × roles, +10 if moving together, cap 88. A device's own match is held 2 minutes after its evidence was last seen.
+
+detect/EmergencyFusion.kt joins different kinds of sign that don't move together, heard within 2 minutes and 1 km: a V2X message, a two-way radio, a body camera, police gear, a ticket printer. One of them must mean police or emergency services by itself, because a shop has a router, a printer and a guard's radio too.
 
 ### 5. Address-rotation linking
 
@@ -2942,7 +2944,7 @@ A:
 
 RF Sentinel uses two ways, combined in the app:
 
-- Radio signatures. Flock units and their batteries broadcast identifiable signals: WiFi SSIDs starting with Flock- (88), BLE names FS Ext Battery (80), Penguin-<digits> or FS-<hex> (70, or 80 with company ID 0x09C8), and the XUNTONG company ID 0x09C8 alone (45, shared silicon).
+- Radio signatures. Flock units and their batteries broadcast identifiable signals: WiFi SSIDs starting with Flock- (88), BLE names FS Ext Battery (80), Penguin-<digits> (70) or FS-<hex> (45), both 80 with company ID 0x09C8, and the XUNTONG company ID 0x09C8 alone (45, shared silicon).
 
 - The known-camera map. Flock cameras mapped by volunteers in OpenStreetMap (via DeFlock) are downloaded and kept offline. You are warned when one is within about 20 seconds of travel and getting closer, even for cameras that only use cellular and emit nothing a phone can hear.
 

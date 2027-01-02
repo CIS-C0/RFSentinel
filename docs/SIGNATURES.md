@@ -30,8 +30,8 @@ Before shipping, the identifiers were checked against these registries:
 | Body cam | Company ID `0x034D` (TASER International) | 60 | SIG |
 | Body cam | Service UUID `0xFC81` (Axon), `0xFE6B` or `0xFE6C` (TASER) | 60 | SIG |
 | Body cam | Name contains `BodyWorn Remote` (Utility Inc.) | 80 | ACAB / nite-oui-collection |
-| Body cam | WiFi network starting with `AB2-`, `AB3-` or `AB4-` (an Axon Body camera pairing) | 80 | Axon admin docs, via SignalSweep |
-| Body cam | WiFi network starting with `AXON-` (an Axon device's hotspot; not the `Axon12-5g` Fleet names) | 75 | Axon admin docs, via SignalSweep |
+| Body cam | WiFi network starting with `AB2-`, `AB3-` or `AB4-` (an Axon Body camera pairing) | 80 with a serial number after it, else 35 (`AB3-Home`) | Axon admin docs, via SignalSweep |
+| Body cam | WiFi network starting with `AXON-` (an Axon device's hotspot; not the `Axon12-5g` Fleet names) | 75, or 35 without digits or with a ZTE Axon phone's model name | Axon admin docs, via SignalSweep |
 | Public safety | Company ID `0x04EC`, or UUID `0xFD8E` / `0xFE04` (Motorola Solutions) | 45 | SIG; mostly two-way radios |
 | Public safety | UUID `0xFE79` / `0xFD66` (Zebra) with a factory-serial name (`^[A-Z0-9]{2}[A-Z]{3}\d{9}$`): unrenamed mobile printer | 40 | SIG; Zebra Link-OS BLE app note; field capture |
 | Public safety | The same with a ZQ511 / ZQ521 serial: the model made for patrol cars' e-tickets | 65 | Zebra; field capture |
@@ -48,10 +48,11 @@ Before shipping, the identifiers were checked against these registries:
 | ALPR | WiFi SSID starting with `Flock Camera` (2026; 2.4 GHz ch 1, 5 GHz ch 149 / 157) | 85 | flock-you issue #43, SquachWatch |
 | ALPR | Qualcomm QCA9377 factory-default address `00:03:7F:50:00:01` or `00:03:7F:4F:00:16` | 45 | SquachWatch, eye-spy |
 | ALPR | BLE name `FS Ext Battery` | 80 | ACAB |
-| ALPR | BLE name `Penguin-<digits>` or `FS-<hex>` | 70, or 80 with company ID `0x09C8` | ACAB |
+| ALPR | BLE name `Penguin-<digits>` | 70, or 80 with company ID `0x09C8` | ACAB |
+| ALPR | BLE name `FS-<hex>` | 45 (white-label gadgets use it too), or 80 with company ID `0x09C8` | ACAB |
 | ALPR | Company ID `0x09C8` with `TN` + digits (the battery's serial) in its data | 80 | SignalSweep / oui-spy notes |
 | ALPR | Service UUID `e8ccbb38-9532-46a8-9fe5-1814df172e6f` or `20c944c1-add2-42d7-a638-967ee9a26ff6` (Flock battery) | 80 | Flock-You, SquachWatch, SignalSweep |
-| ALPR | Wildcard probe requests from a Flock radio-module block (USB WiFi adapter) | 60, or 75 with the Wi-Fi Alliance element `50:6F:9A:16 03 01 03` | SignalSweep / DeFlock field tests (11 of 12 cameras, 2 false alarms) |
+| ALPR | Wildcard probe requests from a Flock radio-module block (USB WiFi adapter) | 60, or 65 with the Wi-Fi Alliance element `50:6F:9A:16 03 01 03` (a standard element other recent devices send too). 30 when the device has joined a network or sends data on one; 40 where Flock is rare (Canada list on, United States off) unless it probes without pause | SignalSweep / DeFlock field tests (11 of 12 cameras, 2 false alarms) |
 | ALPR | BLE name starting with `Flock` | 55 | ACAB (loose brand string) |
 | ALPR | Probe-request shape `42d75cd1` or `d0bbec4c` (FlipDeFlock candidates, USB WiFi adapter) | 35, or 50 on a Flock module block | FlipDeFlock (single report each) |
 | ALPR | Company ID `0x09C8` alone (XUNTONG, shared silicon) | 45 | SIG / ACAB |
@@ -62,7 +63,7 @@ Before shipping, the identifiers were checked against these registries:
 | Drone | WiFi vendor IE with OUI `FA:0B:BC`, type `0xF0` (China's GB 46750; named, not decoded) | 85 | SignalSweep |
 | Drone | WiFi vendor IE with OUI `26:37:12` (DJI's DroneID beacon, older aircraft; not decoded) | 60 | Kismet; Fieldwatch |
 | Drone | WiFi network starting with `ExpressLRS` (an FPV radio link's setup network; access points only) | 50 | Fieldwatch; ExpressLRS docs |
-| Drone | Drone makers' own IEEE blocks (DJI, Parrot, Skydio, Autel /28, Yuneec /28, Hubsan, FIMI, uAvionix Remote ID modules and others); DJI handhelds named Osmo, OM, RS / Ronin or Mic are left out. A Parrot device that looks for WiFi networks is listed at 35: its car systems do that, its drones make their own | 60 | IEEE / ACAB |
+| Drone | Drone makers' own IEEE blocks (DJI, Parrot, Skydio, Autel /28, Yuneec /28, Hubsan, FIMI, uAvionix Remote ID modules and others); DJI handhelds named Osmo, OM, RS / Ronin or Mic are left out. A Parrot device that looks for WiFi networks is listed at 35: its car systems do that, its drones make their own. DJI and Parrot also make microphones, batteries and car kits, so their blocks need a drone's name (Mavic, Tello, ANAFI...) to score 60 | 60, or 45 for an unnamed DJI or Parrot device | IEEE / ACAB |
 | Tracker | Apple company ID `0x004C`, type `0x12`, length `0x19` (separated from owner only) | 70 | ACAB; arXiv 2501.17452 |
 | Tracker | Google `0xFEAA` service data, frame `0x41` (separated; frame `0x40` = near owner, ignored) | 70 | Find Hub Network spec |
 | Tracker | Samsung `0xFD5A` / Tile `0xFEED` or `0xFEEC` service data | 55 | SIG |
@@ -107,6 +108,13 @@ client, never against your own watchlist entries):
 | Sierra Wireless with WiFi 6 on four antennas: AirLink XR80 / XR90, the models sold for first responders | +30: still quiet alone |
 | Name for passengers, goods or shops (`Bus`, `Truck`, `Guest`, `Public`...), or a Cradlepoint branch model's default name | lowered to 15, no patrol role |
 | A pocket hotspot's own name (`MiFi...`, `INS-M...`) | lowered to 15, no patrol role |
+| A fleet-car name on a router's extra network (its own address with the "locally administered" bit set) | 55, like the main network |
+| A fleet-car name on a locked network of an industrial WiFi bridge (Silex, Moxa, Lantronix, Advantech, Compex, MikroTik), as wired into cars | 50, or 40 when it's open |
+| A vehicle router or such a bridge asking for a fleet-car network (USB WiFi adapter) | 45 |
+
+A police word or a vehicle number + `-5g` in the name of any other network is a hint (45) that only lists. On a home or
+office router it counts for 25 to 30, as do bare initials (`Jones-PD`). Nissan Patrols, ski patrols and surveillance-van
+jokes don't count.
 
 Names are read word by word, so `Vehement` or `Busby` say nothing. When words disagree, the ordinary one wins, except
 over a police word. Cradlepoint's default names count as a vehicle router only for its vehicle models (IBR900, IBR1100,
@@ -119,6 +127,8 @@ Single rules are only the first pass. Every 2 s per device the scanner also:
 1. **Fuses agreeing rules.** When different rules of the same category match one
    device, the scores combine by noisy-OR, with each supporting hit discounted by
    half because rules often share evidence. Hits under 30 never corroborate.
+   Two lists that know the same address block count once, and a Flock radio-module
+   block never backs up the probe-request match that already rests on it.
    Fusion alone never goes past 90. Example: watchlisted address 70 plus Zebra
    serial name 40 gives 76. The patrol-vehicle hit (below) is never fused: it is
    derived from the device's own matches, so fusing would count them twice.
@@ -130,7 +140,10 @@ Single rules are only the first pass. Every 2 s per device the scanner also:
    name alone, and whitelisted devices never count. Peplink and Inseego routers count
    as vehicle cellular routers. Fortin interface modules and Dräger devices are
    *support* roles: they add to a group but a group needs at least one other role,
-   so a driveway of remote starters never reads as a police vehicle. One pair is the exception: a vehicle router and
+   so a driveway of remote starters never reads as a police vehicle. Two-way radios,
+   vehicle routers, i-PRO cameras and rugged laptops are *dual-use*: a pair of them
+   counts only when neither is known to stay at one spot. Plate readers count only
+   from makers of car-mounted ones, and a body camera only from a match of 45 or more. One pair is the exception: a vehicle router and
    a ZQ511 / ZQ521 ticket printer, unless one of them is known to stay at one spot. At least two *different* roles
    count as one vehicle when either condition holds:
    - their RSSI rises and falls together (Pearson r ≥ 0.6 over at least 8
@@ -153,6 +166,14 @@ Single rules are only the first pass. Every 2 s per device the scanner also:
    inherits that device's matches at −5. Adverts that carry only Apple Continuity
    data have no fingerprint, so phones are never linked. Two identical
    candidates means no link.
+
+**Several radios at once** (`detect/EmergencyFusion.kt`). Different kinds of sign from
+different devices within 2 minutes (V2X message, two-way radio, body camera, police gear,
+ticket printer) become one "Emergency vehicle nearby" row. At least one must mean police or
+emergency services by itself (a P25 radio, a V2X responder message, body-camera or police
+gear at 50 or more): a shop's router, its printer, a guard's DMR radio and a bus asking for
+green are four kinds too. Signs more than 30 s apart must come from within 1 km. The score
+is the chance that not all of them are something else, at most 95.
 
 Ordinary devices are identified in order of evidence strength, and the detail
 screen shows "Identified by":
@@ -255,7 +276,7 @@ These are editable and can be switched on or off in Settings.
 | `00:25:DF` | Axon Enterprise, Inc. | Body cam | 75 |
 | `D8:1F:65` | Private (field-attributed to Axon by ACAB) | Body cam | 75 |
 | `B4:1E:52` | Flock Safety | ALPR | 75 |
-| `D4:2D:C5` | i-PRO Co., Ltd. | Public safety | 55 |
+| `D4:2D:C5` | i-PRO Co., Ltd. (body cameras, but mostly shop and building cameras) | Public safety | 45 |
 | `00:09:BC`, `00:16:ED` | Utility, Inc. | Body cam | 45 |
 | `48:46:8D` | Zepcam B.V. (dedicated body-worn camera maker) | Body cam | 75 |
 | `00:1D:96` | WatchGuard Video (police in-car and body cameras) | Body cam | 70 |
@@ -317,7 +338,7 @@ registrants are left out on purpose.
 | Jenoptik | 1 | Traffic enforcement (also optics) | ALPR | 45 |
 | Q-Free | 3 | Tolling and ANPR | ALPR | 40 |
 | Genetec | 4 | AutoVu ALPR (also servers, access control) | ALPR | 40 |
-| Ubicquia | 1 | UbiHub smart streetlights powering police ALPR / video | ALPR | 55 |
+| Ubicquia | 1 | UbiHub smart streetlights powering police ALPR / video | ALPR | 45 |
 | Cradlepoint | 2 | Vehicle routers (police cars, buses, stores) | Public safety | 35 |
 
 Left out on purpose:
@@ -371,6 +392,11 @@ thresholds), no code was taken.
     again. Real tags keep their address. One alarm per 5 minutes; real trackers are still
     reported.
   - `80:E1:26` / `80:E1:27` (STM32WB chips, as in a Flipper Zero): a weak hint (30).
+  - **Evil twin:** an open copy of a protected network from another maker is listed (45, or 30
+    for guest, default and extender names); it alerts (80) when the real network is under a
+    deauthentication attack at the same time.
+  - **Pairing pop-up spam:** 50 new senders in a minute, all about equally strong (standard
+    deviation up to 8 dB). A crowd or a traffic jam is near and far.
 - **Deauth alarm:** normal networks send bursts of 11 to 24 frames in 5 s (SignalSweep's field
   measurements). The alarm now needs 30 in 5 s (a frame to every device counts twice), or 25
   in 30 s heard in at least three 5 s slices with 4 or more each. An access point restarting
@@ -460,12 +486,12 @@ from memory. Every prefix was checked against the IEEE registry by
 |---|---|---|
 | `00:25:DF`, `D8:1F:65` | 75 | Axon body cams and TASERs, the dominant vendor for Canadian police (including the RCMP's Axon Body 4 contract). |
 | `8C:1F:64:DF:0` (36-bit MA-S) | 65 | **Cyberkar Systems inc.**, a Canadian police-vehicle computer / in-car systems integrator. A narrow police-vehicle registrant, so a better signal than a big vendor block. It must match all 36 bits, because the neighbouring blocks belong to unrelated companies. |
-| `name:BC-02`, `name:BC-03`, `name:HS-01` | 45 / 45 / 40 | Getac cameras and holster sensor used in Canadian police body-cam pilots. Getac has no IEEE block of its own (its blocks are shared with laptops), so only names can match. These names are capture candidates per ACAB, so verify. |
-| `name:BC-04` | 40 | Newer Getac model. |
+| `starts:BC-02`, `starts:BC-03`, `starts:HS-01` | 45 / 45 / 40 | Getac cameras and holster sensor used in Canadian police body-cam pilots. Getac has no IEEE block of its own (its blocks are shared with laptops), so only names can match. These names are capture candidates per ACAB, so verify. |
+| `starts:BC-04` | 40 | Newer Getac model. |
 | Motorola Solutions ×7 | 45 | P25 radio networks. Weak: the same blocks are used by commercial radios. |
 | Genetec `00:BF:15`, `0C:BF:15`, `00:50:C2:BE:7` | 40 | Canadian plate-reader (AutoVu / Cloudrunner) vendor. Weak: registry-only, the cameras probably use cellular, and the blocks cover other Genetec products. |
 | Cradlepoint `00:30:44`, `00:E0:1C` | 35 | Routers installed in police cars. Weak: common on buses and in stores. |
-| i-PRO `D4:2D:C5` | 50 | Body cams / surveillance cameras, kept as a candidate. |
+| i-PRO `D4:2D:C5` | 45 | Body cams / surveillance cameras, kept as a candidate. |
 | `F4:60:77` | 20 | Texas Instruments chip block seen on Zebra ZQ-series printers. Highlight only: TI chips are everywhere. |
 | `name:RJ-4230B`, `name:RJ-4250WB`, `name:RJ-4040`, `name:PJ-763`, `name:PJ-883` | 40 / 40 / 35 / 35 / 35 | Brother RuggedJet / PocketJet in-car e-citation and report printers. Name forms need a field capture to confirm. |
 
