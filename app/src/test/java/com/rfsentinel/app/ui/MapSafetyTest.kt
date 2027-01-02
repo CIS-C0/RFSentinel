@@ -128,6 +128,15 @@ class MapSafetyTest {
     }
 
     @Test
+    fun oneStopLongAfterTheSwitchKeepsTheMap() {
+        MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess(); MapSafety.recover(ctx)
+        MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); MapSafety.worked(ctx)
+        MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess() // killed by hand in its first seconds
+        assertEquals(MapSafety.Recovery.OPENGL, MapSafety.recover(ctx))
+        assertEquals(setOf("map", "list"), Prefs.viewPanes(ctx))
+    }
+
+    @Test
     fun theMarkIsOnDiskBeforeTheMapStarts() {
         MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP, now = 1234L)
         val sp = ctx.getSharedPreferences("map_safety", Context.MODE_PRIVATE)

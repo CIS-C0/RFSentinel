@@ -15,6 +15,8 @@ class SatelliteTest {
         assertFalse("Android 15 doesn't know 'constrained'", Satellite.narrow(35, satellite = false, notConstrained = false))
         assertTrue(Satellite.narrow(35, satellite = true, notConstrained = false))
         assertTrue(Satellite.narrow(36, satellite = false, notConstrained = false))
+        assertFalse("a VPN without the flag is not a satellite", Satellite.narrow(36, satellite = false, notConstrained = false, vpnOrWifi = true))
+        assertTrue("a VPN over one is", Satellite.narrow(36, satellite = true, notConstrained = false, vpnOrWifi = true))
         assertFalse("WiFi and normal mobile data", Satellite.narrow(36, satellite = false, notConstrained = true))
     }
 

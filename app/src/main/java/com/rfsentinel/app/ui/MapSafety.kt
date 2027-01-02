@@ -66,14 +66,16 @@ internal object MapSafety {
 
     /**
      * If the last start-up never finished: forgets the mark and counts it. The first time for the OpenFreeMap map
-     * it switches it to OpenGL and leaves the map where it is ([Recovery.OPENGL]); otherwise it takes the map out of
+     * in a row it switches it to OpenGL and leaves the map where it is ([Recovery.OPENGL]; an app killed by hand in those
+     * seconds looks the same, so one stop never takes an OpenGL map away); otherwise it takes the map out of
      * the saved main screen view (the list is the way back when it was the only one, [Recovery.MAP_OFF]).
      */
     fun recover(context: Context): Recovery {
         if (!crashedLastTime(context)) return Recovery.NONE
         val provider = sp(context).getString(PROVIDER, null)
-        val edit = sp(context).edit().remove(ARMED).remove(PROVIDER).putInt(CRASHES, crashes(context) + 1)
-        if (provider != MapEngine.Provider.MAPBOX.name && !openGl(context)) {
+        val inARow = crashes(context) + 1
+        val edit = sp(context).edit().remove(ARMED).remove(PROVIDER).putInt(CRASHES, inARow)
+        if (provider != MapEngine.Provider.MAPBOX.name && (!openGl(context) || inARow < 2)) {
             edit.putBoolean(OPENGL, true).commit()
             return Recovery.OPENGL
         }

@@ -97,6 +97,9 @@ object FloatingMap {
                cameras: List<Cam> = emptyList()) = main.post {
         val app = context.applicationContext
         if (!canShow(app)) { removeNow(app); return@post }
+        val allowed = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
+        if (root != null && allowed != tilesAllowed) removeNow(app) // turned on (or off) in the app: made again below
+        tilesAllowed = allowed
         if (root == null) {
             if (System.currentTimeMillis() - addFailedAt < ADD_RETRY_MS) return@post
             add(app) ?: return@post
@@ -107,7 +110,8 @@ object FloatingMap {
             background = GradientDrawable().apply { cornerRadius = dp(app, 11f).toFloat(); setColor(level.color) }
         }
         lastDevices = devices; lastCameras = cameras; lastHere = here
-        waiting?.visibility = if (here != null) View.GONE else View.VISIBLE
+        waiting?.text = if (allowed) "Waiting for GPS" else "Map off · tap to turn on"
+        waiting?.visibility = if (here != null && allowed) View.GONE else View.VISIBLE
         draw()
     }
 
@@ -138,6 +142,7 @@ object FloatingMap {
     private const val CAMS = "fm-cams"; private const val DOTS = "fm-dots"; private const val ME = "fm-me"
     private const val ADD_RETRY_MS = 60_000L
     private var addFailedAt = 0L
+    private var tilesAllowed = false
 
     fun hide(context: Context) = main.post { removeNow(context.applicationContext) }
 

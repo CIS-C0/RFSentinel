@@ -116,6 +116,8 @@ class MapFragment : Fragment() {
         private const val ZOOM_SHIFT = MapStart.VECTOR_SHIFT
         /** A map screen opening carries on from the other one's view if it was on screen this recently; older, it starts on where you are. */
         private const val SHARED_VIEW_MS = 30 * 60_000L
+        /** Longer than a slow mobile connection needs for the first roads. */
+        private const val TILES_LATE_MS = 12_000L
         /** 3D: your arrow this far down the map (navigation apps: about 70 %), so you see more road ahead. */
         internal const val ARROW_HEIGHT = 0.72
 
@@ -382,7 +384,7 @@ class MapFragment : Fragment() {
     private fun createEngine(state: Bundle?, restore: MapEngine.Camera?) {
         // The map's start-up is marked on disk until it has drawn: if the app dies in it, the next launch leaves the map off.
         safetyArmed = true
-        MapSafety.arm(act, MapEngine.chosen(act))
+        MapSafety.arm(act, MapEngine.wanted(act))
         try {
             val e = MapEngine.create(act)
             engine = e
@@ -394,11 +396,13 @@ class MapFragment : Fragment() {
             }
             markerKey = "" // the new engine has not been given the marker yet
             binding.map.addView(e.view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            // Map tiles not allowed yet: a button and the credit line say so, and a tap asks (the map reopens with them).
+            // Map tiles not allowed yet: a button and the credit line say so, and a tap asks (the map is made again with them).
             val allowed = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
-            val ask = View.OnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { act.recreate() } }
-            binding.mapOffButton.visibility = if (allowed) View.GONE else View.VISIBLE
-            binding.mapOffButton.setOnClickListener(ask)
+            val ask = View.OnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { swapEngineIfChanged() } }
+            tilesAllowed = allowed
+            tilesSeen = false
+            mapButton(if (allowed) null else "The map is off · Turn it on") { ask.onClick(it) }
+            e.onTiles = { if (!tilesSeen) { tilesSeen = true; _binding?.root?.post { if (alive && engine === e) mapButton(null) } } }
             binding.osmCredit.text = if (allowed) e.credit else "Map tiles off · tap to allow"
             binding.osmCredit.setOnClickListener(ask.takeUnless { allowed })
             e.onCreate(state)
@@ -425,10 +429,45 @@ class MapFragment : Fragment() {
         MapSafety.worked(act)
     }
 
+    /** What the map on screen was made with ([com.rfsentinel.app.util.Online]). */
+    private var tilesAllowed = false
+    /** This map has drawn some of its own data: roads, not only RF Sentinel's layers. */
+    @Volatile private var tilesSeen = false
+
+    /** An empty map says why, and a tap does something about it; null: nothing to say. */
+    private fun mapButton(text: String?, tap: (View) -> Unit = {}) {
+        binding.mapOffButton.visibility = if (text == null) View.GONE else View.VISIBLE
+        binding.mapOffButton.text = text
+        binding.mapOffButton.setOnClickListener(tap)
+    }
+
+    /** Allowed, on screen, and still nothing drawn: no internet, or something between the phone and the map server. */
+    private val tilesLate = object : Runnable {
+        override fun run() {
+            if (!alive || tilesSeen || !tilesAllowed || !isResumed) return
+            if (!binding.map.isShown) { waitForTiles(); return } // the map's pane is closed: nothing loads
+            android.util.Log.w("MapFragment", "no map data after ${TILES_LATE_MS / 1000} s (${engine?.provider?.key}, satellite ${com.rfsentinel.app.util.Satellite.on})")
+            mapButton("The map isn't loading · Try again") {
+                Toast.makeText(act, if (com.rfsentinel.app.util.Satellite.on) "On satellite: the map waits for WiFi or normal mobile data"
+                    else "Check the phone's internet. A VPN, private DNS or ad blocker can also block the map", Toast.LENGTH_LONG).show()
+                mapButton(null)
+                loadStyle()
+            }
+        }
+    }
+
+    private fun waitForTiles() {
+        val root = _binding?.root ?: return
+        root.removeCallbacks(tilesLate)
+        if (tilesAllowed && !tilesSeen) root.postDelayed(tilesLate, TILES_LATE_MS)
+    }
+
     /** Back from Settings with the other map provider chosen: the map changes in place, looking at the same spot. */
     private fun swapEngineIfChanged() {
         val old = engine ?: return
-        if (old.provider == MapEngine.chosen(act)) return
+        // Map tiles can be allowed (or not any more) on another screen: Settings, or the full screen map over this one.
+        val allowed = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
+        if (old.provider == MapEngine.wanted(act) && tilesAllowed == allowed) return
         val cam = old.camera.takeIf { rf != null }
         rf = null
         old.onPause(); old.onStop(); old.onDestroy()
@@ -470,6 +509,7 @@ class MapFragment : Fragment() {
 
     private fun loadStyle() {
         val r = rf ?: return
+        waitForTiles()
         val dark = darkTiles()
         styleButtons()
         // Small and without a box, on a soft halo so it reads on any part of the map.
@@ -1399,6 +1439,7 @@ class MapFragment : Fragment() {
         super.onResume()
         engine?.onResume()
         swapEngineIfChanged()
+        waitForTiles()
         pickUpShared()
         applyMarker() // back from Settings > Map: a new marker shows at once
         startGps()

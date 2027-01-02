@@ -74,6 +74,7 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
 
     private val tick = object : Runnable {
         override fun run() {
+            map?.setUseDataConnection(com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) // allowed on the phone meanwhile
             redraw()
             main.postDelayed(this, 2_000)
         }

@@ -44,6 +44,7 @@ class HistoryActivity : AppCompatActivity() {
     private var fitted = false
     /** The map's start-up is marked on disk until it has drawn the encounters for a few seconds. */
     private var safetyArmed = false
+    private var tilesAllowed = false
     /** The encounters have been read at least once (the map has had something to draw). */
     private var loaded = false
     private val dateFmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -85,12 +86,17 @@ class HistoryActivity : AppCompatActivity() {
      */
     private fun addMap(state: Bundle?) {
         if (isFinishing || isDestroyed || engine != null) return
-        MapSafety.arm(this, MapEngine.chosen(this)); safetyArmed = true
+        MapSafety.arm(this, MapEngine.wanted(this)); safetyArmed = true
         val e = MapEngine.create(this).also { engine = it }
         e.onFailed = { if (!isDestroyed && engine === e) recreate() } // [MapEngine.chosen] is OpenFreeMap now
         binding.map.addView(e.view, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT))
-        binding.mapCredit.text = e.credit
+        tilesAllowed = com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)
+        binding.mapOffButton.visibility = if (tilesAllowed) android.view.View.GONE else android.view.View.VISIBLE
+        binding.mapOffButton.setOnClickListener {
+            com.rfsentinel.app.util.Online.ask(this, com.rfsentinel.app.util.Online.Service.MAP) { recreate() }
+        }
+        binding.mapCredit.text = if (tilesAllowed) e.credit else "Map tiles off"
         e.onCreate(state)
         e.whenReady {
             if (isDestroyed) return@whenReady
@@ -287,7 +293,11 @@ class HistoryActivity : AppCompatActivity() {
     }
 
     override fun onStart() { super.onStart(); engine?.onStart() }
-    override fun onResume() { super.onResume(); engine?.onResume() }
+    override fun onResume() {
+        super.onResume(); engine?.onResume()
+        // Map tiles allowed (or not any more) on another screen meanwhile.
+        if (engine != null && tilesAllowed != com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) recreate()
+    }
     override fun onPause() {
         engine?.onPause()
         if (safetyArmed) { safetyArmed = false; MapSafety.disarm(this) } // leaving normally is not a crash

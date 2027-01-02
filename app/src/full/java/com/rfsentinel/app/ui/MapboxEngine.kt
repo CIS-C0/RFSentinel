@@ -100,6 +100,7 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
     override var onUserGesture: (() -> Unit)? = null
     override var onFollowDismissed: (() -> Unit)? = null
     override var onFailed: (() -> Unit)? = null
+    override var onTiles: (() -> Unit)? = null
     private var failed = false
 
     override fun onCreate(state: Bundle?) {}
@@ -123,6 +124,7 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
         view.viewport.options = ViewportOptions.Builder().transitionsToIdleUponUserInteraction(false).build()
         subscriptions += map.subscribeCameraChanged { onCameraMove?.invoke() }
         subscriptions += map.subscribeMapIdle { onIdle?.invoke() }
+        subscriptions += map.subscribeMapLoaded { onTiles?.invoke() }
         // A revoked token or a blocked account leaves the map blank: say so in the log and hand over to OpenFreeMap.
         subscriptions += map.subscribeMapLoadingError { e ->
             val why = e.message.replace(Regex("""access_token=[^&\s"]+"""), "access_token=…")

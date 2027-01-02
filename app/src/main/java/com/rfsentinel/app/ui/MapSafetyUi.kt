@@ -9,7 +9,7 @@ internal object MapSafetyUi {
 
     const val OPENGL_NOTE = "The map closed the app last time. Trying it again with the compatibility renderer."
     const val OFF_TITLE = "The map is switched off"
-    const val OFF_MESSAGE = "The app closed twice while starting the map on this phone, so the map was taken off the " +
+    const val OFF_MESSAGE = "The app closed while starting the map on this phone, so the map was taken off the " +
         "main screen. Everything else keeps working. If it keeps happening, please send the crash log (Settings > Lists, " +
         "tools & about > Export crash log) so the cause can be found."
 

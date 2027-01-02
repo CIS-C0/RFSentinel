@@ -87,6 +87,23 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <!-- Map tiles not allowed: the same button as on the main map. -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mapOffButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:layout_margin="8dp"
+            android:minHeight="56dp"
+            android:text="The map is off · Turn it on"
+            android:textAllCaps="false"
+            android:textSize="15sp"
+            android:visibility="gone"
+            app:cornerRadius="12dp"
+            app:icon="@drawable/ic_map"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp" />
+
         <!-- Map data credit (OpenFreeMap, OpenMapTiles, OpenStreetMap). -->
         <TextView
             android:id="@+id/mapCredit"

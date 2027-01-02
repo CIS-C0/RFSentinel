@@ -113,6 +113,8 @@ internal interface MapEngine {
     var onFollowDismissed: (() -> Unit)?
     /** The map provider refused the map (Mapbox: a revoked token...): [chosen] is OpenFreeMap from now on, swap to it. */
     var onFailed: (() -> Unit)?
+    /** Map data was drawn (any thread, many times): without it after a while, the screen says the map isn't loading. */
+    var onTiles: (() -> Unit)?
     /** Where the provider's logo and info button go: their top edge, at the start or (with [atEnd]) the end. */
     fun placeBranding(topPx: Int, atEnd: Boolean = false)
     /** The room the logo and info button take, in dp (width from the edge, height); none for a provider without them. */
@@ -151,9 +153,12 @@ internal interface MapEngine {
         fun chosen(context: Context): Provider =
             Provider.parse(Prefs.mapProvider(context)).takeIf { it != Provider.MAPBOX || mapboxAvailable(context) } ?: Provider.OPENFREEMAP
 
-        fun create(context: Context, provider: Provider = chosen(context)): MapEngine = when (provider) {
-            // Mapbox only once map tiles are allowed: until then the offline background of MapLibreEngine.
-            Provider.MAPBOX -> if (com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP)) MapboxSupport.engine(context) else MapLibreEngine(context)
+        /** The engine to show now: [chosen], but Mapbox only once map tiles are allowed (until then MapLibreEngine's offline background). */
+        fun wanted(context: Context): Provider =
+            chosen(context).takeIf { com.rfsentinel.app.util.Online.allowed(com.rfsentinel.app.util.Online.Service.MAP) } ?: Provider.OPENFREEMAP
+
+        fun create(context: Context, provider: Provider = wanted(context)): MapEngine = when (provider) {
+            Provider.MAPBOX -> MapboxSupport.engine(context)
             Provider.OPENFREEMAP -> MapLibreEngine(context)
         }
     }

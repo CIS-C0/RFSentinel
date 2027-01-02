@@ -1,5 +1,7 @@
-- Ahead, behind or moving with you: police-type alerts say where the signal is while you drive, and how sure that is
-- Lock-on: the USB WiFi adapter stays on a police signal and says closer, farther or past it
-- Fewer false alerts: buses, shops, hotspots, label printers and aircraft told apart from police ones
-- Police channels first visits them more than twice as often, on every dual-band adapter
-Direction and lock-on by finding-life-alpha
+- Fix: the map could stay empty. It now says why, with a button to turn it on
+- Ahead, behind or moving with you, and lock-on with a USB WiFi adapter (by finding-life-alpha)
+- Fewer false alerts from buses, shops, hotspots, printers and aircraft
+- ESP32 boards: faster, updated from the phone, and they send on their own
+- Uniden scanner screen and WiFi, Wear OS app, your own alert sounds
+- SDR: P25 in turns, ACARS, more tire sensors
+- More USB WiFi adapters, WiFi 7 included

@@ -17,14 +17,16 @@ object Satellite {
 
     class Waiting : java.io.IOException("Waiting for a normal network: on satellite, only Sentinel Link is sent")
 
-    /** Older Android versions don't know these flags, and a flag they don't know reads as missing. */
-    internal fun narrow(sdk: Int, satellite: Boolean, notConstrained: Boolean) = (sdk >= 35 && satellite) || (sdk >= 36 && !notConstrained)
+    /** Older Android versions don't know these flags, and a flag they don't know reads as missing. So can a VPN's: it must not turn the map off. */
+    internal fun narrow(sdk: Int, satellite: Boolean, notConstrained: Boolean, vpnOrWifi: Boolean = false) =
+        (sdk >= 35 && satellite) || (sdk >= 36 && !notConstrained && !vpnOrWifi)
 
     fun watch(context: Context) {
         if (Build.VERSION.SDK_INT < 35) return
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) = set(narrow(Build.VERSION.SDK_INT,
-                c.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE), Build.VERSION.SDK_INT < 36 || c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)))
+                c.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE), Build.VERSION.SDK_INT < 36 || c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED),
+                listOf(NetworkCapabilities.TRANSPORT_VPN, NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_ETHERNET).any(c::hasTransport)))
             override fun onLost(network: Network) = set(false)
         }
         runCatching { context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb) }

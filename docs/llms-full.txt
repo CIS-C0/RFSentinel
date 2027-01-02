@@ -3241,6 +3241,13 @@ A:
 
 Android ties Bluetooth and WiFi scan results to the location permission (up to Android 11 always, and still for WiFi scans and cell info). RF Sentinel also uses GPS for traces, follow detection and camera warnings. Nearby devices (Bluetooth scan) is required; notifications, Display over other apps (bubble) and Nearby devices → connect (only to list your paired car) are optional. Location “Allow all the time” is optional too: without it, a scan started at boot or in the car with the app closed finds nothing until you open the app. Settings offers it when you turn either on.
 
+Q: Why is the map empty?
+A:
+
+RF Sentinel's map stays off until you allow it, because the map server sees your IP address and the area shown. Tap The map is off · Turn it on on the map, or Settings › Data & privacy › Online services. In versions before 2.67.0, tap the small line Map tiles off · tap to allow under the scale.
+
+If RF Sentinel says the map isn't loading, check the phone's internet. A VPN, private DNS or an ad blocker can also block the map server, tiles.openfreemap.org.
+
 Q: Scanning stops on Samsung / Xiaomi / OnePlus. What do I do?
 A:
 

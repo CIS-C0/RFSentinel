@@ -70,6 +70,8 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
             }
         }
 
+        /** The map's own source in assets/map, next to RF Sentinel's layers. */
+        const val TILES = "openmaptiles"
         const val CREDIT = "© OpenMapTiles © OpenStreetMap"
         /** A clear picture, for the puck layers that must show nothing. */
         private const val BLANK = "rf-puck-blank"
@@ -110,6 +112,7 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
     override var onUserGesture: (() -> Unit)? = null
     override var onFollowDismissed: (() -> Unit)? = null
     override var onFailed: (() -> Unit)? = null
+    override var onTiles: (() -> Unit)? = null
 
     override fun onCreate(state: Bundle?) = view.onCreate(state)
     override fun onStart() = view.onStart()
@@ -121,6 +124,9 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
     override fun onDestroy() { map = null; view.onDestroy() }
 
     override fun whenReady(ready: () -> Unit) {
+        view.addOnTileActionListener { op, _, _, _, _, _, source ->
+            if (op == org.maplibre.android.tile.TileOperation.EndParse && source == TILES) onTiles?.invoke()
+        }
         view.getMapAsync { m ->
             map = m
             m.uiSettings.isCompassEnabled = false

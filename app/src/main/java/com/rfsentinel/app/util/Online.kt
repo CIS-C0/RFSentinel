@@ -1,9 +1,12 @@
 package com.rfsentinel.app.util
 
 import android.content.Context
+import android.content.DialogInterface
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.IOException
+import java.lang.ref.WeakReference
 
 /**
  * Online services that contact a server on their own, each off until the user allows it: the server sees the phone's IP
@@ -54,17 +57,19 @@ object Online {
         if (allowed(s)) { then(); return }
         // One question at a time (a search box asks on every letter).
         if (asking || activity.isFinishing || activity.isDestroyed) return
-        asking = true
+        askingOn = WeakReference(activity)
         MaterialAlertDialogBuilder(activity)
             .setTitle("Allow ${s.label.lowercase()}?")
             .setMessage(s.notice + "\n\nNothing about your scans is sent. You can change this any time in Settings › Data & privacy › Online services.")
             .setPositiveButton("Allow") { _, _ -> set(activity, s, true); then() }
             .setNegativeButton("Not now", null)
-            .setOnDismissListener { asking = false }
+            .setOnDismissListener { askingOn = null }
             .show()
     }
 
-    @Volatile private var asking = false
+    /** The screen a question is open on. One closed under it (the phone was turned) took the question along without a dismissal. */
+    private var askingOn: WeakReference<AppCompatActivity>? = null
+    private val asking get() = askingOn?.get()?.isDestroyed == false
 
     private const val UPDATE_ROW = "Check for updates\nAsks GitHub for a newer version when the app opens: it sees your IP address. " +
         "If you installed from F-Droid, it already brings updates."
@@ -72,7 +77,7 @@ object Online {
     /** Every service with a tick box, all unticked the first time; [then] after the answer. */
     fun askAll(activity: AppCompatActivity, then: () -> Unit = {}) {
         if (asking || activity.isFinishing || activity.isDestroyed) return
-        asking = true
+        askingOn = WeakReference(activity)
         val all = Service.entries
         // The update check's own question is the same kind of yes: one step, not two dialogs in a row. Unticked too.
         val updates = !Prefs.updateCheckAsked(activity) && !Prefs.autoUpdateCheck(activity)
@@ -83,14 +88,16 @@ object Online {
             if (updates) { Prefs.setAutoUpdateCheck(activity, on(all.size)); Prefs.setUpdateCheckAsked(activity, true) }
             Prefs.setOnlineAsked(activity, true); then()
         }
+        // "Save" with nothing ticked looked like the way on and left the map off: it waits for a tick, "Allow none" says it.
+        fun saveWaits(d: DialogInterface) { (d as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE)?.isEnabled = ticked.any { it } }
         MaterialAlertDialogBuilder(activity)
             .setTitle("Online services")
-            .setMultiChoiceItems(rows.toTypedArray(), ticked) { _, i, v -> ticked[i] = v }
+            .setMultiChoiceItems(rows.toTypedArray(), ticked) { d, i, v -> ticked[i] = v; saveWaits(d) }
             .setPositiveButton("Save") { _, _ -> save { ticked[it] } }
             .setNegativeButton("Allow none") { _, _ -> save { false } }
             .setNeutralButton("Allow all") { _, _ -> save { true } }
             .setCancelable(false)
-            .setOnDismissListener { asking = false }
-            .show()
+            .setOnDismissListener { askingOn = null }
+            .show().let(::saveWaits)
     }
 }
