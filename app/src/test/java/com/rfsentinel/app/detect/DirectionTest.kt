@@ -87,6 +87,29 @@ class DirectionTest {
         assertTrue("$fixed of 6", fixed >= 5)
     }
 
+    @Test fun aCarThatLeadsYouIsNotBehindYou() {
+        // As loud for a kilometre and a half, shadows and fading included: with you, and never surely behind.
+        var with = 0; var wrong = 0; var all = 0
+        for (seed in 1L..8L) {
+            Direction.reset(); val r = Random(seed); val address = "02:00:00:AA:DE:%02X".format(seed); repeat(3) { second(18.0) }; follow(address, rssi = -72)
+            repeat(110) {
+                second(18.0) { hear(r, address, 50 + 15 * kotlin.math.sin(it / 9.0), 3.0) }
+                if (it >= 35) Direction.read(address, now)?.let { d -> all++; if (d.where == Where.WITH) with++; if (d.where == Where.BEHIND && d.sure >= 80) wrong++ }
+            }
+        }
+        assertTrue("with you $with of $all", with >= all * 0.9)
+        assertTrue("surely behind $wrong of $all", wrong <= all * 0.02)
+    }
+
+    @Test fun aParkedOneIsNeverThatSteady() {
+        // Passed 25 m off the road and heard for a kilometre each way: ahead, then behind, not with you.
+        for (seed in 1L..8L) {
+            Direction.reset(); val r = Random(seed); val address = "02:00:00:AA:DF:%02X".format(seed); repeat(3) { second(18.0) }; val at = y + 700; follow(address)
+            repeat(100) { second(18.0) { hear(r, address, at - y, 25.0) } }
+            assertEquals("run $seed", Where.BEHIND, Direction.read(address, now)?.where)
+        }
+    }
+
     @Test fun theNumberGrowsWithWhatIsKnown() {
         val r = Random(2); repeat(3) { second(27.0) }; val at = y + 600; follow(); val sure = ArrayList<Int>()
         repeat(40) { second(27.0) { hear(r, mac, at - y, 8.0) }; Direction.read(mac, now)?.let { sure += if (it.where == Where.BEHIND) it.sure else -it.sure } }

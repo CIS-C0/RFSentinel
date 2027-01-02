@@ -82,6 +82,14 @@ object Direction {
     private const val CALM = 0.5
     /** The side of one moving with you: only after a real pass, this much quieter than the loudest second. */
     private const val PASS_DB = 10.0
+    /** As steady as this along this many stretches of this many metres is something that moves with you ([steady]). */
+    private const val STEADY_BINS = 10
+    private const val STEADY_M = 50.0
+    private const val STEADY_DB = 12.0
+    /** Near the limit of what is heard, the weak readings are lost and anything looks level. */
+    private const val STEADY_LOUD = -82.0
+    /** How much less often something that does not move with you is that steady. */
+    private const val NOT_STEADY = 0.08
     private const val SIDE = 0.8
     /** Unheard this long, what is shown comes from your own movement and the silence alone ([Read.heard]). */
     const val FRESH_MS = 12_000L
@@ -113,6 +121,8 @@ object Direction {
         var level: Double? = null; var readings = 0
         /** The loudest second so far, and metres driven then. */
         var peak = -200.0; var peakM = 0.0
+        /** Mean level of each of the last [STEADY_BINS] stretches of [STEADY_M] metres you drove, newest last; the sum and count of the one going on. */
+        val stretch = ArrayDeque<Double?>(); var stretchSum = 0.0; var stretchCount = 0; var stretchAt = 0
         /** It went by: loud and near, then clearly quieter with its side known. */
         var passed = false
     }
@@ -290,8 +300,10 @@ object Direction {
         // Only a clearly louder second moves the mark: one that stays with you beats its best by a hair now and then.
         if (s.level != null && s.level > t.peak + 2) { t.peak = s.level; t.peakM = t.filter.driven }
         if (s.level != null && t.peak - s.level >= PASS_DB && max(o.ahead, o.behind) >= 0.9) t.passed = true
+        steadier(t)
         // The Bluetooth and phone radios hear too little to be too quick with it.
-        val with = if (t.fixedKind) 0.0 else if (t.heard == Heard.USB) withYou(o, t.filter.driven, t.filter.driven - t.peakM) else o.with
+        var with = if (t.fixedKind) 0.0 else if (t.heard == Heard.USB) withYou(o, t.filter.driven, t.filter.driven - t.peakM) else o.with
+        if (t.heard == Heard.USB && steady(t)) with /= with + (1 - with) * NOT_STEADY
         val rest = (1 - with) / (1 - o.with).coerceAtLeast(1e-6)
         val front = o.withAhead / o.with.coerceAtLeast(1e-9)
         val old = if (t.ahead < 0) 0.0 else CALM.pow(s.dt)
@@ -301,12 +313,31 @@ object Direction {
         val was = t.where
         var w = Where.entries.maxBy { chance(it) }
         if (was != null && w != was && chance(w) < chance(was) + MARGIN) w = was
-        // "Ahead" is right for one that leads you, too.
-        val sure = 100 * when (w) { Where.AHEAD -> t.ahead + t.with * t.front; Where.BEHIND -> t.behind + t.with * (1 - t.front); Where.WITH -> t.with }
+        // "Ahead" is right for one that leads you, too. What moves with you counts half for each side: which one it is, is a guess.
+        val sure = 100 * when (w) { Where.AHEAD -> t.ahead + t.with / 2; Where.BEHIND -> t.behind + t.with / 2; Where.WITH -> t.with }
         if (was == null && sure < START) return
         t.sure = sure
         if (w != was) { t.where = w; t.since = now }
         t.side = if (w != Where.WITH || !t.passed) null else if (t.front >= SIDE) Where.AHEAD else if (1 - t.front >= SIDE) Where.BEHIND else null
+    }
+
+    /** Keeps the mean level of the stretches you drove, for [steady]. */
+    private fun steadier(t: Track) {
+        val at = (t.filter.driven / STEADY_M).toInt()
+        while (t.stretchAt < at) {
+            t.stretch.addLast(if (t.stretchCount > 0) t.stretchSum / t.stretchCount else null); if (t.stretch.size > STEADY_BINS) t.stretch.removeFirst()
+            t.stretchSum = 0.0; t.stretchCount = 0; t.stretchAt++
+        }
+        t.level?.let { t.stretchSum += it; t.stretchCount++ }
+    }
+
+    /**
+     * Much as loud all along the last half a kilometre you drove: nothing parked or oncoming can be. It would have been far
+     * louder somewhere on that way, or far weaker at an end of it.
+     */
+    private fun steady(t: Track): Boolean {
+        val l = t.stretch.filterNotNull()
+        return t.stretch.size == STEADY_BINS && l.size >= STEADY_BINS - 2 && l.max() - l.min() <= STEADY_DB && l.average() >= STEADY_LOUD
     }
 
     /**
