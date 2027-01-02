@@ -70,7 +70,7 @@ class MapFragment : Fragment() {
     companion object {
         private const val CCTV_FAIL = "cctvFail"
         private const val CCTV_MISSING = "cctvMissing"
-        private val CCTV_NOTICES = listOf(CCTV_FAIL, CCTV_MISSING, "cctvPrivate", "cctvCount")
+        private val CCTV_NOTICES = listOf(CCTV_FAIL, CCTV_MISSING, "cctvPrivate", "cctvCount", "cctvOff")
         /** Heading up turns the map only above this speed (~5 km/h): stopped, GPS bearing is noise. */
         const val HEADING_MIN_SPEED_MS = 1.4f
         const val EXTRA_TRIP_ID = "trip_id"
@@ -401,7 +401,7 @@ class MapFragment : Fragment() {
             val ask = View.OnClickListener { com.rfsentinel.app.util.Online.ask(act, com.rfsentinel.app.util.Online.Service.MAP) { swapEngineIfChanged() } }
             tilesAllowed = allowed
             tilesSeen = false
-            mapButton(if (allowed) null else "The map is off · Turn it on") { ask.onClick(it) }
+            mapButton(if (allowed) null else "The map is off · Turn\u00A0it\u00A0on") { ask.onClick(it) }
             e.onTiles = { if (!tilesSeen) { tilesSeen = true; _binding?.root?.post { if (alive && engine === e) mapButton(null) } } }
             binding.osmCredit.text = if (allowed) e.credit else "Map tiles off · tap to allow"
             binding.osmCredit.setOnClickListener(ask.takeUnless { allowed })
@@ -447,9 +447,9 @@ class MapFragment : Fragment() {
             if (!alive || tilesSeen || !tilesAllowed || !isResumed) return
             if (!binding.map.isShown) { waitForTiles(); return } // the map's pane is closed: nothing loads
             android.util.Log.w("MapFragment", "no map data after ${TILES_LATE_MS / 1000} s (${engine?.provider?.key}, satellite ${com.rfsentinel.app.util.Satellite.on})")
-            mapButton("The map isn't loading · Try again") {
+            mapButton("The map isn't loading · Try\u00A0again") {
                 Toast.makeText(act, if (com.rfsentinel.app.util.Satellite.on) "On satellite: the map waits for WiFi or normal mobile data"
-                    else "Check the phone's internet. A VPN, private DNS or ad blocker can also block the map", Toast.LENGTH_LONG).show()
+                    else "Check internet, VPN, private DNS, ad blocker", Toast.LENGTH_LONG).show()
                 mapButton(null)
                 loadStyle()
             }

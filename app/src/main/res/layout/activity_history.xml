@@ -95,7 +95,7 @@
             android:layout_gravity="top"
             android:layout_margin="8dp"
             android:minHeight="56dp"
-            android:text="The map is off · Turn it on"
+            android:text="The map is off · Turn&#160;it&#160;on"
             android:textAllCaps="false"
             android:textSize="15sp"
             android:visibility="gone"

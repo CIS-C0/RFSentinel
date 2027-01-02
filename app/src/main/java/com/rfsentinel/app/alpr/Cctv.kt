@@ -188,6 +188,7 @@ object CctvStore {
         if (busy.get()) return
         scope.launch {
             withContext(Dispatchers.IO) { load(app) }
+            if (!com.rfsentinel.app.util.Online.ready(com.rfsentinel.app.util.Online.Service.CAMERAS)) { lastFailureAt = 0L; return@launch }
             val tiles = nearestFirst(CameraArea.tilesAround(lat, lon, radiusKm, MAX_SPAN_DEG), lat, lon)
                 .filter { needsDownload(it[0], it[1], it[2], it[3]) }
             if (tiles.isEmpty()) return@launch
@@ -269,6 +270,7 @@ object CctvStore {
 
     /** Fetches the area on screen if it isn't cached (outside the area around you); true when the cache changed. */
     suspend fun autoDownload(context: Context, south: Double, west: Double, north: Double, east: Double): Boolean {
+        if (!com.rfsentinel.app.util.Online.ready(com.rfsentinel.app.util.Online.Service.CAMERAS)) { lastFailureAt = 0L; return false }
         withContext(Dispatchers.IO) { load(context) }
         val now = System.currentTimeMillis()
         if (!CameraArea.needsDownload(areas, south, west, north, east, now, REFRESH_MS)) return false

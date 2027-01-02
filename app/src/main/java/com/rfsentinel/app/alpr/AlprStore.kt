@@ -108,6 +108,8 @@ object AlprStore {
      * Returns true when a download ran and changed the cache.
      */
     suspend fun autoDownload(context: Context, south: Double, west: Double, north: Double, east: Double): Boolean {
+        // Not allowed (or on satellite) is not a failure: nothing to retry, nothing to say.
+        if (!com.rfsentinel.app.util.Online.ready(com.rfsentinel.app.util.Online.Service.CAMERAS)) { lastAutoFailureAt = 0L; return false }
         // Before the saved areas are read, every area looks missing.
         withContext(Dispatchers.IO) { load(context) }
         val now = System.currentTimeMillis()

@@ -15,6 +15,7 @@ import com.rfsentinel.app.service.CellTowerStore
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.service.TripRecorder
+import com.rfsentinel.app.util.Online
 import com.rfsentinel.app.util.Prefs
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -532,6 +533,9 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             System.currentTimeMillis() - store.lastFailureAt < 60_000 -> "CCTV: map server busy - retrying".also { cctvNotice = "cctvFail" }
             store.missingAreas > 0 && shown > 0 -> "CCTV: $shown in view - ${store.missingAreas} area(s) around you still missing (servers busy), retried next time"
                 .also { cctvNotice = "cctvMissing" }
+            shown == 0 && !Online.allowed(Online.Service.CAMERAS) -> "CCTV: turn on Camera locations in Settings › Data & privacy › Online services"
+                .also { cctvNotice = "cctvOff" }
+            shown == 0 && !Online.ready(Online.Service.CAMERAS) -> "CCTV: waits for WiFi or normal mobile data".also { cctvNotice = "cctvOff" }
             shown == 0 && store.needsDownload(view.south, view.west, view.north, view.east) -> "CCTV: downloading..."
             shown == 0 && hiddenPrivate > 0 -> "CCTV: only private ones here ($hiddenPrivate) - Settings > Known cameras > Include private"
                 .also { cctvNotice = "cctvPrivate" }
