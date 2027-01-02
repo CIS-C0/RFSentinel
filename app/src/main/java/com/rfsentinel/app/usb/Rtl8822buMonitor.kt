@@ -121,7 +121,7 @@ class Rtl8822buMonitor {
         }
         if (st.dig && now - st.digAt > DIG_MS) {
             // A failed read under RX load skips one gain step; the next one re-reads everything.
-            chipIo(st) { chip.digStep() }
+            chipIo(st) { chip.digStep(igiCap(st.channel)) }
             st.digAt = now
         }
         // Antenna check: hold the reference's channel, then go back to hopping.
@@ -156,6 +156,9 @@ class Rtl8822buMonitor {
             st.hopAt = System.currentTimeMillis() // the dwell starts once the retune is done
         }
     }
+
+    /** Police channels first: UNII-3's gain never backs off more than a few steps, whatever the false alarms. */
+    private fun igiCap(ch: Int) = if (UsbWifi.band == com.rfsentinel.app.util.Prefs.WifiBand.POLICE && ch >= 149) IGI_CAP_U3 else IGI_MAX
 
     private fun command(chip: Chip, st: RxState, line: String) {
         val a = line.trim().split(Regex("\\s+"))
@@ -896,6 +899,32 @@ class Rtl8822buMonitor {
                 setChannel(ch)
                 switchAntenna(ch > 14)
             } else fastRetune(ch)
+            enterGroup(ch)
+        }
+
+        /** Gain kept per group (2.4 GHz, UNII-1/2, UNII-2e, UNII-3: [agcBucket]); 0 until the group's first gain step. */
+        private val groupIgi = IntArray(4)
+        private var group = -1
+
+        /**
+         * Tuned to [ch]: on a change of group the false-alarm counters start over, so 2.4 GHz's crowded-band false
+         * alarms never raise 5 GHz's gain floor, and the group gets back the gain it had.
+         */
+        private fun enterGroup(ch: Int) {
+            val g = agcBucket(ch).coerceIn(0, 3)
+            if (g == group) return
+            if (group >= 0) groupIgi[group] = igi
+            group = g
+            resetFa()
+            val v = groupIgi[g]
+            if (v != 0 && v != igi) setIgi(v)
+        }
+
+        private fun resetFa() {
+            c22?.let { it.falseAlarms(); return }
+            bb(0x09a4, 1 shl 17, 1); bb(0x09a4, 1 shl 17, 0) // OFDM / CCK false-alarm counters
+            bb(0x0a2c, 1 shl 15, 0); bb(0x0a2c, 1 shl 15, 1)
+            if (is21c) { bb(0x0b58, 1, 1); bb(0x0b58, 1, 0) }
         }
 
         private fun rfeIfem(ch: Int) {
@@ -1024,19 +1053,18 @@ class Rtl8822buMonitor {
 
         fun setIgi(v: Int) { igi = v and 0x7f; gain(igi) }
 
-        fun digStep() {
-            c22?.let { adjustGain(it.falseAlarms(), r8(0x1d70) and 0x7f); return }
+        /** One gain step from the false alarms since the last one (or the last change of group); at most [cap]. */
+        fun digStep(cap: Int = IGI_MAX) {
+            c22?.let { adjustGain(it.falseAlarms(), r8(0x1d70) and 0x7f, cap); return }
             val ofdm = r32(0x0f48) and 0xffff
             val cck = r32(0x0a5c) and 0xffff
             // rtw8821c_false_alarm_statistics: the CCK count means nothing while CCK is off (5 GHz).
             val fa = if (is21c && r32(0x0808) and (1 shl 28) == 0) ofdm else ofdm + cck
-            bb(0x09a4, 1 shl 17, 1); bb(0x09a4, 1 shl 17, 0) // reset the OFDM / CCK counters
-            bb(0x0a2c, 1 shl 15, 0); bb(0x0a2c, 1 shl 15, 1)
-            if (is21c) { bb(0x0b58, 1, 1); bb(0x0b58, 1, 0) }
-            adjustGain(fa, r8(0x0c50) and 0x7f)
+            resetFa()
+            adjustGain(fa, r8(0x0c50) and 0x7f, cap)
         }
 
-        private fun adjustGain(fa: Int, cur: Int) {
+        private fun adjustGain(fa: Int, cur: Int, cap: Int) {
             lastFa = fa
             val scale = (DIG_MS / 100).toInt()
             var next = when {
@@ -1045,9 +1073,10 @@ class Rtl8822buMonitor {
                 fa < 250 * scale -> if (cur >= 2) cur - 2 else cur
                 else -> cur
             }
-            next = next.coerceIn(0x1c, 0x3e)
+            next = next.coerceIn(IGI_MIN, maxOf(IGI_MIN, cap))
             if (next != cur) gain(next)
             igi = next
+            if (group >= 0) groupIgi[group] = next
         }
     }
 
@@ -1132,6 +1161,10 @@ class Rtl8822buMonitor {
 
         private const val DWELL_MS = 200L
         private const val DIG_MS = 200L
+        private const val IGI_MIN = 0x1c
+        private const val IGI_MAX = 0x3e
+        /** Police channels first: the most UNII-3's gain floor may rise (each step about 1 dB). */
+        private const val IGI_CAP_U3 = 0x22
 
         /**
          * Debug builds: commands sent with adb (see [UsbWifi]), run on the RX thread -
