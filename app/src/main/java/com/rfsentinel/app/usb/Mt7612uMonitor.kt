@@ -41,6 +41,8 @@ class Mt7612uMonitor {
     /** The channels this board can tune (an MT7610U can be one band only); its hops are its share of them. */
     private var capable = ALL_HOP
     private val FRESH_MS get() = (HOP.size * DWELL_MS * 9 / 5).coerceAtLeast(3000L)
+    /** What holds a channel (antenna check, lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { capable }
 
     private lateinit var conn: UsbDeviceConnection
     private var epResp: UsbEndpoint? = null
@@ -473,11 +475,10 @@ class Mt7612uMonitor {
                 }
             }
             frames.report(FRESH_MS, now, onFrame)
-            val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
-            if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
-            if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
-                if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = UsbWifi.hops(capable) // its share, with other adapters running
-                st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
+            // A round is this adapter's share of the channels, with others running.
+            val next = hold.turn(HOP, st.hopIdx, now - st.hopAt, DWELL_MS, now) { UsbWifi.hops(capable) }
+            if (next >= 0) {
+                HOP = hold.plan; st.hopIdx = next
                 val from = System.nanoTime()
                 runCatching { tune(epCmd, HOP[st.hopIdx], scan = true) }
                 st.tuneMs = (System.nanoTime() - from) / 1_000_000

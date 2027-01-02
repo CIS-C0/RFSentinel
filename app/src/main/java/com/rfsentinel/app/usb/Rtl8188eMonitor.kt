@@ -31,6 +31,8 @@ internal class Rtl8188eMonitor(private val chip: Rtl8188Chip) {
     private val frames = MonitorFrames()
     private var hop = UsbWifi.HOP_24
     private val freshMs get() = (hop.size * DWELL_MS * 9 / 5).coerceAtLeast(3000L)
+    /** What holds a channel (antenna check, lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { UsbWifi.HOP_24 }
 
     fun abort() { stop = true }
 
@@ -116,11 +118,10 @@ internal class Rtl8188eMonitor(private val chip: Rtl8188Chip) {
                 "ch ${hop[at]}, $aps access points, $clients devices, USB errors $errors, missed tunes $missedTunes"
             }
             frames.report(freshMs, now, onFrame)
-            val lock = AntennaCheck.lockIndex(hop) // antenna check: hold the reference's channel
-            if (lock >= 0 && lock == at) AntennaCheck.holding = hop[lock]
-            if (if (lock >= 0) lock != at else now - hopAt > DWELL_MS) {
-                if (lock < 0 && at + 1 >= hop.size) hop = UsbWifi.hops(UsbWifi.HOP_24) // its share, with other adapters running
-                at = if (lock >= 0) lock else (at + 1) % hop.size
+            // A round is this adapter's share of the channels, with others running.
+            val next = hold.turn(hop, at, now - hopAt, DWELL_MS, now) { UsbWifi.hops(UsbWifi.HOP_24) }
+            if (next >= 0) {
+                hop = hold.plan; at = next
                 runCatching { radio.tune(hop[at]) }.onFailure { missedTunes++ }
                 val (aps, clients) = frames.live(now, freshMs)
                 onStatus("$chipName · live · $aps access points · $clients devices · ch ${hop[at]}${revival.note}")

@@ -22,6 +22,9 @@ object HopPlan {
     internal val OTHER_24 = intArrayOf(3, 9, 13, 4, 8, 2, 7, 10, 5, 12)
     internal val U1_PAIRS = arrayOf(intArrayOf(36, 44), intArrayOf(40, 48))
 
+    /** Visited in turn, not every cycle. */
+    internal fun rotates(channel: Int) = channel in OTHER_24 || U1_PAIRS.any { channel in it }
+
     /** A police-type hit on a channel keeps it "hot" this long. */
     const val HOT_MS = 20 * 60_000L
     /** At most this many hot channels get the extra visit (the newest). */

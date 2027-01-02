@@ -27,6 +27,8 @@ class Rtl8814auMonitor {
     private fun round(k: Int) = UsbWifi.hops(Rtl8822buMonitor.hopCycle(k))
     private var HOP = Rtl8822buMonitor.hopCycle(0)
     private val FRESH_MS get() = (HOP.size * DWELL_MS * 9 / 5).coerceAtLeast(3000L)
+    /** What holds a channel (antenna check, lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { Rtl8822buMonitor.ALL_CHANNELS }
     private val RF_BASE = intArrayOf(0x2800, 0x2c00, 0x3800, 0x3c00)
 
     private lateinit var conn: UsbDeviceConnection
@@ -237,11 +239,10 @@ class Rtl8814auMonitor {
                 "ch ${HOP[st.hopIdx]}, $aps access points, $clients devices, USB errors $ctlErrors"
             }
             frames.report(FRESH_MS, now, onFrame)
-            val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
-            if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
-            if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
-                if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = round(++st.round) // same length every round
-                st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
+            // A round is this adapter's share of the channels, with others running.
+            val next = hold.turn(HOP, st.hopIdx, now - st.hopAt, DWELL_MS, now) { round(++st.round) }
+            if (next >= 0) {
+                HOP = hold.plan; st.hopIdx = next
                 runCatching { tune(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}${revival.note}")

@@ -52,6 +52,11 @@ object LockOn {
     const val OFF_DB_S = 0.3
     /** dB under the peak that counts as past it. */
     const val PASSED_DB = 6
+    /** Past it this long: the channel is let go, so the next one ahead is heard as soon as ever; then a rest. */
+    const val PASSED_MS = 10_000L
+    const val PASSED_REST_MS = 30_000L
+    /** An adapter that hasn't asked for this long (unplugged, hung) no longer holds the channel. */
+    private const val HOLDER_MS = 3_000L
 
     @Volatile var target: Target? = null; private set
     @Volatile private var lastHeard = 0L
@@ -66,6 +71,13 @@ object LockOn {
     private var peak: Int? = null
     /** Status for the adapter's log, read by [logLine]. */
     private var loggedAt = 0L
+    /** When it was first past it, 0 when it isn't ([tick]). */
+    private var passedAt = 0L
+    /** The adapter that holds the channel ([holdFor]), and when it last asked. */
+    private var holder: Any? = null
+    private var holderAt = 0L
+    /** How much of the time the holder is on the channel; the rest it looks round. */
+    @Volatile var share = 1.0
 
     /** The driver's quick check, per frame: the followed address, lower case, or null. */
     @Volatile var mac: String? = null; private set
@@ -91,7 +103,7 @@ object LockOn {
 
     private fun start(t: Target, now: Long) {
         target = t; mac = t.mac; lastHeard = now
-        head = 0; count = 0; total = 0; direction = 0; peak = null; loggedAt = 0L
+        head = 0; count = 0; total = 0; direction = 0; peak = null; loggedAt = 0L; passedAt = 0L; holder = null
         log("lock-on: ${t.label.take(40)} on ch ${t.channel} - holding the channel")
     }
 
@@ -125,6 +137,35 @@ object LockOn {
             }
         }
         return t.channel
+    }
+
+    /**
+     * The channel adapter [me] should hold now, 0 to hop as usual: one adapter holds it, the others go on scanning. The
+     * one with the channel in its plan ([planned]: it heard it) goes first, then any that can tune it ([can]).
+     */
+    @Synchronized
+    fun holdFor(me: Any, planned: (Int) -> Boolean, can: (Int) -> Boolean, now: Long = System.currentTimeMillis()): Int {
+        val ch = heldChannel(now)
+        if (ch == 0) { holder = null; return 0 }
+        if (holder != null && holder !== me && now - holderAt <= HOLDER_MS) return 0
+        if (holder !== me && !planned(ch) && (now - target!!.since < 1_000L || !can(ch))) return 0
+        holder = me; holderAt = now
+        return ch
+    }
+
+    /**
+     * Once a second, whatever the adapters do: ends a lock that is over ([heldChannel]) or that was driven past
+     * [PASSED_MS] ago. Returns a line for the adapter's log while locked.
+     */
+    fun tick(now: Long = System.currentTimeMillis()): String? {
+        if (heldChannel(now) == 0) return null
+        val r = read(now) ?: return null
+        synchronized(this) {
+            if (!r.passed) passedAt = 0L
+            else if (passedAt == 0L) passedAt = now
+            else if (now - passedAt >= PASSED_MS && target?.mac == r.mac) { release("past it", PASSED_REST_MS, now); return null }
+        }
+        return logLine(now)
     }
 
     /** One frame from the followed device at [rssi] dBm (driver RX thread). */

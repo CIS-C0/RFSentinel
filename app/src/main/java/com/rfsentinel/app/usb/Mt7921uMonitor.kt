@@ -40,6 +40,8 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
     @Volatile private var stop = false
 
     private val frames = MonitorFrames()
+    /** What holds a channel (lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { numbers(HOP.filter { it !in avoid }) }
 
     private lateinit var conn: UsbDeviceConnection
     private lateinit var epRx: UsbEndpoint
@@ -427,7 +429,9 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
     }
 
     private class RxState(avoid: Set<Pair<Int, Int>>) {
-        var round = 0; var plan: List<Pair<Int, Int>> = UsbWifi.mostlyLow(HOP.filter { UsbWifi.inBand(it.first != 0) && it !in avoid }) { it.first == 0 }
+        var round = 0
+        /** The round's channels, as [MonitorFrames] takes them ([monitorChannel]). */
+        var channels = numbers(UsbWifi.mostlyLow(HOP.filter { UsbWifi.inBand(it.first != 0) && it !in avoid }) { it.first == 0 })
         var hopAt = 0L; var lastRxAt = 0L; var lastCheck = 0L; var hopIdx = 0
         /** The last 802.11 frame (not a firmware answer), and how often monitor mode was put back on since ([DEAF_MS]). */
         var lastFrameAt = 0L; var deafTries = 0
@@ -438,7 +442,7 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
         val heardDfs = HashMap<Int, Long>()
         /** The channel held for the antenna check instead of hopping. */
         var locked: Pair<Int, Int>? = null
-        val current get() = locked ?: plan[hopIdx]
+        val current get() = locked ?: BY_NUMBER.getValue(channels[hopIdx])
         /** Sequence number of the hop's last command until the firmware confirms it (-1: confirmed). */
         var pendingSeq = -1; var sentAt = 0L
         /** Channel switches in a row the firmware never confirmed: it hangs ([SILENT_SWITCHES]). */
@@ -489,14 +493,14 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
             frames.frame(b, f.start, f.end, ch, f.rssi, pathA = f.chain0, pathB = f.chain1)
         }) tick@{ now ->
             stats.maybeLog(now) {
-                val (aps, clients) = frames.live(now, freshMs(st.plan.size))
+                val (aps, clients) = frames.live(now, freshMs(st.channels.size))
                 val (band, ch) = st.current
                 "${listOf("2.4", "5", "6")[band]} GHz ch $ch, $aps access points, $clients devices, " +
                     "firmware answered $cmdsAnswered of $cmdsSent commands, ${st.switchSummary()}, USB errors $ctlErrors" + iq.summary()
             }
             // Raw-signal dwells hold the radio: no hop, and no command at all while the firmware streams.
             if (iqFw && iqTick(now, st, chipName, onStatus)) {
-                frames.report(freshMs(st.plan.size), now, onFrame)
+                frames.report(freshMs(st.channels.size), now, onFrame)
                 return@tick
             }
             if (now - st.lastCheck > 3000) {
@@ -546,7 +550,7 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
                     restartRadio = true
                 }
             }
-            frames.report(freshMs(st.plan.size), now, onFrame)
+            frames.report(freshMs(st.channels.size), now, onFrame)
             // As the kernel does, a channel switch is only done once the firmware confirms it: the
             // dwell is counted from that answer, so slow switches don't eat the listening time.
             if (st.pendingSeq >= 0 && now - st.sentAt > SWITCH_TIMEOUT_MS) {
@@ -564,23 +568,21 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
             // Antenna check: hold the reference's channel (once the firmware confirms the switch).
             val lock = AntennaCheck.lockChannel.let { l -> if (l == 0) null else HOP.firstOrNull { monitorChannel(it.first, it.second) == l } }
             if (lock != null && lock == st.locked && st.pendingSeq < 0) AntennaCheck.holding = AntennaCheck.lockChannel
-            if (lock != st.locked || (lock == null && st.pendingSeq < 0 && now - st.hopAt > DWELL_MS)) {
-                if (lock != null || st.locked != null) st.locked = lock
-                else {
-                    st.hopIdx++
-                    if (st.hopIdx >= st.plan.size) {
-                        st.round++
-                        st.plan = roundPlan(st.round, st.heard6.filterValues { now - it < SIX_GHZ_ACTIVE_MS }.keys,
-                            st.heardDfs.filterValues { now - it < SIX_GHZ_ACTIVE_MS }.keys, avoid)
-                        st.hopIdx = 0
-                    }
+            val next = if (lock != null || st.locked != null || st.pendingSeq >= 0) -1
+                else hold.turn(st.channels, st.hopIdx, now - st.hopAt, DWELL_MS, now) {
+                    st.round++
+                    UsbWifi.arranged(numbers(roundPlan(st.round, st.heard6.filterValues { now - it < SIX_GHZ_ACTIVE_MS }.keys,
+                        st.heardDfs.filterValues { now - it < SIX_GHZ_ACTIVE_MS }.keys, avoid)))
                 }
+            if (lock != st.locked || next >= 0) {
+                if (next < 0) st.locked = lock
+                else { st.channels = hold.plan; st.hopIdx = next }
                 val (band, ch) = st.current
                 UsbWifi.visiting(monitorChannel(band, ch))
                 iq.hopsSince++
                 runCatching { tune(band, ch, wait = false) }
                 st.pendingSeq = seq; st.sentAt = now
-                val (aps, clients) = frames.live(now, freshMs(st.plan.size))
+                val (aps, clients) = frames.live(now, freshMs(st.channels.size))
                 onStatus("$chipName · live · $aps access points · $clients devices · ${listOf("2.4", "5", "6")[band]} GHz ch $ch")
                 st.hopAt = now
             }
@@ -588,7 +590,7 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
         // What follows is a reset of the whole WiFi subsystem or the end of the connection: no need to wait for the stop.
         if (iq.state == IQ_LIVE) runCatching { wr(Mt7921Iq.IQ_MODE, Mt7921Iq.IQ_MODE_STOP) }
         iq.state = IQ_IDLE
-        frames.emit(freshMs(st.plan.size), onFrame)
+        frames.emit(freshMs(st.channels.size), onFrame)
         UsbWifi.log("$tag: RX loop stopped ($total B)" + iq.summary())
     }
 
@@ -653,6 +655,7 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
                 if (st.locked != null || AntennaCheck.lockChannel != 0 || st.pendingSeq >= 0) return false
                 if (now < iq.pausedUntil) return false
                 val dedicated = UsbWifi.rawDedicated()
+                if (!dedicated && hold.held != 0) return false // locked on a police signal: its channel first
                 if (!dedicated && (iq.hopsSince < (if (iq.failRun == 0 && iq.stopFails == 0 && iq.raw.follow(now)) IQ_FOLLOW_HOPS else IQ_EVERY_HOPS) || now - st.hopAt < DWELL_MS)) return false
                 val (control, center) = Mt7921Iq.channels(look.centerMhz)
                 runCatching { tune40(control, center) }
@@ -925,6 +928,9 @@ class Mt7921uMonitor(private val c3: Boolean = false) {
             listOf(36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144,
                 149, 153, 157, 161, 165).map { 1 to it } +
             listOf(5, 21, 37, 53, 69, 85, 101, 117, 133, 149, 165, 181, 197, 213, 229).map { 2 to it }
+        /** Channels as [MonitorFrames] takes them, and back to band and number. */
+        internal fun numbers(hops: List<Pair<Int, Int>>) = IntArray(hops.size) { monitorChannel(hops[it].first, hops[it].second) }
+        internal val BY_NUMBER = HOP.associateBy { monitorChannel(it.first, it.second) }
         private const val DWELL_MS = 150L
         private const val IQ_IDLE = 0; private const val IQ_TUNING = 1; private const val IQ_LIVE = 2; private const val IQ_STOPPING = 3
         /** Shared with WiFi: one raw dwell every this many hops (~12% of the time, a full raw sweep every ~7 s); while following a signal. */

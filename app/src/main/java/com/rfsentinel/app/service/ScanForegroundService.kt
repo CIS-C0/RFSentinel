@@ -76,7 +76,6 @@ class ScanForegroundService : Service() {
 
     companion object {
         /** Lock-on: Axon, AirLink, possible police vehicles (as against the routers shops and buses have too). */
-        private val LOCK_STRONG = Regex("AirLink|possible police|Police network|PoliceUnit", RegexOption.IGNORE_CASE)
         /** Lock-on: up longer than this (hours, from its beacon clock) is taken as fixed. */
         private const val LOCK_MAX_UP_H = 48L
         private const val LOCK_MAX_UP_H_WEAK = 24L
@@ -972,16 +971,17 @@ class ScanForegroundService : Service() {
      * Location is needed for GPS tagging, follower alerts, trace recording and
      * known-camera warnings. While recording or watching for cameras, GPS fixes
      * come every ~3 s / 5 m; otherwise balanced fixes every ~20 s / 25 m to save battery.
-     * While a flagged device is in range (pinpointing on), and all the time you drive with directions on, every second:
-     * your place, speed and course are what a hit's direction is worked out from ([Direction]).
+     * While a flagged device is in range (pinpointing on) or a hit's direction is being worked out, every second: your
+     * place, speed and course are what it comes from ([Direction]). While you drive on a charger, always: the next hit then
+     * starts with your course known.
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
         if (!serviceScope.isActive) return // posted just before the scan stopped: GPS would stay on for good
         val now = System.currentTimeMillis()
-        val locating = Prefs.pinpointFlagged(this) && now < locatingUntil || Direction.enabled && (directionGps || now < drivingUntil)
+        val locating = Prefs.pinpointFlagged(this) && now < locatingUntil || directionGps
         val wanted = hasFineLocation() &&
-            (Direction.enabled || Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
+            (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
                 mapVisible || onlineActive() || locating)
         // Frequent fixes while recording a trace or watching for known cameras
         // (at highway speed a 20 s interval could skip right past one).
@@ -1271,7 +1271,7 @@ class ScanForegroundService : Service() {
         )
         if (sharing()) linkOutbox?.add(LinkCodec.Sighting(if (board) LinkCodec.KIND_ESP else LinkCodec.KIND_USB, a, hits = listOfNotNull(placeHit(mac, now)),
             probed = m.probedSsids, fingerprint = m.fingerprint, hidden = m.hiddenNetwork))
-        process(a, null, heard = Direction.Heard.USB.takeUnless { board })
+        process(a, null, heard = if (board) Direction.Heard.BOARD else Direction.Heard.USB)
         if (!board) lockOnCheck(mac, m, a, now)
     }
 
@@ -1283,10 +1283,10 @@ class ScanForegroundService : Service() {
     private fun lockOnCheck(mac: String, m: com.rfsentinel.app.usb.MonitorSighting, a: Advert, now: Long) {
         if (!m.isAccessPoint || m.frequencyMhz >= 5900) return
         val hits = classified[mac]?.hits ?: return
-        val best = hits.firstOrNull { (it.category == Category.BODY_CAM || it.category == Category.PUBLIC_SAFETY) && !it.listOnly } ?: return
+        val best = Direction.wants(hits)?.takeIf { it.category != Category.ALPR } ?: return
         if (WhitelistCache.contains(mac)) return
         val ch = DeviceIntel.channelOf(m.frequencyMhz).takeIf { it > 0 } ?: return
-        val strong = best.category == Category.BODY_CAM || LOCK_STRONG.containsMatchIn(best.label)
+        val strong = Direction.strong(best)
         val upH = m.upSince?.let { (now - it) / 3_600_000L }
         if (upH != null && upH > if (strong) LOCK_MAX_UP_H else LOCK_MAX_UP_H_WEAK) return
         if (!strong && upH == null) return
@@ -1301,9 +1301,9 @@ class ScanForegroundService : Service() {
     // ---- Ahead, behind or moving with you ---------------------------------------------
 
     private var directionJob: Job? = null
-    /** Something is being followed: the position is asked for every second ([updateLocationUpdates]). */
+    /** Something is being followed, or you drive on a charger: the position is asked for every second ([updateLocationUpdates]). */
     @Volatile private var directionGps = false
-    /** Until then you count as driving: a fix a second, so the next hit starts with where you are, your course and your speed. */
+    /** Until then you count as driving. */
     @Volatile private var drivingUntil = 0L
 
     /** Your fix, for [Direction]: when it was taken by this phone's clock, not when it arrived. */
@@ -1313,11 +1313,7 @@ class ScanForegroundService : Service() {
         val now = System.currentTimeMillis()
         Direction.fix(now - ageMs, l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null,
             if (l.hasBearing()) l.bearing.toDouble() else null, if (l.hasAccuracy()) l.accuracy.toDouble() else null)
-        if (l.hasSpeed() && l.speed >= DRIVING_MS) {
-            val was = now < drivingUntil
-            drivingUntil = now + DRIVING_HOLD_MS
-            if (!was) updateLocationOnMain()
-        }
+        if (l.hasSpeed() && l.speed >= DRIVING_MS) drivingUntil = now + DRIVING_HOLD_MS
     }
 
     /** A hit heard by [heard]: followed from now on if it is police-type gear ([Direction.wants]), with this as a reading. */
@@ -1331,7 +1327,7 @@ class ScanForegroundService : Service() {
             return
         }
         val ch = a.wifi?.let { DeviceIntel.channelOf(it.frequencyMhz) } ?: 0
-        Direction.follow(a.mac, hit.label, heard, strong = hit.category == Category.BODY_CAM || LOCK_STRONG.containsMatchIn(hit.label),
+        Direction.follow(a.mac, hit.label, heard, strong = Direction.strong(hit),
             wearable = a.isBle || WORN.containsMatchIn(hit.label),
             fixedKind = hit.category == Category.ALPR, channel = ch, rssi = a.rssi, now = now)
     }
@@ -1343,15 +1339,18 @@ class ScanForegroundService : Service() {
         Direction.enabled = Prefs.hitDirection(this)
         Direction.frontRear = Prefs.usbFrontRear(this)
         directionJob = serviceScope.launch {
+            val battery = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
+            var charging = false; var ticks = 0
             while (isActive) {
                 delay(1_000)
                 val now = System.currentTimeMillis()
-                Direction.tick(now, com.rfsentinel.app.usb.LockOn.target?.mac).forEach { com.rfsentinel.app.usb.UsbWifi.log(it) }
+                com.rfsentinel.app.usb.LockOn.tick(now)?.let { com.rfsentinel.app.usb.UsbWifi.log(it) }
+                Direction.tick(now, com.rfsentinel.app.usb.LockOn.target?.mac, share = com.rfsentinel.app.usb.LockOn.share)
+                    .forEach { com.rfsentinel.app.usb.UsbWifi.log(it) }
                 Direction.callout(now) { a, b -> a == b || com.rfsentinel.app.detect.WifiFingerprint.sameAccessPoint(a, b) }?.let(::sayDirection)
-                val follows = Direction.active(now)
-                val parked = drivingUntil != 0L && now >= drivingUntil
-                if (parked) drivingUntil = 0L
-                if (follows != directionGps || parked) { directionGps = follows; updateLocationOnMain() }
+                if (ticks++ % 15 == 0) charging = battery.isCharging
+                val wanted = Direction.active(now) || Direction.enabled && charging && now < drivingUntil
+                if (wanted != directionGps) { directionGps = wanted; updateLocationOnMain() }
             }
         }
     }
@@ -1376,7 +1375,7 @@ class ScanForegroundService : Service() {
         }
         if (sharing()) linkOutbox?.add(LinkCodec.Sighting(if (board) LinkCodec.KIND_ESP else LinkCodec.KIND_PHONE, a,
             hits = listOfNotNull(placeHit(a.mac, a.timestamp))))
-        process(a, heard = Direction.Heard.USB_BLUETOOTH.takeUnless { board })
+        process(a, heard = if (board) Direction.Heard.BOARD else Direction.Heard.USB_BLUETOOTH)
     }
 
     private fun processEsp(e: com.rfsentinel.app.esp.EspSighting, usbWifi: Boolean = false) {

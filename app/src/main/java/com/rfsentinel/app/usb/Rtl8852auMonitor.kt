@@ -29,6 +29,8 @@ class Rtl8852auMonitor {
     private val ppdu = PpduQueue()
     /** A round of [hops] channels (at least the full cycle), with margin. */
     private fun freshMs(hops: Int) = maxOf(hopCycle(0).size, hops) * DWELL_MS * 9 / 5
+    /** What holds a channel (lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { HOP_24 + HOP_5 + HOP_DFS }
 
     fun abort() { stop = true }
 
@@ -119,9 +121,10 @@ class Rtl8852auMonitor {
             st.parked = 0; st.checkParked = false; st.hopAt = 0L
         }
         if (lock != null && st.parked == lock) AntennaCheck.holding = lock
-        if (st.parked == 0 && now - st.hopAt > DWELL_MS) {
-            st.hopIdx++
-            if (st.hopIdx >= st.plan.size) { st.cycle++; st.plan = UsbWifi.hops(hopCycle(st.cycle)); st.hopIdx = 0 }
+        if (st.parked == 0) {
+            val next = hold.turn(st.plan, st.hopIdx, now - st.hopAt, DWELL_MS, now) { UsbWifi.hops(hopCycle(++st.cycle)) }
+            if (next < 0) return
+            st.plan = hold.plan; st.hopIdx = next
             chipIo(st) { chip.tune(st.channel) }
             ppdu.flush(frames, st.channel) // frames of the last channel never get their PPDU status now
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))

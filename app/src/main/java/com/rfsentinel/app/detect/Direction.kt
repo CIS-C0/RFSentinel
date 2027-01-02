@@ -28,9 +28,12 @@ object Direction {
     /** Settings › USB WiFi: the adapter's two antennas point ahead (path A) and back (path B). */
     @Volatile var frontRear = false
 
+    /** How much of a second's silence from a hit the USB adapter isn't holding means anything: less, the longer its round of channels. */
+    @Volatile var listening = 0.4
+
     enum class Where { AHEAD, BEHIND, WITH }
     /** The radio that hears it: each has its own idea of loud and weak, so each gets its own track. */
-    enum class Heard { USB, PHONE_WIFI, BLUETOOTH, USB_BLUETOOTH }
+    enum class Heard { USB, PHONE_WIFI, BLUETOOTH, USB_BLUETOOTH, BOARD }
 
     /**
      * What to show: the likeliest of the three, and how likely that is, [sure] out of 100 (it was right that often on the
@@ -168,6 +171,8 @@ object Direction {
             Heard.USB -> if (channel in 1..14) AheadBehind.USB_24 else if (frontRear) AheadBehind.USB_5_BOTH else AheadBehind.USB_5
             Heard.PHONE_WIFI -> AheadBehind.PHONE_WIFI
             Heard.BLUETOOTH, Heard.USB_BLUETOOTH -> AheadBehind.BLUETOOTH
+            // An ESP32 board: an antenna like a phone's, and its channels aren't known here, so silence says nothing either.
+            Heard.BOARD -> if (channel > 0) AheadBehind.PHONE_WIFI else AheadBehind.BLUETOOTH
         }
         // The first one after a while: time starts with it, not with the last thing followed.
         if (tracks.isEmpty()) tickAt = 0L
@@ -207,11 +212,12 @@ object Direction {
 
     /**
      * Moves every track on to [now]; call it about once a second. [holding]: the address the adapter holds the channel of
-     * ([com.rfsentinel.app.usb.LockOn]), so silence from it counts; [locked]: it holds some channel. Returns lines for the log.
+     * ([com.rfsentinel.app.usb.LockOn]), so silence from it counts, for the [share] of the time it is there; [locked]: it
+     * holds some channel. Returns lines for the log.
      */
-    fun tick(now: Long, holding: String? = null, locked: Boolean = holding != null): List<String> = synchronized(ticking) {
+    fun tick(now: Long, holding: String? = null, locked: Boolean = holding != null, share: Double = 1.0): List<String> = synchronized(ticking) {
         val lines = ArrayList<String>()
-        for ((t, steps) in seconds(now, holding, locked)) {
+        for ((t, steps) in seconds(now, holding, locked, share)) {
             var odds: AheadBehind.Odds? = null
             for (s in steps) odds = t.filter.step(s)
             val o = odds ?: continue
@@ -228,7 +234,7 @@ object Direction {
 
     /** What each track heard up to [now], second by second; empty while your position isn't known. */
     @Synchronized
-    private fun seconds(now: Long, holding: String?, locked: Boolean): List<Pair<Track, List<AheadBehind.Second>>> {
+    private fun seconds(now: Long, holding: String?, locked: Boolean, share: Double): List<Pair<Track, List<AheadBehind.Second>>> {
         if (now < tickAt) { forgetAll(); tickAt = 0L } // the phone's clock was set back
         val dt = (now - tickAt) / 1000.0
         if (tickAt != 0L && dt < 0.4) return emptyList()
@@ -266,8 +272,8 @@ object Direction {
             val listening = when {
                 deaf -> 0.0
                 t.heard != Heard.USB -> 1.0
-                holding != null && holding.equals(t.mac, ignoreCase = true) -> 1.0
-                else -> if (locked) 0.1 else 0.4
+                holding != null && holding.equals(t.mac, ignoreCase = true) -> share
+                else -> if (locked) 0.1 else listening
             }
             work += t to between + AheadBehind.Second(step / parts, x, y, ux, uy, speed, if (n > 0) 10 * log10(t.sum / n) else null, n.coerceAtLeast(1),
                 if (n > 0) (t.age / n + max(step - 1, 0.0) / 2).coerceIn(0.0, 4.0) else 0.0, listening,
@@ -385,15 +391,22 @@ object Direction {
 
     /** One line a second per track for the adapter's log (no address): the odds, what is shown, the reading, your speed. */
     private fun line(t: Track, o: AheadBehind.Odds): String {
-        val radio = when (t.heard) { Heard.USB -> "USB"; Heard.PHONE_WIFI -> "phone WiFi"; Heard.BLUETOOTH -> "Bluetooth"; Heard.USB_BLUETOOTH -> "USB Bluetooth" }
+        val radio = when (t.heard) { Heard.USB -> "USB"; Heard.PHONE_WIFI -> "phone WiFi"; Heard.BLUETOOTH -> "Bluetooth"; Heard.USB_BLUETOOTH -> "USB Bluetooth"; Heard.BOARD -> "ESP32 board" }
         val state = t.where?.let { w -> w.name.lowercase() + (t.side?.let { "/" + it.name.lowercase() } ?: "") + " " + Math.round(t.sure) } ?: "-"
         return "direction: ${t.label.take(28)} ($radio): $state | ahead %.2f behind %.2f with %.2f | ".format(java.util.Locale.US, o.ahead, o.behind, o.with) +
             (t.level?.let { "%.0f dBm x%d".format(java.util.Locale.US, it, t.readings) } ?: "not heard") +
             " | %.0f m/s, %.0f m since first heard".format(java.util.Locale.US, speed, t.filter.driven)
     }
 
-    /** Police-type hits get a direction: in-car and worn gear, vehicle routers, plate cameras. Not your watchlist, not trackers. */
+    /**
+     * Police-type hits get a direction: in-car and worn gear, vehicle routers, plate cameras. Not your watchlist, not
+     * trackers, and not a bus's, a shop's or a pocket router ([VehicleRouter.ORDINARY_SCORE]).
+     */
     fun wants(hits: List<Hit>): Hit? = hits.firstOrNull {
-        !it.listOnly && (it.category == Category.BODY_CAM || it.category == Category.PUBLIC_SAFETY || it.category == Category.ALPR)
+        !it.listOnly && (it.category == Category.BODY_CAM || it.category == Category.ALPR) ||
+            it.category == Category.PUBLIC_SAFETY && it.confidence > VehicleRouter.ORDINARY_SCORE
     }
+
+    /** More likely police than not: followed and locked on before a router any fleet can own. */
+    fun strong(hit: Hit): Boolean = hit.category == Category.BODY_CAM || hit.confidence >= 40
 }

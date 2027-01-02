@@ -77,4 +77,46 @@ class DirectionServiceTest {
         call("processPhone", advert(-85))
         assertTrue(Direction.follows("02:11:22:33:44:55", Direction.Heard.BLUETOOTH))
     }
+
+    /** What is followed and locked on: a police car's network, not a bus's, a hotspot, one of yours, or a site that never moves. */
+    @Test fun onlyPoliceTypeRoutersAreFollowedAndLockedOn() {
+        call("startDirection"); fix(0.0); Thread.sleep(20); fix(8.0)
+        fun heard(mac: String, ssid: String) {
+            com.rfsentinel.app.usb.LockOn.reset()
+            beacon(mac, ssid, -70).filter { it.mac.equals(mac, true) }.forEach { call("processUsbWifi", it, false) }
+        }
+        fun locked() = com.rfsentinel.app.usb.LockOn.target?.mac
+        val router = "00:30:44:12:34:"
+        heard(router + "01", "Transit-Bus-12")
+        assertFalse(Direction.follows(router + "01", Direction.Heard.USB)); assertEquals(null, locked())
+        heard(router + "02", "MiFi8800L-12")
+        assertFalse(Direction.follows(router + "02", Direction.Heard.USB)); assertEquals(null, locked())
+        heard(router + "03", "Police-Unit-12")
+        assertTrue(Direction.follows(router + "03", Direction.Heard.USB)); assertEquals((router + "03").lowercase(), locked())
+        com.rfsentinel.app.data.WhitelistCache::class.java.getDeclaredField("macs").apply { isAccessible = true }
+            .set(com.rfsentinel.app.data.WhitelistCache, setOf(router + "04"))
+        heard(router + "04", "Police-Unit-13")
+        assertEquals(null, locked())
+        com.rfsentinel.app.data.WhitelistCache::class.java.getDeclaredField("macs").apply { isAccessible = true }
+            .set(com.rfsentinel.app.data.WhitelistCache, emptySet<String>())
+        // A board's hits are followed too, with their own track; there is no channel of ours to hold for them.
+        com.rfsentinel.app.usb.LockOn.reset()
+        beacon(router + "05", "Police-Unit-14", -70).filter { it.mac.endsWith("05") }.forEach { call("processUsbWifi", it, true) }
+        assertTrue(Direction.follows(router + "05", Direction.Heard.BOARD)); assertEquals(null, locked())
+    }
+
+    /** With every location feature off, the position is only asked for while a hit is being followed. */
+    @Test fun gpsOnlyWhileThereIsSomethingToFollow() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        com.rfsentinel.app.util.Prefs.setGpsTaggingEnabled(app, false); com.rfsentinel.app.util.Prefs.setFollowerAlerts(app, false)
+        val on = ScanForegroundService::class.java.getDeclaredField("locationListening").apply { isAccessible = true }
+        val want = ScanForegroundService::class.java.getDeclaredField("directionGps").apply { isAccessible = true }
+        service.updateLocationUpdates()
+        assertFalse("nothing followed: no GPS", on.getBoolean(service))
+        want.setBoolean(service, true); service.updateLocationUpdates()
+        assertTrue(on.getBoolean(service))
+        want.setBoolean(service, false); service.updateLocationUpdates()
+        assertFalse("off again after", on.getBoolean(service))
+    }
 }

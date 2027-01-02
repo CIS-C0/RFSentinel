@@ -232,6 +232,7 @@ object UsbWifi {
         @Volatile var rawOnly = false
         /** Every channel its driver planned to visit since the last per-channel log line ([takePlanned]). */
         val planned: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        val turns = Turns()
         fun stop() { stopped = true; abortDriver?.invoke() }
     }
     private val sessions = java.util.concurrent.CopyOnWriteArrayList<Session>()
@@ -342,7 +343,33 @@ object UsbWifi {
     /** [all]'s channels in the chosen band (2.4 GHz is 1-14); all of them when none are (a 2.4 GHz-only adapter on 5 GHz). */
     fun hops(all: IntArray): IntArray = (share(all.toList()).filter { inBand(it > 14) }.takeIf { it.isNotEmpty() }
         ?: all.filter { inBand(it > 14) }.takeIf { it.isNotEmpty() } ?: all.toList()).let { p -> mostlyLow(p) { it <= 14 } }.toIntArray()
-        .also { p -> current.get()?.planned?.addAll(p.asList()) }
+        .let(::arranged).also { p -> current.get()?.planned?.addAll(p.asList()) }
+
+    /** A session's way through the police-first plan: its cycle, and the cycle each rotating channel last had its turn. */
+    private class Turns { var cycle = 0; val last = HashMap<Int, Int>() }
+    private val noSession = Turns()
+
+    /**
+     * One round's channels ([plan], MHz on 6 GHz) in the order to visit them: with Police channels first, the
+     * [HopPlan.police] cycle; on any other setting as they are, with one more visit, half a round later, to the
+     * channels that had a police-type hit lately ([HopPlan.hotChannels]).
+     */
+    internal fun arranged(plan: IntArray): IntArray {
+        val hot = HopPlan.hotChannels().filter { it in plan }
+        if (band != com.rfsentinel.app.util.Prefs.WifiBand.POLICE || plan.none { it in 149..165 }) {
+            if (plan.size < 8) return plan
+            return hot.filter { c -> plan.count { it == c } == 1 }.fold(plan.toList()) { p, c ->
+                val at = (p.indexOf(c) + p.size / 2) % p.size
+                p.take(at) + c + p.drop(at)
+            }.toIntArray()
+        }
+        val t = current.get()?.turns ?: noSession
+        val k = t.cycle++
+        // One radar channel a cycle, the one that waited longest: drivers list some of them or all.
+        val radar = plan.filter { it in 52..144 }.minByOrNull { t.last[it] ?: -1 }?.also { t.last[it] = k }
+        val cycle = HopPlan.police(k, plan.toSet(), if (radar != null) intArrayOf(radar) else IntArray(0), hot)
+        return cycle + plan.filter { it !in cycle && it !in 52..144 && !HopPlan.rotates(it) }
+    }
 
     /** Settings › Log everything the USB WiFi adapter hears: each device as it comes and goes ([MonitorFrames]). */
     @Volatile var logAll = false

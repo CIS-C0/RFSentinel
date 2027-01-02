@@ -26,6 +26,8 @@ class Rtl8821auMonitor {
     private var HOP = HOP_24
 
     private val FRESH_MS get() = (HOP.size * DWELL_MS * 9 / 5).coerceAtLeast(3000L)
+    /** What holds a channel (antenna check, lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { if (scan5g) Rtl8822buMonitor.ALL_CHANNELS else HOP_24 }
 
     private val rfShadow = HashMap<Int, Int>()
 
@@ -194,15 +196,14 @@ class Rtl8821auMonitor {
             if (want != st.ledOn && runCatching { led(conn, want) }.isSuccess) st.ledOn = want
             st.ledFrames = st.frames; st.ledAt = now
         }
-        val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
-        if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
-        if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
-            if (lock < 0 && st.hopIdx + 1 >= HOP.size) { // same length every round
-                HOP = round(++st.round)
-                tunedBand = null // once a round the band is written again, should a write have been lost
-            }
-            val ni = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
-            if (ni != st.hopIdx) { st.hopIdx = ni; runCatching { channelTune(conn, HOP[st.hopIdx]) } }
+        val next = hold.turn(HOP, st.hopIdx, now - st.hopAt, DWELL_MS, now) {
+            tunedBand = null // once a round the band is written again, should a write have been lost
+            round(++st.round)
+        }
+        if (next >= 0) {
+            val was = HOP[st.hopIdx]
+            HOP = hold.plan; st.hopIdx = next
+            if (HOP[next] != was) runCatching { channelTune(conn, HOP[next]) }
             val (aps, clients) = frames.live(now, FRESH_MS)
             onStatus("RTL8811AU / 8821AU · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}" +
                 if (st.revivals > MAX_REVIVALS) " · nothing heard: if WiFi networks are around, unplug the adapter for 5 s and plug it back in" else "")

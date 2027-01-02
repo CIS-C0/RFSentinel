@@ -74,7 +74,24 @@ class MonitorFrames(private val atOnce: Boolean = false) {
         if (s.told == null) untold = true
     }
 
-    fun clear() { sightings.clear(); pendingNames.clear(); lastEmit = 0L; newsAt = 0L; untold = false }
+    /** Channel -> when the adapter last went to it and the time before that ([visit]). */
+    private val visits = HashMap<Int, LongArray>()
+    private var unevenUntil = 0L
+
+    /** The adapter goes to [channel] now. */
+    fun visit(channel: Int, now: Long) { visits.getOrPut(channel) { LongArray(2) }.let { it[1] = it[0]; it[0] = now } }
+
+    /** Until [until] some channels are visited far less often than others (lock-on, police channels first). */
+    fun uneven(until: Long) { if (until > unevenUntil) unevenUntil = until }
+
+    /**
+     * Still there: heard within [freshMs]. While the visits are [uneven], also when its channel was visited at most once
+     * since it was heard: nobody listening isn't the same as nothing heard.
+     */
+    private fun live(s: Sighting, now: Long, freshMs: Long) = now - s.lastSeen < freshMs ||
+        now < unevenUntil && now - s.lastSeen < PRUNE_MS && visits[s.channel]?.let { it[1] <= s.lastSeen } == true
+
+    fun clear() { visits.clear(); unevenUntil = 0L; sightings.clear(); pendingNames.clear(); lastEmit = 0L; newsAt = 0L; untold = false }
 
     /**
      * One received 802.11 frame in [b] from [d] to [end] (exclusive), heard while tuned
@@ -259,7 +276,7 @@ class MonitorFrames(private val atOnce: Boolean = false) {
     /** Access points and client devices heard within [windowMs]. */
     fun live(now: Long, windowMs: Long): Pair<Int, Int> {
         var aps = 0; var clients = 0
-        for (s in sightings.values) if (now - s.lastSeen < windowMs) { if (s.isAp) aps++ else clients++ }
+        for (s in sightings.values) if (live(s, now, windowMs)) { if (s.isAp) aps++ else clients++ }
         return aps to clients
     }
 
@@ -267,7 +284,7 @@ class MonitorFrames(private val atOnce: Boolean = false) {
     fun drain(now: Long, freshMs: Long, pruneMs: Long = PRUNE_MS): List<MonitorSighting> {
         // A client only ever named as the receiver of a router's frames was never heard itself: it waits for its
         // first own frame instead of showing at a made-up level.
-        val batch = sightings.values.filter { now - it.lastSeen < freshMs && (it.isAp || it.heard) }.map(::sighting)
+        val batch = sightings.values.filter { live(it, now, freshMs) && (it.isAp || it.heard) }.map(::sighting)
         for (s in sightings.values) s.newsAt = 0L
         newsAt = 0L; untold = false
         sightings.entries.removeAll { now - it.value.lastSeen > pruneMs }

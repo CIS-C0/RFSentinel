@@ -143,7 +143,7 @@ object VehicleRouter {
     }
 
     private const val NAME_SOURCE = "Network-name keywords on a vehicle router"
-    private const val ORDINARY_SCORE = 15
+    internal const val ORDINARY_SCORE = 15
     private val BRANDS = listOf("Cradlepoint", "Sierra Wireless", "Peplink", "Inseego")
     private fun brand(label: String) = BRANDS.firstOrNull { label.contains(it, ignoreCase = true) } ?: "Cellular"
 }

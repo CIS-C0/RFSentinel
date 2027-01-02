@@ -29,6 +29,8 @@ class Rt3070Monitor {
     private val frames = MonitorFrames()
     private var HOP = UsbWifi.HOP_24
     private val FRESH_MS get() = (HOP.size * DWELL_MS * 9 / 5).coerceAtLeast(3000L)
+    /** What holds a channel (antenna check, lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { UsbWifi.HOP_24 }
 
     /** rf_vals_3x: synthesizer N and K per 2.4 GHz channel (R is 2 on all of them). */
     private val RF_N = intArrayOf(241, 241, 242, 242, 243, 243, 244, 244, 245, 245, 246, 246, 247, 248)
@@ -494,11 +496,10 @@ class Rt3070Monitor {
                 "ch ${HOP[st.hopIdx]}, $aps access points, $clients devices, USB errors $ctlErrors"
             }
             frames.report(FRESH_MS, now, onFrame)
-            val lock = AntennaCheck.lockIndex(HOP) // antenna check: hold the reference's channel
-            if (lock >= 0 && lock == st.hopIdx) AntennaCheck.holding = HOP[lock]
-            if (if (lock >= 0) lock != st.hopIdx else now - st.hopAt > DWELL_MS) {
-                if (lock < 0 && st.hopIdx + 1 >= HOP.size) HOP = UsbWifi.hops(UsbWifi.HOP_24) // its share, with other adapters running
-                st.hopIdx = if (lock >= 0) lock else (st.hopIdx + 1) % HOP.size
+            // A round is this adapter's share of the channels, with others running.
+            val next = hold.turn(HOP, st.hopIdx, now - st.hopAt, DWELL_MS, now) { UsbWifi.hops(UsbWifi.HOP_24) }
+            if (next >= 0) {
+                HOP = hold.plan; st.hopIdx = next
                 runCatching { tune(HOP[st.hopIdx]) }
                 val (aps, clients) = frames.live(now, FRESH_MS)
                 onStatus("$chipName · live · $aps access points · $clients devices · ch ${HOP[st.hopIdx]}${revival.note}")

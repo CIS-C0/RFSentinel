@@ -34,6 +34,9 @@ class Rtl8822buMonitor {
     private val pathSense = PathSense()
     /** A round of [hops] channels (at least the full cycle), with margin. */
     private fun freshMs(hops: Int) = maxOf(hopCycle(0).size, hops) * DWELL_MS * 9 / 5
+    /** What holds a channel (lock-on) and which one comes next. */
+    private val hold = ChannelHold(frames) { ALL_CHANNELS }
+    private val dwellMs get() = if (UsbWifi.band == com.rfsentinel.app.util.Prefs.WifiBand.POLICE) POLICE_DWELL_MS else DWELL_MS
 
     fun abort() { stop = true }
 
@@ -136,7 +139,12 @@ class Rtl8822buMonitor {
             st.parked = 0; st.checkParked = false; st.hopAt = 0L
         }
         if (lock != null && st.parked == lock) AntennaCheck.holding = lock
-        if (st.parked == 0 && now - st.hopAt > DWELL_MS) {
+        if (st.parked == 0 && (st.v2xCh == 0 || now - st.hopAt > dwellMs)) {
+            // After a V2X look: the channel whose turn it was.
+            val next = if (st.v2xCh != 0) st.hopIdx else
+                hold.turn(st.plan, st.hopIdx, now - st.hopAt, dwellMs, now) { UsbWifi.hops(hopCycle(++st.cycle)) }
+            if (next < 0) return
+            if (st.v2xCh == 0) { st.plan = hold.plan; st.hopIdx = next }
             if (v2xOn && !chip.is22c && st.v2xCh == 0 && ++st.v2xHops >= V2X_EVERY_HOPS) {
                 val ch = V2X_CHANNELS[st.v2xLooks % V2X_CHANNELS.size]
                 st.v2xHops = 0; st.v2xCh = ch // from here on, what arrives is no longer the last WiFi channel's
@@ -146,8 +154,6 @@ class Rtl8822buMonitor {
                 return
             }
             st.v2xCh = 0
-            st.hopIdx++
-            if (st.hopIdx >= st.plan.size) { st.cycle++; st.plan = UsbWifi.hops(hopCycle(st.cycle)); st.hopIdx = 0 }
             chipIo(st) { chip.tune(st.channel) }
             val (aps, clients) = frames.live(now, freshMs(st.plan.size))
             val band = if (st.channel > 14) "5 GHz" else "2.4 GHz"
@@ -1141,6 +1147,11 @@ class Rtl8822buMonitor {
         internal val HOP_5 = intArrayOf(36, 40, 44, 48, 149, 153, 157, 161, 165)
         /** 5 GHz radar (DFS) channels, two per cycle. */
         internal val HOP_DFS = intArrayOf(52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144)
+
+        /** Every channel a dual-band adapter of this family tunes. */
+        internal val ALL_CHANNELS = HOP_24 + HOP_5 + HOP_DFS
+        /** Police channels first: one beacon interval (102.4 ms) and a little, to be back on each of them sooner. */
+        private const val POLICE_DWELL_MS = 110L
 
         /** Channels of hop cycle [k]: all of 2.4 GHz, the common 5 GHz ones and two radar channels in turn. */
         internal fun hopCycle(k: Int): IntArray {
