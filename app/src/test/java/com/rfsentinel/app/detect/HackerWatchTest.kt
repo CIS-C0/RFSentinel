@@ -79,6 +79,11 @@ class HackerWatchTest {
         // Someone else's network under attack says nothing about this one.
         assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:15", "Bakery", "[WPA2-PSK-CCMP][ESS]")))
         assertEquals(45, HackerWatch.evilTwin(ap("66:77:88:00:00:16", "Bakery", "[ESS]"))!!.confidence)
+        // The attack starts after the copy was listed: it alerts then, once.
+        assertNull(HackerWatch.evilTwin(ap("66:77:88:00:00:16", "Bakery", "[ESS]")))
+        HackerWatch.noteDeauth("00:11:22:00:00:15", 0L)
+        assertEquals(80, HackerWatch.evilTwin(ap("66:77:88:00:00:16", "Bakery", "[ESS]"))!!.confidence)
+        assertNull(HackerWatch.evilTwin(ap("66:77:88:00:00:16", "Bakery", "[ESS]")))
     }
 
     @Test

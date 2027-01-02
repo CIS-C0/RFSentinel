@@ -188,6 +188,7 @@ object HackerWatch {
     private class Ap(val bssid: String, var secured: Boolean, var seen: Long)
     private val bySsid = LinkedHashMap<String, MutableList<Ap>>()
     private val twinsFlagged = HashSet<String>()
+    private val twinsAttacked = HashSet<String>()
     private val SECURED = Regex("WPA|WEP|RSN|SAE|OWE")
     /** Names two honest boxes share, one of them open: an extender's setup network, a guest or customer network, a maker's or carrier's default name. */
     private val SHARED_NAME = Regex("extender|[ _-]ext$|guest|invit|visit|client|customer|public|free|setup|hotspot|wi-?fi$|" +
@@ -215,12 +216,17 @@ object HackerWatch {
         val secured = SECURED.containsMatchIn(w.capabilities)
         val list = bySsid.getOrPut(ssid) { ArrayList() }
         if (bySsid.size > 400) bySsid.remove(bySsid.keys.first())
-        list.firstOrNull { it.bssid == a.mac }?.let { it.secured = secured; it.seen = a.timestamp; return null }
-        if (list.size >= 64) list.removeAt(0) // a hotspot chain ("xfinitywifi") has thousands of access points
+        val known = list.firstOrNull { it.bssid == a.mac }
+        known?.let { it.secured = secured; it.seen = a.timestamp }
+        val key = ssid + "|" + a.mac
+        // A copy already listed is only news again once an attack on the network starts.
+        if (known != null && key !in twinsFlagged) return null
+        if (known == null && list.size >= 64) list.removeAt(0) // a hotspot chain ("xfinitywifi") has thousands of access points
         val rogue = list.any { a.timestamp - it.seen < TWIN_WINDOW_MS && !sameMaker(it.bssid, a.mac) && it.secured != secured }
-        list += Ap(a.mac, secured, a.timestamp)
-        if (!rogue || !twinsFlagged.add(ssid + "|" + a.mac)) return null
+        if (known == null) list += Ap(a.mac, secured, a.timestamp)
+        if (!rogue) return null
         val attacked = list.any { ap -> deauthed[ap.bssid.uppercase()]?.let { a.timestamp - it < TWIN_WINDOW_MS } == true }
+        if (attacked) { if (!twinsAttacked.add(key)) return null; twinsFlagged += key } else if (!twinsFlagged.add(key)) return null
         // Alone it's listed: shops and homes mix open and protected boxes under one name. With phones being thrown off the real one it's an attack.
         return Hit(Category.HACKER, "Possible evil twin WiFi network", if (attacked) 80 else if (SHARED_NAME.containsMatchIn(ssid)) 30 else 45,
             "\"$ssid\" is broadcast by two different makers' hardware, one ${if (secured) "protected" else "OPEN"} and one " +
@@ -427,6 +433,6 @@ object HackerWatch {
 
     @Synchronized
     fun reset() {
-        bySsid.clear(); twinsFlagged.clear(); spamSeen.clear(); lastFlood = Long.MIN_VALUE / 2; networks.clear(); deauthed.clear()
+        bySsid.clear(); twinsFlagged.clear(); twinsAttacked.clear(); spamSeen.clear(); lastFlood = Long.MIN_VALUE / 2; networks.clear(); deauthed.clear()
     }
 }
