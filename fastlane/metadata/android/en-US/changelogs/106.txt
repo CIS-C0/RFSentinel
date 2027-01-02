@@ -1,0 +1,5 @@
+- Ahead, behind or moving with you: police-type alerts say where the signal is while you drive, and how sure that is
+- Lock-on: the USB WiFi adapter stays on a police signal and says closer, farther or past it
+- Fewer false alerts: buses, shops, hotspots, label printers and aircraft told apart from police ones
+- Police channels first visits them more than twice as often, on every dual-band adapter
+Direction and lock-on by finding-life-alpha

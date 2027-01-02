@@ -1951,7 +1951,7 @@ class SettingsActivity : AppCompatActivity() {
         box.toggle("Ahead, behind or with you", Prefs.hitDirection(this), "While you drive, each police-type alert says whether it is ahead of you, behind you or moving " +
             "with you, and how sure that is out of 100: on the card at the top, in the list, on the radar and in the car. With voice alerts " +
             "on it is said out loud from 80.\n\nIt is worked out every second from how the signal changes along your GPS track, so it needs " +
-            "precise location and a moving car; GPS is on while something is followed. Without a new signal your own movement goes on updating it, and its colour is paler.\n\n" +
+            "precise location and a moving car; GPS is on while something is followed, and while you drive on a charger. Without a new signal your own movement goes on updating it, and its colour is paler.\n\n" +
             "Passing something shows within a few seconds. Moving with you takes up to a mile together to be sure of. A car that overtakes " +
             "you is the hard one: it can show on the wrong side for a moment.") { on ->
             Prefs.setHitDirection(this, on)

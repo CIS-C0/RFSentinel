@@ -28,6 +28,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:letterSpacing="0.08"
                 android:maxLines="1"
                 android:textColor="#9AA5AD"
@@ -58,8 +59,7 @@
             android:id="@+id/liveDirection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textSize="17sp"
             android:textStyle="bold"
             android:visibility="gone" />

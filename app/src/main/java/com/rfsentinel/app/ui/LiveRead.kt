@@ -459,17 +459,18 @@ internal class LiveReadCard(private val b: ViewLiveReadBinding) {
         b.liveTag.text = if (discreet) "" else r.tag.orEmpty()
         b.liveTag.setTextColor(r.color)
         b.liveTitle.text = if (discreet) "Live read" else r.title
-        b.liveDetail.text = if (r.rssi == null) "Not heard right now" else listOfNotNull(
-            "${r.rssi} dBm",
-            r.distanceM?.let { DeviceIntel.formatDistance(it) + " (rough)" },
-            // Walked past it: where it was strongest says more than "farther".
+        val move = // Walked past it: where it was strongest says more than "farther".
             r.passedM?.let { "▼ strongest ${DeviceIntel.formatDistance(it.toDouble())} back" }
                 ?: (if (r.passed && r.direction == null) "▼ past it, moving away" else null)
                 // Under a direction line, whose arrows mean ahead and behind: words only.
                 ?: if (r.direction != null || r.directionPending) when (r.trend) { 1 -> "getting closer"; -1 -> "getting farther"; else -> null }
                 else when (r.trend) { 1 -> "▲ closer"; -1 -> "▼ farther"; else -> if (r.lock != null) "● steady" else null }
-        ).joinToString(" · ")
-        b.liveDirection.text = r.direction?.line ?: "Ahead or behind: working it out"
+        val numbers = listOfNotNull("${r.rssi} dBm", r.distanceM?.let { DeviceIntel.formatDistance(it) + " (rough)" })
+        // While driving, how it moves comes first: never at an end that is cut off.
+        val moving = r.lock != null || r.direction != null || r.directionPending
+        b.liveDetail.text = if (r.rssi == null) "Not heard right now"
+            else (if (moving) listOfNotNull(move?.replaceFirstChar(Char::uppercase)) + numbers else numbers + listOfNotNull(move)).joinToString(" · ")
+        b.liveDirection.text = r.direction?.line ?: "Finding its direction"
         b.liveDirection.setTextColor(r.direction?.colorArgb ?: 0xFF9AA5AD.toInt())
         b.liveDirection.visibility = if (r.direction != null || r.directionPending) View.VISIBLE else View.GONE
         b.liveSweep.text = r.sweep
