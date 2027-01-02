@@ -2610,6 +2610,8 @@ One Motorola radio is a security guard as often as a cop. A body camera, a radio
 
 - both are flat (parked) and appeared within 30 s of each other.
 
+Radios, vehicle routers and rugged laptops are in taxis, tow trucks and warehouses too, so a pair of those only counts when neither is known to stay at one spot.
+
 # score = 24 + 12 x roles (+10 if moving together), max 88
 2 roles, parked ........... 48 weak
 2 roles, moving together .. 58 probable
