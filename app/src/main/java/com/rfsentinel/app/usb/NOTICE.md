@@ -19,11 +19,13 @@ These drivers run USB WiFi adapters in receive-only monitor mode from userspace.
 - `BulkRx.kt` is the USB receive loop of the RTL8187, RT3070, RTL8814AU, MT7612U, MT7601U, AR9271 and RTL8188 / 8192EU drivers.
 - The FREE-WiLi 2 (an ESP32-C5 WiFi board with a USB console) is read by `esp/EspReader.kt` / `esp/EspReports.kt` (FreeWiliReports), ported from Wardrive Go.
 - `UsbBluetooth.kt`, `HciUsb.kt`, `BtMediatek.kt` and `BtRealtek.kt` use the Bluetooth part of a USB adapter (a Bluetooth dongle, or the Bluetooth side of an MT7921AU or Realtek combo adapter) as a second LE scanner, receive only: standard HCI over USB, with MediaTek's and Realtek's firmware set-up.
+- `LockOn.kt` keeps an adapter on the channel of a police-type network, `HopPlan.kt` orders the channels and `ChannelHold.kt` holds the channel for every driver.
 - `MonitorFrames.kt` turns the received 802.11 frames into access points and client devices for all of them.
 - `AntennaCheck.kt` (and the Antenna check screen) compares the adapter's antennas on a reference access point: per-chain signal with Zero and Identify, and an A / B swap test, after the antenna check in Wardrive Go (written anew here, no code copied).
 
 | Part | Origin | License |
 |---|---|---|
+| Lock-on, police-channels-first order and gain floor per band, and the direction of a signal (`detect/Direction.kt`, `detect/AheadBehind.kt`: ahead, behind or moving with you) | [finding-life-alpha's fork of RF Sentinel](https://github.com/finding-life-alpha/RFSentinel), branch `field/direction`; extended to every adapter here | GPL-3.0 |
 | RTL8811AU / 8821AU register tables (power-on sequence, MAC / BB / AGC / RF tables, channel tuning) | Realtek 88xxau Linux driver, as maintained in [aircrack-ng/rtl8812au](https://github.com/aircrack-ng/rtl8812au) | GPL-2.0 |
 | RTL8811AU / 8821AU userspace USB driver and 802.11 frame parsing | [Wardrive Go](https://github.com/RocketGod-git/wardrive-go) by RocketGod | GPL-3.0 |
 | RTL8812AU power-on flow (Hal8812PwrSeq), MAC / baseband / AGC / radio A and B tables (halhwimg8812a_*), board-type (RFE) pin set-up and efuse reading, band / channel / 20 MHz bandwidth switching | Realtek rtl8812au Linux driver, as maintained in [aircrack-ng/rtl8812au](https://github.com/aircrack-ng/rtl8812au) (the vendor's condition blocks resolved for a USB board without external PA / LNA; transmit, power and firmware parts left out) | GPL-2.0 |

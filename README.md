@@ -202,6 +202,8 @@ Everything the app does, grouped by area.
 - **Patrol-vehicle detection:** police-type gear whose signals rise and fall together is grouped as a possible police vehicle
 - **Address-rotation linking:** keeps following a device when its Bluetooth address changes, including in Locate
 - **Live read card:** while Locate follows a device or a flagged device is being pinpointed, the map and the floating map show its flag, signal bar, dBm, rough distance and whether you're getting closer, with a ✕ to close it
+- **Ahead, behind or with you:** while you drive, each police-type alert says where the signal is and how sure that is in percent, worked out every second from how it changes along your GPS track (Settings → Alerts, on by default; needs precise location)
+- **Lock-on** (USB WiFi adapter): when a police-type network is heard, the adapter stays on its channel and reads it about nine times a second, so the card says at once whether it's getting closer, farther or is past you (Settings → External hardware, on by default)
 - **GPS dot:** the main screen's status shows red without a position, yellow when rougher than 20 m, green at 20 m or better
 - **Pinpointing:** a flagged device you pass from more than one side is placed where it most likely is, from its signal at every spot you passed (multilateration), with a circle it's very likely in (a dot too once the circle is 35 m or less); a straight road that can't tell the side gets a circle covering both. GPS runs precise every second while a flagged device is in range (Settings → Location, on by default)
 - **Follower alerts:** a tracker or flagged device that stays with you (default 10 min and 800 m, adjustable) raises *may be following you*, and so does one that keeps turning up - heard at 3 or more places along your way within 2 hours, even with gaps between
@@ -1463,7 +1465,8 @@ MediaTek mt7662, mt7610u, mt7601u and MT7961, open ath9k_htc) is the unmodified 
 their licences in `assets/usbwifi/`; see `usb/NOTICE.md`. The map's anchored point layer follows
 Wardrive Go's approach - thank you.
 
-More, from recent releases: the RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
+More, from recent releases: telling whether a signal is ahead, behind or moving with you, and the USB WiFi lock-on, come from
+[finding-life-alpha](https://github.com/finding-life-alpha/RFSentinel)'s fork (GPL-3.0). The RTL8852AU / RTL8832AU driver is ported from the Linux rtw89 driver (GPL-2.0 OR
 BSD-3-Clause), its transmit paths left out. The RTL8188EU / RTL8188FU / RTL8192EU driver is ported from the OpenBSD urtwn / rtwn
 driver by Damien Bergamini, Stefan Sperling, Kevin Lo and Nathanial Sloss (ISC), and the MT7601U driver from the OpenBSD mtw driver by Damien Bergamini, Kevin Lo and James Hastings (ISC), both receive side only. More spy-camera hotspot, dashcam and wardriving-board signatures follow
 [SquachWatch](https://github.com/skizzophrenic/SquachWatch-CYD) and [SignalSweep](https://github.com/B0z0dcl0wn/SignalSweep) (both GPL-3.0). The RFS-32 board firmware is built on [Meshtastic](https://github.com/meshtastic/firmware)

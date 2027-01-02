@@ -1594,6 +1594,8 @@ No. In RF Sentinel's USB WiFi drivers every transmit path, and the handshake / P
 
 - Wardrive Go by RocketGod: USB WiFi drivers, FREE-WiLi 2 reader, antenna check idea
 
+- finding-life-alpha (GPL-3.0): direction of a signal and lock-on
+
 - V2X2MAP (MIT), SignalSweep (karma idea), OUI-Spy / Flock You, GhostESP, ESP32 Marauder
 
 Full credits and licences: usb/NOTICE.md and sdr/NOTICE.md.
@@ -2001,7 +2003,15 @@ detect/AdvertFingerprint.kt. Fingerprint = names, service UUIDs, service-data an
 
 A tracker or flagged device heard continuously (gaps under 3 minutes) for at least 10 minutes while you moved at least 800 m raises may be following you, once per device. Both thresholds are adjustable.
 
-### 7. Identifying ordinary devices
+### 7. Ahead, behind or with you
+
+detect/Direction.kt: while you drive, each police-type signal is compared every second with thousands of guesses of where its source could be: parked, oncoming, going your way or staying with you. How loud it should be along your GPS track keeps the guesses that fit and drops the others. What is left gives Ahead, Behind you or Moving with you, and a percentage.
+
+A signal about as loud for half a kilometre of driving can't be parked: you would have come closer to it, or left it behind. That is what gives away a car that leads or follows you. In the first seconds nothing can tell a car that follows you from one parked ahead, so the percentage starts low.
+
+Lock-on (usb/LockOn.kt) gives it more to work with: a USB WiFi adapter stays on the channel of a police-type network and reads it about nine times a second, with a quick look at the other channels every second or so. Both follow finding-life-alpha's work (GPL-3.0).
+
+### 8. Identifying ordinary devices
 
 - Decoded vendor protocols (Apple Continuity incl. exact AirPods / Beats model, iBeacon, Eddystone, Fast Pair named by model from Momentum-Apps' genuine-device list (GPL-3.0, @Willy-JL, @Spooks4576), Remote ID)
 
@@ -2017,11 +2027,11 @@ A tracker or flagged device heard continuously (gaps under 3 minutes) for at lea
 
 - Company ID
 
-### 8. WiFi fingerprinting
+### 9. WiFi fingerprinting
 
 detect/WifiFingerprint.kt: WPS element (manufacturer 0x1021, model name 0x1023, model number 0x1024, device name 0x1011, primary device type 0x1054), Cisco CCX AP name (IE 133, bytes 10-25), BSSID registrant (unless chipset-only), vendor IE owners split into equipment and chipset makers. BSSIDs are the same AP when octets 2-5 match, the last octet is within 16 and the first is equal or locally administered.
 
-### 9. Known cameras
+### 10. Known cameras
 
 alpr/: OpenStreetMap elements tagged surveillance:type=ALPR, speed and red-light cameras, fetched via Overpass (overpass-api.de, with overpass.kumi.systems and overpass.private.coffee as fallbacks) and DeFlock's region snapshots, cached privately, refreshed weekly. Warnings when a camera is ~20 s ahead (150-600 m) and getting closer.
 
@@ -2601,6 +2611,10 @@ Police equipment talks constantly over Bluetooth LE and WiFi: body cameras pair 
 | Flock plate reader | WiFi / BLE | Flock- SSID, FS Ext Battery, Penguin-, FS-, 0x09C8 | 45-88 |
 
 Plus vendor prefixes of Digital Ally, WatchGuard, Getac, Zepcam, Vievu, P25 / TETRA radio makers, police radar makers and vehicle upfitters in the Global, Canada, US, France, UK, Portugal, Germany, Spain and Italy presets. Every prefix cites its IEEE registrant. Full list: SIGNATURES.md.
+
+### Ahead of you, behind you or moving with you
+
+While you drive, RF Sentinel says where a police-type signal is and how sure that is in percent: on the card at the top, in the list, on the radar and in the car. Voice alerts say it out loud once it is sure enough. With a USB WiFi adapter it also locks on to the signal and says whether it's getting closer, farther or is past you. How that works.
 
 ### Patrol vehicles: grouping gear that moves together
 
@@ -3315,7 +3329,7 @@ Adapters sold as AC1300 depend on the chip inside: those with an RTL8812BU / 882
 Q: Can it tell the distance or direction of a device?
 A:
 
-RF Sentinel estimates distance from RSSI, often off by 2-3×. The radar view places stronger signals closer to the centre. A phone can't measure angle of arrival from one reading, so flagged devices get a direction from your turns: turn round slowly with the phone in front of you, and your body blocks the signal from behind. Two turns in different places cross into a position that stays put as you walk. To find a device, use Locate: its chest sweep locks a direction with an arrow (the normal build can also do it through the camera, which tracks the phone's own movement), and it beeps faster as the signal grows. Reflections can still point it the wrong way, so sweep again somewhere else to cross-check.
+RF Sentinel estimates distance from RSSI, often off by 2-3×. The radar view places stronger signals closer to the centre. While you drive, each police-type alert also says Ahead, Behind you or Moving with you with a percentage, worked out from how the signal changes along your GPS track (how). On foot, a phone can't measure angle of arrival from one reading, so flagged devices get a direction from your turns: turn round slowly with the phone in front of you, and your body blocks the signal from behind. Two turns in different places cross into a position that stays put as you walk. To find a device, use Locate: its chest sweep locks a direction with an arrow (the normal build can also do it through the camera, which tracks the phone's own movement), and it beeps faster as the signal grows. Reflections can still point it the wrong way, so sweep again somewhere else to cross-check.
 
 Q: Why does WiFi only update every 30 seconds?
 A:
