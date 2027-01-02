@@ -23,15 +23,36 @@ class GnssAnalyzerTest {
         assertEquals("No jamming or spoofing signs", a.verdict)
     }
 
+    /** A fix at driving speed. */
+    private fun drive(a: GnssAnalyzer, at: Long) = a.onFix(GnssAnalyzer.Fix(at, at, 10.0, 10.0, 5f, speedMps = 14f))
+
     @Test
     fun noiseRiseWithWeakerSatellitesIsJamming() {
         val a = GnssAnalyzer()
         feed(a, 0, 60, sky(), 30.0)
+        drive(a, 59_000)
         val out = feed(a, 60_000, 10, sky(shift = -12f), 12.0)
         assertEquals("jam", out.single().key)
         assertEquals(75, out.single().confidence)
         // Still jammed 15 min on: no second alert (half an hour apart).
         assertTrue(feed(a, 15 * 60_000L, 10, sky(shift = -12f), 12.0).isEmpty())
+    }
+
+    @Test
+    fun atRestANoisyPlaceNeedsAMuchStrongerRise() {
+        // 18 dB, as on a desk next to a computer: listed. Five minutes after the last driving fix it counts as rest again.
+        for (drove in listOf(false, true)) {
+            val a = GnssAnalyzer()
+            feed(a, 0, 60, sky(), 30.0)
+            if (drove) drive(a, 59_000)
+            val t = if (drove) 59_000 + 6 * 60_000L else 60_000L
+            if (drove) feed(a, 60_000, 300, sky(), 30.0)
+            assertEquals("jamweak", feed(a, t, 10, sky(shift = -12f), 12.0).single().key)
+        }
+        // A jammer next to you, parked: 23 dB.
+        val b = GnssAnalyzer()
+        feed(b, 0, 60, sky(), 30.0)
+        assertEquals("jam", feed(b, 60_000, 10, sky(shift = -12f), 7.0).single().key)
     }
 
     @Test
@@ -50,7 +71,7 @@ class GnssAnalyzerTest {
         val weak = feed(a, 60_000, 10, sky(shift = -24f), 17.0).single()
         assertEquals("jamweak", weak.key)
         assertTrue(weak.confidence < 50)
-        assertEquals("jam", feed(a, 70_000, 10, sky(shift = -24f), 10.0).single().key)
+        assertEquals("jam", feed(a, 70_000, 10, sky(shift = -24f), 7.0).single().key)
     }
 
     @Test

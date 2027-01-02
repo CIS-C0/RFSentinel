@@ -47,6 +47,36 @@ class FlockNoiseTest {
     }
 
     @Test
+    fun aDeviceThatUsesANetworkIsNoCamera() {
+        val probe = Hit(Category.ALPR, "Possible Flock camera (probe request)", 60, "", "")
+        val board = Hit(Category.ALPR, "Possible Flock camera (wildcard probe)", 60, "", "")
+        fun score(h: Hit, bssid: String? = null, bytes: Long = 0, rare: Boolean = false, run: ProbeBehaviour.Run? = null) = FlockNoise.filter(listOf(h), null, true,
+            wifi = Advert.WifiInfo(2437, "", null, emptyList(), client = true, bssid = bssid, dataBytes = bytes, probeRun = run), flockRare = rare).single().confidence
+        for (h in listOf(probe, board)) {
+            assertEquals(60, score(h))
+            assertEquals(FlockNoise.NAMED, score(h, bssid = "02:00:00:00:00:09"))
+            assertEquals(FlockNoise.NAMED, score(h, bytes = 4_000))
+            // Canada alone: listed, and a strong match still alerts.
+            assertEquals(FlockNoise.RARE, score(h, rare = true))
+            assertEquals("probing without pause", 60, score(h, rare = true, run = ProbeBehaviour.Run(100, 0, 400_000, 50)))
+        }
+        assertEquals(70, score(penguin, rare = true))
+    }
+
+    @Test
+    fun theSameChipIsNotASecondClue() {
+        val probe = Hit(Category.ALPR, "Possible Flock camera (probe request)", 60, "", "")
+        val module = Hit(Category.ALPR, "Liteon module seen on Flock cameras (community list)", 35, "", "")
+        assertEquals(60, EvidenceFusion.fuse(listOf(probe, module)).first().confidence)
+        // Two lists with the same address block are one fact too; a name on top of it is a second.
+        val a = Hit(Category.PUBLIC_SAFETY, "A", 50, "Address starts with the watchlisted prefix 02:00:00", "x")
+        val b = Hit(Category.PUBLIC_SAFETY, "B", 50, "Address starts with the watchlisted prefix 02:00:00", "y")
+        val c = Hit(Category.PUBLIC_SAFETY, "C", 50, "Name \"c\"", "z")
+        assertEquals(50, EvidenceFusion.fuse(listOf(a, b)).first().confidence)
+        assertTrue(EvidenceFusion.fuse(listOf(a, b, c)).first().confidence > 50)
+    }
+
+    @Test
     fun flockSwitchOffDropsOnlyFlockPlateCameras() {
         val raven = Hit(Category.AUDIO_SENSOR, "Flock Raven audio / gunshot sensor", 80, "", "")
         val other = Hit(Category.ALPR, "Motorola Vigilant plate reader", 70, "", "")

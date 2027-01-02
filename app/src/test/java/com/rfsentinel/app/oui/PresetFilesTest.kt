@@ -50,7 +50,7 @@ class PresetFilesTest {
             "Airbus" to "Airbus", "Axon equipment" to "Private")
         for (name in OuiWatchlist.availablePresets) {
             val entries: List<OuiEntry> = Gson().fromJson(File("src/main/assets/oui_presets/$name.json").readText(), type)
-            for (e in entries.filter { !it.isNameRule && !it.isVendorRule && it.prefix.length < 17 }) {
+            for (e in entries.filter { !it.isNameRule && !it.isStartsRule && !it.isVendorRule && it.prefix.length < 17 }) {
                 val hex = e.prefix.replace(":", "").uppercase()
                 val registrant = ieee[hex]
                 if (e.prefix == "D8:1F:65") continue // IEEE "Private"; field-attributed to Axon (documented)
@@ -81,6 +81,6 @@ class PresetFilesTest {
         val byKey = entries.associateBy { it.prefix }
         assertEquals(65, byKey["8C:1F:64:DF:0"]?.score)            // Cyberkar MA-S block
         assertEquals(Category.ALPR.name, byKey["00:BF:15"]?.category) // Genetec
-        assertTrue(byKey.containsKey("name:BC-03"))                // Getac body cam (police pilot)
+        assertTrue(byKey.containsKey("starts:BC-03"))                // Getac body cam (police pilot)
     }
 }

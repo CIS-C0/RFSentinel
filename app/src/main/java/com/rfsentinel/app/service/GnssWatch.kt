@@ -80,7 +80,7 @@ object GnssWatch {
                 runCatching { android.provider.Settings.Global.getInt(it.contentResolver, android.provider.Settings.Global.AUTO_TIME) == 1 }.getOrNull()
             } ?: false
             emit(analyzer.onFix(GnssAnalyzer.Fix(loc.time, System.currentTimeMillis() - ageMs.coerceAtLeast(0),
-                loc.latitude, loc.longitude, loc.accuracy, networkClock)))
+                loc.latitude, loc.longitude, loc.accuracy, networkClock, loc.speed.takeIf { loc.hasSpeed() })))
         }
     }
 

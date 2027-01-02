@@ -1163,7 +1163,7 @@ class ScanForegroundService : Service() {
         val shop = com.rfsentinel.app.detect.FixedRouter.quiet(mac, c.hits, a.name, a.wifi?.capabilities, from?.latitude, from?.longitude)
         if (!shop) noteLocating(mac)
 
-        maybeLog(a, best, c.vendor, loc, now, via, shop)
+        maybeLog(a, c.hits, c.vendor, loc, now, via, shop)
         if (!quiet && !shop) maybeAlert(a, best, c.hits, now, via)
         if (!quiet) radarHeard(mac, a.rssi)
         // Following is about this phone: a device near another Sentinel isn't following it. New at the watched place isn't either:
@@ -1225,7 +1225,8 @@ class ScanForegroundService : Service() {
             wps = wps, fingerprint = fingerprint, at = at, traits = traits, previous = previous)
         val hits = OuiWatchlist.probeHits(ssids) + OuiWatchlist.fingerprintHits(fingerprint) + OuiWatchlist.wpsHits(wps) +
             OuiWatchlist.fingerprintHits(skeleton?.let { com.rfsentinel.app.usb.ProbeIntel.shapeKey(it) }) +
-            OuiWatchlist.fingerprintHits(wps?.uuid?.let { com.rfsentinel.app.usb.ProbeIntel.uuidKey(it) })
+            OuiWatchlist.fingerprintHits(wps?.uuid?.let { com.rfsentinel.app.usb.ProbeIntel.uuidKey(it) }) +
+            listOfNotNull(com.rfsentinel.app.detect.VehicleRouter.seeking(mac, ssids))
         if (hits.isEmpty()) return
         val before = probeHits[mac]
         probeHits[mac] = now to hits
@@ -1780,7 +1781,7 @@ class ScanForegroundService : Service() {
         // The user's own board likewise, unless they put its very address on the watchlist.
         val own = com.rfsentinel.app.esp.OwnBoards.isOwn(this, a.mac, now) && OuiWatchlist.customAddressEntry(a.mac)?.let { com.rfsentinel.app.util.MacUtil.hex(it.prefix).length == 12 } != true
         val raw = if (ignored || own) emptyList() else SignatureEngine.classify(a) +
-            OuiWatchlist.hits(a.mac, a.name, listOfNotNull(macVendor) + companyVendors) +
+            OuiWatchlist.hits(a.mac, a.name, listOfNotNull(macVendor) + companyVendors, a.randomBle) +
             OuiWatchlist.advertHits(a) +
             OuiWatchlist.comboHits(com.rfsentinel.app.oui.ComboRule.Facts(a.name, listOfNotNull(macVendor) + companyVendors,
                 com.rfsentinel.app.oui.ComboRule.band(a.isBle, a.wifi?.frequencyMhz),
@@ -1788,11 +1789,14 @@ class ScanForegroundService : Service() {
                 identity.type, a.rssi)) +
             DeviceRegistry.inheritedHits(a.mac) +
             listOfNotNull(DeviceRegistry.clusterHit(a.mac, now), com.rfsentinel.app.sdr.P25Link.hitFor(a.mac)) +
-            espHits[a.mac]?.takeIf { now - it.first < ESP_HIT_TTL_MS }?.second.orEmpty() +
+            // A board goes by the company ID alone; this phone hears the rest of the advert.
+            espHits[a.mac]?.takeIf { now - it.first < ESP_HIT_TTL_MS }?.second.orEmpty()
+                .filterNot { it.category == Category.BODY_CAM && SignatureEngine.borrowsTaserId(a) } +
             probeHits[a.mac]?.takeIf { now - it.first < ESP_HIT_TTL_MS }?.second.orEmpty() +
             extra
         val noAirTags = Prefs.excludeAirTags(this)
-        val kept = DeviceIntel.dropTrainRouter(com.rfsentinel.app.detect.FlockNoise.filter(com.rfsentinel.app.detect.VehicleRouter.refine(raw, a), a.name, OuiWatchlist.flockRegion, Prefs.flockCameras(this)), a)
+        val kept = DeviceIntel.dropTrainRouter(com.rfsentinel.app.detect.FlockNoise.filter(com.rfsentinel.app.detect.VehicleRouter.refine(raw, a), a.name, OuiWatchlist.flockRegion, Prefs.flockCameras(this),
+            a.wifi, OuiWatchlist.flockRare), a)
         // Non-stop probing backs up a fixed-camera match that survived the noise filters (never alone).
         val sifted = kept + listOfNotNull(com.rfsentinel.app.detect.ProbeBehaviour.supportHit(a, kept))
         val (on, off) = sifted.filter { !(noAirTags && SignatureEngine.isAppleFindMy(it)) }
@@ -1807,8 +1811,9 @@ class ScanForegroundService : Service() {
             if (hits.isNotEmpty()) a else prev?.matched)
     }
 
-    private fun maybeLog(a: Advert, best: Hit, vendor: String?, loc: Location?, now: Long, via: String? = null, shop: Boolean = false) {
+    private fun maybeLog(a: Advert, hits: List<Hit>, vendor: String?, loc: Location?, now: Long, via: String? = null, shop: Boolean = false) {
         if (via != null && !Prefs.saveLinked(this)) return
+        val best = hits.firstOrNull() ?: return
         // A maybe that became strong alerts at once, so its row doesn't wait either.
         lastLogged[a.mac]?.let { (at, tier) ->
             if (now - at < LOG_THROTTLE_MS && !com.rfsentinel.app.detect.Tier.becameStrong(tier, best.tier)) return
@@ -1817,14 +1822,16 @@ class ScanForegroundService : Service() {
         logDetection(a.mac, a.source.name, best, now, loc?.latitude, loc?.longitude,
             rssi = a.rssi, vendor = vendor, deviceName = a.name,
             radio = com.rfsentinel.app.detect.DeviceIntel.radioSummary(a),
-            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name), sign = !shop)
+            heardBy = via?.let { "via $it" } ?: com.rfsentinel.app.esp.HeardBy.own(a.mac, a.source, a.name),
+            // What the device is by itself, when a match worked out from its neighbours tops its list.
+            sign = if (shop) null else hits.firstOrNull { EmergencyFusion.family(it) != null })
     }
 
     private fun logDetection(
         mac: String, source: String, hit: Hit, now: Long, latitude: Double?, longitude: Double?,
         rssi: Int = 0, vendor: String? = null, deviceName: String? = null, radio: String? = null, heardBy: String? = null,
-        /** Counts toward [EmergencyFusion]: not a shop's own router or printer. */
-        sign: Boolean = true
+        /** What counts toward [EmergencyFusion]: nothing for a shop's own router or printer. */
+        sign: Hit? = hit
     ) {
         val tag = Prefs.gpsTaggingEnabled(this)
         val row = DetectionEntity(
@@ -1838,8 +1845,8 @@ class ScanForegroundService : Service() {
         }
         com.rfsentinel.app.link.TakCot.send(this, mac, hit.label, hit.category.shortTag, hit.confidence, latitude, longitude, now = now)
         // Swiped-away (muted) devices don't count as signs.
-        if (sign && EmergencyFusion.family(hit) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
-            synchronized(emergencyFusion) { emergencyFusion.add(hit, now, mac) }?.let { onEmergencyFused(it, now, latitude, longitude) }
+        if (sign != null && EmergencyFusion.family(sign) != null && !com.rfsentinel.app.data.AlertMutes.isMuted(this, mac, now))
+            synchronized(emergencyFusion) { emergencyFusion.add(sign, now, mac, latitude, longitude) }?.let { onEmergencyFused(it, now, latitude, longitude) }
     }
 
     private val emergencyFusion = EmergencyFusion()
@@ -3133,6 +3140,7 @@ class ScanForegroundService : Service() {
     private fun onDeauth(a: com.rfsentinel.app.usb.DeauthWatch.Attack) {
         if (!Prefs.categoryEnabled(this, Category.HACKER)) return
         val now = System.currentTimeMillis()
+        com.rfsentinel.app.detect.HackerWatch.noteDeauth(a.bssid, now)
         val ssid = DeviceRegistry.get(a.bssid)?.name
         val net = ssid?.let { "\"$it\"" } ?: "network ${a.bssid}"
         val channel = if (a.channel >= 5955) "6 GHz channel ${(a.channel - 5950) / 5}" else "channel ${a.channel}" // 6 GHz comes in MHz

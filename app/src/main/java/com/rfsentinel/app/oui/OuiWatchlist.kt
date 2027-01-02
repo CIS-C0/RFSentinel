@@ -54,6 +54,11 @@ object OuiWatchlist {
     var flockRegion = true
         private set
 
+    /** Canada on without the United States: a few Flock cameras at most, so its weakest clues only list (FlockNoise). */
+    @Volatile
+    var flockRare = false
+        private set
+
     /** Bumped on every (re)load, so a running scan can re-check devices against the new list. */
     @Volatile
     var version = 0
@@ -73,6 +78,7 @@ object OuiWatchlist {
         val byKey = linkedMapOf<String, OuiEntry>()
         val enabled = getEnabledPresets(context)
         flockRegion = enabled.none { it in NON_FLOCK_REGIONS } || "us" in enabled
+        flockRare = "canada" in enabled && "us" !in enabled
         for (preset in availablePresets.filter { it in enabled }) {
             loadPresetAsset(context, preset).forEach { byKey[it.prefix] = it }
         }
@@ -235,11 +241,14 @@ object OuiWatchlist {
         return null
     }
 
-    /** Every watchlist entry that matches, as signature hits. */
-    fun hits(mac: String, name: String?, vendors: List<String>): List<Hit> {
+    /**
+     * Every watchlist entry that matches, as signature hits. [random]: its address is a random one, which only looks
+     * like a maker's block: a listed prefix means nothing then, one of your own entries or an exact address still does.
+     */
+    fun hits(mac: String, name: String?, vendors: List<String>, random: Boolean = false): List<Hit> {
         val s = state
         val out = mutableListOf<Hit>()
-        match(mac)?.let {
+        match(mac)?.takeIf { !random || it.isCustom || MacUtil.hex(it.prefix).length == 12 }?.let {
             out += it.toHit(
                 if (MacUtil.hex(it.prefix).length == 12) "Exact address $mac is on the watchlist"
                 else "Address starts with the watchlisted prefix ${it.prefix}"

@@ -34,7 +34,7 @@ class OuiSpyBleProtocolTest {
         assertFalse(s.ble)
         assertEquals(2437, s.frequencyMhz)
         assertEquals(Category.ALPR, s.hits.single().category)
-        assertEquals(80, s.hits.single().confidence)
+        assertEquals(60, s.hits.single().confidence)
     }
 
     @Test

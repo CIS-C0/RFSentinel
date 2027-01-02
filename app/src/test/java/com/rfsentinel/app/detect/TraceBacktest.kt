@@ -29,6 +29,7 @@ class TraceBacktest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         OuiWatchlist.setEnabledPresets(app, setOf("global", "canada"))
         FixedRouter.load(emptyList())
+        VendorDb.load { File("src/main/assets", it).inputStream() }
         var hours = 0.0
         val rows = ArrayList<Row>()
         File(dir, "traces.tsv").useLines { lines ->
@@ -51,11 +52,18 @@ class TraceBacktest {
         val out = StringBuilder("%d sightings, %.1f h\n".format(rows.size, hours))
         out.appendLine("police routers caught ${routers(loud)} of ${routers(rows)}; drives with one: " +
             "${loud.filter { it.police }.map { it.trip }.toSet().size} of ${rows.filter { it.police }.map { it.trip }.toSet().size}")
-        val other = loud.filter { !it.police }
+        // In-car bridges carry the fleet's own network name.
+        val fleets = rows.filter { it.police && it.name.isNotEmpty() }.map { it.name }.toSet()
+        val fleet = loud.filter { !it.police && it.name in fleets }
+        out.appendLine("other radios of the same fleets that alert: ${fleet.size}")
+        val other = loud.filter { !it.police && it.name !in fleets }
         out.appendLine("other alerts ${other.size} (%.2f an hour), ${other.map { it.mac }.toSet().size} devices".format(other.size / hours))
         other.groupBy { it.before!!.category.name + " | " + it.before.label }.entries.sortedByDescending { it.value.size }.forEach { (k, v) ->
             out.appendLine("  ${v.size} (${v.map { it.mac }.toSet().size} devices) $k ${v.map { it.before!!.confidence }.toSet().sorted()}")
         }
+        out.appendLine("just under the threshold (40-49):")
+        rows.filter { r -> !r.police && r.before != null && r.before.confidence in 40..49 }.groupBy { it.before!!.category.name + " | " + it.before.label }
+            .entries.sortedByDescending { it.value.size }.take(40).forEach { (k, v) -> out.appendLine("  ${v.size} (${v.map { it.mac }.toSet().size} devices) $k") }
         out.appendLine("routers and printers by what they're called (not police):")
         rows.filter { r -> !r.police && r.hits.any { it.category == Category.MOBILE_PRINTER || FixedRouter.routerOnly(listOf(it)) } }
             .groupBy { it.before!!.label + " " + it.before.confidence }.entries.sortedByDescending { it.value.size }
@@ -68,7 +76,7 @@ class TraceBacktest {
     }
 
     private fun rules(a: Advert, vendor: String?): List<Hit> =
-        FlockNoise.filter(VehicleRouter.refine(SignatureEngine.classify(a) + OuiWatchlist.hits(a.mac, a.name, listOfNotNull(vendor)), a), a.name, OuiWatchlist.flockRegion, false)
+        FlockNoise.filter(VehicleRouter.refine(SignatureEngine.classify(a) + OuiWatchlist.hits(a.mac, a.name, listOfNotNull(vendor)), a), a.name, OuiWatchlist.flockRegion, false, a.wifi, OuiWatchlist.flockRare)
 
     private fun advert(f: List<String>): Advert {
         val ids = f[6].split(',').filter { it.isNotEmpty() }.map { Advert.uuid16(it.toInt(16)) }

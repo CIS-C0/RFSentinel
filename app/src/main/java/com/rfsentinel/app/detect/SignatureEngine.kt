@@ -208,14 +208,19 @@ object SignatureEngine {
 
     /**
      * Cheap smartwatches (IDO / VeryFit: IDW26 and friends) put company ID 0x034D in front of their own address
-     * and advertise service 0x0AF0. Axon gear doesn't: its payload never repeats the address.
+     * and advertise service 0x0AF0. Axon gear doesn't: its payload never repeats the address, and it has no watch's model name.
      */
     private fun isTaserIdSquatter(a: Advert, name: String, shorts: Set<Int>): Boolean {
         val payload = a.manufacturerData[CID_TASER] ?: return false
+        if (IDO_WATCH.matches(name)) return true
         val own = a.mac.split(':').mapNotNull { it.toIntOrNull(16)?.toByte() }
         val repeatsAddress = own.size == 6 && payload.size >= 6 && (0 until 6).all { payload[it] == own[it] }
-        return repeatsAddress && (UUID_IDO in shorts || IDO_WATCH.matches(name))
+        return repeatsAddress && UUID_IDO in shorts
     }
+
+    /** A Bluetooth gadget that only borrows TASER's company ID: a board that goes by the ID alone calls it Axon gear. */
+    fun borrowsTaserId(a: Advert): Boolean = a.isBle && isTaserIdSquatter(a, a.name?.trim().orEmpty(),
+        (a.serviceUuids + a.serviceData.keys).mapNotNull { Advert.shortOf(it) }.toSet())
 
     fun classify(a: Advert): List<Hit> {
         val hits = (if (a.isBle) classifyBle(a) else classifyWifi(a)) + HackerWatch.signatures(a)
@@ -350,7 +355,7 @@ object SignatureEngine {
                     "Name pattern \"Penguin-<digits>\"" + if (xuntong) " plus XUNTONG module ID 0x09C8" else "",
                     "$ACAB (ryanohoro research)")
             FS_HEX.matches(name) ->
-                hits += Hit(Category.ALPR, "Flock Safety device", if (xuntong) 80 else 70,
+                hits += Hit(Category.ALPR, if (xuntong) "Flock Safety device" else "Possible Flock Safety device", if (xuntong) 80 else 45,
                     "Name pattern \"FS-<hex>\"" + if (xuntong) " plus XUNTONG module ID 0x09C8" else " (generic white-label prefix - verify)",
                     "$ACAB (field capture 2026-06)")
             // Penguin batteries on firmware from March 2025 advertise a bare 8-12 digit ID.
@@ -496,9 +501,12 @@ object SignatureEngine {
      *    (IBR600, IBR650, S700...) sit in kiosks and cabinets: too weak to raise the router's own match.
      */
     internal fun policeVehicleSsid(ssid: String): Hit? = when {
+        // ZTE's Axon phones share their name when they make a hotspot.
+        ZTE_AXON_5G.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Possible Axon Fleet network, more likely a ZTE Axon phone", 30,
+            "WiFi network \"$ssid\" is a ZTE phone's model name; Axon's in-car networks are written \"Axon12-5g\"", AXON_FLEET_GUIDE)
         AXON_FLEET_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Police car network - Axon Fleet in-car video", 80,
             "WiFi network \"$ssid\" follows Axon's Fleet naming (\"Axon12-5g\")", AXON_FLEET_GUIDE)
-        VEHICLE_NUMBER_5G_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Possible police car network (vehicle number + -5g)", 45,
+        VEHICLE_NUMBER_5G_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, VEHICLE_NUMBER_LABEL, 45,
             "WiFi network \"$ssid\" is a vehicle number + \"-5g\", Axon's Fleet naming (\"8554-5g\"). Weak alone: " +
                 "stronger when the router is a Cradlepoint or Sierra Wireless", AXON_FLEET_GUIDE)
         CRADLEPOINT_VEHICLE_SSID.matches(ssid) -> Hit(Category.PUBLIC_SAFETY, "Cradlepoint vehicle router (default network name)", 40,
@@ -509,7 +517,7 @@ object SignatureEngine {
                 "cabinets and light vehicles", "Cradlepoint default SSID (product label); $IEEE")
         // Weak alone; on a vehicle router it backs the router match, so a familiar one still alerts (FixedRouter).
         namesPolice(ssid) -> Hit(Category.PUBLIC_SAFETY,
-            "Police network name", 45, "WiFi network \"$ssid\" names a police service. Stronger on a " +
+            POLICE_NAME_LABEL, 45, "WiFi network \"$ssid\" names a police service. Stronger on a " +
                 "Cradlepoint or Sierra Wireless router", "Network-name keywords, after Wardrive Go's emergency-router filter")
         else -> null
     }
@@ -518,7 +526,11 @@ object SignatureEngine {
     private val EMERGENCY_WORDS = setOf("police", "pd", "sheriff", "trooper", "patrol", "k9",
         "polizei", "policia", "polizia", "politie", "gendarmerie")
     private val PD_NUMBER = Regex("pd[0-9]+")
-    private val PAW_PATROL = Regex("paw[^a-z0-9]*patrol", RegexOption.IGNORE_CASE)
+    /** Jokes, cars, cartoons and volunteers: no police. */
+    private val NOT_POLICE = Regex("(?<![a-z])(paw|nissan|ski|snow|pet|dog|cat|neighbou?rhood)[^a-z0-9]*patrol|surveil|undercover|not[^a-z0-9]*(the[^a-z0-9]*)?police|grammar[^a-z0-9]*police",
+        RegexOption.IGNORE_CASE)
+    internal const val POLICE_NAME_LABEL = "Police network name"
+    internal const val VEHICLE_NUMBER_LABEL = "Possible police car network (vehicle number + -5g)"
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val LETTER_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])")
 
@@ -526,9 +538,17 @@ object SignatureEngine {
     internal fun namesPolice(ssid: String): Boolean = policeName(ssid)
     private val policeName = Memo { ssid ->
         // "pd" is two letters any serial can hold ("AB36PD"): alone or in front of a number only ("PD12").
-        !PAW_PATROL.containsMatchIn(ssid) && ssid.lowercase().split(NON_ALNUM).any { w ->
+        !NOT_POLICE.containsMatchIn(ssid) && ssid.lowercase().split(NON_ALNUM).any { w ->
             w in EMERGENCY_WORDS || PD_NUMBER.matches(w) || w.split(LETTER_DIGIT).any { it != "pd" && it in EMERGENCY_WORDS }
         }
+    }
+
+    /** The only police word in [ssid] is "pd", with no unit next to it ("Jones-PD", not "PD-12" or "PD_Unit4"). */
+    internal fun onlyInitials(ssid: String): Boolean {
+        val words = ssid.lowercase().split(NON_ALNUM).filter { it.isNotEmpty() }
+        val at = words.indexOf("pd")
+        return at >= 0 && words.none { it != "pd" && (it in EMERGENCY_WORDS || PD_NUMBER.matches(it)) } &&
+            words.getOrNull(at + 1)?.let { it[0].isDigit() || it.startsWith("unit") || it.startsWith("car") } != true
     }
 
     /**
@@ -551,18 +571,27 @@ object SignatureEngine {
         if (AXON_FLEET_SSID.matches(ssid)) return null // an in-car network: policeVehicleSsid
         AXON_BODY_SSID.find(ssid)?.let { m ->
             val gen = m.groupValues[1]
-            return Hit(Category.BODY_CAM, "Axon Body $gen camera (pairing network)", 80,
-                "WiFi network \"$ssid\": Axon Body $gen cameras open an \"AB$gen-\" network while pairing",
+            // A camera's network ends in its serial; "AB3-Home" is someone's initials.
+            val serial = m.groupValues[2].let { s -> s.length >= 5 && s.all { it.isLetterOrDigit() } && s.count { it.isDigit() } >= 3 }
+            return Hit(Category.BODY_CAM, "Axon Body $gen camera (pairing network)", if (serial) 80 else 35,
+                "WiFi network \"$ssid\": Axon Body $gen cameras open an \"AB$gen-\" network while pairing" +
+                    if (serial) "" else ", but with a serial number after it - verify",
                 "Axon admin documentation; $SIGNALSWEEP")
         }
         if (ssid.startsWith("AXON-", ignoreCase = true)) {
-            return Hit(Category.BODY_CAM, "Axon device hotspot (body camera or in-car)", 75,
-                "WiFi network \"$ssid\": the \"AXON-\" hotspot Axon devices open", "Axon admin documentation; $SIGNALSWEEP")
+            val id = ssid.substring(5)
+            val device = id.length >= 4 && id.any { it.isDigit() } && !ZTE_AXON.containsMatchIn(ssid)
+            return Hit(Category.BODY_CAM, "Axon device hotspot (body camera or in-car)", if (device) 75 else 35,
+                "WiFi network \"$ssid\": the \"AXON-\" hotspot Axon devices open" + if (device) "" else ". A ZTE Axon phone or a made-up name fits too - verify",
+                "Axon admin documentation; $SIGNALSWEEP")
         }
         return null
     }
 
-    private val AXON_BODY_SSID = Regex("^AB([234])-", RegexOption.IGNORE_CASE)
+    private val AXON_BODY_SSID = Regex("^AB([234])-(.*)", RegexOption.IGNORE_CASE)
+    /** ZTE's Axon phones: Axon 7, 9 Pro, 10 Pro, 11, 20, 30 Ultra, 40, 50, 60... */
+    private val ZTE_AXON = Regex("^axon[-_ ]?(7|9|10|11|20|30|40|50|60)([-_ ]*(pro|ultra|mini|max|lite|se|5g))*$", RegexOption.IGNORE_CASE)
+    private val ZTE_AXON_5G = Regex("^axon (10|11|20|30|40|50|60) 5g$", RegexOption.IGNORE_CASE)
     private val AXON_FLEET_SSID = Regex("^axon[-_ ]?\\d{1,6}[-_ ]?5g$", RegexOption.IGNORE_CASE)
     private val VEHICLE_NUMBER_5G_SSID = Regex("^\\d{2,6}[-_ ]5g$", RegexOption.IGNORE_CASE)
     private val CRADLEPOINT_VEHICLE_SSID = Regex("^(ibr(9|11|17)\\d\\d[a-z]{0,4}|r1900|r2100|r2400|r920|r980)-[0-9a-f]{3}(-5g)?$", RegexOption.IGNORE_CASE)
@@ -645,9 +674,10 @@ object SignatureEngine {
         if (w != null && w.client && w.wildcardProbe && !isLocallyAdministered(a.mac) &&
             a.mac.replace(":", "").uppercase().take(6) in FLOCK_PROBE_PREFIXES) {
             val prefix = fmtPrefix(a.mac.replace(":", "").uppercase().take(6))
-            hits += if (w.flockProbeIe) Hit(Category.ALPR, "Flock Safety camera (probe request)", 75,
+            // The element is the standard's own (Multiband Operation, cellular data state): it adds a little, not a proof.
+            hits += if (w.flockProbeIe) Hit(Category.ALPR, "Flock Safety camera (probe request)", 65,
                 "Wildcard probe requests from a WiFi module Flock cameras use ($prefix), carrying the Wi-Fi Alliance " +
-                    "element 50:6F:9A:16 03 01 03 Flock cameras send. Ordinary devices with the same chip can match - verify",
+                    "element 50:6F:9A:16 03 01 03 Flock cameras send. Other recent devices with the same chip send it too - verify",
                 "$SIGNALSWEEP; DeFlock / flock-you research")
             else Hit(Category.ALPR, "Possible Flock camera (probe request)", 60,
                 "Wildcard probe requests from a WiFi module Flock cameras use ($prefix). In field tests this caught " +
@@ -673,7 +703,7 @@ object SignatureEngine {
         }
         // Vendor-documented in-car network names (access points only: a client's name is
         // its WPS device name, not a network).
-        if (a.wifi?.client != true) policeVehicleSsid(ssid)?.let { hits += it }
+        if (a.wifi?.client != true) policeVehicleSsid(ssid)?.let { hits += VehicleRouter.weigh(it, ssid, a.mac) }
         a.wifi?.infoElements?.firstOrNull { it.first == 221 && RemoteId.isWifiIe(it.second) }?.let {
             hits += if (RemoteId.isFrenchIe(it.second))
                 Hit(Category.DRONE, "Drone broadcasting its French electronic ID (WiFi)", 95,
@@ -707,7 +737,8 @@ object SignatureEngine {
                     "WiFi address registered to $owner", "$IEEE; $ACAB")
             }
             ALPR_MAKER_PREFIXES.match(a.mac)?.let { (prefix, maker) ->
-                hits += Hit(Category.ALPR, "$maker traffic / plate-camera hardware", 60,
+                // Ubicquia's are streetlight controllers; only some power a plate reader.
+                hits += Hit(Category.ALPR, "$maker traffic / plate-camera hardware", if (maker == "Ubicquia") 45 else 60,
                     "WiFi address in $maker's registered block ${fmtPrefix(prefix)} - enforcement-camera maker, verify",
                     "$IEEE; $ACAB (alpr_candidates)")
             }
@@ -729,6 +760,10 @@ object SignatureEngine {
     /** DJI's handheld cameras, gimbals and microphones share its address blocks; they aren't drones. */
     private val DJI_HANDHELD = Regex("^(dji ?)?(osmo|om ?\\d|rs ?\\d|ronin|mic\\b|mic ?(mini|\\d))", RegexOption.IGNORE_CASE)
 
+    /** Names DJI's and Parrot's aircraft and controllers use. */
+    private val DRONE_NAME = Regex("mavic|tello|phantom|^spark|inspire|matrice|avata|agras|mini ?[2-5se]\\b|^(dji )?(air|neo|flip|fpv)\\b|^dji[-_](rc|fly|goggles|air|mini)|goggles|" +
+        "anafi|bebop|ardrone|skycontroller|^(disco|mambo|swing|airborne|rolling ?spider|jumping)", RegexOption.IGNORE_CASE)
+
     private fun droneByPrefix(a: Advert): Hit? {
         if (a.randomBle || isLocallyAdministered(a.mac)) return null
         if (a.name?.trim()?.let { DJI_HANDHELD.containsMatchIn(it) } == true) return null
@@ -738,8 +773,11 @@ object SignatureEngine {
         if (vendor == "Parrot" && a.wifi?.client == true)
             return Hit(Category.DRONE, "Parrot device looking for WiFi (car system, speaker or drone controller)", 35,
                 "Address in Parrot's registered block ${fmtPrefix(prefix)}, but it asks for networks: Parrot's drones make their own", IEEE)
-        return Hit(Category.DRONE, "$vendor equipment (drone or controller)", 60,
-            "Address in $vendor's registered block ${fmtPrefix(prefix)}; no Remote ID decoded",
+        // DJI and Parrot also make cameras, microphones, power stations and car kits: without a drone's name it's listed only.
+        val drone = vendor != "Parrot" && !vendor.startsWith("DJI") || DRONE_NAME.containsMatchIn(a.name?.trim().orEmpty())
+        return Hit(Category.DRONE, "$vendor equipment (drone or controller)", if (drone) 60 else 45,
+            "Address in $vendor's registered block ${fmtPrefix(prefix)}; no Remote ID decoded" +
+                if (drone) "" else ", and its name isn't a drone's: $vendor makes other gadgets too",
             "$IEEE; $ACAB")
     }
 

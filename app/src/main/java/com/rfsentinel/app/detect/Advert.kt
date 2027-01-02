@@ -63,10 +63,14 @@ class Advert(
     val isBle get() = source == Source.BLE
     /**
      * The radio reported a random address: its first bytes only look like a maker's block.
-     * shortcut: Android 14 and older don't report the type, so a random address can still read as a maker there; nothing to upgrade to.
+     * Android 14 and older don't report the type: there, a phone's or computer's own adverts give it away ([phoneAdvert]).
      */
     val randomBle get() = addressType == AddressType.RANDOM_STATIC || addressType == AddressType.RESOLVABLE_PRIVATE ||
-        addressType == AddressType.NON_RESOLVABLE
+        addressType == AddressType.NON_RESOLVABLE || (isBle && addressType != AddressType.PUBLIC && phoneAdvert)
+
+    /** Sent by a phone, tablet or computer, which always use random addresses. Not an iBeacon or HomeKit (Apple's types 0x02, 0x06, 0x11): any maker's gadget sends those. */
+    private val phoneAdvert get() = manufacturerData[0x004C]?.let { it.isNotEmpty() && it[0].toInt() !in setOf(0x02, 0x06, 0x11) } == true ||
+        manufacturerData[0x0006]?.let { it.isNotEmpty() && it[0].toInt() == 0x01 } == true
     val isWifi get() = source == Source.WIFI
 
     companion object {

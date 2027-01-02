@@ -104,7 +104,9 @@ object OuiSpyRecon {
             companyId = if (type.equals("BLE_CID", true)) match.toIntOrNull(16) else null,
             serviceUuid16 = if (type.equals("BLE_SVC", true)) match.toIntOrNull(16) else null,
             // Trackers are left to RF Sentinel's own follow-me check: one nearby is no alert by itself.
-            hits = if (category == null) emptyList() else listOf(Hit(category, label, 70, "Reported by the OUI-SPY board ($type $match)", SOURCE))
+            hits = if (category == null) emptyList() else listOf(Hit(category, label,
+                // The company ID alone is also on cheap watches that borrow it.
+                if (category == Category.BODY_CAM && type.equals("BLE_CID", true)) 60 else 70, "Reported by the OUI-SPY board ($type $match)", SOURCE))
         )
     }
 

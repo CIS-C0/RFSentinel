@@ -97,7 +97,7 @@ object OuiSpyReports {
         val tier = o.number("detection_tier")
         val signature = o.text("matched_signature")
         val hit = when {
-            "wildcard_probe" in method -> Hit(Category.ALPR, "Flock camera (wildcard probe)", 80,
+            "wildcard_probe" in method -> Hit(Category.ALPR, "Possible Flock camera (wildcard probe)", 60,
                 "Reported by OUI-Spy: a Flock-style network probe ($method)", SOURCE)
             method == "wifi_ssid" -> Hit(Category.ALPR, "Flock camera (Wi-Fi name)", 80,
                 "Reported by OUI-Spy: Flock network name \"${o.text("ssid") ?: "?"}\"", SOURCE)
@@ -126,7 +126,8 @@ object OuiSpyReports {
             mac = mac, rssi = o.number("rssi") ?: -90, ble = ble,
             companyId = if (type == "BLE_CID") match.toIntOrNull(16) else null,
             serviceUuid16 = if (type == "BLE_SVC") match.toIntOrNull(16) else null,
-            hits = listOf(Hit(Category.BODY_CAM, "Axon equipment", 75, "Reported by OUI-Spy AXEOFF ($type $match)", SOURCE))
+            // The company ID alone is also on cheap watches that borrow it.
+            hits = listOf(Hit(Category.BODY_CAM, "Axon equipment", if (type == "BLE_CID") 60 else 75, "Reported by OUI-Spy AXEOFF ($type $match)", SOURCE))
         )
     }
 

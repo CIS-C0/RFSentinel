@@ -86,7 +86,7 @@ class SignalSweepIdeasTest {
         assertEquals(60, bare?.confidence)
         val withIe = alpr(client("E0:0A:F6:12:34:56", wildcard = true, ie = true))
         assertEquals("Flock Safety camera (probe request)", withIe?.label)
-        assertEquals(75, withIe?.confidence)
+        assertEquals(65, withIe?.confidence)
     }
 
     @Test
@@ -137,6 +137,11 @@ class SignalSweepIdeasTest {
         assertEquals(80, ab3.confidence)
         assertEquals("Axon Body 4 camera (pairing network)", SignatureEngine.classify(ap("00:11:22:33:44:56", "ab4-1")).first().label)
         assertEquals("Axon device hotspot (body camera or in-car)", SignatureEngine.classify(ap("00:11:22:33:44:57", "AXON-7F2A")).first().label)
+        // Someone's initials, and ZTE's Axon phones sharing their connection: listed only.
+        assertEquals(80, SignatureEngine.axonPairingSsid("AB4-D01A12345")!!.confidence)
+        assertEquals(75, SignatureEngine.axonPairingSsid("AXON-7F2A")!!.confidence)
+        for (n in listOf("AB3-Home", "ab4-1", "AB2-Garage", "AXON-10 Pro", "AXON-30 Ultra", "Axon-team"))
+            assertTrue(n, SignatureEngine.axonPairingSsid(n)!!.confidence < 50)
         // Not these: an Axon Fleet in-car network has its own rule; other "AB" names are nothing.
         assertNull(SignatureEngine.axonPairingSsid("Axon12-5g"))
         assertNull(SignatureEngine.axonPairingSsid("AB5-Home"))

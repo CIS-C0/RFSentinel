@@ -23,7 +23,7 @@ object RawSignatures {
         PS49("4.9 GHz public-safety transmitter", 80),
         COFDM("Video transmitter (COFDM)", 70),
         MESH("Tactical mesh radio", 60),
-        CARRIER("Continuous narrow transmitter", 55),
+        CARRIER("Continuous narrow transmitter", 45),
         /** Mostly buses where they carry the same radio as fire trucks: listed, never alerted (user, 2026-12-21). */
         HOPPER("Possible bus or fire truck priority radio", 50, alerts = false),
         /** It hops, too slowly for Bluetooth and too fast for [HOPPER]: no telling what it is. */

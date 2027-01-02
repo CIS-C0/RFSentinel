@@ -47,6 +47,10 @@ object PatrolCluster {
     private const val ROLE_CAR_PRINTER = "in-car ticket printer"
     private const val ROLE_RADIO = "two-way radio"
     private const val ROLE_ROUTER = "vehicle cellular router"
+    /** Getac's laptops and tablets ride in utility trucks and ambulances as well. */
+    private const val ROLE_RUGGED = "rugged laptop / body cam"
+    /** i-PRO makes police body and in-car cameras, and the surveillance cameras of shops. */
+    private const val ROLE_IPRO = "i-PRO camera"
     /**
      * Roles from makers whose products are mostly civilian (remote starters, medical and
      * gas-detection gear, label printers): they add to a group but can't make one on their own, so an
@@ -57,7 +61,10 @@ object PatrolCluster {
      * Gear that police cars carry but so do guards, utility trucks and shops: one of these needs a
      * second, different one (a radio and a router) or a police-specific role to make a group.
      */
-    private val DUAL_USE_ROLES = setOf(ROLE_RADIO, ROLE_ROUTER)
+    private val DUAL_USE_ROLES = setOf(ROLE_RADIO, ROLE_ROUTER, ROLE_RUGGED, ROLE_IPRO)
+
+    /** Plate readers made for patrol cars. The others (Flock, Jenoptik, toll gantries...) stand on poles, next to a router of their own. */
+    private val CAR_PLATE_READER = Regex("genetec|autovu|neology|elsag|selex|adaptive recognition", RegexOption.IGNORE_CASE)
 
     private val ROLE_BY_VENDOR = listOf(
         Regex("axon|taser", RegexOption.IGNORE_CASE) to "Axon / TASER gear",
@@ -68,32 +75,41 @@ object PatrolCluster {
         Regex("dräger|draeger", RegexOption.IGNORE_CASE) to ROLE_SCREENING,
         Regex("fortin vehicle|fortin electronic", RegexOption.IGNORE_CASE) to ROLE_INTERFACE,
         Regex("cyberkar", RegexOption.IGNORE_CASE) to "in-car computer / console",
-        Regex("getac", RegexOption.IGNORE_CASE) to "rugged laptop / body cam",
+        Regex("getac", RegexOption.IGNORE_CASE) to ROLE_RUGGED,
         Regex("genetec", RegexOption.IGNORE_CASE) to "plate reader",
-        Regex("stalker|decatur|police speed radar", RegexOption.IGNORE_CASE) to "police radar",
+        Regex("\\bstalker|\\bdecatur|police speed radar", RegexOption.IGNORE_CASE) to "police radar",
         Regex("lightbar|siren controller|patrol products|police vehicle upfit", RegexOption.IGNORE_CASE) to "emergency-vehicle equipment",
-        Regex("utility,? inc|digital ally|watchguard|i-pro|zepcam", RegexOption.IGNORE_CASE) to "police camera"
+        Regex("\\bi-pro\\b", RegexOption.IGNORE_CASE) to ROLE_IPRO,
+        // WatchGuard Technologies makes office firewalls; WatchGuard Video made police cameras.
+        Regex("\\butility,? inc|digital ally|watchguard(?! tech)|zepcam", RegexOption.IGNORE_CASE) to "police camera"
     )
 
     private val ROLE_BY_NAME = listOf(
         Regex("^(RJ-4|PJ-[78])", RegexOption.IGNORE_CASE) to ROLE_PRINTER,
-        Regex("^(BC-0\\d|HS-01)", RegexOption.IGNORE_CASE) to "rugged laptop / body cam"
+        Regex("^(BC-0\\d|HS-01)", RegexOption.IGNORE_CASE) to ROLE_RUGGED
     )
 
     /** The patrol-kit role of a device, or null if it's ordinary. */
     fun roleOf(allHits: List<Hit>, vendor: String?, name: String?): String? {
         val hits = allHits.filter { it.source != SOURCE }
-        hits.firstOrNull { it.category == Category.BODY_CAM }?.let { return "body camera" }
-        hits.firstOrNull { it.category == Category.ALPR }?.let { return "plate reader" }
+        // Not on a hint: a pairing name anyone can type, or a Getac known only by its name.
+        if (hits.any { it.category == Category.BODY_CAM && it.confidence >= MIN_SPECIFIC && !it.label.contains("getac", ignoreCase = true) }) return "body camera"
+        if (hits.any { it.category == Category.ALPR && it.confidence >= MIN_SPECIFIC && CAR_PLATE_READER.containsMatchIn(it.label) }) return "plate reader"
+        // Motorola's former Avigilon address block: a building's surveillance camera, not a radio.
+        val avigilon = hits.any { it.label.contains("avigilon", ignoreCase = true) }
         // A printer by its own match only: Zebra's address is also on store access points, scanners and tablets.
         val text = listOfNotNull(vendor?.takeUnless { roleByVendor(it) == ROLE_PRINTER }) + hits.filter {
             it.category == Category.PUBLIC_SAFETY || it.category == Category.MOBILE_PRINTER && it.confidence >= MIN_PRINTER
         }.map { it.label }
-        text.forEach { t -> roleByVendor(t)?.let { return it.takeUnless { r -> r == ROLE_ROUTER && VehicleRouter.ordinary(name) } } }
+        text.forEach { t -> roleByVendor(t)?.let {
+            return it.takeUnless { r -> r == ROLE_ROUTER && VehicleRouter.ordinary(name) || r == ROLE_RADIO && avigilon }
+        } }
         return name?.let { roleByName(it) }
     }
     /** Under this a printer match is only its maker's name. */
     private const val MIN_PRINTER = 35
+    /** Under this a body camera or plate reader match is only a hint. */
+    private const val MIN_SPECIFIC = 45
     private val roleByVendor = Memo { t -> ROLE_BY_VENDOR.firstOrNull { it.first.containsMatchIn(t) }?.second }
     private val roleByName = Memo { n -> ROLE_BY_NAME.firstOrNull { it.first.containsMatchIn(n) }?.second }
 
@@ -104,9 +120,9 @@ object PatrolCluster {
     fun isVehicle(roles: Set<String>, moving: Set<String> = roles): Boolean {
         if (roles.size < 2) return false
         val core = roles - SUPPORT_ROLES
-        // A router and the ticket printer made for patrol cars is a kit too, unless one is a shop's own ([moving]: the
-        // roles of gear not bolted down). Not a radio and that printer: stockrooms have both.
-        return (core - DUAL_USE_ROLES).isNotEmpty() || core.size >= 2 || (ROLE_ROUTER in moving && ROLE_CAR_PRINTER in moving)
+        // Dual-use gear only counts when it isn't bolted down ([moving]: the roles of gear that isn't). A router and the
+        // ticket printer made for patrol cars is a kit too. Not a radio and that printer: stockrooms have both.
+        return (core - DUAL_USE_ROLES).isNotEmpty() || (core intersect moving).size >= 2 || (ROLE_ROUTER in moving && ROLE_CAR_PRINTER in moving)
     }
 
     /** Groups of at least two different roles that are travelling / parked together. */

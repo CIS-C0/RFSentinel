@@ -119,6 +119,8 @@ class J2735Test {
         val h = V2x.hit(m)!!
         assertEquals("Traffic light giving priority to an ambulance", h.label)
         assertEquals(90, h.confidence)
+        // It doesn't say who got the green: most often a bus.
+        assertEquals(55, V2x.hit(V2x.decode(wsm(J2735.SSM, ssm(4, null)))!!)!!.confidence)
     }
 
     private fun bsm(siren: Int?, lights: Int?, response: Int? = null, transmissionBits: Int = 3) = W()

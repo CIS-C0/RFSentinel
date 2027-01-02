@@ -122,7 +122,9 @@ class DetectionTest {
         assertEquals(80, best(ble(name = "FS Ext Battery"))?.confidence)
         assertEquals(70, best(ble(name = "Penguin-1234567890"))?.confidence)
         assertEquals(80, best(ble(name = "Penguin-1234567890", mfg = mapOf(0x09C8 to bytes(0))))?.confidence)
-        assertEquals(70, best(ble(name = "FS-BEC46A"))?.confidence)
+        // "FS-" and six hex digits is also a white-label gadget's name: listed, unless the radio module is one Flock uses.
+        assertEquals(45, best(ble(name = "FS-BEC46A"))?.confidence)
+        assertEquals(80, best(ble(name = "FS-BEC46A", mfg = mapOf(0x09C8 to bytes(0))))?.confidence)
         // Near misses must not match.
         assertNull(best(ble(name = "Penguin-abc")))
         assertNull(best(ble(name = "My penguin speaker")))

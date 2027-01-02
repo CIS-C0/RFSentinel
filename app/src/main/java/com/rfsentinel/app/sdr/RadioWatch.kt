@@ -238,7 +238,7 @@ class RadioWatch(
         if (!active) cell.baseline = cell.baseline * (1 - CELL_ALPHA) + level * CELL_ALPHA
         if (cell.visits < LEARN_SWEEPS || !active) return
         val firstNet = band.kind == Kind.FIRSTNET
-        val confidence = if (rise >= CELL_RISE_DB * 3) (if (firstNet) 65 else 55) else (if (firstNet) 50 else 40)
+        val confidence = if (rise >= CELL_RISE_DB * 3) (if (firstNet) 65 else 45) else (if (firstNet) 45 else 40)
         found += Event(centerHz, rise, band, confidence, repeat = now - cell.lastEvent < REPEAT_MS)
     }
 
@@ -251,7 +251,8 @@ class RadioWatch(
             band.kind == Kind.PUBLIC_SAFETY_MOBILE -> when { snr >= min + 10 -> 75; snr >= min -> 60; else -> return null }
             // TETRA time slots on the handset band: an emergency-services radio, and a strong sign even when weaker.
             band.kind == Kind.TETRA && tdma -> tetraMinDb(min, city).let { t -> when { snr >= t + 10 -> 80; snr >= t -> 65; else -> return null } }
-            else -> when { snr >= min + 15 -> 55; snr >= min + 5 -> 35; else -> return null }
+            // Taxis, builders and security guards talk here too: loud means close, not police. Yours (custom) still alert.
+            else -> when { snr >= min + 15 -> if (band.kind == Kind.CUSTOM) 55 else 45; snr >= min + 5 -> 35; else -> return null }
         }
         return Event(f, snr, band, confidence, repeat = now - ch.lastEvent < REPEAT_MS, tdma = tdma)
     }

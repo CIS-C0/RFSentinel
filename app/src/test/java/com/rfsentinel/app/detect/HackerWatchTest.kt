@@ -10,8 +10,8 @@ import org.junit.Test
 class HackerWatchTest {
     @Before fun reset() = HackerWatch.reset()
 
-    private fun ble(mac: String, name: String? = null, uuids: List<Int> = emptyList(), mfr: Map<Int, ByteArray> = emptyMap()) =
-        Advert(mac = mac, source = Advert.Source.BLE, rssi = -60, name = name,
+    private fun ble(mac: String, name: String? = null, uuids: List<Int> = emptyList(), mfr: Map<Int, ByteArray> = emptyMap(), rssi: Int = -60) =
+        Advert(mac = mac, source = Advert.Source.BLE, rssi = rssi, name = name,
             serviceUuids = uuids.map { Advert.uuid16(it) }, manufacturerData = mfr, timestamp = 0L)
 
     private fun ap(mac: String, ssid: String, caps: String, ies: List<Pair<Int, ByteArray>> = emptyList()) =
@@ -68,7 +68,31 @@ class HackerWatchTest {
         assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:11", "TP-Link_Extender", "[WPA2-PSK-CCMP][ESS]")))
         assertEquals(30, HackerWatch.evilTwin(ap("66:77:88:00:00:13", "TP-Link_Extender", "[ESS]"))!!.confidence)
         assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:12", "TextNext", "[WPA2-PSK-CCMP][ESS]")))
-        assertEquals(60, HackerWatch.evilTwin(ap("66:77:88:00:00:14", "TextNext", "[ESS]"))!!.confidence)
+        assertEquals(45, HackerWatch.evilTwin(ap("66:77:88:00:00:14", "TextNext", "[ESS]"))!!.confidence)
+    }
+
+    @Test
+    fun aTwinAlertsWhenPhonesAreThrownOffTheRealNetwork() {
+        assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:12", "TextNext", "[WPA2-PSK-CCMP][ESS]")))
+        HackerWatch.noteDeauth("00:11:22:00:00:12", 0L)
+        assertEquals(80, HackerWatch.evilTwin(ap("66:77:88:00:00:14", "TextNext", "[ESS]"))!!.confidence)
+        // Someone else's network under attack says nothing about this one.
+        assertNull(HackerWatch.evilTwin(ap("00:11:22:00:00:15", "Bakery", "[WPA2-PSK-CCMP][ESS]")))
+        assertEquals(45, HackerWatch.evilTwin(ap("66:77:88:00:00:16", "Bakery", "[ESS]"))!!.confidence)
+    }
+
+    @Test
+    fun aCrowdOfPhonesNearAndFarIsNotAFlood() {
+        val popup = mapOf(0x004C to byteArrayOf(0x0F, 0x05))
+        for (i in 0 until HackerWatch.SPAM_THRESHOLD * 2)
+            assertNull(HackerWatch.bleSpam(ble("AA:BB:CE:00:00:%02X".format(i), mfr = popup, rssi = -45 - i % 50), 1_000L + i * 100))
+    }
+
+    @Test
+    fun theSerialServiceAloneIsNotASkimmerAlert() {
+        val a = ble("AA:BB:CC:00:02:00", uuids = listOf(0x1101))
+        assertTrue(HackerWatch.signatures(a).filter { it.category == Category.SKIMMER }.all { it.confidence < 50 })
+        assertTrue(HackerWatch.signatures(ble("AA:BB:CC:00:02:01", name = "HC-05")).any { it.category == Category.SKIMMER && it.confidence >= 50 })
     }
 
     @Test

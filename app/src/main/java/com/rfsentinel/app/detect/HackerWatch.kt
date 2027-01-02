@@ -126,19 +126,20 @@ object HackerWatch {
         if (a.source == Advert.Source.BLE) {
             val shorts = a.serviceUuids.mapNotNull { Advert.shortOf(it) }.toSet()
             if (SKIMMER_NAME.containsMatchIn(name)) {
-                hits += Hit(Category.SKIMMER, "Possible card skimmer (Bluetooth module)", 70,
+                hits += Hit(Category.SKIMMER, "Possible card skimmer (Bluetooth module)", 60,
                     "Advertised name \"$name\": the default name of the cheap serial modules built into card skimmers " +
                         "(gas pumps, ATMs). Hobby projects use them too - check the payment terminal.", SRC)
             } else if (UUID_SPP in shorts) {
-                hits += Hit(Category.SKIMMER, "Possible card skimmer (Bluetooth module)", 50,
-                    "Advertises the serial-port service 0x1101 used by skimmer modules - verify", SRC)
+                // Listed only: receipt printers, scanners and car adapters advertise it as well.
+                hits += Hit(Category.SKIMMER, "Possible card skimmer (Bluetooth module)", 40,
+                    "Advertises the serial-port service 0x1101 used by skimmer modules, and by many printers and scanners - verify", SRC)
             }
             when {
                 shorts.any { it in FLIPPER_UUIDS } -> hits += Hit(Category.HACKER, "Flipper Zero", 90,
                     "Flipper's own Bluetooth service UUID (one per case colour)", SRC)
                 CID_FLIPPER in a.manufacturerData -> hits += Hit(Category.HACKER, "Flipper Zero", 90,
                     "Company ID 0x0E29 (Flipper Devices Inc.)", SRC)
-                prefix == OUI_FLIPPER -> hits += Hit(Category.HACKER, "Flipper Zero", 85,
+                prefix == OUI_FLIPPER && !a.randomBle -> hits += Hit(Category.HACKER, "Flipper Zero", 85,
                     "Address in Flipper Devices' registered block 0C:FA:22", SRC)
                 name.startsWith("Flipper ") -> hits += Hit(Category.HACKER, "Flipper Zero", 60,
                     "Advertised name \"$name\" (owners can rename it - verify)", SRC)
@@ -148,7 +149,7 @@ object HackerWatch {
                     "Advertised name \"$name\" (owners can rename it - verify)", SQUACH)
                 name == "Biscuit" && ESP_EXAMPLE in a.serviceUuids -> hits += Hit(Category.HACKER, "Wardriving board (Biscuit)", 75,
                     "Advertised name \"Biscuit\" with the Espressif example service it uses", SQUACH)
-                prefix in STM32WB -> hits += Hit(Category.HACKER, "Possible Flipper Zero (STM32WB chip)", 30,
+                prefix in STM32WB && !a.randomBle -> hits += Hit(Category.HACKER, "Possible Flipper Zero (STM32WB chip)", 30,
                     "Address ${prefix.chunked(2).joinToString(":")}: an STMicroelectronics STM32WB Bluetooth chip, which a " +
                         "Flipper Zero uses - so do other gadgets, weak", "SignalSweep research (GPL-3.0; facts only)")
             }
@@ -188,7 +189,15 @@ object HackerWatch {
     private val bySsid = LinkedHashMap<String, MutableList<Ap>>()
     private val twinsFlagged = HashSet<String>()
     private val SECURED = Regex("WPA|WEP|RSN|SAE|OWE")
-    private val EXTENDER = Regex("extender|[ _-]ext$", RegexOption.IGNORE_CASE)
+    /** Names two honest boxes share, one of them open: an extender's setup network, a guest or customer network, a maker's or carrier's default name. */
+    private val SHARED_NAME = Regex("extender|[ _-]ext$|guest|invit|visit|client|customer|public|free|setup|hotspot|wi-?fi$|" +
+        "^(netgear|linksys|tp-?link|d-?link|asus|belkin|default|xfinity|android|iphone)", RegexOption.IGNORE_CASE)
+    /** When each network's access point was last seen under a deauthentication attack. */
+    private val deauthed = HashMap<String, Long>()
+
+    /** Phones are being thrown off [bssid]: what an evil twin does to the real network so they join the copy. */
+    @Synchronized
+    fun noteDeauth(bssid: String, now: Long) { if (deauthed.size > 100) deauthed.clear(); deauthed[bssid.uppercase()] = now }
     private const val TWIN_WINDOW_MS = 5 * 60_000L
 
     /**
@@ -211,8 +220,9 @@ object HackerWatch {
         val rogue = list.any { a.timestamp - it.seen < TWIN_WINDOW_MS && !sameMaker(it.bssid, a.mac) && it.secured != secured }
         list += Ap(a.mac, secured, a.timestamp)
         if (!rogue || !twinsFlagged.add(ssid + "|" + a.mac)) return null
-        // An extender keeps an open setup network of the same name beside the protected one.
-        return Hit(Category.HACKER, "Possible evil twin WiFi network", if (EXTENDER.containsMatchIn(ssid)) 30 else 60,
+        val attacked = list.any { ap -> deauthed[ap.bssid.uppercase()]?.let { a.timestamp - it < TWIN_WINDOW_MS } == true }
+        // Alone it's listed: shops and homes mix open and protected boxes under one name. With phones being thrown off the real one it's an attack.
+        return Hit(Category.HACKER, "Possible evil twin WiFi network", if (attacked) 80 else if (SHARED_NAME.containsMatchIn(ssid)) 30 else 45,
             "\"$ssid\" is broadcast by two different makers' hardware, one ${if (secured) "protected" else "OPEN"} and one " +
                 "${if (secured) "open" else "protected"}: one copy may be a fake set up to catch logins. Don't join it.", SRC)
     }
@@ -231,9 +241,11 @@ object HackerWatch {
     // ---- Bluetooth spam flood -------------------------------------------------------------
 
     /** Pairing-popup addresses heard in the last minute, oldest first, so one address counts once. */
-    private val spamSeen = LinkedHashMap<String, Long>()
+    private val spamSeen = LinkedHashMap<String, Pair<Long, Int>>()
     private var lastFlood = Long.MIN_VALUE / 2
     const val SPAM_THRESHOLD = 50
+    /** One transmitter's fake devices are about equally strong; a crowd's or a traffic jam's phones are near and far. */
+    private const val SPAM_MAX_SPREAD_DB = 8.0
 
     /**
      * Called once per newly heard Bluetooth address. A flood of new addresses sending
@@ -245,13 +257,16 @@ object HackerWatch {
     fun bleSpam(a: Advert, now: Long): Hit? {
         if (a.source != Advert.Source.BLE || !isPairingPopup(a)) return null
         val it = spamSeen.values.iterator()
-        while (it.hasNext() && now - it.next() > 60_000L) it.remove()
+        while (it.hasNext() && now - it.next().first > 60_000L) it.remove()
         if (spamSeen.containsKey(a.mac)) return null
-        spamSeen[a.mac] = now
+        spamSeen[a.mac] = now to a.rssi
         if (spamSeen.size < SPAM_THRESHOLD || now - lastFlood < 10 * 60_000L) return null
+        val levels = spamSeen.values.map { s -> s.second }
+        val mean = levels.average()
+        if (kotlin.math.sqrt(levels.sumOf { l -> (l - mean) * (l - mean) } / levels.size) > SPAM_MAX_SPREAD_DB) return null
         lastFlood = now
         return Hit(Category.HACKER, "Bluetooth spam attack nearby", 75,
-            "${spamSeen.size} new devices sent pairing pop-ups in one minute - typical of a Flipper Zero / ESP32 " +
+            "${spamSeen.size} new devices sent pairing pop-ups in one minute, all about as strong - typical of a Flipper Zero / ESP32 " +
                 "Bluetooth spam attack. Ignore pairing requests you didn't start.", SRC)
     }
 
@@ -412,6 +427,6 @@ object HackerWatch {
 
     @Synchronized
     fun reset() {
-        bySsid.clear(); twinsFlagged.clear(); spamSeen.clear(); lastFlood = Long.MIN_VALUE / 2; networks.clear()
+        bySsid.clear(); twinsFlagged.clear(); spamSeen.clear(); lastFlood = Long.MIN_VALUE / 2; networks.clear(); deauthed.clear()
     }
 }

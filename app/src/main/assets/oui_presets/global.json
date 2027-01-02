@@ -28,7 +28,7 @@
     "label": "i-PRO Co., Ltd. (body cams / surveillance cameras, ex-Panasonic)",
     "source": "IEEE MA-L registry (i-PRO Co., Ltd., reg. 2019-08-24)",
     "confidence": "confirmed",
-    "score": 55,
+    "score": 45,
     "category": "PUBLIC_SAFETY"
   },
   {
@@ -1284,7 +1284,7 @@
     "label": "Ubicquia smart streetlight hub (powers police plate readers and cameras)",
     "source": "IEEE MA-L registry (Ubicquia LLC); UbiHub streetlight nodes power ALPR and video for police in 50+ US cities (e.g. San Diego PD contract). Also plain smart-streetlight controllers",
     "confidence": "candidate",
-    "score": 55,
+    "score": 45,
     "category": "ALPR"
   },
   {
@@ -1588,7 +1588,7 @@
     "label": "Iteris - BlueTOAD / Vantage Velocity roadside Bluetooth travel-time reader",
     "source": "IEEE MA-L (Iteris, Inc.); listed by OffGridPete/Fieldwatch",
     "confidence": "candidate",
-    "score": 60,
+    "score": 45,
     "category": "ALPR"
   },
   {
@@ -1596,7 +1596,7 @@
     "label": "BLIP Systems - BlipTrack roadside Bluetooth / WiFi travel-time sensor",
     "source": "IEEE MA-L (BLIP Systems); listed by OffGridPete/Fieldwatch",
     "confidence": "candidate",
-    "score": 60,
+    "score": 45,
     "category": "ALPR"
   },
   {

@@ -24,7 +24,7 @@
     "category": "PUBLIC_SAFETY"
   },
   {
-    "prefix": "name:BC-03",
+    "prefix": "starts:BC-03",
     "label": "Getac BC-03 body camera (used in Canadian police body-cam pilots)",
     "source": "Public police pilot report (Getac BC-02/BC-03). Name form is a capture candidate per all-cameras-are-beacons - verify. Getac has no IEEE block of its own (its blocks are shared with laptops), so only the name can be matched",
     "confidence": "candidate",
@@ -32,7 +32,7 @@
     "category": "BODY_CAM"
   },
   {
-    "prefix": "name:BC-02",
+    "prefix": "starts:BC-02",
     "label": "Getac BC-02 body camera (used in Canadian police body-cam pilots)",
     "source": "Public police pilot report (Getac BC-02 quick-start guide). Capture-candidate name - verify",
     "confidence": "candidate",
@@ -40,7 +40,7 @@
     "category": "BODY_CAM"
   },
   {
-    "prefix": "name:BC-04",
+    "prefix": "starts:BC-04",
     "label": "Getac BC-04 body camera",
     "source": "Getac product line after the BC-03; capture-candidate name per all-cameras-are-beacons - verify",
     "confidence": "candidate",
@@ -48,7 +48,7 @@
     "category": "BODY_CAM"
   },
   {
-    "prefix": "name:HS-01",
+    "prefix": "starts:HS-01",
     "label": "Getac HS-01 holster sensor (starts the body cam when a weapon is drawn)",
     "source": "Public police pilot report (Bluetooth weapon/TASER holster sensors); HS-01 name is a capture candidate per all-cameras-are-beacons - verify",
     "confidence": "candidate",
@@ -60,7 +60,7 @@
     "label": "i-PRO Co., Ltd. (body cams / surveillance cameras, ex-Panasonic)",
     "source": "IEEE MA-L (i-PRO Co., Ltd.)",
     "confidence": "candidate",
-    "score": 50,
+    "score": 45,
     "category": "PUBLIC_SAFETY"
   },
   {

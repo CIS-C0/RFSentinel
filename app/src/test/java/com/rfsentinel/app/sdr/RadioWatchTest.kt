@@ -96,7 +96,7 @@ class RadioWatchTest {
         assertTrue(w.analyze(c, psd(c, 462_625_000L to 50), rate, t).isEmpty())
         val ev = w.analyze(c, psd(c, 462_900_000L to 50), rate, t + 1)
         assertEquals(1, ev.size)
-        assertEquals(55, ev[0].confidence)
+        assertEquals("taxis and guards talk here too", 45, ev[0].confidence)
         assertTrue(w.analyze(c, psd(c, 463_100_000L to 36), rate, t + 2).single().confidence == 35)
     }
 

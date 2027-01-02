@@ -111,7 +111,7 @@ object OuiSpyBleProtocol {
         val hit = when {
             isRaven -> Hit(Category.AUDIO_SENSOR, "Raven gunshot sensor (Flock)", 85,
                 "Reported by OUI-SPY: Raven service" + (text(d, 20, 16)?.let { ", firmware $it" } ?: ""), SOURCE)
-            wifi && method >= 4 -> Hit(Category.ALPR, "Flock camera (wildcard probe)", 80,
+            wifi && method >= 4 -> Hit(Category.ALPR, "Possible Flock camera (wildcard probe)", 60,
                 "Reported by OUI-SPY: Flock-style network probe", SOURCE)
             wifi && method == 3 -> Hit(Category.ALPR, "Flock camera (Wi-Fi name)", 80,
                 "Reported by OUI-SPY: Flock network name" + (name?.let { " \"$it\"" } ?: ""), SOURCE)

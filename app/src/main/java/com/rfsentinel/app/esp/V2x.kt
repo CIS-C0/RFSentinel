@@ -388,14 +388,15 @@ object V2x {
                     usDetail(m, "V2X signal request (SAE J2735 SRM): an emergency vehicle nearby is asking a traffic light for green."), "V2X")
                 transit -> Hit(Category.V2X, "Bus asking a light for green", 35,
                     usDetail(m, "V2X signal request (SAE J2735 SRM): a bus asking for transit priority, routine."), "V2X")
-                else -> Hit(Category.V2X, "Traffic light priority requested", 85,
+                // It doesn't say who: in most cities that send these it's a bus or a snow plow.
+                else -> Hit(Category.V2X, "Traffic light priority requested", 55,
                     usDetail(m, "V2X signal request (SAE J2735 SRM): a vehicle nearby is asking a traffic light for green, as emergency vehicles and some buses do."), "V2X")
             }
             Kind.SSM -> {
                 val granted = m.response == 4
                 val label = if (granted) "Traffic light giving priority" + (J2735.roleName(m.usRole)?.let { " to " + (if (it[0] in "aeiou") "an " else "a ") + it } ?: "")
                     else "Traffic light answering a priority request"
-                val c = when { transit -> 35; !granted -> 50; responder -> 90; else -> 75 }
+                val c = when { transit -> 35; !granted -> if (responder) 50 else 40; responder -> 90; else -> 55 }
                 Hit(Category.V2X, label, c, usDetail(m, "V2X signal status (SAE J2735 SSM): a traffic light nearby is answering a priority request" +
                     (m.response?.let { " (" + (RESPONSES.getOrNull(it) ?: "status $it") + ")" } ?: "") + "."), "V2X")
             }

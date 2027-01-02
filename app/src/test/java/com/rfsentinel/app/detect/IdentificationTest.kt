@@ -165,6 +165,44 @@ class IdentificationTest {
     }
 
     @Test
+    fun rolesNeedGearThatRidesInACar() {
+        fun role(c: Category, label: String, conf: Int, vendor: String? = null) = PatrolCluster.roleOf(listOf(hit(c, label, conf)), vendor, null)
+        assertEquals("plate reader", role(Category.ALPR, "Genetec AutoVu plate reader", 60))
+        // On a pole, or only a hint.
+        assertNull(role(Category.ALPR, "Flock Safety device", 80)); assertNull(role(Category.ALPR, "Jenoptik traffic / plate-camera hardware", 60))
+        assertNull(role(Category.BODY_CAM, "Axon Body 3 camera (pairing network)", 35))
+        assertEquals("rugged laptop / body cam", role(Category.BODY_CAM, "Getac BC-03 body camera", 50, "Getac Technology"))
+        assertNull(PatrolCluster.roleOf(emptyList(), "WatchGuard Technologies, Inc.", null))
+        assertEquals("police camera", PatrolCluster.roleOf(emptyList(), "WatchGuard Video", null))
+        assertNull("a building's camera", role(Category.NETWORK_CAMERA, "Avigilon surveillance camera", 60, "Motorola Solutions Inc."))
+        // Dual-use gear that's bolted down makes no vehicle; the same gear moving does.
+        val now = 60_000L
+        fun pair(fixed: Boolean) = PatrolCluster.groups(listOf(
+            PatrolCluster.Member("AA:00:00:00:00:01", "two-way radio", 0, now, wave(0)),
+            PatrolCluster.Member("AA:00:00:00:00:02", "vehicle cellular router", 0, now, wave(0, offset = -80), fixed)), now)
+        assertTrue(pair(fixed = true).isEmpty()); assertEquals(1, pair(fixed = false).size)
+        assertFalse(PatrolCluster.isVehicle(setOf("rugged laptop / body cam", "mobile printer")))
+    }
+
+    /** A phone's random address can start like anyone's block. */
+    @Test
+    fun aPhonesRandomAddressIsNobodysBlock() {
+        fun adv(type: AddressType, mfg: Map<Int, ByteArray>) = Advert("00:25:DF:00:00:01", Advert.Source.BLE, -60, null, mfg, addressType = type)
+        assertTrue(adv(AddressType.NON_RESOLVABLE, emptyMap()).randomBle)
+        assertTrue(adv(AddressType.UNKNOWN, mapOf(0x004C to byteArrayOf(0x10, 5))).randomBle)
+        assertFalse("an iBeacon", adv(AddressType.UNKNOWN, mapOf(0x004C to byteArrayOf(0x02, 0x15))).randomBle)
+        assertFalse(adv(AddressType.PUBLIC, mapOf(0x004C to byteArrayOf(0x10, 5))).randomBle)
+        assertFalse(adv(AddressType.UNKNOWN, emptyMap()).randomBle)
+    }
+
+    @Test
+    fun aBoardsAxonMatchIsDroppedForAWatchThatBorrowsTheId() {
+        fun adv(name: String?) = Advert("AA:00:00:00:00:07", Advert.Source.BLE, -60, name, mapOf(0x034D to ByteArray(6)))
+        assertTrue(SignatureEngine.borrowsTaserId(adv("IDW26")))
+        assertFalse(SignatureEngine.borrowsTaserId(adv(null))); assertFalse(SignatureEngine.borrowsTaserId(adv("X83000001")))
+    }
+
+    @Test
     fun consumerBrandsHaveNoPatrolRole() {
         assertNull(PatrolCluster.roleOf(emptyList(), "JVCKENWOOD Corporation", "KENWOOD CAR"))
         assertNull(PatrolCluster.roleOf(emptyList(), "Panasonic Connect Co., Ltd.", null))

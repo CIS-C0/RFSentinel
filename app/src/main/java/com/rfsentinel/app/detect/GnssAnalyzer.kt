@@ -43,7 +43,7 @@ class GnssAnalyzer {
      * network, so a gap between the two clocks means something (a hand-set clock can be off by anything).
      */
     data class Fix(val gnssTime: Long, val systemTime: Long, val lat: Double, val lon: Double, val accuracyM: Float,
-                   val networkClock: Boolean = true)
+                   val networkClock: Boolean = true, val speedMps: Float? = null)
 
     data class Anomaly(val key: String, val title: String, val detail: String, val confidence: Int)
 
@@ -56,6 +56,8 @@ class GnssAnalyzer {
     private var uniformSince = 0L
     private var gpsOnlySince = 0L
     private var lastFix: Fix? = null
+    /** When a fix last said you were driving; a jammer takes the fixes away, so it holds for [DRIVING_MS]. */
+    private var drivingAt: Long? = null
     /** Fixes in a row whose clock is far off the network's. */
     private var skewedFixes = 0
     /** A jump waiting to be confirmed by the fixes after it (one bad fix jumps out and back). */
@@ -80,8 +82,11 @@ class GnssAnalyzer {
         if (jammed) {
             if (jamSince == 0L) jamSince = s.time
             // Two keys: a weak sign logged first must not hold back the alert for a strong one.
-            val strong = agcDrop!! >= AGC_ALERT_DB
-            if (s.time - jamSince >= SUSTAIN_MS) report(out, s.time, if (strong) "jam" else "jamweak",
+            val driving = drivingAt?.let { s.time - it <= DRIVING_MS } == true
+            val strong = agcDrop!! >= (if (driving) AGC_ALERT_DB else AGC_STILL_ALERT_DB)
+            // Already reported as jamming: a weaker row about the same noise would only contradict it.
+            val told = !strong && s.time - (lastAlert["jam"] ?: Long.MIN_VALUE / 2) < JAM_REPEAT_MS
+            if (!told && s.time - jamSince >= SUSTAIN_MS) report(out, s.time, if (strong) "jam" else "jamweak",
                 if (strong) "GNSS jamming signs" else "GNSS noise, probably not jamming",
                 "The satellite receiver's noise rose by ${fmt(agcDrop)} dB while every satellite weakened by ${fmt(cn0Drop!!)} dB " +
                     "(${systems(tracked)}). " +
@@ -157,6 +162,7 @@ class GnssAnalyzer {
     fun onFix(f: Fix): List<Anomaly> {
         val out = ArrayList<Anomaly>()
         if (f.accuracyM > MAX_FIX_ACCURACY_M) return out
+        if ((f.speedMps ?: 0f) >= DRIVING_MPS) drivingAt = f.systemTime
         // A receiver just started can be a leap-second count (18 s) off for a while: only far more counts.
         val skew = abs(f.gnssTime - f.systemTime) / 1000
         if (f.networkClock && skew >= TIME_SKEW_S) {
@@ -222,6 +228,10 @@ class GnssAnalyzer {
         // Below this it's only listed: of the 10 alerts logged with a position, 9 came from one indoor spot on
         // different days, at 6-14 dB (a desk with a computer and USB cables).
         private const val AGC_ALERT_DB = 15.0
+        // Not driving: all 36 alerts logged on one phone in two months came at rest, up to 20.1 dB.
+        private const val AGC_STILL_ALERT_DB = 22.0
+        private const val DRIVING_MPS = 4f
+        private const val DRIVING_MS = 5 * 60_000L
         /** In-car noise lasts the whole drive: one jamming alert per half hour, not every 10 minutes. */
         private const val JAM_REPEAT_MS = 30 * 60_000L
         private const val CN0_JAM_DB = 8.0
