@@ -37,7 +37,7 @@ class MapSafetyScreenTest {
     /** A second start-up crash in a row (OpenGL already tried). */
     private fun secondCrash() {
         ctx.getSharedPreferences("map_safety", Context.MODE_PRIVATE).edit()
-            .putBoolean("opengl", true).putLong("armed_at", 1L).putString("armed_provider", "OPENFREEMAP").commit()
+            .putBoolean("opengl", true).putInt("crashes", 1).putLong("armed_at", 1L).putString("armed_provider", "OPENFREEMAP").commit()
     }
 
     @Test
