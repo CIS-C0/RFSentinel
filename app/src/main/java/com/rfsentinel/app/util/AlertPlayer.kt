@@ -262,6 +262,38 @@ object AlertPlayer {
     }
 
     /**
+     * Lock-on ([com.rfsentinel.app.usb.LockOn]): the followed police hit's signal turned. [direction] 1 getting closer
+     * (two rising chirps), -1 moving away (one falling sweep), 2 past it (two falling sweeps). Same rules as the alert
+     * beeps; spoken too ("Closer", "Farther", "Passing") when voice alerts are on, unless [voice] is off.
+     */
+    fun lockTrend(context: Context, direction: Int, voice: Boolean = true) {
+        val inCar = CarState.connected
+        if (Prefs.alertsSilenced(context) || !Prefs.soundEnabled(context) || !(inCar || ringerAllowsSound(context))) return
+        if (toneGate.left(System.currentTimeMillis()) > 0 || Voice.busyPriority > 0) return // never over an alert or words
+        val tones = when (direction) {
+            1 -> listOf(Beeper.Tone(60, 1_400.0, 2_400.0, 40), Beeper.Tone(60, 1_800.0, 3_000.0))
+            -1 -> listOf(Beeper.Tone(170, 2_400.0, 900.0))
+            2 -> listOf(Beeper.Tone(120, 2_000.0, 1_000.0, 60), Beeper.Tone(170, 1_600.0, 700.0))
+            else -> return
+        }
+        Beeper.playTones(toneAttributes(context, inCar), tones, gain(context))
+        if (voice) callout(context, when (direction) { 1 -> "Closer"; -1 -> "Farther"; else -> "Passing" })
+    }
+
+    /**
+     * A police-type hit's direction became clear ([com.rfsentinel.app.detect.Direction]): "Ahead", "Behind you" or "Moving
+     * with you, behind", spoken when voice alerts are on. Moving with you also has a sound of its own, three short even
+     * beeps: it is the one state that isn't over in a few seconds.
+     */
+    fun direction(context: Context, read: com.rfsentinel.app.detect.Direction.Read) {
+        val inCar = CarState.connected
+        if (read.where == com.rfsentinel.app.detect.Direction.Where.WITH && !Prefs.alertsSilenced(context) && Prefs.soundEnabled(context) &&
+            (inCar || ringerAllowsSound(context)) && toneGate.left(System.currentTimeMillis()) <= 0 && Voice.busyPriority <= 0)
+            Beeper.playTones(toneAttributes(context, inCar), List(3) { Beeper.Tone(90, 1_250.0, 1_250.0, 70) }, gain(context))
+        callout(context, read.text)
+    }
+
+    /**
      * When a scan starts: the optional intro sound, else the radar-detector power-on sweep
      * (in that sound style). Same rules as the alert sound.
      */

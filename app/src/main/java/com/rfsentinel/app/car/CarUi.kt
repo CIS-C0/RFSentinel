@@ -97,9 +97,13 @@ object CarUi {
     /** Which radio heard it: an ESP32 board, a USB WiFi or Bluetooth adapter, a linked Sentinel, or the phone (Bluetooth / WiFi). */
     fun sourceTag(s: DeviceRegistry.Snapshot): String = com.rfsentinel.app.esp.HeardBy.tag(s.mac, s.source, s.name)
 
-    /** Which radio heard it first (the line above can be cut off), then signal, distance and age. */
+    /** "▲ Ahead 80% · ", "▼ Behind you 95% · " or "◆ Moving with you 85% · " for a hit that has a direction ([com.rfsentinel.app.detect.Direction]), else nothing. */
+    fun directionPart(s: DeviceRegistry.Snapshot, now: Long): String =
+        if (s.best == null || WhitelistCache.contains(s.mac)) "" else com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.carLine + " · " }.orEmpty()
+
+    /** The direction, which radio heard it (the line above can be cut off), then signal, distance and age. */
     fun signalLine(s: DeviceRegistry.Snapshot, now: Long = System.currentTimeMillis()): String =
-        "${sourceTag(s)} · ${ProximityUtil.signal(s.rssi)} · ${DeviceIntel.formatDistance(s.distanceM)} · " + ageText(now - s.lastSeen)
+        "${directionPart(s, now)}${sourceTag(s)} · ${ProximityUtil.signal(s.rssi)} · ${DeviceIntel.formatDistance(s.distanceM)} · " + ageText(now - s.lastSeen)
 
     /** Coarse on purpose: a screen only refreshes when what it shows changes. */
     fun ageText(ms: Long): String = when {
@@ -111,7 +115,7 @@ object CarUi {
 
     /** What a device row shows, for a screen's refresh key (3 dB signal steps). */
     fun rowKey(s: DeviceRegistry.Snapshot, now: Long): String =
-        "${s.mac}|${title(s)}|${tagLine(s)}|${sourceTag(s)}|${s.rssi / 3}|${ageText(now - s.lastSeen)}|${s.following}"
+        "${s.mac}|${title(s)}|${tagLine(s)}|${directionPart(s, now)}|${sourceTag(s)}|${s.rssi / 3}|${ageText(now - s.lastSeen)}|${s.following}"
 
     /**
      * The next known camera on your way (see KnownCameras.ahead): needs a GPS heading

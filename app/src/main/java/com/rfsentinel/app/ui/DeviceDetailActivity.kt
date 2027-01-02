@@ -264,6 +264,7 @@ class DeviceDetailActivity : AppCompatActivity() {
             binding.gauge.set(live.rssi, live.bestRssi, trendDir)
             binding.rssiDetail.text = signalLines((if (ProximityUtil.known(live.rssi)) ProximityUtil.band(live.rssi) else "Signal unknown") + if (visual) "" else trend,
                 "${distanceLine(live.distanceM)} · best ${live.bestRssi} dBm" +
+                    com.rfsentinel.app.detect.Direction.read(liveMac)?.takeIf { !whitelisted }?.let { "\n" + it.line }.orEmpty() +
                     (if (liveMac != mac) "\nNow heard as $liveMac" else "") +
                     (if (locatingThis()) listOfNotNull(LiveRead.sweepText(), LiveRead.passedText()).joinToString("") { "\n$it" } else ""))
             binding.graph.setSamples(live.history)

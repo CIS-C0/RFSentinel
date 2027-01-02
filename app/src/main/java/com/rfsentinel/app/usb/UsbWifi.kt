@@ -654,6 +654,7 @@ object UsbWifi {
                 if (waited > 3) log("${chip.name}: the last session took $waited s to stop")
                 band = com.rfsentinel.app.util.Prefs.wifiBand(context)
                 logAll = com.rfsentinel.app.util.Prefs.usbWifiLogAll(context)
+                LockOn.enabled = com.rfsentinel.app.util.Prefs.usbLockOn(context)
                 rawMode = com.rfsentinel.app.util.Prefs.wifiRaw(context)
                 UsbCtl.reset()
                 val onStatus: (String) -> Unit = { text -> s.status = text; last = text }

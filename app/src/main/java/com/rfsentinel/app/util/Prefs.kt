@@ -650,7 +650,8 @@ object Prefs {
     fun usbBoards(context: Context): List<String> = sp(context).getString("usb_boards", null)?.split(',').orEmpty()
     fun setUsbBoards(context: Context, list: List<String>) = sp(context).edit { putString("usb_boards", list.joinToString(",")) }
     /** The channels USB WiFi adapters hop (Settings › External hardware). The phone's own WiFi always lists every band. */
-    enum class WifiBand { ALL, MOSTLY_LOW, LOW, HIGH }
+    /** POLICE: every channel, but 5 GHz 149-165, where police vehicle gear often sits, about 60 % of the time ([com.rfsentinel.app.usb.HopPlan]). */
+    enum class WifiBand { ALL, MOSTLY_LOW, LOW, HIGH, POLICE }
     fun wifiBand(context: Context): WifiBand =
         runCatching { WifiBand.valueOf(sp(context).getString("wifi_band", null)!!) }.getOrDefault(WifiBand.ALL)
     fun setWifiBand(context: Context, band: WifiBand) = sp(context).edit { putString("wifi_band", band.name) }
@@ -788,6 +789,15 @@ object Prefs {
     fun setRadarBeep(context: Context, value: Boolean) = setBool(context, "radar_beep", value)
     /** A device a USB WiFi adapter stops hearing stops alerting and beeping right away, without waiting for a phone scan. */
     fun usbQuickClear(context: Context): Boolean = bool(context, "usb_quick_clear", true)
+    /** USB WiFi: hold a police-type hit's channel and read it about ten times a second (closer / farther). */
+    fun usbLockOn(context: Context): Boolean = bool(context, "usb_lock_on", true)
+    fun setUsbLockOn(context: Context, value: Boolean) = setBool(context, "usb_lock_on", value)
+    /** Police-type hits say whether they are ahead, behind or moving with you ([com.rfsentinel.app.detect.Direction]). */
+    fun hitDirection(context: Context): Boolean = bool(context, "hit_direction", true)
+    fun setHitDirection(context: Context, value: Boolean) = setBool(context, "hit_direction", value)
+    /** USB WiFi: the adapter's two antennas point ahead (path A) and back (path B). */
+    fun usbFrontRear(context: Context): Boolean = bool(context, "usb_front_rear", false)
+    fun setUsbFrontRear(context: Context, value: Boolean) = setBool(context, "usb_front_rear", value)
     fun setUsbQuickClear(context: Context, value: Boolean) = setBool(context, "usb_quick_clear", value)
 
     /** Radar-detector sound style: Ka / K / X style tones, startup sweep, "GPS connected", short voice. */

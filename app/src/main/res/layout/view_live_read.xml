@@ -53,6 +53,17 @@
             android:textSize="16sp"
             android:textStyle="bold" />
 
+        <!-- Ahead, behind or moving with you (Direction). -->
+        <TextView
+            android:id="@+id/liveDirection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/liveDetail"
             android:layout_width="match_parent"

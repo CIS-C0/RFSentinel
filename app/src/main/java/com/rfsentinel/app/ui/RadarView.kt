@@ -47,13 +47,14 @@ class RadarView @JvmOverloads constructor(
      * [color]: an alert's own; an ordinary dot takes its [source]'s. [bearing]: compass degrees from you to the device and
      * [distanceM] how far, when its position is known. [ageMs]: since it was last heard (the blip fades). [facing]: the way
      * a camera faces, compass degrees; null when not mapped. [trend]: 1 getting closer, -1 moving away ([DeviceRows.trend]).
-     * [radar]: a radar detector's signal, placed on the side of the car it gives.
+     * [radar]: a radar detector's signal, placed on the side of the car it gives. [direction]: no position, but which side
+     * of you it is on, from how its signal changes as you drive.
      */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
                     val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L,
                     val source: Source = Source.BLUETOOTH, val facing: Float? = null, val trend: Int = 0,
-                    val radar: RadarAlert? = null) {
-        val sides get() = radar?.arrows.orEmpty()
+                    val radar: RadarAlert? = null, val direction: com.rfsentinel.app.detect.Direction.Read? = null) {
+        val sides get() = radar?.arrows ?: direction?.takeIf { bearing == null }?.lean?.let { setOf(if (it == 0) Arrow.FRONT else Arrow.REAR) }.orEmpty()
         val camera get() = source == Source.CAMERA
     }
 
@@ -210,6 +211,7 @@ class RadarView @JvmOverloads constructor(
             val detail = b.radar?.let { a -> listOfNotNull(a.level, a.where).joinToString(" · ") } ?: listOfNotNull(
                 listOfNotNull(b.distanceM?.let { DeviceIntel.formatDistance(it.toDouble()) } ?: com.rfsentinel.app.util.ProximityUtil.band(b.rssi),
                     b.bearing?.let { Sweep.compassPoint(it) }).joinToString(" "),
+                b.direction?.takeIf { b.bearing == null }?.line,
                 when { b.trend > 0 -> "getting closer"; b.trend < 0 -> "moving away"; else -> null }).joinToString(" · ")
             Item(b, b.label, detail.takeIf { it.isNotEmpty() && (b.flagged || b.camera) }, sided[b.mac].orEmpty())
         }
@@ -222,8 +224,8 @@ class RadarView @JvmOverloads constructor(
         spread()
         if (xs.size < items.size) { xs = FloatArray(items.size); ys = FloatArray(items.size) }
         directional = list.any { it.bearing != null && !it.camera }
-        // Turning finds a Bluetooth or WiFi alert's side, not an SDR's or a radar detector's.
-        unplaced = list.any { it.flagged && it.bearing == null && it.source != Source.RADIO && it.source != Source.DETECTOR }
+        // Turning finds a Bluetooth or WiFi alert's side, not an SDR's or a radar detector's. Driving finds one being followed.
+        unplaced = list.any { it.flagged && it.bearing == null && it.direction == null && it.source != Source.RADIO && it.source != Source.DETECTOR }
         contentDescription = "Radar: ${list.size} devices, ${list.count { it.flagged }} alerts" +
             alerts.joinToString("") { ", ${it.value.title} ${it.value.detail.orEmpty()}" }
         invalidate()
@@ -375,7 +377,7 @@ class RadarView @JvmOverloads constructor(
         canvas.drawCircle(x, y, dot + 1.5f * density, sourcePaint)
     }
 
-    /** A radar detector's signal: its whole side shaded, as the detector only knows the side, and a dot closer the stronger it is. */
+    /** A radar detector's signal, or a hit ahead or behind: its whole side shaded, as only the side is known, and a dot closer the stronger it is. */
     private fun drawSides(canvas: Canvas, it: Item, cx: Float, cy: Float, rad: Float, color: Int, t: Float) {
         val r = rad * RadarLayout.fraction(it.b.rssi)
         for (deg in it.angles) {
@@ -511,8 +513,9 @@ class RadarView @JvmOverloads constructor(
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
             pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Data & privacy shows where alerts are", "Pinpoint off: Settings › Data & privacy")
             unplaced && compass.degrees != null -> pick("Alert side unknown: turn around slowly to find it", "Turn slowly to find its side")
-            items.any { it.b.flagged && it.b.bearing == null && it.angles.isEmpty() } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
-            items.any { it.angles.isNotEmpty() } -> if (facing == null) pick("No compass: for the radar detector, up is ahead of your car", "No compass: up is ahead of your car")
+            items.any { it.b.flagged && it.b.bearing == null && it.angles.isEmpty() && it.b.direction == null } -> pick("Alert side unknown: only its distance is real", "Alert side unknown")
+            items.any { it.angles.isNotEmpty() } -> if (facing == null) pick("No compass: for the shaded side, up is ahead of your car", "No compass: up is ahead of your car")
+                else if (items.any { it.b.direction != null && it.angles.isNotEmpty() }) pick("Shaded: the side of your car it is on · closer = stronger", "Shaded: the side it is on")
                 else pick("Shaded: the side your radar detector gives · closer = stronger", "Shaded: your radar detector's side")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")
             else -> pick("Closer to centre = stronger signal · angle is not direction", "Closer = stronger · angle isn't direction")

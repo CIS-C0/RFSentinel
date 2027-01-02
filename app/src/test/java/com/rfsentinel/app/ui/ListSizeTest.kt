@@ -90,6 +90,19 @@ class ListSizeTest {
     }
 
     @Test
+    fun theDirectionComesFirstAtEverySize() {
+        val r = row(highlight = 0xFFD0503C.toInt()).copy(badges = listOf("▲ AHEAD 82%" to 0xFFA85B00.toInt(), "STILL" to 0xFF555555.toInt()))
+        for (size in Prefs.ListSize.entries) {
+            val facts = bind(DeviceAdapter({}, {}).apply { this.size = size }, r).binding.factsText.text.toString().trim()
+            // Before the other facts: never at an end that is cut off.
+            assertTrue(facts, facts.startsWith("▲ AHEAD 82%") && facts.contains("STILL") && facts.contains("-62 dBm"))
+        }
+        // Gone from the row again, nothing of it stays.
+        val h = bind(DeviceAdapter({}, {}), r); bind(DeviceAdapter({}, {}).also { it.onCreateViewHolder(parent, 0) }, row(), h)
+        assertFalse(h.binding.factsText.text.contains("AHEAD"))
+    }
+
+    @Test
     fun alertingRowTakesTheSizeToo() {
         val a = DeviceAdapter({}, {}).apply { size = Prefs.ListSize.DENSE }
         val h = bind(a, row(highlight = 0xFFD0503C.toInt()))

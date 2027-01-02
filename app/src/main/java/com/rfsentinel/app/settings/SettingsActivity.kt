@@ -1395,8 +1395,9 @@ class SettingsActivity : AppCompatActivity() {
         val boards = column()
         val spy = column()
         val v1 = column()
-        take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch, binding.wifiRawLabel,
-            binding.wifiRawGroup, mt7921FwSwitch, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
+        take(hw, wifi, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup, binding.usbQuickClearSwitch)
+        addDirectionSwitches(wifi)
+        take(hw, wifi, binding.wifiRawLabel, binding.wifiRawGroup, mt7921FwSwitch, usbV2xSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch, binding.pcapText, binding.pcapButton)
         take(hw, bt, binding.usbBtText, binding.usbBtSwitch)
         take(hw, boards, binding.meshRadioText, binding.meshRadioButton, boardRelayButton, boardWifiButton, binding.boardFlashButton, binding.espStatusText)
         take(hw, spy, binding.ouiSpyText, binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch)
@@ -1924,6 +1925,45 @@ class SettingsActivity : AppCompatActivity() {
         setBackgroundResource(android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }.resourceId)
     }
 
+    /**
+     * Lock-on and the adapter with an antenna each way in [wifi], and with the alerts: ahead, behind or moving with you,
+     * which works with the phone's own radios too. All live, also while scanning.
+     */
+    private fun addDirectionSwitches(wifi: LinearLayout) {
+        wifi.toggle("Lock on to police signals", Prefs.usbLockOn(this), "When the USB WiFi adapter hears a network that looks like a police vehicle's, it stays on that " +
+            "channel and reads it about nine times a second, with a quick look at the other channels every second or so. The card at the top says " +
+            "LOCKED ON and whether the signal is getting closer, farther, or is past you.\n\nIt ends when the signal is gone for 8 seconds, when you are " +
+            "past it, after 3 minutes, or with the card's \u2715. A network that has been on for days is a fixed one: it isn't followed.") { on ->
+            Prefs.setUsbLockOn(this, on)
+            com.rfsentinel.app.usb.LockOn.enabled = on
+            if (!on) com.rfsentinel.app.usb.LockOn.release("switched off")
+        }
+        val frontRear = wifi.toggle("Antennas point front and rear", Prefs.usbFrontRear(this), "Only for an adapter whose two antennas point different ways: the " +
+            "first one, path A, ahead and the second one, path B, to the rear. Their difference then says ahead or behind directly.\n\nLeave it off " +
+            "for a normal adapter: it would give wrong answers.") { on ->
+            Prefs.setUsbFrontRear(this, on)
+            com.rfsentinel.app.detect.Direction.frontRear = on
+            com.rfsentinel.app.detect.Direction.reset() // what is being followed starts over
+        }
+        frontRear.isEnabled = Prefs.hitDirection(this)
+        val beeps = binding.radarBeepSwitch
+        val box = blocks.getValue("alerts").body as? LinearLayout ?: return
+        box.toggle("Ahead, behind or with you", Prefs.hitDirection(this), "While you drive, each police-type alert says whether it is ahead of you, behind you or moving " +
+            "with you, and how sure that is out of 100: on the card at the top, in the list, on the radar and in the car. With voice alerts " +
+            "on it is said out loud from 80.\n\nIt is worked out every second from how the signal changes along your GPS track, so it needs " +
+            "precise location and a moving car; GPS is on while something is followed. Without a new signal your own movement goes on updating it, and its colour is paler.\n\n" +
+            "Passing something shows within a few seconds. Moving with you takes up to a mile together to be sure of. A car that overtakes " +
+            "you is the hard one: it can show on the wrong side for a moment.") { on ->
+            Prefs.setHitDirection(this, on)
+            com.rfsentinel.app.detect.Direction.enabled = on
+            com.rfsentinel.app.detect.Direction.reset()
+            frontRear.isEnabled = on
+        }
+        // Under the detector beeps, not at the end of the page.
+        val row = box.getChildAt(box.childCount - 1)
+        rowIn(box, beeps)?.let { box.removeView(row); box.addView(row, box.indexOfChild(it) + 1) }
+    }
+
     /** Puts an ⓘ at the end of [view]'s row, where it already sits. */
     private fun info(view: View, text: String, title: String? = null) {
         val parent = view.parent as? android.view.ViewGroup ?: return
@@ -1991,7 +2031,7 @@ class SettingsActivity : AppCompatActivity() {
             "on one line, for the most rows.\n\nAlerts keep their colour and flash at every size.")
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
         info(binding.hideTrustedSwitch, "Devices on your whitelist are left off the list and radar.")
-        info(binding.wifiBandLabel, "The channels a USB WiFi adapter hops. Mostly 2.4 GHz spends about three quarters of the time on 2.4 GHz and still visits every 5 and 6 GHz channel once a round. 5 and 6 GHz only gives those channels more listening time (police in-car networks are usually on 5 GHz). Adapters that only do 2.4 GHz keep scanning 2.4 GHz.\n\nThe phone's own WiFi always shows every band. An adapter picks up a change when it next starts.")
+        info(binding.wifiBandLabel, "The channels a USB WiFi adapter hops. Mostly 2.4 GHz spends about three quarters of the time on 2.4 GHz and still visits every 5 and 6 GHz channel once a round. 5 and 6 GHz only gives those channels more listening time (police in-car networks are usually on 5 GHz). Police channels first visits every channel too, and comes back to 5 GHz 149 to 165, where in-car networks often are, about three times as often. Adapters that only do 2.4 GHz keep scanning 2.4 GHz.\n\nThe phone's own WiFi always shows every band. An adapter picks up a change when it next starts.")
         info(binding.wifiRawLabel, "MT7921AU adapters (ALFA AWUS036AXML, EDUP AX1672 and others) can also capture raw radio signals across 2.4 GHz, like an SDR: traffic-light priority emitters, wireless mics, video links and other gear that sends no WiFi or Bluetooth. Traffic-light priority radios are listed without an alert: buses use them as well as fire trucks.\n\nAuto: with a second USB WiFi adapter plugged in, one MT7921AU does only raw signals and the other scans WiFi. Alone, it mixes a raw sweep in every few seconds, between WiFi channels.\nMix: always share the adapter between WiFi and raw signals.\nRaw signals only: no WiFi channel hopping on that adapter.\nOff: WiFi only, with MediaTek's unmodified firmware.\n\nAR9271 adapters (ALFA AWUS036NHA, TP-Link TL-WN722N v1) do it too, less finely, with the chip's own spectrum scan: always mixed with the WiFi scan, unless Off is chosen. Not tried on a real adapter yet.\n\nExperimental, based on Mtk79ICAP (MIT). Levels are not calibrated. An adapter picks up a change when it next starts.")
         info(binding.scanModeLabel, "Maximum finds devices fastest and uses the most battery. Battery saver notices them later.")
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
