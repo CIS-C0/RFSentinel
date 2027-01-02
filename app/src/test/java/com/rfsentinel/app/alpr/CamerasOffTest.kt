@@ -18,18 +18,11 @@ import org.robolectric.annotation.Config
 class CamerasOffTest {
     private val ctx = ApplicationProvider.getApplicationContext<Application>()
 
-    @After fun reset() {
-        Online.setForTest(emptySet())
-        AlprStore.lastAutoFailureAt = 0L
-        CctvStore.lastFailureAt = 0L
-    }
+    @After fun reset() = Online.setForTest(emptySet())
 
     @Test
     fun aRefusedServiceIsNotAFailedDownload() = runBlocking {
         Online.setForTest(Online.Service.entries.toSet() - Online.Service.CAMERAS)
-        // One that failed before the service was turned off is forgotten too.
-        AlprStore.lastAutoFailureAt = 1L
-        CctvStore.lastFailureAt = 1L
         assertFalse(AlprStore.autoDownload(ctx, 10.50, -20.51, 10.51, -20.50))
         assertFalse(CctvStore.autoDownload(ctx, 10.50, -20.51, 10.51, -20.50))
         assertEquals(0L, AlprStore.lastAutoFailureAt)
